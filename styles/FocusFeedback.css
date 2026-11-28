@@ -1,14 +1,21 @@
 /* Keyboard focus is a Lumen-lit surface and lower-edge cue, never a surrounding ring. */
 .organic-focus:focus-visible,
 .organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
-  --organic-focus-ink: light-dark(oklch(0.48 0.1 65), var(--lumen-oklch, #ffb266));
+  --organic-focus-ink: light-dark(oklch(0.48 0.1 65), var(--cl-lumen-oklch, #ffb266));
   outline: none;
   background-image: linear-gradient(
     to top,
-    rgb(var(--lumen, 255 178 102) / 0.18),
-    rgb(var(--lumen, 255 178 102) / 0) 75%
+    rgb(var(--cl-lumen, 255 178 102) / 0.18),
+    rgb(var(--cl-lumen, 255 178 102) / 0) 75%
   );
   box-shadow: inset 0 -2px 0 var(--organic-focus-ink);
+}
+
+/* Organic's dark field glow uses the app's inset spacing token. */
+@media (forced-colors: none) {
+  .dark .organic-lumen-field:focus-visible {
+    box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+  }
 }
 
 /* System colors keep the indicator visible when gradients/shadows are suppressed. */
