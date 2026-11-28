@@ -391,6 +391,14 @@
   }
 }
 
+/* Native fields use a surface shadow instead of a pseudo-element rim. */
+@media (forced-colors: none) {
+  .organic-lumen-field:focus-visible {
+    outline: none;
+    box-shadow: var(--cl-lumen-shadow-hover);
+  }
+}
+
 /* ------------------------------------------------- Interactive controls */
 /* Shared neutral controls: dark rim (the ::before above), light shadow; keyboard focus stays distinct. */
 

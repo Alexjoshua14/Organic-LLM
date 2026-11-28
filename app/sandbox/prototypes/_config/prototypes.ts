@@ -21,6 +21,8 @@ export type PrototypeEntry = {
   description: string;
   about: PrototypeAbout;
   ranking?: {
+    /** Explicit gallery position (lower first). Pinned entries sort ahead of rank-based ones. */
+    pin?: number;
     /** Manual priority signal for surfacing strategically important prototypes. */
     importance?: number;
     /** Starter usage signal; can be replaced by real analytics later. */
@@ -31,6 +33,18 @@ export type PrototypeEntry = {
 };
 
 export const prototypes: PrototypeEntry[] = [
+  {
+    slug: "molecules",
+    title: "Molecules",
+    description:
+      "Preview molecules as they’re developed, with a live stage for each registered component.",
+    about: {
+      what: "A gallery of components in progress, rendered directly from the molecules preview registry.",
+    },
+    ranking: {
+      pin: 1,
+    },
+  },
   {
     slug: "loading-pages",
     title: "Loading pages",
@@ -56,6 +70,7 @@ export const prototypes: PrototypeEntry[] = [
         "Toggle idle / working / live / new, inspect at 14px and 56px, pin a set into the fake sidebar strip, then pick a direction to promote into SessionGlyph.",
     },
     ranking: {
+      pin: 4,
       importance: 9,
       frequency: 6,
       createdAt: "2026-10-25",
@@ -126,6 +141,7 @@ export const prototypes: PrototypeEntry[] = [
         "What workflow were you imagining for Gen UI Lab — is this primarily for design review, archetype authoring, or something else?",
     },
     ranking: {
+      pin: 2,
       importance: 9,
       frequency: 3,
       createdAt: "2026-07-10",
@@ -183,6 +199,7 @@ export const prototypes: PrototypeEntry[] = [
         "Is there a motion or tone philosophy behind how these states should feel distinct from each other?",
     },
     ranking: {
+      pin: 8,
       importance: 8,
       frequency: 6,
       createdAt: "2026-04-21",
@@ -240,6 +257,7 @@ export const prototypes: PrototypeEntry[] = [
         "What should the composer communicate at a glance — which controls deserve visual weight, and how should the memory lumen and the context badge relate to each other?",
     },
     ranking: {
+      pin: 3,
       importance: 9,
       frequency: 9,
       createdAt: "2026-09-16",
@@ -259,6 +277,7 @@ export const prototypes: PrototypeEntry[] = [
         "Titles should read as capsules of contents, needs, or notifs — tight phrases, not soft chat labels. The grammar is intentionally constrained so we can iterate on prompt + repair in this lab.",
     },
     ranking: {
+      pin: 7,
       importance: 8,
       frequency: 5,
       createdAt: "2026-10-30",
@@ -335,6 +354,7 @@ export const prototypes: PrototypeEntry[] = [
         "Create a page from the browser, fill Raw text, then generate downstream sections. Toggle local-only for zero-database-retention on that page.",
     },
     ranking: {
+      pin: 5,
       importance: 9,
       frequency: 6,
       createdAt: "2026-04-22",
@@ -446,6 +466,18 @@ export function getPrototypeProminence(entry: PrototypeEntry): number {
   return (entry.ranking?.importance ?? 0) + (entry.ranking?.frequency ?? 0);
 }
 
+function comparePins(a: PrototypeEntry, b: PrototypeEntry): number {
+  const pa = a.ranking?.pin;
+  const pb = b.ranking?.pin;
+
+  if (pa !== undefined && pb !== undefined) return pa - pb;
+
+  if (pa !== undefined) return -1;
+  if (pb !== undefined) return 1;
+
+  return 0;
+}
+
 /**
  * Gallery tiers, most prominent first. Rank-based rather than threshold-based so the browser
  * layout keeps its shape as rankings evolve: top 3 flagship, next 5 featured, rest library.
@@ -454,6 +486,7 @@ export function getPrototypeProminence(entry: PrototypeEntry): number {
 export function getPrototypeTiers(): Record<PrototypeTierId, PrototypeEntry[]> {
   const sorted = [...prototypes].sort(
     (a, b) =>
+      comparePins(a, b) ||
       getPrototypeProminence(b) - getPrototypeProminence(a) ||
       (b.ranking?.importance ?? 0) - (a.ranking?.importance ?? 0) ||
       a.title.localeCompare(b.title)

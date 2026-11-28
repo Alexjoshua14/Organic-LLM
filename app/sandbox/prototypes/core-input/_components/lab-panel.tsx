@@ -124,6 +124,7 @@ export function RangeRow({
   max,
   step,
   format,
+  unwrapped,
   onChange,
 }: {
   label: string;
@@ -132,12 +133,13 @@ export function RangeRow({
   max: number;
   step: number;
   format?: (value: number) => string;
+  unwrapped?: boolean;
   onChange: (value: number) => void;
 }) {
   const id = useId();
 
-  return (
-    <div className="space-y-1">
+  const fields = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <label className="text-xs text-foreground" htmlFor={id}>
           {label}
@@ -147,7 +149,7 @@ export function RangeRow({
         </span>
       </div>
       <input
-        className="w-full cursor-pointer accent-foreground"
+        className="w-full min-w-0 cursor-pointer accent-foreground"
         id={id}
         max={max}
         min={min}
@@ -156,8 +158,10 @@ export function RangeRow({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
       />
-    </div>
+    </>
   );
+
+  return unwrapped ? fields : <div className="space-y-1">{fields}</div>;
 }
 
 const nativeFieldClass =
