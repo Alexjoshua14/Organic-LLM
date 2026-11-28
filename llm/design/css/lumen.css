@@ -397,10 +397,6 @@
     outline: none;
     box-shadow: var(--cl-lumen-shadow-hover);
   }
-
-  .dark .organic-lumen-field:focus-visible {
-    box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
-  }
 }
 
 /* ------------------------------------------------- Interactive controls */
