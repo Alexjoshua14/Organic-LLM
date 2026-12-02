@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     const event = createErgonReplay(scenario);
     const prompt = ergonReplayPrompt(destination, event);
     const snapshot: SubagentThreadSnapshot = {
-      threadId: event.id,
+      threadId: event.after.id,
       agentId: "ergon-replay",
       name: event.after.id,
       role: "Ergon issue",
@@ -114,7 +114,14 @@ export async function POST(request: Request) {
         },
       });
 
-      await recordGatewayCallUsage({ ...reply, modelId: model, ownerId, route, operation });
+      await recordGatewayCallUsage({
+        modelId: model,
+        usage: reply.usage,
+        providerMetadata: reply.providerMetadata,
+        ownerId,
+        route,
+        operation,
+      });
 
       return json({ outcome: "notable", reply: reply.text.trim() || null });
     } catch {

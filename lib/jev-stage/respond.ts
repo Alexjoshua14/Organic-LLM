@@ -1,5 +1,3 @@
-import { stageErgonReadTool } from "./ergon-read";
-
 import "server-only";
 
 import type { JevSteering } from "./steering";
@@ -7,6 +5,8 @@ import { isExplicitStageClear } from "./validate-action";
 
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
+
+import { stageErgonReadTool } from "./ergon-read";
 
 import {
   estimateInputCostUsd,
