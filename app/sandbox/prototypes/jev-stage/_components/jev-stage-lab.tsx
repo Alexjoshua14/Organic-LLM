@@ -69,6 +69,12 @@ export function JevStageLab() {
             <span className="hidden truncate text-2xs uppercase tracking-widest text-muted-foreground/80 md:block">
               Jev Stage · prototype
             </span>
+            <Link
+              className="organic-focus flex min-h-11 shrink-0 items-center text-muted-foreground hover:text-foreground"
+              href="/sandbox/prototypes/jev-stage/ergon"
+            >
+              Ergon watch
+            </Link>
             {stage.streamingText ? (
               <span
                 aria-live="polite"
