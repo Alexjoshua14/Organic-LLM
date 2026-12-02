@@ -96,6 +96,22 @@ export async function getAllSessions(): Promise<Result<RabbitHoleSessionMetadata
 /** Optional Supabase client for background/server-only paths (e.g. after()) where user JWT may be expired. */
 export type RabbitHolesSupabaseClient = SupabaseClient;
 
+/** A preview may arrive while the generation worker is writing the same node. */
+export async function saveRabbitHoleNodePreview(
+  sessionId: string,
+  nodeId: string,
+  preview: string
+): Promise<void> {
+  const supabase = await supabaseServer();
+  const { error } = await supabase
+    .from("rabbit_hole_nodes")
+    .update({ preview })
+    .eq("session_id", sessionId)
+    .eq("node_id", nodeId);
+
+  if (error) throw error;
+}
+
 /**
  * Advance generation_step for a session (or clear when toStep is null).
  * Uses conditional update so only one process can advance; returns { updated: true } only when the row was updated.

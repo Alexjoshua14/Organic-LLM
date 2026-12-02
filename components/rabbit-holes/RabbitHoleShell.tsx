@@ -9,7 +9,7 @@
  * navigation, source analysis, and prompt bar with the useRabbitHoles hook.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bug,
@@ -36,6 +36,7 @@ import { RABBIT_HOLE_OPEN_NODE_EVENT } from "@/components/chat/organic-tool-call
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
 import { RabbitHolePathRail } from "@/app/rabbitholes/_components/RabbitHolePathRail";
 import { RabbitHoleArticle } from "@/app/rabbitholes/_components/RabbitHoleArticle";
+import { RabbitHoleArticleUnavailable } from "@/app/rabbitholes/_components/RabbitHoleArticleUnavailable";
 import { RabbitHoleBranchSuggestionsBlock } from "@/app/rabbitholes/_components/RabbitHoleBranchSuggestionsBlock";
 import { RabbitHoleSourceList } from "@/app/rabbitholes/_components/RabbitHoleSourceList";
 import { RabbitHoleSourceAnalysis } from "@/app/rabbitholes/_components/RabbitHoleSourceAnalysis";
@@ -85,8 +86,8 @@ function RabbitHoleShellInner() {
   // --- Session state and actions from useRabbitHoles ---
   const {
     session,
-    isLoading,
     isGeneratingNode,
+    isRetryingArticle,
     generatingNodeId,
     preview,
     error,
@@ -99,6 +100,7 @@ function RabbitHoleShellInner() {
     clearSourceSelection,
     reset,
     loadExistingSession,
+    retryArticle,
     ensureEmptySessionForChat,
   } = useRabbitHoles();
 
@@ -153,25 +155,26 @@ function RabbitHoleShellInner() {
   const sessionIdToLoad = searchParams.get("sessionId") ?? null;
 
   useEffect(() => {
-    if (!sessionIdToLoad || error) return;
+    if (!sessionIdToLoad) return;
     const currentId = session?.sessionId ?? null;
 
     if (currentId === sessionIdToLoad) {
       return;
     }
-    let cancelled = false;
+    clearSourceSelection();
+    const controller = new AbortController();
 
-    loadExistingSession(sessionIdToLoad).then((result) => {
-      if (cancelled) return;
+    loadExistingSession(sessionIdToLoad, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
       if (!result.ok) {
-        logger.error("RabbitHoleShell", "Failed to load session from browse", result.error);
+        logger.error("RabbitHoleShell", "Failed to load saved session", result.error);
       }
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [sessionIdToLoad, loadExistingSession, session?.sessionId, router]);
+  }, [sessionIdToLoad, loadExistingSession, session?.sessionId, clearSourceSelection]);
 
   // --- Error feedback ---
   useEffect(() => {
@@ -179,78 +182,39 @@ function RabbitHoleShellInner() {
   }, [error]);
 
   // --- Derived: the node currently being viewed (article + sources/branches) ---
-  const activeNode = session?.activeNodeId ? session.nodesById[session.activeNodeId] : null;
+  const openingSavedSession = Boolean(sessionIdToLoad && sessionIdToLoad !== session?.sessionId);
+  const activeNode =
+    !openingSavedSession && session?.activeNodeId
+      ? (session.nodesById[session.activeNodeId] ?? null)
+      : null;
 
   // --- Centralized center-column view state (single source of truth for what we show) ---
-  const centerViewState: CenterViewState = useMemo(() => {
-    const loadingPrevious =
-      sessionIdToLoad != null &&
-      isLoading &&
-      (session == null || session.sessionId !== sessionIdToLoad);
-    const isBranch = Boolean(
-      activeNode && session?.rootNodeId && activeNode.id !== session.rootNodeId
-    );
-
-    return resolveRabbitHoleCenterView({
-      loadingPrevious,
-      isAnalyzingSource,
-      selectedSourceId,
-      hasSourceAnalysis: Boolean(sourceAnalysis),
-      activeNode,
-      isBranch,
-    });
-  }, [
-    sessionIdToLoad,
-    isLoading,
-    session,
-    isAnalyzingSource,
-    selectedSourceId,
-    sourceAnalysis,
+  const centerViewState = resolveRabbitHoleCenterView({
+    loadingPrevious: openingSavedSession && !error,
+    isAnalyzingSource: !openingSavedSession && isAnalyzingSource,
+    selectedSourceId: openingSavedSession ? null : selectedSourceId,
+    hasSourceAnalysis: Boolean(sourceAnalysis),
     activeNode,
-  ]);
+    generatingNodeId,
+    isBranch: Boolean(activeNode && session?.rootNodeId && activeNode.id !== session.rootNodeId),
+  });
 
-  const resumeAttemptedRef = useRef<Set<string>>(new Set());
-  const loadSessionRef = useRef(loadExistingSession);
+  const handleRetryArticle = async () => {
+    if (!session || !activeNode || isBusy) return;
 
-  loadSessionRef.current = loadExistingSession;
+    const result = await retryArticle(session.sessionId, activeNode.id);
 
-  // A node with no article is never a finished page. Kick resume once so a failed
-  // background job (cleared generatingNodeId) starts again, then reload so polling
-  // or the finished article can take over.
-  useEffect(() => {
-    const sessionId = session?.sessionId;
-    const nodeId = activeNode?.id;
-
-    if (!sessionId || !nodeId || activeNode.articleHtml?.trim()) return;
-    if (isAnalyzingSource || selectedSourceId) return;
-
-    const generationInFlight = generatingNodeId === nodeId || session.generatingNodeId === nodeId;
-
-    if (generationInFlight) return;
-
-    const key = `${sessionId}:${nodeId}`;
-
-    if (resumeAttemptedRef.current.has(key)) return;
-    resumeAttemptedRef.current.add(key);
-
-    void fetch(`/api/rabbitholes/${sessionId}/resume`, { method: "POST" })
-      .then(async (res) => {
-        if (!res.ok) {
-          logger.error("resume", `Resume failed: HTTP ${res.status}`);
-        }
-      })
-      .catch((error: unknown) => {
-        logger.error("resume", "Resume request failed", error);
-      })
-      .finally(() => {
-        void loadSessionRef.current(sessionId);
-      });
-  }, [session, activeNode, generatingNodeId, isAnalyzingSource, selectedSourceId]);
+    if (!result.ok) {
+      logger.error("RabbitHoleShell", "Failed to retry article", result.error);
+      toast.error("Couldn’t restart the article. Try again.");
+    }
+  };
 
   const showSourcesColumn =
-    Boolean(activeNode) &&
-    (centerViewState.kind === "article_loaded" ||
-      (centerViewState.kind === "generating_new_node" && (activeNode?.sources?.length ?? 0) > 0));
+    centerViewState.kind === "article_loaded" ||
+    ((centerViewState.kind === "generating_new_node" ||
+      centerViewState.kind === "article_unavailable") &&
+      Boolean(activeNode?.sources?.length));
 
   // --- Event handlers (thin wrappers around hook actions) ---
   const handleBackToArticle = () => {
@@ -367,10 +331,12 @@ function RabbitHoleShellInner() {
           generatingNodeId={generatingNodeId}
           getCurrentPathIndex={getCurrentPathIndex}
           isBusy={isBusy}
+          isRetryingArticle={isRetryingArticle}
           navigateBack={handleNavigateBack}
           navigateForward={handleNavigateForward}
           ensureEmptySession={ensureEmptySessionForChat}
           onSessionCreated={syncSessionToUrl}
+          onRetryArticle={handleRetryArticle}
           preview={preview}
           reset={handleReset}
           selectSource={selectSource}
@@ -559,13 +525,14 @@ function RabbitHoleShellInner() {
                       </div>
                     )}
 
-                    {centerViewState.kind === "article_loaded" &&
-                      activeNode &&
-                      !activeNode.articleHtml?.trim() && (
-                        <DelayedContent key="article-pending" delayMs={400}>
-                          <RabbitHoleLoadingState preview={preview} variant="branch" />
-                        </DelayedContent>
-                      )}
+                    {centerViewState.kind === "article_unavailable" && (
+                      <RabbitHoleArticleUnavailable
+                        key="article-unavailable"
+                        isBusy={isBusy}
+                        isRetrying={isRetryingArticle}
+                        onRetry={handleRetryArticle}
+                      />
+                    )}
 
                     {centerViewState.kind === "empty" && (
                       <RabbitHoleEmptyState
