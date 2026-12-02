@@ -7,7 +7,7 @@ import Page from "@/components/layout/page";
 
 export default function JevStageErgonPage() {
   return (
-    <Page>
+    <Page className="!justify-start overflow-y-auto">
       <main className="mx-auto grid w-full max-w-5xl gap-stack-lg p-inset-lg">
         <header className="grid gap-stack-sm">
           <Link
