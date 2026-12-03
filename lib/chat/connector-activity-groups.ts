@@ -1,0 +1,81 @@
+import type { UIMessage } from "ai";
+
+import { getToolOrDynamicToolName, isToolUIPart } from "ai";
+
+import {
+  resolveConnectorActivity,
+  type ConnectorActivity,
+  type ConnectorCall,
+} from "./connector-activity";
+import { getLegacyToolInvocationPart } from "./legacy-tool-part";
+
+export type ConnectorActivityEntry = ConnectorActivity & { callId: string };
+
+const LEGACY_STATES = {
+  "partial-call": "input-streaming",
+  call: "input-available",
+  result: "output-available",
+  "output-error": "output-error",
+} satisfies Record<string, ConnectorCall["state"]>;
+
+function readEntry(part: UIMessage["parts"][number]): ConnectorActivityEntry | null {
+  const legacy = getLegacyToolInvocationPart(part);
+
+  if (legacy) {
+    if (!Object.hasOwn(LEGACY_STATES, legacy.state)) return null;
+
+    const activity = resolveConnectorActivity({
+      toolName: legacy.toolName,
+      state: LEGACY_STATES[legacy.state],
+      input: legacy.args,
+      output: legacy.result,
+      errorText: legacy.errorText,
+    });
+
+    return activity && { ...activity, callId: legacy.toolInvocationId };
+  }
+  if (!isToolUIPart(part)) return null;
+
+  switch (part.state) {
+    case "input-streaming":
+    case "input-available":
+    case "output-available":
+    case "output-error": {
+      const activity = resolveConnectorActivity({
+        ...part,
+        toolName: getToolOrDynamicToolName(part),
+      });
+
+      return activity && { ...activity, callId: part.toolCallId };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The first call anchors the card as newer calls arrive. Visible intervening parts split it. */
+export function groupConnectorActivity(parts: UIMessage["parts"]) {
+  type Group = [ConnectorActivityEntry, ...ConnectorActivityEntry[]];
+
+  const groupsByStartIndex = new Map<number, Group>();
+  const foldedIndices = new Set<number>();
+  let current: Group | null = null;
+
+  parts.forEach((part, index) => {
+    if (part.type === "step-start" || (part.type === "text" && !part.text.trim())) return;
+
+    const entry = readEntry(part);
+
+    if (!entry) {
+      current = null;
+    } else if (current?.[0]?.connector.id === entry.connector.id) {
+      current.push(entry);
+      foldedIndices.add(index);
+    } else {
+      current = [entry];
+      groupsByStartIndex.set(index, current);
+    }
+  });
+
+  return { groupsByStartIndex, foldedIndices };
+}
