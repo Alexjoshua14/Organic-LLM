@@ -26,6 +26,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
+| [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |
 | [Motion & character text timing](./motion-and-text-timing.md) | Any char-by-char / stagger / status-label / loading-state animation |
 | [Sidebar session signals](./sidebar-session-signals.md) | Sidebar rows: experience glyphs, working / new / live signals, gaze hierarchy |
 | [Onboarding](./onboarding.md) | Welcome card, the Guide, feature tips: pacing, dismissal, non-blocking presentation |
