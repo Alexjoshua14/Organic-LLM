@@ -324,6 +324,7 @@ const AIMessage: FC<ChatMessageProps> = ({
                   messageId={message.id}
                   output={part.output}
                   partIndex={i}
+                  toolCallId={part.toolCallId}
                 />
               );
             }

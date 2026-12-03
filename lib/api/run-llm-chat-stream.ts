@@ -21,6 +21,7 @@ import { finalizeStreamingParts } from "@/lib/chat/finalize-message-parts";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import { CHAT_MODEL, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
+import { renderedGenUiChoice } from "@/lib/llm/gen-ui-tool";
 import { serializeError } from "@/lib/llm/log-error";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { buildChatReasoningProviderOptions, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
@@ -269,7 +270,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     },
     tools,
     toolChoice: hasTools ? "auto" : "none",
-    stopWhen: isStepCount(maxSteps),
+    stopWhen: [isStepCount(maxSteps), renderedGenUiChoice],
   });
 
   void Promise.resolve(result.totalUsage)

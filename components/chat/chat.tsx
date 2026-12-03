@@ -7,6 +7,7 @@ import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session"
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
+import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
 
 import { UIMessage, useChat } from "@ai-sdk/react";
 import {
@@ -22,6 +23,7 @@ import { toast } from "sonner";
 
 import { Conversation, ConversationScrollButton } from "../third-party/ai-elements/conversation";
 
+import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
 import { CoreInput } from "./core-input";
@@ -36,6 +38,7 @@ import {
   type DissectionPhase,
 } from "./dissection/message-dissection-layer";
 
+import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { PersonaStarters } from "@/components/personas/persona-starters";
@@ -397,7 +400,16 @@ export const Chat: React.FC<ChatProps> = ({
           }
         : undefined,
       ...(clientTools
-        ? { sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls }
+        ? {
+            sendAutomaticallyWhen: (state) => {
+              const lastMessage = state.messages.at(-1);
+
+              return (
+                (!lastMessage || !readChoiceThread([lastMessage]).activeChoiceKey) &&
+                lastAssistantMessageIsCompleteWithToolCalls(state)
+              );
+            },
+          }
         : {}),
       transport: createChatTransport({
         api:
@@ -787,6 +799,19 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [onboardingSurface, sendMessageWithPersona]
   );
+  const choiceActions = useMemo(
+    () => ({
+      submit: (reply: ChoiceReply, text: string) => {
+        void sendMessageIfIdle({ text, metadata: { genUiChoice: reply } });
+      },
+      focusComposer: () => {
+        composerAnchorRef.current
+          ?.querySelector<HTMLElement>('.editor-surface[contenteditable="true"]')
+          ?.focus();
+      },
+    }),
+    [sendMessageIfIdle]
+  );
   // While the tuning panel is open, CoreInput's send goes to the tuning intake instead.
   const tuningSendMessage = useCallback<typeof sendMessage>(
     async (message) => {
@@ -1044,33 +1069,39 @@ export const Chat: React.FC<ChatProps> = ({
                   <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
                 ) : null}
                 <GenUIChatActionsContext.Provider value={genUiChatActions}>
-                  <ChatThread
-                    aiActionPayload={aiAction}
-                    chatId={id}
-                    status={status}
-                    contentClassName={
-                      overlayComposer
-                        ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
-                        : persona === "remy"
-                          ? MEMORY_PANEL_RESERVE_PADDING
-                          : undefined
-                    }
-                    heardMarks={heardMarks}
+                  <ChoiceProvider
+                    actions={choiceActions}
+                    disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
                     messages={messages}
-                    renderEmptyState={
-                      personaActive && !confineInMultitaskDashboard
-                        ? () => <PersonaStarters />
-                        : experience === "arcadia" && !confineInMultitaskDashboard
-                          ? () => (
-                              <ChatStylePicker
-                                chatId={id}
-                                starterKey={arcadiaStarterKey}
-                                onStarterKeyChange={setArcadiaStarterKey}
-                              />
-                            )
-                          : undefined
-                    }
-                  />
+                  >
+                    <ChatThread
+                      aiActionPayload={aiAction}
+                      chatId={id}
+                      status={status}
+                      contentClassName={
+                        overlayComposer
+                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                          : persona === "remy"
+                            ? MEMORY_PANEL_RESERVE_PADDING
+                            : undefined
+                      }
+                      heardMarks={heardMarks}
+                      messages={messages}
+                      renderEmptyState={
+                        personaActive && !confineInMultitaskDashboard
+                          ? () => <PersonaStarters />
+                          : experience === "arcadia" && !confineInMultitaskDashboard
+                            ? () => (
+                                <ChatStylePicker
+                                  chatId={id}
+                                  starterKey={arcadiaStarterKey}
+                                  onStarterKeyChange={setArcadiaStarterKey}
+                                />
+                              )
+                            : undefined
+                      }
+                    />
+                  </ChoiceProvider>
                 </GenUIChatActionsContext.Provider>
                 {persona === "remy" && (
                   <MemoryEphemeralCards

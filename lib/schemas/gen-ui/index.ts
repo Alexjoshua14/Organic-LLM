@@ -105,6 +105,7 @@ import {
   compositionToMarkdown,
   type CompositionBlock,
 } from "./composition";
+import { ChoiceBlockSchema, choiceBlockToMarkdown, choiceBlockToMarkdownLoose } from "./choice";
 import { GEN_UI_BLOCK_TYPES, type GenUIBlockType } from "./shared";
 
 export { GEN_UI_VERSION, GEN_UI_BLOCK_TYPES, type GenUIBlockType } from "./shared";
@@ -128,8 +129,9 @@ export * from "./ripple-preview";
 export * from "./hyp-graph";
 export * from "./audit-line";
 export * from "./preview-blob";
+export * from "./choice";
 
-export const GenUIBlockSchema = z.discriminatedUnion("type", [
+export const DisplayGenUIBlockSchema = z.discriminatedUnion("type", [
   AnswerCardBlockSchema,
   DecisionMatrixBlockSchema,
   PlanTimelineBlockSchema,
@@ -151,6 +153,11 @@ export const GenUIBlockSchema = z.discriminatedUnion("type", [
   HypGraphBlockSchema,
   AuditLineBlockSchema,
   PreviewBlobBlockSchema,
+]);
+
+export const GenUIBlockSchema = z.discriminatedUnion("type", [
+  ...DisplayGenUIBlockSchema.options,
+  ChoiceBlockSchema,
 ]);
 
 export type GenUIBlock = z.infer<typeof GenUIBlockSchema>;
@@ -332,6 +339,8 @@ export function genUIBlockToMarkdown(block: GenUIChatBlock): string {
       return auditLineToMarkdown(block);
     case "preview-blob":
       return previewBlobToMarkdown(block);
+    case "choice":
+      return choiceBlockToMarkdown(block);
   }
 }
 
@@ -388,6 +397,8 @@ export function genUIBlockToMarkdownLoose(raw: unknown): string {
       return auditLineToMarkdownLoose(o);
     case "preview-blob":
       return previewBlobToMarkdownLoose(o);
+    case "choice":
+      return choiceBlockToMarkdownLoose(o);
     default:
       return "_Structured block (could not render)_";
   }

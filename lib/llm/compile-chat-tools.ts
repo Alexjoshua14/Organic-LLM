@@ -48,6 +48,7 @@ import {
 import {
   DELPHI_GEN_UI_TOOL_INSTRUCTIONS,
   GEN_UI_TOOL_INSTRUCTIONS,
+  GEN_UI_CHOICE_GUIDANCE,
 } from "@/lib/system-prompt/gen-ui";
 import { GITHUB_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/github";
 import { RESTAURANT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/restaurant";
@@ -227,7 +228,7 @@ async function compileBaseChatTools({
     Object.assign(tools, delphi.tools);
     toolInstructions += delphi.toolInstructions ? `${delphi.toolInstructions}\n` : "";
 
-    tools["render_gen_ui"] = createRenderGenUiTool();
+    tools["render_gen_ui"] = createRenderGenUiTool("display-only");
     toolInstructions += `${DELPHI_GEN_UI_TOOL_INSTRUCTIONS}\n`;
 
     if (toolInstructions.length > 0) {
@@ -370,6 +371,11 @@ async function compileBaseChatTools({
       tools["fetch_recipe"] = createFetchRecipeTool();
       toolInstructions += `${MISE_TOOL_INSTRUCTIONS}\n`;
     }
+  }
+
+  if (experience === undefined) {
+    tools["render_gen_ui"] = createRenderGenUiTool("choice-only");
+    toolInstructions += `${GEN_UI_CHOICE_GUIDANCE}\n`;
   }
 
   if (experience === "strata_hub") {

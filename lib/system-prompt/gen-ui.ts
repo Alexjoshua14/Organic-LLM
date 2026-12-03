@@ -1,3 +1,7 @@
+/** Shared across chat and user-facing orchestration. */
+export const GEN_UI_CHOICE_GUIDANCE =
+  "Use render_gen_ui with a choice block when asking the user to pick from 2–6 fixed options or to confirm before writing to another app (for example, Ergon or GitHub). Use single for mutually exclusive options, multiple for independent actions, and allowOther when a custom reply makes sense. Name each action and its target so the user can give informed approval. For a yes/no confirmation, include a clear decline option. Call this tool by itself when asking for approval. End the turn after rendering the choice and wait for the user's reply before acting. Keep open-ended questions in prose.";
+
 /**
  * Tool instructions appendix for Arcadia `render_gen_ui`. Each type's bullet opens with when to
  * use it, then `Not for:` (what to use instead), `Example:`, and `How:` (fields and caps). The
@@ -14,6 +18,10 @@ Structured UI (render_gen_ui):
 - Never invent ids, URLs, tool results or the user's own records; take them from the conversation or a tool. Figures from general knowledge are fine where you would state them in prose: mark them as estimates or ranges.
 
 When to use (with examples):
+- choice: ${GEN_UI_CHOICE_GUIDANCE}
+  Not for: a comparison the user asked you to analyze (decision-matrix) or an open-ended question (prose).
+  Example: "Which of these projects should we explore next?"
+  How: \`question\`, \`mode\` (single|multiple), \`options\` (2–6) with label and optional detail, and optional \`allowOther\`.
 - answer-card: An explanation with ≥3 distinct points the user will scan (over ~150 words), such as trade-offs, risks, findings or a summary with caveats.
   Not for: a short or yes/no answer, a tutorial or story that reads well as Markdown, or picking one of several options (decision-matrix).
   Example: "What are the main risks of moving our sign-in to passkeys?"
@@ -61,7 +69,7 @@ When to use (with examples):
 - ergon-proposal: You plan to create, update, complete or comment on Ergon todos or tickets, and the user should confirm first.
   Not for: writes already made, a read-only view (ergon-board), or knock-on effects of one change (ripple-preview).
   Example: "Before you change anything, show me what you'd update on these three tickets."
-  How: \`source\` (todo|ticket); changes (≤12) each have \`id\`, \`op\` (create|update|complete|comment), \`title\`, \`targetId\` for existing items and \`fields\` [{name, from?, to}]. Ask the user to confirm in chat, then make the changes with manage_tasks or the ticket tools. A direct, specific request ("mark COA-12 done") is already the confirmation: make the change without a proposal. Never say a write happened until that tool succeeds.
+  How: \`source\` (todo|ticket); changes (≤12) each have \`id\`, \`op\` (create|update|complete|comment), \`title\`, \`targetId\` for existing items and \`fields\` [{name, from?, to}]. Ask the user to confirm before making the changes with manage_tasks or the ticket tools. A direct, specific request ("mark COA-12 done") is already the confirmation: make the change without a proposal. Never say a write happened until that tool succeeds.
 - state-diagram: A few named states (up to ~10) and the moves between them, including moves back or loops.
   Not for: a one-way sequence (plan-timeline), why something happened (hyp-graph), or larger or nested state machines (make_mermaid_diagram).
   Example: "What states can a refund be in, and what moves it between them?"
@@ -96,12 +104,12 @@ When to use (with examples):
   How: https \`previewURL\`, optional https \`svgURL\`, \`prompt\` and \`costEstimate\`. URLs only, no raw SVG.
 
 When NOT to use:
-- Casual replies, greetings, clarifying questions, single facts, or anything under ~150 words: write prose.
+- Casual replies, greetings, open-ended clarifying questions, single facts, or anything under ~150 words without a fixed reply or confirmation to collect: write prose.
 - New or standalone code: a fenced code block.
 - Never write a research-report block yourself; research_publish builds it.
 
 Tie-breaks:
-- Choosing between named options → decision-matrix. Understanding trade-offs with no choice asked → answer-card.
+- Asking the user to pick or confirm now → choice. Comparing named options on shared criteria → decision-matrix. Understanding trade-offs with no choice asked → answer-card.
 - Several items on one scale → measure. One thing toward a total → progress-track. Steps with status → plan-timeline.
 - One estimate shown with the evidence behind it → composition when it is available (a scale plus sources), otherwise measure with a range.
 - What happened → audit-line. Why it follows → hyp-graph. What the answer relied on → context-switchboard.
