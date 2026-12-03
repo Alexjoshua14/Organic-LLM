@@ -1,7 +1,7 @@
 /**
  * System-prompt fragments for a tuned thread. Both are stable for the life of the tuning (no
- * timestamps, fixed ordering), so they sit in the cached prefix: the pinned core model keeps
- * one warm cache for the whole line of thought.
+ * timestamps, fixed ordering), so they never break prompt caching themselves; with the core
+ * model pinned, the thread keeps hitting one model's cache instead of hopping between models.
  */
 
 import type { IntentTokenData, PersonaTokenData } from "./token";
@@ -67,7 +67,7 @@ export function buildIntentBrief(params: {
     lines.push(
       `Strengths: ${profile.strengths.join("; ")}.`,
       `Weaknesses: ${profile.weaknesses.join("; ")}.`,
-      `This profile is ${profile.evidence === "unverified" ? "unverified" : `${profile.evidence}-sourced`} as of ${profile.asOf}; trust your own observed behaviour over it.`
+      `This profile is ${profile.evidence === "unverified" ? "unverified" : `${profile.evidence}-sourced`} as of ${profile.asOf}; trust your own observed behavior over it.`
     );
   }
 

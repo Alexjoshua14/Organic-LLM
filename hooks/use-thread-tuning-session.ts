@@ -17,6 +17,7 @@ export type ThreadTuningSubmitResult =
 
 const GENERIC_ERROR = "Organic couldn't save that just now. Try again in a moment.";
 const REJECTED_CODE = "thread_tuning_rejected";
+const TOO_LONG_CODE = "thread_tuning_too_long";
 
 /**
  * One thread-tuning panel per thread: which mode is open, its starters, and the submit path.
@@ -122,8 +123,11 @@ export function useThreadTuningSession({
           return { ok: true };
         }
 
-        const rejected = Boolean(body && "code" in body && body.code === REJECTED_CODE);
-        const message = (rejected && body && "error" in body && body.error) || GENERIC_ERROR;
+        const code = body && "code" in body ? body.code : undefined;
+        const rejected = code === REJECTED_CODE;
+        const message =
+          ((rejected || code === TOO_LONG_CODE) && body && "error" in body && body.error) ||
+          GENERIC_ERROR;
 
         setError(message);
 

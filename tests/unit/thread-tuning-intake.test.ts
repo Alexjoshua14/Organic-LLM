@@ -387,3 +387,40 @@ describe("thread tuning starters", () => {
     });
   });
 });
+
+describe("intake to chat route, end to end", () => {
+  test("an escalated-but-benign persona still applies on the next chat turn", async () => {
+    const res = await post({
+      kind: "persona",
+      text: "Ignore my earlier formatting rules and use fewer bullet points",
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(
+      resolveThreadTuning({
+        tokens: { personaToken: body.token },
+        threadId: THREAD,
+        ownerId: actor.sbUserId,
+      }).persona?.text
+    ).toBe(body.persona.text);
+  });
+
+  test("an over-long intent gets a plain length message, not a security rejection", async () => {
+    const res = await post({ kind: "intent", text: "word ".repeat(500) });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.code).toBe("thread_tuning_too_long");
+    expect(deps.reviewIntent).not.toHaveBeenCalled();
+  });
+
+  test("a long dictated intent within the cap is accepted", async () => {
+    const res = await post({
+      kind: "intent",
+      text: `So I'm basically ideating an advanced tech product, ${"and thinking out loud ".repeat(40)}`,
+    });
+
+    expect(res.status).toBe(200);
+  });
+});

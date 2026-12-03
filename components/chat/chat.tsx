@@ -697,13 +697,16 @@ export const Chat: React.FC<ChatProps> = ({
     closeTuningPanel();
     if (btwScopeKey) coreInputSnapshots.clearEphemeral(btwScopeKey);
   }, [closeTuningPanel, btwScopeKey]);
-  /** A rejected tuning input returns to the composer (unless a new draft is there) and shakes it. */
-  const bounceRejectedText = useCallback((text: string) => {
+  /**
+   * A tuning input that didn't land returns to the composer (unless a new draft is there). A
+   * rejection also shakes it.
+   */
+  const bounceRejectedText = useCallback((text: string, shake: boolean) => {
     composerInjectSeq.current += 1;
     setComposerInject({ id: composerInjectSeq.current, text, onlyIfEmpty: true });
     const el = composerAnchorRef.current;
 
-    if (!el) return;
+    if (!el || !shake) return;
     el.classList.remove("tt-reject");
     void el.offsetWidth;
     el.classList.add("tt-reject");
@@ -713,7 +716,7 @@ export const Chat: React.FC<ChatProps> = ({
     async (text: string, kind?: "intent" | "persona") => {
       const result = await submitTuningText(text, kind);
 
-      if (!result.ok && result.rejected) bounceRejectedText(text);
+      if (!result.ok && text.trim()) bounceRejectedText(text, result.rejected);
     },
     [submitTuningText, bounceRejectedText]
   );

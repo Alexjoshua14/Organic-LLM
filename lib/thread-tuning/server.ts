@@ -17,8 +17,10 @@ export const NO_THREAD_TUNING: ResolvedThreadTuning = { intent: null, persona: n
 
 /**
  * Verifies the tuning tokens a chat request carries. Only tokens this server signed, for this
- * owner and this thread, count; their text is scanned again before it reaches a system prompt.
- * Anything that fails is dropped silently: the turn runs untuned.
+ * owner and this thread, count. The signature is the trust anchor: the intake already reviewed
+ * (and, when flagged, escalated) the text, so a re-scan here drops only hard `blocked` signals.
+ * It must not drop `suspicious` text the escalated reviewer cleared, or a tuning the panel shows
+ * would be silently ignored. Anything that fails is dropped: the turn runs untuned.
  */
 export function resolveThreadTuning(params: {
   tokens: { intentToken?: string; personaToken?: string } | undefined;
@@ -41,13 +43,13 @@ export function resolveThreadTuning(params: {
   });
   const intentClean =
     intent &&
-    scanThreadTuningText(`${intent.label}\n${intent.summary}`, 400).verdict === "clean" &&
+    scanThreadTuningText(`${intent.label}\n${intent.summary}`, 400).verdict !== "blocked" &&
     isPinnableModel(intent.modelId);
   const personaClean =
     persona &&
     persona.text
       .split("\n")
-      .every((line) => scanThreadTuningText(line, PERSONA_TEXT_MAX_CHARS).verdict === "clean");
+      .every((line) => scanThreadTuningText(line, PERSONA_TEXT_MAX_CHARS).verdict !== "blocked");
 
   return { intent: intentClean ? intent : null, persona: personaClean ? persona : null };
 }

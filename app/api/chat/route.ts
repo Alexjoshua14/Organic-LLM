@@ -181,13 +181,13 @@ export async function POST(req: Request) {
     return admissionRejected(status, code, error);
   }
   const release = admission.release;
-  // Thread tuning is Arcadia-only in v1; tokens from any other surface are ignored.
-  const tuning =
-    experience === "arcadia"
-      ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
-      : NO_THREAD_TUNING;
 
   try {
+    // Thread tuning is Arcadia-only in v1; tokens from any other surface are ignored.
+    const tuning =
+      experience === "arcadia"
+        ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
+        : NO_THREAD_TUNING;
     const message = incomingMessage as UIMessage;
     const messageForLlm = augmentUserMessageWithDiagramLinks(message, diagramNodeLinks);
     const memoryEnabled = resolveMemoryEnabledForExperience(experience, requestedMemory);
@@ -691,7 +691,7 @@ export async function POST(req: Request) {
         if (personaSession) {
           systemPromptForRequest += buildPersonaInstructions(personaSession, { surface: "chat" });
         }
-        // Thread tuning: stable for the life of the tuning, so it stays in the cached prefix.
+        // Thread tuning: stable for the life of the tuning, so it never breaks prompt caching.
         if (modelPinned && tuning.intent && !shellAgent) {
           systemPromptForRequest += `\n\n${buildIntentBrief({ intent: tuning.intent, toolNames })}`;
         }

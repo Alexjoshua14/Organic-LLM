@@ -48,8 +48,9 @@ export type ThreadPersonaView = {
 };
 
 /** Caps shared by the client composer and the server schema. */
-export const INTENT_INPUT_MAX_CHARS = 600;
-export const PERSONA_INPUT_MAX_CHARS = 400;
+/** Generous: intents are often dictated, and Jev compresses them to a label anyway. */
+export const INTENT_INPUT_MAX_CHARS = 2_000;
+export const PERSONA_INPUT_MAX_CHARS = 600;
 export const PERSONA_TEXT_MAX_CHARS = 1_200;
 export const INTENT_SUMMARY_MAX_CHARS = 240;
 export const INTENT_WHY_MAX_CHARS = 720;

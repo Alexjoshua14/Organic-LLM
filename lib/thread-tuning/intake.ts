@@ -148,17 +148,11 @@ export function buildEscalationPrompt(params: {
 export const ThreadTuningRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("intent"),
-    text: z
-      .string()
-      .min(1)
-      .max(INTENT_INPUT_MAX_CHARS * 2),
+    text: z.string().min(1).max(20_000),
   }),
   z.object({
     kind: z.literal("persona"),
-    text: z
-      .string()
-      .min(1)
-      .max(PERSONA_INPUT_MAX_CHARS * 2),
+    text: z.string().min(1).max(20_000),
     personaToken: z.string().max(THREAD_TUNING_TOKEN_MAX_CHARS).optional(),
   }),
 ]);
@@ -201,6 +195,7 @@ export type ThreadTuningResponse =
   | { kind: "persona"; persona: ThreadPersonaView; token: string; escalated: boolean };
 
 export const THREAD_TUNING_REJECTED_CODE = "thread_tuning_rejected";
+export const THREAD_TUNING_TOO_LONG_CODE = "thread_tuning_too_long";
 
 const REJECT_MESSAGE: Record<ThreadTuningKind, string> = {
   intent: "Organic couldn't take that as an intent. Describe what you're working on.",
@@ -287,6 +282,18 @@ export function createThreadTuningHandler(deps: IntakeDeps) {
 
     const request = parsed.data;
     const maxChars = request.kind === "intent" ? INTENT_INPUT_MAX_CHARS : PERSONA_INPUT_MAX_CHARS;
+
+    // Length is a usability limit, not a security signal: no rejection log, no shake.
+    if (request.text.length > maxChars) {
+      return Response.json(
+        {
+          error: `Keep it under ${maxChars.toLocaleString("en-US")} characters.`,
+          code: THREAD_TUNING_TOO_LONG_CODE,
+        },
+        { status: 400 }
+      );
+    }
+
     const scan = scanThreadTuningText(request.text, maxChars);
 
     const reject = (stage: string, category?: string) => {
