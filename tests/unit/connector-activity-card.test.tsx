@@ -1,0 +1,69 @@
+import type { UIMessage } from "ai";
+
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { cleanup, fireEvent } from "@testing-library/react";
+
+import { ChatMessage } from "@/components/chat/chat-message";
+
+import { installBrowserMedia } from "../helpers/browser-media";
+import { render } from "../helpers/render";
+
+afterAll(installBrowserMedia());
+afterEach(cleanup);
+
+test("keeps one connector card and its open receipt across an Ergon read and write", () => {
+  const issue = { id: "ATLAS-4", url: "https://example.com/issue/ATLAS-4", title: "Star chart" };
+  const read = {
+    type: "tool-ergon_list_issues",
+    toolCallId: "read",
+    state: "output-available",
+    input: { project: "Atlas" },
+    output: { issues: [issue] },
+  } as const;
+  const write = {
+    type: "tool-ergon_save_comment",
+    toolCallId: "write",
+    input: { issueId: issue.id, body: "Ready to review." },
+  } as const;
+  const viewMessage = (writePart: UIMessage["parts"][number]) => (
+    <ChatMessage
+      embedded
+      message={{
+        id: "message",
+        role: "assistant",
+        parts: [
+          { type: "reasoning", text: "Read before writing." },
+          read,
+          { type: "step-start" },
+          writePart,
+        ],
+      }}
+      showActions={false}
+    />
+  );
+
+  const view = render(viewMessage({ ...write, state: "input-available" }));
+  const card = view.container.querySelector("[data-connector='ergon']");
+  const details = view.getByRole("button", { name: "Details" });
+
+  expect(view.container.querySelectorAll("[data-connector='ergon']")).toHaveLength(1);
+  expect(card?.getAttribute("data-has-writes")).toBe("true");
+  expect(view.getByRole("status").textContent).toContain("Commenting on ATLAS-4");
+  expect(view.queryByRole("link", { name: issue.id })).toBeNull();
+
+  fireEvent.click(details);
+  expect(view.getByRole("link", { name: issue.id }).getAttribute("href")).toBe(issue.url);
+
+  view.rerender(
+    viewMessage({
+      ...write,
+      state: "output-available",
+      output: { id: "comment", body: write.input.body },
+    })
+  );
+  expect(view.container.querySelector("[data-connector='ergon']")).toBe(card);
+  expect(view.getByRole("button", { name: "Details" })).toBe(details);
+  expect(details.getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByRole("status").textContent).toContain("Commented on ATLAS-4");
+  expect(view.getByText("Ready to review.")).toBeTruthy();
+});

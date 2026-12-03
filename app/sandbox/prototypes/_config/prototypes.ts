@@ -97,6 +97,17 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "connector-activity",
+    title: "Connector activity",
+    description: "Live Ergon reads and writes, expandable receipts, and a grouped timeline.",
+    about: {
+      what: "Six synthetic Ergon calls and timelines rendered by the chat message component.",
+      howToUse:
+        "Open Details to inspect receipts, then use Complete comment to settle the grouped write.",
+      adminQuestion: "How prominent should writes look alongside completed reads?",
+    },
+  },
+  {
     slug: "organic-agent",
     title: "Organic Agent",
     description:
