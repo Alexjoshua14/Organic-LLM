@@ -607,7 +607,7 @@ function RabbitHoleShellInner() {
                     key="rabbit-hole-prompt"
                     animate={{ opacity: 1, y: 0 }}
                     className={cn(
-                      "pointer-events-none sticky bottom-0 z-40 mt-auto shrink-0 pb-6",
+                      "pointer-events-none sticky bottom-0 z-40 mt-auto shrink-0 pb-4",
                       explorerColumns
                     )}
                     exit={{ opacity: 0, y: 56 }}
@@ -616,7 +616,7 @@ function RabbitHoleShellInner() {
                   >
                     <div
                       className={cn(
-                        "pointer-events-auto w-full min-w-0 px-4 pb-2",
+                        "pointer-events-auto w-full min-w-0 px-4",
                         layoutTokens.gridColStart2
                       )}
                     >

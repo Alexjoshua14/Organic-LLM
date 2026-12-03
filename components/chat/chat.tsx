@@ -182,7 +182,28 @@ export const Chat: React.FC<ChatProps> = ({
   // Condensed multiagent row sits above CoreInput; CoreInput itself keeps its place.
   const composerSlot = useMultitaskComposerSlot();
   const conversationHidden = useMultitaskConversationHidden();
+  const overlayComposer = requestedExperience === "arcadia" && !conversationHidden;
   const composerAnchorRef = useRef<HTMLDivElement | null>(null);
+  // Make room at the end of the transcript as the dock grows with the draft and accessory rows.
+  const observeComposerDock = useCallback((dock: HTMLDivElement | null) => {
+    const chat = dock?.parentElement;
+
+    if (!dock || !chat) return;
+
+    const updateClearance = () => {
+      chat.style.setProperty("--arcadia-composer-height", `${dock.offsetHeight}px`);
+    };
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
+
+    updateClearance();
+    observer?.observe(dock);
+
+    return () => {
+      observer?.disconnect();
+      chat.style.removeProperty("--arcadia-composer-height");
+    };
+  }, []);
   const reduceMotion = useReducedMotion();
 
   // Multitask dashboard uses live sendMessage → /api/chat (same as Arcadia idle chat).
@@ -830,6 +851,7 @@ export const Chat: React.FC<ChatProps> = ({
             "min-w-0",
             conversationHidden ? "h-auto" : "h-full",
             confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
+            overlayComposer ? "relative" : "",
             "flex",
             "flex-col",
             "overflow-x-hidden",
@@ -842,7 +864,9 @@ export const Chat: React.FC<ChatProps> = ({
               "flex-1",
               "min-h-0",
               "w-full",
-              "relative",
+              overlayComposer
+                ? "absolute inset-0 [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                : "relative",
               conversationHidden ? "hidden" : "flex",
               "flex-col",
               "items-center",
@@ -857,7 +881,13 @@ export const Chat: React.FC<ChatProps> = ({
               aiActionPayload={aiAction}
               chatId={id}
               status={status}
-              contentClassName={persona === "remy" ? MEMORY_PANEL_RESERVE_PADDING : undefined}
+              contentClassName={
+                overlayComposer
+                  ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                  : persona === "remy"
+                    ? MEMORY_PANEL_RESERVE_PADDING
+                    : undefined
+              }
               heardMarks={heardMarks}
               messages={messages}
               renderEmptyState={
@@ -882,15 +912,31 @@ export const Chat: React.FC<ChatProps> = ({
                 retrieved={mem0Retrieved}
               />
             )}
-            <ConversationScrollButton className="bottom-14" />
+            <ConversationScrollButton
+              className={
+                overlayComposer
+                  ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                  : "bottom-14"
+              }
+            />
           </Conversation>
           <div
+            ref={overlayComposer ? observeComposerDock : undefined}
             className={[
               "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
-              conversationHidden ? "" : "-mt-10",
+              overlayComposer
+                ? "pointer-events-none relative z-10 mt-auto"
+                : conversationHidden
+                  ? ""
+                  : "-mt-10",
             ].join(" ")}
           >
-            <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-2">
+            <div
+              className={[
+                "relative mx-auto flex w-full max-w-4xl flex-col gap-2",
+                overlayComposer ? "pointer-events-auto" : "",
+              ].join(" ")}
+            >
               {persona === "remy" && (
                 <Sheet>
                   <SheetTrigger asChild>
