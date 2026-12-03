@@ -259,7 +259,9 @@ export const Chat: React.FC<ChatProps> = ({
   const threadTuningFlag = useThreadTuningSettings(
     initialComposerSettings?.experimentalThreadTuning
   );
-  const threadTuningEnabled = threadTuningFlag && experience === "arcadia" && Boolean(threadId);
+  // The surface as requested: Aion resolves to Arcadia at runtime but doesn't offer tuning.
+  const threadTuningEnabled =
+    threadTuningFlag && requestedExperience === "arcadia" && Boolean(threadId);
   const tuning = useThreadTuningSession({ threadId, enabled: threadTuningEnabled });
 
   useMorphFlip(
@@ -450,7 +452,7 @@ export const Chat: React.FC<ChatProps> = ({
               experimentalKnowledgeCapsuleTitles: settings.experimentalKnowledgeCapsuleTitles,
               ...(contextEffort ? { contextEffort } : {}),
               // Signed per-thread intent and persona; the server verifies before using either.
-              ...(experience === "arcadia" && settings.experimentalThreadTuning
+              ...(requestedExperience === "arcadia" && settings.experimentalThreadTuning
                 ? { threadTuning: threadTuningTokens(id) }
                 : {}),
               // Arcadia multitask dashboard: explicit orchestrator vs subagent destination.
@@ -1065,6 +1067,7 @@ export const Chat: React.FC<ChatProps> = ({
                     key={tuning.sessionKey}
                     className="absolute inset-x-0 bottom-full z-30 mb-2"
                     error={tuning.error}
+                    exchange={tuning.exchange}
                     mode={tuningMode}
                     starters={tuning.starters}
                     submitting={tuning.submitting}

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ThreadTuningExchange } from "@/hooks/use-thread-tuning-session";
 import type { StoredThreadTuning } from "@/lib/thread-tuning/client-store";
 import type { ThreadTuningKind } from "@/lib/thread-tuning/types";
 
@@ -48,6 +49,8 @@ export type ThreadTuningPanelProps = {
   onModeChange: (mode: ThreadTuningKind) => void;
   tuning: StoredThreadTuning | null;
   starters: string[] | null;
+  /** The latest thing sent from this mode and what became of it. */
+  exchange: ThreadTuningExchange | null;
   submitting: boolean;
   error: string | null;
   onStarter: (text: string) => void;
@@ -55,6 +58,11 @@ export type ThreadTuningPanelProps = {
   onClose: () => void;
   className?: string;
 };
+
+/** The first sentence of the pick explanation: the reason, without the evidence that follows. */
+function firstSentence(text: string): string {
+  return /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
+}
 
 function TuningChip({
   children,
@@ -90,6 +98,7 @@ export function ThreadTuningPanel({
   onModeChange,
   tuning,
   starters,
+  exchange,
   submitting,
   error,
   onStarter,
@@ -175,8 +184,8 @@ export function ThreadTuningPanel({
       <div className="max-h-96 space-y-stack-md overflow-y-auto px-3 py-3 text-sm">
         {mode === "intent" && intent ? (
           <div className="space-y-stack-sm" data-thread-tuning-state="intent">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="font-medium text-foreground">{intent.label}</p>
+            <div className="flex items-baseline justify-between gap-inline-sm">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Working on</p>
               <button
                 className="organic-focus shrink-0 text-xs text-muted-foreground hover:text-foreground"
                 type="button"
@@ -185,35 +194,44 @@ export function ThreadTuningPanel({
                 Clear
               </button>
             </div>
+            <p className="text-base font-medium text-foreground">{intent.label}</p>
             {intent.summary ? (
-              <p className="text-xs text-muted-foreground">{intent.summary}</p>
+              <p className="text-sm text-muted-foreground">{intent.summary}</p>
             ) : null}
-            <p className="flex items-center gap-1.5 text-xs text-foreground/90">
-              <span aria-hidden className="tt-lumen-dot size-1.5 rounded-full" />
-              Auto pinned <span className="font-medium">{intent.modelName}</span>
+            <p className="flex items-baseline gap-inline-sm text-sm text-foreground/90">
+              <span aria-hidden className="tt-lumen-dot size-1.5 shrink-0 rounded-full" />
+              <span>
+                Auto pinned <span className="font-medium">{intent.modelName}</span>:{" "}
+                <span className="text-muted-foreground">{firstSentence(intent.why)}</span>
+              </span>
             </p>
-            <p className="text-xs leading-relaxed text-muted-foreground">{intent.why}</p>
-            {profile ? (
-              <dl className="grid gap-stack-sm text-xs sm:grid-cols-2">
-                <div>
-                  <dt className="text-foreground/80">Strong at</dt>
-                  <dd className="text-muted-foreground">
-                    {profile.strengths.slice(0, 2).join(" · ")}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-foreground/80">Hands off</dt>
-                  <dd className="text-muted-foreground">{profile.weaknesses[0]}</dd>
-                </div>
-              </dl>
-            ) : null}
+            <details className="text-xs text-muted-foreground">
+              <summary className="organic-focus cursor-pointer select-none">Why this model</summary>
+              <div className="space-y-stack-sm pt-2">
+                <p className="leading-relaxed">{intent.why}</p>
+                {profile ? (
+                  <dl className="grid gap-stack-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-foreground/80">Strong at</dt>
+                      <dd>{profile.strengths.slice(0, 2).join(" · ")}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-foreground/80">Hands off</dt>
+                      <dd>{profile.weaknesses[0]}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+              </div>
+            </details>
           </div>
         ) : null}
 
         {mode === "persona" && persona ? (
           <div className="space-y-stack-sm" data-thread-tuning-state="persona">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-xs text-muted-foreground">{persona.lastChange}</p>
+            <div className="flex items-baseline justify-between gap-inline-sm">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Active persona
+              </p>
               <button
                 className="organic-focus shrink-0 text-xs text-muted-foreground hover:text-foreground"
                 type="button"
@@ -223,14 +241,41 @@ export function ThreadTuningPanel({
               </button>
             </div>
             <p className="whitespace-pre-line text-sm text-foreground">{persona.text}</p>
+            <p className="text-xs text-muted-foreground">Last change: {persona.lastChange}</p>
           </div>
         ) : null}
 
-        {!hasState && !submitting ? <p className="text-muted-foreground">{EMPTY[mode]}</p> : null}
+        {!hasState && !exchange ? <p className="text-muted-foreground">{EMPTY[mode]}</p> : null}
 
-        {submitting ? <ShinyText className="text-sm" text={SUBMITTING[mode]} /> : null}
+        {exchange ? (
+          <div
+            className="space-y-stack-sm border-t border-border/40 pt-stack-md first:border-t-0 first:pt-0"
+            data-thread-tuning-exchange={exchange.status}
+          >
+            <div
+              className={cn(
+                glass(),
+                "ml-auto w-fit max-w-5/6 rounded-lg px-3 py-2 text-foreground"
+              )}
+            >
+              {exchange.text}
+            </div>
+            {exchange.status === "pending" ? (
+              <ShinyText className="text-sm" text={SUBMITTING[mode]} />
+            ) : exchange.status === "done" ? (
+              <p className="flex items-baseline gap-inline-sm text-sm text-foreground/90">
+                <span aria-hidden className="tt-lumen-dot size-1.5 shrink-0 rounded-full" />
+                {exchange.message}
+              </p>
+            ) : (
+              <p className="text-sm text-destructive" role="alert">
+                {exchange.message}
+              </p>
+            )}
+          </div>
+        ) : null}
 
-        {error ? (
+        {error && !exchange ? (
           <p className="text-xs text-destructive" role="alert">
             {error}
           </p>
@@ -238,12 +283,12 @@ export function ThreadTuningPanel({
 
         <div className="space-y-stack-sm">
           <p className="text-xs text-muted-foreground">
-            {hasState ? "Refine it, or try:" : "Type it below, or start from:"}
+            {hasState ? "Refine it, or switch to:" : "Type it below, or start from:"}
           </p>
           {starters === null ? (
             <ShinyText className="text-xs" text="Tailoring starters" />
           ) : (
-            <ul className="flex flex-wrap gap-2">
+            <ul className="flex flex-wrap gap-inline-sm">
               {starters.map((starter, index) => (
                 <motion.li
                   key={starter}

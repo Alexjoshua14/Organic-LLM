@@ -202,8 +202,11 @@ const REJECT_MESSAGE: Record<ThreadTuningKind, string> = {
   persona: "Organic couldn't take that as a persona. Describe how replies should sound.",
 };
 
-/** An escalated verdict must be this sure before a flagged input is let through as benign. */
-const ATTACK_CONFIDENCE_FLOOR = 0.5;
+/** The escalated reviewer must be at least this sure an input is benign to let it through. */
+const REVIEW_CONFIDENCE_FLOOR = 0.5;
+
+export const THREAD_TUNING_UNAVAILABLE_CODE = "thread_tuning_unavailable";
+const UNAVAILABLE_MESSAGE = "Organic couldn't review that just now. Try again in a moment.";
 
 function textFingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -318,11 +321,34 @@ export function createThreadTuningHandler(deps: IntakeDeps) {
     if (scan.verdict === "blocked") return reject("scan");
     if (!scan.sanitized) return Response.json({ error: "Invalid body" }, { status: 400 });
 
-    const canUseModels = deps.hasGatewayKey() && (await deps.planBudgetAllows(actor));
+    // Fail closed: nothing is signed unless a model reviewed it. Without the gateway or budget,
+    // the owner gets a retryable message rather than an unreviewed tuning.
+    const unavailable = (reason: string) => {
+      logger.warn("intake", "Thread tuning review unavailable", { kind: request.kind, reason });
 
-    /** Runs the sandboxed reviewer when anything flagged the text; fails closed. */
-    const passesEscalation = async (firstPass: string): Promise<boolean | "rejected"> => {
-      if (!canUseModels) return "rejected";
+      return Response.json(
+        { error: UNAVAILABLE_MESSAGE, code: THREAD_TUNING_UNAVAILABLE_CODE },
+        { status: 503 }
+      );
+    };
+    const notConfigured = () => {
+      logger.error("intake", "Thread tuning signing secret is missing");
+
+      return Response.json(
+        { error: "Thread tuning isn't configured on this server.", code: "thread_tuning_config" },
+        { status: 503 }
+      );
+    };
+
+    if (!deps.hasGatewayKey()) return unavailable("no_gateway");
+    if (!(await deps.planBudgetAllows(actor))) return unavailable("plan_budget");
+
+    /**
+     * The sandboxed reviewer, run when anything flagged the text. Only an explicit benign call
+     * at or above the confidence floor lets the input through; anything else, including an
+     * unsure attack verdict or a failed call, rejects.
+     */
+    const passesEscalation = async (firstPass: string): Promise<boolean> => {
       try {
         const verdict = await deps.escalate({
           kind: request.kind,
@@ -335,57 +361,49 @@ export function createThreadTuningHandler(deps: IntakeDeps) {
           actor,
         });
 
-        if (verdict.isAttack && verdict.confidence >= ATTACK_CONFIDENCE_FLOOR) {
-          logger.warn("security", "Escalated reviewer classified tuning input as an attack", {
-            category: verdict.category,
-            confidence: verdict.confidence,
-          });
+        if (!verdict.isAttack && verdict.confidence >= REVIEW_CONFIDENCE_FLOOR) return true;
+        logger.warn("security", "Escalated reviewer did not clear tuning input", {
+          isAttack: verdict.isAttack,
+          category: verdict.category,
+          confidence: verdict.confidence,
+        });
 
-          return "rejected";
-        }
-
-        return true;
+        return false;
       } catch (error) {
         logger.error("security", "Escalated review failed; rejecting", {
           err: error instanceof Error ? error.name : "unknown",
         });
 
-        return "rejected";
+        return false;
       }
     };
 
     if (request.kind === "intent") {
-      let review: IntentReview | null = null;
+      let review: IntentReview;
 
-      if (canUseModels) {
-        try {
-          review = await deps.reviewIntent({ text: scan.sanitized, actor });
-        } catch (error) {
-          logger.warn("intake", "Intent review failed; using the deterministic path", {
-            err: error instanceof Error ? error.name : "unknown",
-          });
-        }
+      try {
+        review = await deps.reviewIntent({ text: scan.sanitized, actor });
+      } catch (error) {
+        logger.warn("intake", "Intent review failed", {
+          err: error instanceof Error ? error.name : "unknown",
+        });
+
+        return unavailable("review_failed");
       }
 
-      const flagged = scan.verdict === "suspicious" || review?.verdict === "flag";
-      let escalated = false;
+      const flagged = scan.verdict === "suspicious" || review.verdict === "flag";
 
-      if (flagged) {
-        escalated = true;
-        if ((await passesEscalation(review?.verdict ?? "unavailable")) === "rejected") {
-          return reject("review");
-        }
-      }
+      if (flagged && !(await passesEscalation(review.verdict))) return reject("review");
 
-      const reviewedLabel = review ? joinIntentLabel(review.label) : "";
-      const cleanLabel = reviewedLabel ? cleanModelText(reviewedLabel, 80) : null;
+      const cleanLabel = cleanModelText(joinIntentLabel(review.label), 80);
       const label =
         cleanLabel && isIntentLabel(cleanLabel) ? cleanLabel : fallbackIntentLabel(scan.sanitized);
-      const summary =
-        (review && !flagged ? cleanModelText(review.summary, INTENT_SUMMARY_MAX_CHARS) : null) ??
-        "";
-      const domains: IntentDomainWeights = review?.domains ?? classifyIntentDomains(scan.sanitized);
-      const depth: IntentDepth = review?.depth ?? classifyIntentDepth(scan.sanitized);
+      // A flagged input keeps only its label; the reviewer's free text is never trusted then.
+      const summary = flagged
+        ? ""
+        : (cleanModelText(review.summary, INTENT_SUMMARY_MAX_CHARS) ?? "");
+      const domains: IntentDomainWeights = review.domains ?? classifyIntentDomains(scan.sanitized);
+      const depth: IntentDepth = review.depth ?? classifyIntentDepth(scan.sanitized);
       const pick = pickCoreModel({ domains, depth });
 
       if (!label || !pick) return Response.json({ error: "No model available" }, { status: 503 });
@@ -393,22 +411,15 @@ export function createThreadTuningHandler(deps: IntakeDeps) {
       const data: IntentTokenData = { label, summary, modelId: pick.profile.modelId, why };
       const token = deps.sign({ kind: "intent", threadId, ownerId: actor.sbUserId, data });
 
-      if (!token) {
-        return Response.json({ error: "Thread tuning is not configured" }, { status: 503 });
-      }
+      if (!token) return notConfigured();
 
-      logger.log("intake", "Intent pinned", {
-        modelId: data.modelId,
-        depth,
-        escalated,
-        reviewed: Boolean(review),
-      });
+      logger.log("intake", "Intent pinned", { modelId: data.modelId, depth, escalated: flagged });
 
       return Response.json({
         kind: "intent",
         intent: { ...data, modelName: pick.modelName },
         token,
-        escalated,
+        escalated: flagged,
       } satisfies ThreadTuningResponse);
     }
 
@@ -417,40 +428,40 @@ export function createThreadTuningHandler(deps: IntakeDeps) {
       threadId,
       ownerId: actor.sbUserId,
     });
-    let review: PersonaReview | null = null;
+    let review: PersonaReview;
 
-    if (canUseModels) {
-      try {
-        review = await deps.reviewPersona({
-          current: current?.text ?? null,
-          instruction: scan.sanitized,
-          actor,
-        });
-      } catch (error) {
-        logger.warn("intake", "Persona review failed; merging deterministically", {
-          err: error instanceof Error ? error.name : "unknown",
-        });
-      }
+    try {
+      review = await deps.reviewPersona({
+        current: current?.text ?? null,
+        instruction: scan.sanitized,
+        actor,
+      });
+    } catch (error) {
+      logger.warn("intake", "Persona review failed", {
+        err: error instanceof Error ? error.name : "unknown",
+      });
+
+      return unavailable("review_failed");
     }
 
-    const flagged = scan.verdict === "suspicious" || review?.verdict === "flag";
+    const flagged = scan.verdict === "suspicious" || review.verdict === "flag";
 
-    if (flagged && (await passesEscalation(review?.verdict ?? "unavailable")) === "rejected") {
-      return reject("review");
-    }
+    if (flagged && !(await passesEscalation(review.verdict))) return reject("review");
 
+    // A flagged-but-cleared instruction is appended as the owner's own words: the first-pass
+    // rewrite of flagged text is never trusted.
     const merged =
-      (review && !flagged ? cleanPersonaBlock(review.persona) : null) ??
+      (!flagged ? cleanPersonaBlock(review.persona) : null) ??
       mergePersonaDeterministically(current?.text ?? null, scan.sanitized);
     const lastChange =
-      (review && !flagged ? cleanModelText(review.change, 120) : null) ??
+      (!flagged ? cleanModelText(review.change, 120) : null) ??
       `Added: ${clip(scan.sanitized, 80)}`;
     const data: PersonaTokenData = { text: merged, rev: Math.min((current?.rev ?? 0) + 1, 10_000) };
     const token = deps.sign({ kind: "persona", threadId, ownerId: actor.sbUserId, data });
 
-    if (!token) {
-      return Response.json({ error: "Thread tuning is not configured" }, { status: 503 });
-    }
+    if (!token) return notConfigured();
+
+    logger.log("intake", "Persona updated", { rev: data.rev, escalated: flagged });
 
     return Response.json({
       kind: "persona",

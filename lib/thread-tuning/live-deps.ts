@@ -73,7 +73,8 @@ function jevModelId(): string {
 }
 
 export const liveThreadTuningDeps = {
-  hasGatewayKey: () => Boolean(process.env.AI_GATEWAY_API_KEY),
+  // On Vercel the Gateway authenticates with the deployment's OIDC token instead of a key.
+  hasGatewayKey: () => Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN),
   planBudgetAllows: async ({ clerkUserId, sbUserId }: LlmChatActorData) =>
     (await getPlanBudgetForUser({ clerkUserId, ownerId: sbUserId })).canDispatch,
   threadOwner: async (threadId: string) => {

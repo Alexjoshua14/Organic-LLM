@@ -183,9 +183,10 @@ export async function POST(req: Request) {
   const release = admission.release;
 
   try {
-    // Thread tuning is Arcadia-only in v1; tokens from any other surface are ignored.
+    // Thread tuning is Arcadia-only in v1 (the surface as requested: Aion also resolves to
+    // Arcadia at runtime but doesn't offer tuning). Tokens from any other surface are ignored.
     const tuning =
-      experience === "arcadia"
+      requestedExperience === "arcadia"
         ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
         : NO_THREAD_TUNING;
     const message = incomingMessage as UIMessage;
