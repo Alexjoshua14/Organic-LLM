@@ -46,11 +46,12 @@ describe("Gen UI Lab showcases", () => {
     );
   });
 
-  test("decision-matrix and code-diff stay on their dedicated demos", () => {
+  test("choice, decision-matrix and code-diff stay on their dedicated demos", () => {
+    expect(isGenUiShowcaseType("choice")).toBe(false);
     expect(isGenUiShowcaseType("decision-matrix")).toBe(false);
     expect(isGenUiShowcaseType("code-diff")).toBe(false);
     for (const type of GEN_UI_BLOCK_TYPES) {
-      if (type === "decision-matrix" || type === "code-diff") continue;
+      if (type === "choice" || type === "decision-matrix" || type === "code-diff") continue;
       expect(isGenUiShowcaseType(type)).toBe(true);
     }
   });

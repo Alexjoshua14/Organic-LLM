@@ -39,6 +39,7 @@ export function readChoiceThread(messages: readonly UIMessage[]) {
     } else if (message.role === "user") {
       activeChoiceKey = undefined;
       const metadata = message.metadata as { genUiChoice?: unknown } | undefined;
+
       if (!metadata?.genUiChoice) continue;
 
       const reply = ChoiceReplySchema.safeParse(metadata.genUiChoice);

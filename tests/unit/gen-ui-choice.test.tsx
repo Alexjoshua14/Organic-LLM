@@ -15,6 +15,7 @@ import {
   genUIBlockToMarkdown,
   genUIBlockToMarkdownLoose,
 } from "@/lib/schemas/gen-ui";
+import { UIMessageSchema } from "@/lib/schemas/chat";
 import { FIXTURE_CHOICE, FIXTURE_CHOICE_MULTIPLE } from "@/lib/schemas/gen-ui/fixtures";
 
 afterEach(cleanup);
@@ -128,7 +129,8 @@ describe("choice submit and hydrate", () => {
     expect(text).toContain("- Create a release checklist");
     expect(text).not.toContain("Update the milestone");
 
-    const row = convertUIMessageToMessage(userMessage, "thread")!;
+    const requestMessage = UIMessageSchema.parse(userMessage) as UIMessage;
+    const row = convertUIMessageToMessage(requestMessage, "thread")!;
     const restored = convertMessageToUIMessage(row)!;
 
     view.unmount();

@@ -16,6 +16,7 @@ import {
   LAB_COMPOSITION_ARCHETYPE,
   LAB_COMPOSITION_LABEL,
 } from "./GenUiCompositionDemo";
+import { GenUiChoiceDemo } from "./GenUiChoiceDemo";
 import { GenUiGalleryNav } from "./GenUiGalleryNav";
 import {
   GenUiCodeDemo,
@@ -93,6 +94,12 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
   const codeDemo = useGenUiCodeDemo(selectedType === "code-diff" && galleryActive);
   // Read inside callbacks that must not be recreated on every render.
   const codeDemoRef = useRef(codeDemo);
+  const labRootRef = useRef<HTMLDivElement>(null);
+  const focusLabComposer = useCallback(() => {
+    labRootRef.current
+      ?.querySelector<HTMLElement>('.editor-surface[contenteditable="true"]')
+      ?.focus();
+  }, []);
 
   codeDemoRef.current = codeDemo;
   const canGenerate = isBlockType(selectedType);
@@ -280,6 +287,7 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
 
   return (
     <div
+      ref={labRootRef}
       data-gen-ui-lab-root
       // `overflow-y-auto` alone makes x scrollable too, so the dot rail's overhang into the gap
       // (`-right-3`) became a page-wide horizontal scrollbar. The lab never scrolls sideways.
@@ -503,6 +511,8 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
                         />
                       ) : type === "code-diff" ? (
                         <GenUiCodeDemo demo={codeDemo} fixture={blocks[type]} />
+                      ) : type === "choice" && blocks[type].type === "choice" ? (
+                        <GenUiChoiceDemo block={blocks[type]} focusComposer={focusLabComposer} />
                       ) : null}
                     </GenUiArchetypeViewTabs>
                   </GenUiGallerySection>
