@@ -40,6 +40,9 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
   const [experimentalContextEffort, setExperimentalContextEffort] = useState(
     () => getSettings().experimentalContextEffort
   );
+  const [experimentalThreadTuning, setExperimentalThreadTuning] = useState(
+    () => getSettings().experimentalThreadTuning
+  );
   const [ergonLiquidChrome, setErgonLiquidChrome] = useState(() => getSettings().ergonLiquidChrome);
   const onboarding = useOnboardingSnapshot();
 
@@ -56,6 +59,7 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
 
       setCoalescenceMode(s.coalescenceMode);
       setExperimentalContextEffort(s.experimentalContextEffort);
+      setExperimentalThreadTuning(s.experimentalThreadTuning);
       setErgonLiquidChrome(s.ergonLiquidChrome);
     }
   }, [open]);
@@ -136,6 +140,21 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
                   onValueChange={(enabled) => {
                     setExperimentalContextEffort(enabled);
                     setSettings({ experimentalContextEffort: enabled });
+                    if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                  }}
+                />
+              </QuickSettingRow>
+
+              <QuickSettingRow
+                caption="When on, Arcadia lets you tell a thread what you're working on so Auto pins the best model for it, and /persona tunes how that thread answers."
+                label="Thread tuning (experimental)"
+              >
+                <Switch
+                  aria-label="Thread tuning (experimental)"
+                  isSelected={experimentalThreadTuning}
+                  onValueChange={(enabled) => {
+                    setExperimentalThreadTuning(enabled);
+                    setSettings({ experimentalThreadTuning: enabled });
                     if (userId) void persistUserSettingsToSupabase(userId, getSettings());
                   }}
                 />

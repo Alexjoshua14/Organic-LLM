@@ -71,6 +71,9 @@ import { getPersonaStore, type PersonaStore } from "@/lib/personas/unified/store
 import { loadUserConnectorsForTurn } from "@/lib/connectors/durable-ergon-status";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { getPlanBudgetForUser } from "@/lib/plans/plan-budget";
+import { buildIntentBrief, buildPersonaFragment } from "@/lib/thread-tuning/brief";
+import { createDelegateToModelTool } from "@/lib/thread-tuning/delegate-tool";
+import { NO_THREAD_TUNING, resolveThreadTuning } from "@/lib/thread-tuning/server";
 
 // The stream still ends with the orchestrator's reply. The higher ceiling is for Arcadia subagent
 // runs scheduled with `after()`, which share this route's budget — keep in step with
@@ -150,6 +153,7 @@ export async function POST(req: Request) {
     customSystemPromptOverride,
     multitaskSendTarget,
     personaSessionId,
+    threadTuning,
   } = parseResult.data;
 
   const experience = resolveChatRuntimeExperience(requestedExperience);
@@ -177,6 +181,11 @@ export async function POST(req: Request) {
     return admissionRejected(status, code, error);
   }
   const release = admission.release;
+  // Thread tuning is Arcadia-only in v1; tokens from any other surface are ignored.
+  const tuning =
+    experience === "arcadia"
+      ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
+      : NO_THREAD_TUNING;
 
   try {
     const message = incomingMessage as UIMessage;
@@ -247,6 +256,7 @@ export async function POST(req: Request) {
             zeroDataRetention: isZeroDataRetention,
             clerkUserId,
             logger,
+            pinnedModelId: tuning.intent?.modelId,
           });
 
           logger.log("timing", "Model resolution completed", {
@@ -282,7 +292,7 @@ export async function POST(req: Request) {
           return { store, session };
         };
         const [
-          { selectedModel, requestedModelId },
+          { selectedModel, requestedModelId, pinned: modelPinned },
           { store: personaStore, session: personaSession },
         ] = await Promise.all([resolveModel(), loadPersona()]);
 
@@ -550,7 +560,13 @@ export async function POST(req: Request) {
 
         writer.write({
           type: "data-notification",
-          data: { message: `Using ${selectedModel.name}`, level: "info" },
+          data: {
+            message:
+              modelPinned && tuning.intent
+                ? `Using ${selectedModel.name} · pinned for "${tuning.intent.label}"`
+                : `Using ${selectedModel.name}`,
+            level: "info",
+          },
           transient: true,
         });
 
@@ -614,6 +630,20 @@ export async function POST(req: Request) {
           });
         }
 
+        // A pinned core model can hand bounded work to cheaper or stronger models.
+        if (modelPinned && tuning.intent && !shellAgent) {
+          Object.assign(
+            tools,
+            createDelegateToModelTool({
+              coreModelId: selectedModel.id,
+              lineOfThought: `${tuning.intent.label}${tuning.intent.summary ? `. ${tuning.intent.summary}` : ""}`,
+              ownerId: sbUserId,
+              clerkUserId,
+              zeroDataRetention: isZeroDataRetention,
+            })
+          );
+        }
+
         const toolNames = Object.keys(tools);
 
         logger.debug("tools", "Compiled tools", {
@@ -660,6 +690,13 @@ export async function POST(req: Request) {
         }
         if (personaSession) {
           systemPromptForRequest += buildPersonaInstructions(personaSession, { surface: "chat" });
+        }
+        // Thread tuning: stable for the life of the tuning, so it stays in the cached prefix.
+        if (modelPinned && tuning.intent && !shellAgent) {
+          systemPromptForRequest += `\n\n${buildIntentBrief({ intent: tuning.intent, toolNames })}`;
+        }
+        if (tuning.persona && !shellAgent) {
+          systemPromptForRequest += `\n\n${buildPersonaFragment(tuning.persona)}`;
         }
 
         writer.write({

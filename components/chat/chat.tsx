@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
@@ -28,6 +29,7 @@ import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { BtwPanel } from "./btw/btw-panel";
 import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
+import { ThreadTuningPanel } from "./thread-tuning/thread-tuning-panel";
 
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -57,6 +59,11 @@ import {
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
 import { useBtwSession } from "@/hooks/use-btw-session";
+import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
+import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
+import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
+import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
+import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -247,6 +254,13 @@ export const Chat: React.FC<ChatProps> = ({
     effortRef: selectedEffortRef,
     ephemeralScopeKey: btwScope?.key,
   });
+  // Thread tuning (experimental, Arcadia): intent and persona panels that own the composer
+  // the way /btw does. Only one side panel is open at a time.
+  const threadTuningFlag = useThreadTuningSettings(
+    initialComposerSettings?.experimentalThreadTuning
+  );
+  const threadTuningEnabled = threadTuningFlag && experience === "arcadia" && Boolean(threadId);
+  const tuning = useThreadTuningSession({ threadId, enabled: threadTuningEnabled });
 
   useMorphFlip(
     composerAnchorRef,
@@ -255,7 +269,7 @@ export const Chat: React.FC<ChatProps> = ({
       arcadiaMultitask?.chatOpen ?? true,
       arcadiaMultitask?.shellOpen ?? false,
       composerSlot ? "slot" : "no-slot",
-      btw.isOpen ? "btw" : "main",
+      btw.isOpen ? "btw" : tuning.isOpen ? "tuning" : "main",
     ].join(":"),
     {
       spring: COMPOSER_SHIFT_SPRING,
@@ -283,7 +297,11 @@ export const Chat: React.FC<ChatProps> = ({
     return () => cancelAnimationFrame(id);
   }, [experience]);
 
-  const [composerInject, setComposerInject] = useState<{ id: number; text: string } | null>(null);
+  const [composerInject, setComposerInject] = useState<{
+    id: number;
+    text: string;
+    onlyIfEmpty?: boolean;
+  } | null>(null);
   const [aiAction, setAiAction] = useState<
     | {
         action: ChatAIActionEnum;
@@ -431,6 +449,10 @@ export const Chat: React.FC<ChatProps> = ({
               coalescenceMode: settings.coalescenceMode,
               experimentalKnowledgeCapsuleTitles: settings.experimentalKnowledgeCapsuleTitles,
               ...(contextEffort ? { contextEffort } : {}),
+              // Signed per-thread intent and persona; the server verifies before using either.
+              ...(experience === "arcadia" && settings.experimentalThreadTuning
+                ? { threadTuning: threadTuningTokens(id) }
+                : {}),
               // Arcadia multitask dashboard: explicit orchestrator vs subagent destination.
               // Sent only while Multiagent is enabled; the server checks the saved thread flag.
               ...(experience === "arcadia" && multitaskSendTargetRef.current
@@ -655,6 +677,46 @@ export const Chat: React.FC<ChatProps> = ({
 
   messageCountRef.current = messages.length;
   const openBtw = btw.open;
+  const closeBtw = btw.close;
+  const {
+    open: openTuningPanel,
+    close: closeTuningPanel,
+    submit: submitTuningText,
+    isOpen: tuningOpen,
+    mode: tuningMode,
+  } = tuning;
+  const btwScopeKey = btwScope?.key;
+  const openTuning = useCallback(
+    (kind: "intent" | "persona") => {
+      closeBtw();
+      openTuningPanel(kind);
+    },
+    [closeBtw, openTuningPanel]
+  );
+  const closeTuning = useCallback(() => {
+    closeTuningPanel();
+    if (btwScopeKey) coreInputSnapshots.clearEphemeral(btwScopeKey);
+  }, [closeTuningPanel, btwScopeKey]);
+  /** A rejected tuning input returns to the composer (unless a new draft is there) and shakes it. */
+  const bounceRejectedText = useCallback((text: string) => {
+    composerInjectSeq.current += 1;
+    setComposerInject({ id: composerInjectSeq.current, text, onlyIfEmpty: true });
+    const el = composerAnchorRef.current;
+
+    if (!el) return;
+    el.classList.remove("tt-reject");
+    void el.offsetWidth;
+    el.classList.add("tt-reject");
+    el.addEventListener("animationend", () => el.classList.remove("tt-reject"), { once: true });
+  }, []);
+  const submitTuning = useCallback(
+    async (text: string, kind?: "intent" | "persona") => {
+      const result = await submitTuningText(text, kind);
+
+      if (!result.ok && result.rejected) bounceRejectedText(text);
+    },
+    [submitTuningText, bounceRejectedText]
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -665,11 +727,24 @@ export const Chat: React.FC<ChatProps> = ({
 
                 return;
               }
+              closeTuningPanel();
               openBtw(question);
             },
+            ...(threadTuningEnabled
+              ? {
+                  intent: (argument: string) => {
+                    openTuning("intent");
+                    if (argument) void submitTuning(argument, "intent");
+                  },
+                  persona: (argument: string) => {
+                    openTuning("persona");
+                    if (argument) void submitTuning(argument, "persona");
+                  },
+                }
+              : {}),
           }
         : undefined,
-    [experience, threadId, openBtw]
+    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
   );
   const sendStateRef = useRef({ id, status, isCheckingStream });
 
@@ -700,6 +775,17 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [onboardingSurface, sendMessageWithPersona]
   );
+  // While the tuning panel is open, CoreInput's send goes to the tuning intake instead.
+  const tuningSendMessage = useCallback<typeof sendMessage>(
+    async (message) => {
+      const text =
+        message && "text" in message && typeof message.text === "string" ? message.text : "";
+
+      await submitTuning(text);
+    },
+    [submitTuning]
+  );
+  const noopStop = useCallback(async () => {}, []);
 
   /** Like `sendMessageIfIdle`, but rejects while busy so the caller can say so. */
   const sendTextOrThrow = useCallback(
@@ -971,7 +1057,24 @@ export const Chat: React.FC<ChatProps> = ({
                 </Sheet>
               )}
               <AnimatePresence initial={false}>
-                {btw.isOpen ? (
+                {tuning.isOpen && tuningMode ? (
+                  <ThreadTuningPanel
+                    key={tuning.sessionKey}
+                    className="absolute inset-x-0 bottom-full z-30 mb-2"
+                    error={tuning.error}
+                    mode={tuningMode}
+                    starters={tuning.starters}
+                    submitting={tuning.submitting}
+                    tuning={tuning.tuning}
+                    onClear={tuning.clear}
+                    onClose={closeTuning}
+                    onModeChange={tuning.setMode}
+                    onStarter={(text) => {
+                      composerInjectSeq.current += 1;
+                      setComposerInject({ id: composerInjectSeq.current, text });
+                    }}
+                  />
+                ) : btw.isOpen ? (
                   <BtwPanel
                     key={btw.sessionId}
                     className="absolute inset-x-0 bottom-full z-30 mb-2"
@@ -983,22 +1086,28 @@ export const Chat: React.FC<ChatProps> = ({
                 ) : null}
               </AnimatePresence>
               {composerSlot}
-              <div ref={composerAnchorRef}>
+              <div
+                ref={composerAnchorRef}
+                style={threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined}
+              >
                 {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                 <CoreInput
                   initialSettings={initialComposerSettings}
                   chatId={chatData?.thread.id}
-                  clearError={btw.isOpen ? btw.clearError : clearError}
-                  disabled={btw.isOpen ? false : isCheckingStream}
+                  clearError={
+                    tuningOpen ? tuning.clearError : btw.isOpen ? btw.clearError : clearError
+                  }
+                  disabled={btw.isOpen || tuningOpen ? false : isCheckingStream}
                   composerInject={composerInject}
                   enableMarkdownInputPreview={
                     experience === "arcadia" && experimentalArcadiaMarkdownPreview
                   }
-                  error={btw.isOpen ? btw.error : (error ?? chatError)}
+                  error={tuningOpen ? undefined : btw.isOpen ? btw.error : (error ?? chatError)}
                   featureHints={
                     onboardingSurface != null &&
                     !btw.isOpen &&
+                    !tuningOpen &&
                     messages.some((message) => message.role === "assistant")
                   }
                   hideWebMemorySpeechToggles={
@@ -1008,15 +1117,56 @@ export const Chat: React.FC<ChatProps> = ({
                   isBlankChat={messages.length === 0 && persona !== "strata"}
                   modelRef={selectedModelRef}
                   effortRef={selectedEffortRef}
-                  personaEnabled={personaHost && !btw.isOpen}
-                  sendMessage={btw.isOpen ? btw.sendMessage : sendMessageIfIdle}
-                  status={btw.isOpen ? btw.status : status}
-                  stop={btw.isOpen ? btw.stop : handleStop}
-                  snapshotScope={btw.isOpen ? btwScope : threadScope}
+                  personaEnabled={personaHost && !btw.isOpen && !tuningOpen}
+                  sendMessage={
+                    tuningOpen
+                      ? tuningSendMessage
+                      : btw.isOpen
+                        ? btw.sendMessage
+                        : sendMessageIfIdle
+                  }
+                  status={
+                    tuningOpen
+                      ? tuning.submitting
+                        ? "submitted"
+                        : "ready"
+                      : btw.isOpen
+                        ? btw.status
+                        : status
+                  }
+                  stop={tuningOpen ? noopStop : btw.isOpen ? btw.stop : handleStop}
+                  snapshotScope={btw.isOpen || tuningOpen ? btwScope : threadScope}
                   contextEffortRef={contextEffortRef}
                   slashCommands={slashCommands}
-                  sideThreadKey={btw.sessionId}
-                  placeholder={btw.isOpen ? "Ask a side question…" : undefined}
+                  sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
+                  placeholder={
+                    tuningOpen
+                      ? tuningMode === "persona"
+                        ? "How should this thread answer?"
+                        : "What are you working on?"
+                      : btw.isOpen
+                        ? "Ask a side question…"
+                        : undefined
+                  }
+                  threadTuning={
+                    threadTuningEnabled
+                      ? {
+                          enabled: true,
+                          panelOpen: tuningOpen && tuningMode === "intent",
+                          pinned: tuning.tuning?.intent
+                            ? {
+                                label: tuning.tuning.intent.view.label,
+                                modelId: tuning.tuning.intent.view.modelId,
+                                modelName: tuning.tuning.intent.view.modelName,
+                              }
+                            : null,
+                          onEdit: () =>
+                            tuningOpen && tuningMode === "intent"
+                              ? closeTuning()
+                              : openTuning("intent"),
+                        }
+                      : undefined
+                  }
                   useMemoriesRef={useMemoriesRef}
                   useSpeechFriendlyRef={useSpeechFriendlyRef}
                   useWebSearchRef={useWebSearchRef}
