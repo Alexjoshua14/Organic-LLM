@@ -409,8 +409,8 @@ function RabbitHoleShellInner() {
           <main
             className={cn("flex min-h-0 flex-1 flex-col px-8 lg:px-12", layoutTokens.gridContainer)}
           >
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pt-8">
-              <div className={cn("flex flex-col gap-12", explorerColumns)}>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain pt-8 [scrollbar-gutter:stable_both-edges]">
+              <div className={cn("flex shrink-0 flex-col gap-12", explorerColumns)}>
                 {/* ── Left column: Exploration Path ── */}
                 <AnimatePresence initial={false} mode="popLayout">
                   {!focusMode && (
@@ -600,36 +600,40 @@ function RabbitHoleShellInner() {
                   )}
                 </AnimatePresence>
               </div>
-            </div>
-            <AnimatePresence initial={false}>
-              {!focusMode && !chatOpen && (
-                <motion.div
-                  key="rabbit-hole-prompt"
-                  animate={{ opacity: 1, y: 0 }}
-                  className={cn("pointer-events-none z-40 shrink-0 pb-6", explorerColumns)}
-                  exit={{ opacity: 0, y: 56 }}
-                  initial={{ opacity: 0, y: 56 }}
-                  transition={chromeMotionTransition}
-                >
-                  <div
+              {/* Keep the dock in the scrollport so the article can pass behind its glass. */}
+              <AnimatePresence initial={false}>
+                {!focusMode && !chatOpen && (
+                  <motion.div
+                    key="rabbit-hole-prompt"
+                    animate={{ opacity: 1, y: 0 }}
                     className={cn(
-                      "pointer-events-auto w-full min-w-0 px-4 pb-2",
-                      layoutTokens.gridColStart2
+                      "pointer-events-none sticky bottom-0 z-40 mt-auto shrink-0 pb-6",
+                      explorerColumns
                     )}
+                    exit={{ opacity: 0, y: 56 }}
+                    initial={{ opacity: 0, y: 56 }}
+                    transition={chromeMotionTransition}
                   >
-                    <RabbitHolePromptBar
-                      disabled={desktopChat.bootstrapping}
-                      isBusy={isBusy || desktopChat.isStreaming}
-                      isLoading={isBusy || desktopChat.isStreaming}
-                      sendMessage={desktopChat.sendChatMessage}
-                      status={desktopChat.status}
-                      stop={desktopChat.stop}
-                      onReset={handleReset}
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                    <div
+                      className={cn(
+                        "pointer-events-auto w-full min-w-0 px-4 pb-2",
+                        layoutTokens.gridColStart2
+                      )}
+                    >
+                      <RabbitHolePromptBar
+                        disabled={desktopChat.bootstrapping}
+                        isBusy={isBusy || desktopChat.isStreaming}
+                        isLoading={isBusy || desktopChat.isStreaming}
+                        sendMessage={desktopChat.sendChatMessage}
+                        status={desktopChat.status}
+                        stop={desktopChat.stop}
+                        onReset={handleReset}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </main>
         </div>
       </div>
