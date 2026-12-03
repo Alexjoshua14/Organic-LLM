@@ -6,6 +6,7 @@ import { getToolOrDynamicToolName, isToolUIPart, UIMessage } from "ai";
 import { glass } from "../design-system/primitives";
 
 import { AssistantMessageActions } from "./assistant-message-actions";
+import { useMessageDissection } from "./dissection/dissection-context";
 import { ChatMessageMarkdown } from "./chat-message-markdown";
 import { ArcadiaHelpMessage } from "./arcadia-help-message";
 import { ChatActivityTrail, ChatReasoningProse } from "./chat-activity-trail";
@@ -133,6 +134,7 @@ const AIMessage: FC<ChatMessageProps> = ({
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
   const [openTrails, setOpenTrails] = useState<Record<number, boolean>>({});
+  const dissection = useMessageDissection();
 
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
     setPinnedToolIds((prev) => ({ ...prev, [toolInvocationId]: !prev[toolInvocationId] }));
@@ -573,6 +575,7 @@ const AIMessage: FC<ChatMessageProps> = ({
   return (
     <div
       className={cn("group/ai-message flex flex-col gap-2 rounded-lg", embedded ? "p-0" : "p-4")}
+      data-dissect-origin={message.id}
     >
       {modelLabel ? (
         <div className="not-prose mb-1 flex justify-start">
@@ -610,7 +613,12 @@ const AIMessage: FC<ChatMessageProps> = ({
           )}
       </div>
       {showActions && !isActivelyStreaming && (
-        <AssistantMessageActions showPinAndCopy={!showCustomArcadiaHelp} text={text} />
+        <AssistantMessageActions
+          showPinAndCopy={!showCustomArcadiaHelp}
+          text={text}
+          onDissect={dissection && !embedded ? () => dissection.open(message.id) : undefined}
+          onDissectIntent={dissection ? () => dissection.prefetch(message) : undefined}
+        />
       )}
     </div>
   );

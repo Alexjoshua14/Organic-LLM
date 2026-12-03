@@ -14,6 +14,7 @@ import { getMessageCount, markChatStreamStarted } from "@/data/supabase/chat";
 import { recordThreadActivityWithAdmin } from "@/data/supabase/chat-admin";
 import { shouldAttemptInitialTitle } from "@/lib/chat/summary-title-cadence";
 import { saveChat } from "@/lib/chat/chat-store";
+import { persistDissectionTitle } from "@/lib/dissection/title-server";
 import { createActivityTrailTimer } from "@/lib/chat/activity-trail";
 import { finalizeStreamingParts } from "@/lib/chat/finalize-message-parts";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
@@ -439,6 +440,19 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
             logger.error("POST", `Error saving chat: ${msg}`);
 
             return; // Don't continue if save fails
+          }
+
+          // Message dissection: the card's one-line title, written before anyone opens it.
+          const savedReply = messagesWithModel.find((saved) => saved.id === assistantMessageId);
+
+          if (savedReply?.role === "assistant") {
+            void persistDissectionTitle({
+              chatId,
+              ownerId: sbUserId,
+              clerkUserId,
+              message: savedReply,
+              route: "/api/chat",
+            }).catch(() => undefined);
           }
 
           if (onAssistantMessage) {

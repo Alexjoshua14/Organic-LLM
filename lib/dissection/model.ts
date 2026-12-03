@@ -1,0 +1,265 @@
+/**
+ * Message dissection: what went into one assistant reply, read from what the server already
+ * saved on it (the `data-context-budget` part: segments, usage, memories, tools, and the ids of
+ * the packed window) plus the reply's own tool parts. Client-safe and synchronous, so the card
+ * can render in the same frame the user clicks.
+ */
+
+import type { UIMessage } from "ai";
+import type {
+  ContextBudgetEstimate,
+  ContextBudgetSegment,
+  ContextBudgetUsage,
+} from "@/lib/chat/context-budget";
+
+import { replyPlainText } from "./title";
+
+import { getModelCost } from "@/lib/rate-limit/llm-cost";
+import { chatModelById } from "@/lib/schemas/chat";
+
+export type DissectionCostLine = { tokens: number | null; usd: number | null };
+
+export type DissectionContextMessage = {
+  id: string;
+  role: "user" | "assistant" | "system";
+  excerpt: string;
+  /** The user message this reply answered. */
+  isPrompt: boolean;
+};
+
+export type DissectionToolCall = {
+  id: string;
+  name: string;
+  state: string;
+  /** `delegate_to_model` calls: which model did the work and what it used. */
+  delegate?: {
+    modelId: string;
+    modelName: string;
+    lane?: string;
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+};
+
+export type MessageDissection = {
+  messageId: string;
+  /** False for replies saved before the context record existed. */
+  recorded: boolean;
+  model: { id: string | null; name: string | null; viaAuto: boolean };
+  usage: ContextBudgetUsage | null;
+  cost: {
+    uncachedInput: DissectionCostLine;
+    cachedInput: DissectionCostLine;
+    output: DissectionCostLine;
+    totalUsd: number | null;
+    totalSource: "gateway" | "estimate" | null;
+  };
+  cacheHitRatio: number | null;
+  segments: ContextBudgetSegment[];
+  windowTokens: number | null;
+  contextWindowTokens: number | null;
+  context: {
+    messages: DissectionContextMessage[];
+    /** Ids were recorded; otherwise `messages` is reconstructed from position. */
+    exact: boolean;
+    packedMessageCount: number | null;
+    totalThreadMessages: number | null;
+    includesRollingSummary: boolean;
+    /** Ids recorded that this client no longer holds (e.g. trimmed history). */
+    unavailable: number;
+  };
+  memories: { injected: number; referenced: number };
+  tools: { armed: string[]; called: DissectionToolCall[] };
+};
+
+const EXCERPT_MAX = 140;
+
+function excerptOf(message: UIMessage): string {
+  const text = replyPlainText(message).replace(/\s+/g, " ").trim();
+
+  if (text) return text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX - 1)}…` : text;
+  const files = message.parts.filter((part) => part.type === "file").length;
+
+  return files > 0 ? `${files} attachment${files === 1 ? "" : "s"}` : "(no text)";
+}
+
+export function contextBudgetOf(message: UIMessage): ContextBudgetEstimate | null {
+  for (let i = message.parts.length - 1; i >= 0; i -= 1) {
+    const part = message.parts[i]!;
+
+    if (part.type === "data-context-budget") {
+      const data = (part as { data?: unknown }).data;
+
+      if (data && typeof data === "object" && "segments" in data) {
+        return data as ContextBudgetEstimate;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Price-table split of one reply's usage. The total prefers what the Gateway actually billed. */
+export function costBreakdown(
+  modelId: string | null,
+  usage: ContextBudgetUsage | null
+): MessageDissection["cost"] {
+  const empty = { tokens: null, usd: null };
+
+  if (!usage) {
+    return {
+      uncachedInput: empty,
+      cachedInput: empty,
+      output: empty,
+      totalUsd: null,
+      totalSource: null,
+    };
+  }
+  const rates = modelId ? getModelCost(modelId) : null;
+  const cached = usage.cachedInputTokens ?? null;
+  const uncached =
+    usage.inputTokens != null ? Math.max(0, usage.inputTokens - (cached ?? 0)) : null;
+  const usd = (tokens: number | null, perMillion: number | undefined) =>
+    tokens != null && rates && perMillion != null ? (tokens / 1_000_000) * perMillion : null;
+
+  return {
+    uncachedInput: { tokens: uncached, usd: usd(uncached, rates?.inputPerMillion) },
+    cachedInput: {
+      tokens: cached,
+      usd: usd(cached, rates?.cachedInputPerMillion ?? rates?.inputPerMillion),
+    },
+    output: {
+      tokens: usage.outputTokens ?? null,
+      usd: usd(usage.outputTokens ?? null, rates?.outputPerMillion),
+    },
+    totalUsd: usage.costUsd ?? null,
+    totalSource: usage.costSource ?? null,
+  };
+}
+
+function toolCallsOf(message: UIMessage): DissectionToolCall[] {
+  const calls: DissectionToolCall[] = [];
+
+  for (const part of message.parts) {
+    const isStatic = part.type.startsWith("tool-");
+    const isDynamic = part.type === "dynamic-tool";
+
+    if (!isStatic && !isDynamic) continue;
+    const tool = part as {
+      type: string;
+      toolName?: string;
+      toolCallId?: string;
+      state?: string;
+      output?: unknown;
+    };
+    const name = isDynamic ? (tool.toolName ?? "tool") : tool.type.slice("tool-".length);
+    const call: DissectionToolCall = {
+      id: tool.toolCallId ?? `${name}-${calls.length}`,
+      name,
+      state: tool.state ?? "unknown",
+    };
+
+    if (name === "delegate_to_model" && tool.output && typeof tool.output === "object") {
+      const out = tool.output as {
+        model?: unknown;
+        lane?: unknown;
+        usage?: { inputTokens?: unknown; outputTokens?: unknown };
+      };
+
+      if (typeof out.model === "string") {
+        call.delegate = {
+          modelId: out.model,
+          modelName: chatModelById(out.model)?.name ?? out.model,
+          lane: typeof out.lane === "string" ? out.lane : undefined,
+          inputTokens:
+            typeof out.usage?.inputTokens === "number" ? out.usage.inputTokens : undefined,
+          outputTokens:
+            typeof out.usage?.outputTokens === "number" ? out.usage.outputTokens : undefined,
+        };
+      }
+    }
+    calls.push(call);
+  }
+
+  return calls;
+}
+
+export function buildMessageDissection(params: {
+  message: UIMessage;
+  /** The thread as this client holds it, oldest first. */
+  threadMessages: readonly UIMessage[];
+}): MessageDissection {
+  const { message, threadMessages } = params;
+  const budget = contextBudgetOf(message);
+  const lastTurn = budget?.lastTurn;
+  const usage = lastTurn?.usage ?? null;
+  const savedModel = (message as UIMessage & { model?: unknown }).model;
+  const modelId =
+    budget?.resolvedModelId ??
+    budget?.modelId ??
+    (typeof savedModel === "string" ? savedModel : null);
+  const index = threadMessages.findIndex((m) => m.id === message.id);
+  const before = index >= 0 ? threadMessages.slice(0, index) : [];
+  const promptId = [...before].reverse().find((m) => m.role === "user")?.id;
+  const byId = new Map(threadMessages.map((m) => [m.id, m]));
+
+  let contextMessages: DissectionContextMessage[];
+  let unavailable = 0;
+  const ids = lastTurn?.contextMessageIds;
+
+  const toContext = (m: UIMessage): DissectionContextMessage => ({
+    id: m.id,
+    role: m.role,
+    excerpt: excerptOf(m),
+    isPrompt: m.id === promptId,
+  });
+
+  if (ids && ids.length > 0) {
+    contextMessages = [];
+    for (const id of ids) {
+      const found = byId.get(id);
+
+      if (found) contextMessages.push(toContext(found));
+      else unavailable += 1;
+    }
+  } else {
+    const packed = budget?.packedMessageCount ?? before.length;
+
+    contextMessages = before.slice(-Math.max(0, packed)).map(toContext);
+  }
+
+  const inputTokens = usage?.inputTokens;
+  const cachedTokens = usage?.cachedInputTokens;
+
+  return {
+    messageId: message.id,
+    recorded: Boolean(budget),
+    model: {
+      id: modelId,
+      name: modelId ? (chatModelById(modelId)?.name ?? modelId) : null,
+      viaAuto: Boolean(budget?.resolvedModelId && budget.resolvedModelId !== budget.modelId),
+    },
+    usage,
+    cost: costBreakdown(modelId, usage),
+    cacheHitRatio:
+      inputTokens != null && inputTokens > 0 && cachedTokens != null
+        ? Math.min(1, cachedTokens / inputTokens)
+        : null,
+    segments: (budget?.segments ?? []).filter((s) => s.id !== "free" && s.tokens > 0),
+    windowTokens: budget ? budget.nextSubmitTokens : null,
+    contextWindowTokens: budget?.contextWindowTokens ?? null,
+    context: {
+      messages: contextMessages,
+      exact: Boolean(ids && ids.length > 0),
+      packedMessageCount: budget?.packedMessageCount ?? null,
+      totalThreadMessages: budget?.totalThreadMessages ?? null,
+      includesRollingSummary: budget?.includesRollingSummary ?? false,
+      unavailable,
+    },
+    memories: {
+      injected: lastTurn?.memoriesInjected ?? budget?.memoriesInjected ?? 0,
+      referenced: budget?.memoryContext?.length ?? 0,
+    },
+    tools: { armed: budget?.activeToolNames ?? [], called: toolCallsOf(message) },
+  };
+}
