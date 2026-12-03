@@ -287,11 +287,11 @@ export function RabbitHoleMobileView({
           </AnimatePresence>
         </div>
 
-        {showSheet && (
+        <div hidden={!showSheet}>
           <MobileBottomSheet composer={composer} snap={sheetSnap} onSnapChange={setSheetSnap}>
             {body}
           </MobileBottomSheet>
-        )}
+        </div>
       </div>
 
       <AnimatePresence>
