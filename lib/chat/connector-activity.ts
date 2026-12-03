@@ -126,6 +126,7 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
 
   const query = textValue(input.query);
   const project = textValue(input.project);
+  const requestedTitle = textValue(input.title);
   const list = Object.hasOwn(ERGON_LISTS, toolName) ? ERGON_LISTS[toolName] : undefined;
   const read = Object.hasOwn(ERGON_READS, toolName) ? ERGON_READS[toolName] : undefined;
   let action: Action;
@@ -159,26 +160,31 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
       ticket = readTicket(output, ticketId(input.id));
     }
   } else if (toolName === "ergon_save_issue") {
-    const updating = Boolean(textValue(input.id));
-
-    action =
-      state === "input-streaming"
-        ? { verb: "Writing", past: "Saved", failure: "save", subject: "an issue", write: true }
-        : updating
-          ? {
-              verb: "Updating",
-              past: "Updated",
-              failure: "update",
-              subject: "an issue",
-              write: true,
-            }
-          : {
-              verb: "Creating",
-              past: "Created",
-              failure: "create",
-              subject: "an issue",
-              write: true,
-            };
+    if (textValue(input.id)) {
+      action = {
+        verb: "Updating",
+        past: "Updated",
+        failure: "update",
+        subject: "an issue",
+        write: true,
+      };
+    } else if (requestedTitle) {
+      action = {
+        verb: "Creating",
+        past: "Created",
+        failure: "create",
+        subject: "an issue",
+        write: true,
+      };
+    } else {
+      action = {
+        verb: "Writing",
+        past: "Saved",
+        failure: "save",
+        subject: "an issue",
+        write: true,
+      };
+    }
     ticket = readTicket(output, ticketId(input.id));
   } else if (toolName === "ergon_save_comment") {
     action = {
@@ -210,7 +216,7 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     return null;
   }
 
-  const title = ticket?.title ?? textValue(input.title);
+  const title = ticket?.title ?? requestedTitle;
   const issueState = textValue(output.status);
 
   if (title) details.push(title);

@@ -89,12 +89,13 @@ describe("connector activity", () => {
     };
     const call = { toolName: "ergon_save_issue", state: "output-available", output } as const;
 
-    expect(resolveConnectorActivity(call)).toMatchObject({
+    expect(resolveConnectorActivity({ ...call, input: { title: output.title } })).toMatchObject({
       write: true,
       status: "done",
       summary: "Created ATLAS-4",
       ticket: { id: output.id, url: output.url },
     });
+    expect(resolveConnectorActivity(call)).toMatchObject({ summary: "Saved ATLAS-4" });
     expect(resolveConnectorActivity({ ...call, input: { id: "ATLAS-4" } })).toMatchObject({
       summary: "Updated ATLAS-4",
       details: ["Index the map cabinet", "Issue status · Done"],
