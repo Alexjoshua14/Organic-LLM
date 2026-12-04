@@ -73,7 +73,12 @@ const generate = mock(
 const leases = new Map<string, string>();
 const createErgon = mock(async (ownerId: string) => {
   if (ownerId !== ERGON_TEST_OWNER) return {};
-  return { ergon_get_issue_brief: { description: "brief" } };
+  return {
+    ergon_get_issue_brief: { description: "brief" },
+    ergon_list_projects: { description: "projects" },
+    ergon_list_issues: { description: "tickets" },
+    ergon_save_issue: { description: "update ticket" },
+  };
 });
 
 mock.module("ai", () => ({ ...ai, generateText: generate }));
@@ -142,6 +147,9 @@ describe("Stage Mira Ergon runtime", () => {
     expect(createErgon).toHaveBeenCalledWith(ERGON_TEST_OWNER);
     expect(generate).toHaveBeenCalled();
     expect(lastTools).toHaveProperty("ergon_get_issue_brief");
+    expect(lastTools).toHaveProperty("ergon_list_projects");
+    expect(lastTools).toHaveProperty("ergon_list_issues");
+    expect(lastTools).toHaveProperty("ergon_save_issue");
     expect(lastInstructions).toContain("You are Mira");
     expect(lastInstructions).toContain("Ergon is the owner's planning");
     expect(state.subagents![0].status).toBe("done");

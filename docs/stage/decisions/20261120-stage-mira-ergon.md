@@ -1,6 +1,6 @@
 # Stage Ergon access via Mira
 
-**Status:** Accepted  
+**Status:** Accepted\
 **Date:** 2026-11-20
 
 ## Context
@@ -15,13 +15,12 @@ the canvas.
 Stage reaches Ergon **only through a Mira-shaped Stage subagent**:
 
 - The parent assigns `{ name: "Mira", agentId: "agent-planner", goal }` (or a worker named Mira).
-- That worker loads Mira’s hard-set instructions and `createErgonAgentTools` (agents scope).
+- That worker loads Mira’s hard-set instructions and the same scoped Ergon tools she uses in Arcadia.
 - Results still publish as Stage reply + pieces; the parent never mounts Ergon tools itself.
-- Ticket **writes** stay in main chat. Mira on Stage does not get `createErgonTicketTools`.
+- Ticket and project discovery uses `read` scope or higher. Ticket creates, updates, and comments use `write` scope. Docs, briefs, hooks, and agent runs use `agents` scope.
 - Speak Stage sessions keep `stage_turn` / `read_stage` only; they do not re-enable `read_ergon`.
 
-If Ergon is not connected with `agents` scope, Mira settles immediately with a connect prompt
-instead of inventing workspace state.
+If the connection provides no Ergon tools, Mira returns a prompt to connect Ergon in Settings.
 
 ## Consequences
 

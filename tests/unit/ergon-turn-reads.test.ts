@@ -40,13 +40,17 @@ afterEach(() => {
   setUserConnectorsRepoForTests(null);
 });
 
-const compile = (ergonConnection?: Promise<never> | ReturnType<typeof startErgonConnectionSnapshot>) =>
+const compile = (
+  ergonConnection?: ReturnType<typeof startErgonConnectionSnapshot>,
+  useErgonAgent = false
+) =>
   compileChatTools({
     useSearch: false,
     useMemory: false,
     experience: "arcadia",
     sbUserId: ERGON_TEST_OWNER,
     ergonConnection,
+    useErgonAgent,
   });
 
 describe("per-turn read budget", () => {
@@ -67,6 +71,19 @@ describe("per-turn read budget", () => {
   test("compiling on its own still costs a single Ergon read", async () => {
     await compile();
 
+    expect(gets(ergonRepo.log)).toBe(1);
+  });
+
+  test("Mira gets every main-chat ticket tool and her specialist tools with one Ergon read", async () => {
+    const mainChat = await compile();
+    ergonRepo.log.length = 0;
+    const mira = await compile(undefined, true);
+    const ticketTools = Object.keys(mainChat.tools).filter((name) => name.startsWith("ergon_"));
+
+    expect(ticketTools).toContain("ergon_save_issue");
+    expect(Object.keys(mira.tools)).toEqual(
+      expect.arrayContaining([...ticketTools, "ergon_list_documents", "ergon_start_agent_run"])
+    );
     expect(gets(ergonRepo.log)).toBe(1);
   });
 

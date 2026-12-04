@@ -246,9 +246,8 @@ The rabbit hole drawer keeps its older `generate_rabbit_hole_node` (branch from 
 
 These are registered only when a hard-set subagent's tool policy forces them on, in its shell, its
 queued sends and its dispatched worker runs. They are never composer toggles. Chronos remains
-owner-gated via env. Mira uses the user's Ergon MCP OAuth connection when it includes `agents`
-scope. Main chat loads write ticket tools whenever the user is connected with Organic `write`
-scope. Mira's turns skip that write set.
+owner-gated via env. Mira uses the user's Ergon MCP OAuth connection. Her toolkit combines the
+agent tools available with `agents` scope and ticket tools available with `read` or `write` scope.
 
 ### `chronos_list_repos` + `chronos_git` (Reed, `tools.chronos`)
 
@@ -267,8 +266,8 @@ Mira owns Ergon docs / agent-run representation (`tools.ergon`) — there is no 
 agent for that surface. Through Ergon MCP (same OAuth session as ticket tools) she can
 list/search vault docs, read a doc (content capped at 12,000 characters, clauses complete),
 resolve clauses, list open questions, read issue briefs, hooks and agent runs, and start an
-agent run. She uses the user's own MCP OAuth connection with `agents` scope. Her turns skip the
-write connected-ticket tools. Starts are never retried automatically. Stage reaches the same
+agent run. She uses the user's own MCP OAuth connection with `agents` scope. Starts are never
+retried automatically. Stage reaches the same
 toolbelt by assigning Mira as a Stage subagent (`agentId: "agent-planner"`); the central Stage
 agent never mounts these tools itself
 ([decision](./stage/decisions/20261120-stage-mira-ergon.md)).
@@ -278,10 +277,11 @@ agent never mounts these tools itself
   [`ergonConfigForUser`](../lib/llm/ergon-config.ts) ·
   Stage wiring: [`lib/stage/subagents.ts`](../lib/stage/subagents.ts)
 
-### `ergon_*` ticket tools (main chat)
+### `ergon_*` ticket tools (main chat and Mira)
 
-Write ticket tools register for main chat when the user is connected with Organic `write` scope. There is no second Ergon hard-set ticket-steward — Mira owns
-Ergon representation (`tools.ergon`); Aion uses ticket tools directly in chat when connected.
+Main chat and Mira can create or update tickets and add comments with Organic `write` scope.
+With a read-only connection, Mira can list projects, search tickets, read full ticket details,
+and look up statuses and labels.
 
 - Implementation: [`createErgonTicketTools`](../lib/llm/ergon-ticket-tools.ts) ·
   [`ergonConfigForUser`](../lib/llm/ergon-config.ts)

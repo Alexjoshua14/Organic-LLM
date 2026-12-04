@@ -23,8 +23,8 @@ While connected:
   as a hard-set worker; **Stage** assigns the same persona as a Stage subagent
   (`agentId: "agent-planner"`) so Ergon work lands on the canvas —
   [Stage decision](../stage/decisions/20261120-stage-mira-ergon.md).
-- **Main chat** loads write ticket tools (`createErgonTicketTools`) when the connection includes
-  Organic `write` scope (same MCP OAuth session). Stage Mira does not write tickets.
+- **Main chat and Mira** can create, update, and comment on tickets with Organic `write` scope.
+  Mira can also list projects, search tickets, and read issue details with `read` scope.
 - Workbench shorthand: `connector:ergon` (status only — no credentials; routes to Mira).
 
 There is **no second Ergon hard-set agent** — Mira owns `tools.ergon`. Disconnect clears stored
