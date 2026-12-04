@@ -865,7 +865,7 @@ export const Chat: React.FC<ChatProps> = ({
               "min-h-0",
               "w-full",
               overlayComposer
-                ? "absolute inset-0 [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-color:var(--muted-foreground)_transparent]"
+                ? "absolute inset-0 [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
                 : "relative",
               conversationHidden ? "hidden" : "flex",
               "flex-col",

@@ -406,10 +406,13 @@ function RabbitHoleShellInner() {
             session={session}
           />
 
-          <main
-            className={cn("flex min-h-0 flex-1 flex-col px-8 lg:px-12", layoutTokens.gridContainer)}
-          >
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain pt-8 [scrollbar-gutter:stable_both-edges]">
+          <main className="flex min-h-0 flex-1 flex-col">
+            <div
+              className={cn(
+                "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-8 pt-8 lg:px-12",
+                layoutTokens.gridContainer
+              )}
+            >
               <div className={cn("flex shrink-0 flex-col gap-12", explorerColumns)}>
                 {/* ── Left column: Exploration Path ── */}
                 <AnimatePresence initial={false} mode="popLayout">
