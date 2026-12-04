@@ -7,7 +7,7 @@ import type {
 } from "@/lib/schemas/gen-ui/research-report";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ExternalLink, ChevronDown, BookOpen } from "lucide-react";
+import { ExternalLink, BookOpen } from "lucide-react";
 
 import { spacing } from "@/lib/design-tokens/spacing";
 import {
@@ -45,11 +45,10 @@ const controlClass = cn(
   researchSpacing.controlPad,
   controlFocus
 );
-const sectionHeaderInteractiveClass = cn(
-  researchSpacing.sectionHeader,
-  "cursor-pointer list-none rounded-none",
-  controlFocus
-);
+/** The full card opens supporting sections with this many items; the rest grow in place. */
+const VISIBLE_LIMITATIONS = 2;
+const VISIBLE_SOURCES = 3;
+
 const labelClass = "text-2xs font-semibold uppercase tracking-widest text-muted-foreground";
 const linkClass =
   "underline underline-offset-2 focus-visible:outline-none focus-visible:bg-foreground focus-visible:text-background focus-visible:decoration-2";
@@ -164,12 +163,18 @@ export function ResearchSourceCard({
   index: number;
   inspection?: number;
 }) {
-  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // "Inspect source" from a finding opens this row and brings it into view.
+  const [seenInspection, setSeenInspection] = useState(inspection);
+
+  if (inspection !== seenInspection) {
+    setSeenInspection(inspection);
+    if (inspection) setOpen(true);
+  }
 
   useEffect(() => {
-    if (!inspection || !detailsRef.current) return;
-    detailsRef.current.open = true;
-    detailsRef.current.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+    if (inspection) rowRef.current?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
   }, [inspection]);
 
   const [readText, setReadText] = useState(false);
@@ -182,17 +187,21 @@ export function ResearchSourceCard({
   const hostname = new URL(source.url).hostname.replace(/^www\./, "");
 
   return (
-    <details
-      ref={detailsRef}
+    <div
+      ref={rowRef}
+      data-open={open || undefined}
       className="group/source min-w-0 border-b border-border/40 last:border-b-0"
     >
-      <summary
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
         className={cn(
           controlFocus,
-          "flex min-h-11 cursor-pointer list-none items-start gap-inline-sm rounded-none px-0 py-stack-sm"
+          "flex min-h-11 w-full items-start gap-inline-sm rounded-none px-0 py-stack-sm text-left"
         )}
       >
-        <span className="mt-stack-xs flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 font-mono text-2xs text-muted-foreground group-open/source:border-foreground/40 group-open/source:text-foreground">
+        <span className="mt-stack-xs flex size-6 shrink-0 items-center justify-center rounded-md border border-border/50 font-mono text-2xs text-muted-foreground group-data-open/source:border-foreground/40 group-data-open/source:text-foreground">
           {index + 1}
         </span>
         <span className="min-w-0 flex-1">
@@ -204,110 +213,112 @@ export function ResearchSourceCard({
             <span>{scope}</span>
           </span>
         </span>
-        <ChevronDown
-          className="mt-stack-xs size-4 shrink-0 text-muted-foreground group-open/source:rotate-180"
-          aria-hidden
-        />
-      </summary>
-      <div className={cn("pb-stack-md", spacing.card.section)}>
-        {source.synopsis ? (
-          <p className="text-sm leading-relaxed text-foreground/80">{source.synopsis}</p>
-        ) : null}
-        {source.takeaways.length ? (
-          <div className={spacing.card.labelStack}>
-            <p className={labelClass}>Lyra’s takeaways</p>
-            <ul
-              className={cn(
-                "list-disc list-inside text-sm leading-relaxed text-foreground/90",
-                spacing.card.blockItems
-              )}
-            >
-              {source.takeaways.map((takeaway, i) => (
-                <li key={i}>{takeaway}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <div className={spacing.card.labelStack}>
-          <p className={labelClass}>Captured excerpt</p>
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
-            {source.preview || "No preview available."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-sm text-2xs text-muted-foreground">
-          <span>
-            {source.provider === "exa"
-              ? "Exa"
-              : source.provider === "docling"
-                ? "Docling"
-                : "Firecrawl"}
-          </span>
-          <span>Captured {displayDate(source.fetchedAt)}</span>
-          {source.publishedAt ? <span>Published {displayDate(source.publishedAt)}</span> : null}
-          <span>{new Intl.NumberFormat().format(source.capturedChars)} characters</span>
-        </div>
-        <div className={cn("flex flex-wrap items-center", spacing.gap.sm)}>
-          <a
-            href={source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(controlClass, spacing.gap.sm, "border border-border/50")}
-          >
-            Open original <ExternalLink className="size-3" aria-hidden />
-          </a>
-          {threadId ? (
-            <button
-              type="button"
-              className={cn(controlClass, spacing.gap.sm)}
-              onClick={() => setReadText((previous) => !previous)}
-              aria-expanded={readText}
-            >
-              <BookOpen className="size-3" aria-hidden />
-              {readText ? "Close captured text" : "Read captured text"}
-            </button>
+        {/* Says what the row does, in words: no chevron. */}
+        <span className="mt-stack-xs shrink-0 text-2xs font-medium text-muted-foreground">
+          {open ? "Hide" : "Details"}
+        </span>
+      </button>
+      {open ? (
+        <div className={cn("pb-stack-md", spacing.card.section)}>
+          {source.synopsis ? (
+            <p className="text-sm leading-relaxed text-foreground/80">{source.synopsis}</p>
           ) : null}
-        </div>
-        {readText && threadId ? (
-          <div className={spacing.card.block}>
-            {source.pages.length ? (
-              <label
+          {source.takeaways.length ? (
+            <div className={spacing.card.labelStack}>
+              <p className={labelClass}>Lyra’s takeaways</p>
+              <ul
                 className={cn(
-                  "flex flex-wrap items-center text-xs text-muted-foreground",
-                  spacing.gap.sm
+                  "list-disc list-inside text-sm leading-relaxed text-foreground/90",
+                  spacing.card.blockItems
                 )}
               >
-                Document page
-                <select
-                  value={page}
-                  onChange={(event) => setPage(event.target.value)}
-                  className={cn(controlClass, "border border-border/50 bg-background")}
-                >
-                  <option value="">All captured text</option>
-                  {source.pages.map((number) => (
-                    <option key={number} value={String(number)}>
-                      Page {number}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            <CapturedTextReader
-              key={page}
-              threadId={threadId}
-              sourceId={source.id}
-              page={page ? Number(page) : undefined}
-            />
-            <p className="text-2xs leading-relaxed text-muted-foreground">
-              {source.excerptOnly
-                ? "This snapshot contains search excerpts. It is not a full article."
-                : source.truncated
-                  ? "This capture is partial. Open the original to inspect the complete source."
-                  : "This is the text captured during research; the original page may have changed."}
+                {source.takeaways.map((takeaway, i) => (
+                  <li key={i}>{takeaway}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className={spacing.card.labelStack}>
+            <p className={labelClass}>Captured excerpt</p>
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+              {source.preview || "No preview available."}
             </p>
           </div>
-        ) : null}
-      </div>
-    </details>
+          <div className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-sm text-2xs text-muted-foreground">
+            <span>
+              {source.provider === "exa"
+                ? "Exa"
+                : source.provider === "docling"
+                  ? "Docling"
+                  : "Firecrawl"}
+            </span>
+            <span>Captured {displayDate(source.fetchedAt)}</span>
+            {source.publishedAt ? <span>Published {displayDate(source.publishedAt)}</span> : null}
+            <span>{new Intl.NumberFormat().format(source.capturedChars)} characters</span>
+          </div>
+          <div className={cn("flex flex-wrap items-center", spacing.gap.sm)}>
+            <a
+              href={source.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(controlClass, spacing.gap.sm, "border border-border/50")}
+            >
+              Open original <ExternalLink className="size-3" aria-hidden />
+            </a>
+            {threadId ? (
+              <button
+                type="button"
+                className={cn(controlClass, spacing.gap.sm)}
+                onClick={() => setReadText((previous) => !previous)}
+                aria-expanded={readText}
+              >
+                <BookOpen className="size-3" aria-hidden />
+                {readText ? "Close captured text" : "Read captured text"}
+              </button>
+            ) : null}
+          </div>
+          {readText && threadId ? (
+            <div className={spacing.card.block}>
+              {source.pages.length ? (
+                <label
+                  className={cn(
+                    "flex flex-wrap items-center text-xs text-muted-foreground",
+                    spacing.gap.sm
+                  )}
+                >
+                  Document page
+                  <select
+                    value={page}
+                    onChange={(event) => setPage(event.target.value)}
+                    className={cn(controlClass, "border border-border/50 bg-background")}
+                  >
+                    <option value="">All captured text</option>
+                    {source.pages.map((number) => (
+                      <option key={number} value={String(number)}>
+                        Page {number}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <CapturedTextReader
+                key={page}
+                threadId={threadId}
+                sourceId={source.id}
+                page={page ? Number(page) : undefined}
+              />
+              <p className="text-2xs leading-relaxed text-muted-foreground">
+                {source.excerptOnly
+                  ? "This snapshot contains search excerpts. It is not a full article."
+                  : source.truncated
+                    ? "This capture is partial. Open the original to inspect the complete source."
+                    : "This is the text captured during research; the original page may have changed."}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -321,6 +332,7 @@ export function ResearchClaimCard({
   onInspectSource?: (sourceId: string) => void;
 }) {
   const titleId = useId();
+  const [showEvidence, setShowEvidence] = useState(false);
   const sourceIds = [...new Set(claim.evidence.map((evidence) => evidence.sourceId))];
 
   return (
@@ -348,56 +360,60 @@ export function ResearchClaimCard({
       </p>
 
       {claim.evidence.length ? (
-        <details className="group/claim">
-          <summary
+        <div>
+          <button
+            type="button"
+            aria-expanded={showEvidence}
+            onClick={() => setShowEvidence((v) => !v)}
             className={cn(
               controlFocus,
-              "flex min-h-11 w-fit cursor-pointer list-none items-center gap-inline-sm px-0 py-stack-sm"
+              "flex min-h-11 w-fit items-center gap-inline-sm px-0 py-stack-sm"
             )}
           >
             <BookOpen className="size-3.5 shrink-0" aria-hidden />
-            Inspect evidence · {claim.evidence.length}
-            <ChevronDown className="size-3.5 group-open/claim:rotate-180" aria-hidden />
-          </summary>
-          <div className={cn("border-t border-border/30 pt-stack-sm", spacing.card.blockItems)}>
-            {claim.evidence.map((evidence, index) => (
-              <figure key={`${evidence.sourceId}-${index}`} className={spacing.card.labelStack}>
-                <figcaption
-                  className={cn(
-                    "flex flex-wrap items-center text-xs text-muted-foreground",
-                    spacing.gap.sm
-                  )}
-                >
-                  <span
+            {showEvidence ? "Hide evidence" : `Inspect evidence · ${claim.evidence.length}`}
+          </button>
+          {showEvidence ? (
+            <div className={cn("border-t border-border/30 pt-stack-sm", spacing.card.blockItems)}>
+              {claim.evidence.map((evidence, index) => (
+                <figure key={`${evidence.sourceId}-${index}`} className={spacing.card.labelStack}>
+                  <figcaption
                     className={cn(
-                      "font-medium capitalize",
-                      evidence.relation === "contradicts" && "text-amber-700 dark:text-amber-300"
+                      "flex flex-wrap items-center text-xs text-muted-foreground",
+                      spacing.gap.sm
                     )}
                   >
-                    {evidence.relation}
-                  </span>
-                  {evidence.url ? (
-                    <a
-                      href={evidence.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={linkClass}
+                    <span
+                      className={cn(
+                        "font-medium capitalize",
+                        evidence.relation === "contradicts" && "text-accent-warm"
+                      )}
                     >
-                      {evidence.title || evidence.sourceId}
-                    </a>
-                  ) : (
-                    <span>{evidence.title || evidence.sourceId}</span>
-                  )}
-                  {evidence.page ? <span>Page {evidence.page}</span> : null}
-                </figcaption>
-                <blockquote className="whitespace-pre-wrap break-words border-l border-border pl-inset-md text-sm leading-relaxed text-foreground/85">
-                  {evidence.quote}
-                  {evidence.quoteTruncated ? "…" : ""}
-                </blockquote>
-              </figure>
-            ))}
-          </div>
-        </details>
+                      {evidence.relation}
+                    </span>
+                    {evidence.url ? (
+                      <a
+                        href={evidence.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={linkClass}
+                      >
+                        {evidence.title || evidence.sourceId}
+                      </a>
+                    ) : (
+                      <span>{evidence.title || evidence.sourceId}</span>
+                    )}
+                    {evidence.page ? <span>Page {evidence.page}</span> : null}
+                  </figcaption>
+                  <blockquote className="whitespace-pre-wrap break-words border-l border-border pl-inset-md text-sm leading-relaxed text-foreground/85">
+                    {evidence.quote}
+                    {evidence.quoteTruncated ? "…" : ""}
+                  </blockquote>
+                </figure>
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {onInspectSource && sourceIds.length ? (
@@ -635,14 +651,16 @@ export function ResearchReport({
   condensed?: boolean;
 }) {
   const [inspections, setInspections] = useState<Record<string, number>>({});
-  const sourcesLibraryRef = useRef<HTMLDetailsElement>(null);
+  const [showAllLimitations, setShowAllLimitations] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
 
   if (condensed) return <ResearchReportCondensed block={block} partial={partial} />;
 
   const sourceNumbers = new Map(block.sources.map((source, index) => [source.id, index + 1]));
 
   const inspectSource = (sourceId: string) => {
-    if (sourcesLibraryRef.current) sourcesLibraryRef.current.open = true;
+    // A source past the first few grows the list so the inspected row is there to open.
+    if ((sourceNumbers.get(sourceId) ?? 0) > VISIBLE_SOURCES) setShowAllSources(true);
     setInspections((previous) => ({
       ...previous,
       [sourceId]: (previous[sourceId] ?? 0) + 1,
@@ -701,23 +719,18 @@ export function ResearchReport({
         )}
       </section>
 
+      {/* Supporting sections open with their first few items; the rest grow in place below. */}
       {block.limitations.length ? (
-        <details
-          className={cn("group/limits", researchSpacing.sectionAfterRule)}
+        <section
+          aria-label="Limitations and open questions"
+          className={researchSpacing.sectionAfterRule}
           data-research-section="limitations"
         >
-          <summary
-            className={sectionHeaderInteractiveClass}
-            data-research-section-header="limitations"
-          >
-            <span className={labelClass}>
+          <div className={researchSpacing.sectionHeader} data-research-section-header="limitations">
+            <h4 className={labelClass}>
               Limitations & open questions · {block.limitations.length}
-            </span>
-            <ChevronDown
-              className="size-4 shrink-0 text-muted-foreground group-open/limits:rotate-180"
-              aria-hidden
-            />
-          </summary>
+            </h4>
+          </div>
           <ul
             className={cn(
               researchSpacing.sectionBody,
@@ -725,46 +738,63 @@ export function ResearchReport({
               spacing.card.blockItems
             )}
           >
-            {block.limitations.map((limitation, index) => (
+            {(showAllLimitations
+              ? block.limitations
+              : block.limitations.slice(0, VISIBLE_LIMITATIONS)
+            ).map((limitation, index) => (
               <li key={index}>{limitation}</li>
             ))}
           </ul>
-        </details>
+          {block.limitations.length > VISIBLE_LIMITATIONS ? (
+            <GrowToggle
+              className={researchSpacing.sectionInset}
+              expanded={showAllLimitations}
+              more={block.limitations.length - VISIBLE_LIMITATIONS}
+              onToggle={() => setShowAllLimitations((v) => !v)}
+            />
+          ) : null}
+        </section>
       ) : null}
 
-      <details
-        ref={sourcesLibraryRef}
-        className={cn("group/sources", researchSpacing.sectionAfterRule)}
+      <section
+        aria-label="Sources"
+        className={researchSpacing.sectionAfterRule}
         data-research-section="sources"
       >
-        <summary className={sectionHeaderInteractiveClass} data-research-section-header="sources">
-          <span className={labelClass}>Sources · {block.sources.length}</span>
-          <ChevronDown
-            className="size-4 shrink-0 text-muted-foreground group-open/sources:rotate-180"
-            aria-hidden
-          />
-        </summary>
+        <div className={researchSpacing.sectionHeader} data-research-section-header="sources">
+          <h4 className={labelClass}>Sources · {block.sources.length}</h4>
+        </div>
         <div className={cn(researchSpacing.sectionBody, spacing.card.blockItems)}>
           <p className="text-2xs leading-relaxed text-muted-foreground">
             Inspect the captured material behind the findings. Synopses and takeaways are Lyra’s
             interpretation.
           </p>
-          {block.sources.map((source, index) => (
-            <ResearchSourceCard
-              key={source.id}
-              source={source}
-              threadId={block.threadId}
-              index={index}
-              inspection={inspections[source.id]}
-            />
-          ))}
+          {(showAllSources ? block.sources : block.sources.slice(0, VISIBLE_SOURCES)).map(
+            (source, index) => (
+              <ResearchSourceCard
+                key={source.id}
+                source={source}
+                threadId={block.threadId}
+                index={index}
+                inspection={inspections[source.id]}
+              />
+            )
+          )}
           {!block.sources.length ? (
             <p className="text-sm text-muted-foreground">
               {partial ? "Sources are still arriving." : "No captured sources are available."}
             </p>
           ) : null}
         </div>
-      </details>
+        {block.sources.length > VISIBLE_SOURCES ? (
+          <GrowToggle
+            className={researchSpacing.sectionInset}
+            expanded={showAllSources}
+            more={block.sources.length - VISIBLE_SOURCES}
+            onToggle={() => setShowAllSources((v) => !v)}
+          />
+        ) : null}
+      </section>
 
       <p
         className={cn(

@@ -47,3 +47,8 @@ progress-track fills use the glow variant on a 4px `bg-muted/40` rail, in full a
 views alike. Their rails are not clipped, so the glow shows, and point marks (a measure's
 estimate, a progress milestone) stand above and below the stroke. Do not add another bar style;
 pass a colour to the stroke instead.
+
+Other lit marks share the stroke's light rather than inventing their own. Rating stars use a
+Lumen fill (the deeper Lumen-family amber in light mode, for contrast), the stroke's glow in
+Lumen (`strokeGlowFilter`), and a white core, so the light spills out while the five-point shape
+still reads as a rating.

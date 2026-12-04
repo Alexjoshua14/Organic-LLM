@@ -16,8 +16,11 @@ import { spacing } from "@/lib/design-tokens/spacing";
 
 const originalFetch = globalThis.fetch;
 
+/** The sources section lists its first rows; grow it when the fixture has more. */
 function openSourcesLibrary(view: ReturnType<typeof render>) {
-  fireEvent.click(view.getByText(`Sources · ${FIXTURE_RESEARCH_REPORT.sources.length}`));
+  const more = view.queryByRole("button", { name: /^Show \d+ more$/ });
+
+  if (more) fireEvent.click(more);
 }
 
 afterEach(() => {
@@ -45,6 +48,11 @@ describe("Lyra's browsable research", () => {
       />
     );
 
+    const notesToggle = notes.getByRole("button", { name: "Saved source notes Details" });
+    expect(notesToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(notes.queryByText("Saved article synopsis")).toBeNull();
+    fireEvent.click(notesToggle);
+    expect(notesToggle.getAttribute("aria-expanded")).toBe("true");
     expect(notes.getByText("Saved article synopsis")).toBeTruthy();
     expect(notes.getByText("Review its methods")).toBeTruthy();
     expect(notes.getByText("No reusable notes for this source and assignment.")).toBeTruthy();
@@ -56,6 +64,7 @@ describe("Lyra's browsable research", () => {
       />
     );
 
+    fireEvent.click(source.getByRole("button", { name: "Pages read · 0 Details" }));
     expect(
       source.getByText("Reused 1 saved source. Original capture dates appear below.")
     ).toBeTruthy();
@@ -137,7 +146,11 @@ describe("Lyra's browsable research", () => {
       />
     );
 
-    expect(view.getByText("Pages read · 1")).toBeTruthy();
+    const pagesToggle = view.getByRole("button", { name: "Pages read · 1 Details" });
+    expect(pagesToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByText(source.title, { selector: "span" })).toBeNull();
+    fireEvent.click(pagesToggle);
+    expect(pagesToggle.getAttribute("aria-expanded")).toBe("true");
     expect(view.getByText(source.title, { selector: "span" })).toBeTruthy();
     cleanup();
     const report = render(
@@ -170,23 +183,19 @@ describe("Lyra's browsable research", () => {
       sources: [second, ...FIXTURE_RESEARCH_REPORT.sources],
     };
     const view = render(<ResearchReport block={report} />);
-    const library = view.getByText(`Sources · ${report.sources.length}`).closest("details")!;
+    const row = (title: string) =>
+      view.getByText(title, { selector: "span" }).closest("button")!;
 
-    expect(library.open).toBe(false);
+    expect(row("Study methods and results").getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(view.getByRole("button", { name: "Inspect source 2" }));
-    await waitFor(() => expect(library.open).toBe(true));
 
-    const target = view
-      .getByText("Study methods and results", { selector: "span" })
-      .closest("details")!;
-    const unrelated = view
-      .getByText("Second captured document", { selector: "span" })
-      .closest("details")!;
-
-    await waitFor(() => expect(target.open).toBe(true));
-    expect(unrelated.open).toBe(false);
+    await waitFor(() =>
+      expect(row("Study methods and results").getAttribute("aria-expanded")).toBe("true")
+    );
+    expect(row("Second captured document").getAttribute("aria-expanded")).toBe("false");
     expect(fetcher).not.toHaveBeenCalled();
-    expect(view.getByText(report.claims[0]!.assessment).closest("details")).toBeNull();
+    // Findings stay readable: the assessment is never behind a toggle.
+    expect(view.getByText(report.claims[0]!.assessment)).toBeTruthy();
   });
 
   test("unknown source references remain explicit and cannot open an unrelated source", () => {
@@ -232,30 +241,26 @@ describe("Lyra's browsable research", () => {
 
   test("keeps supporting material collapsed by default while findings stay readable", () => {
     const view = render(<ResearchReport block={FIXTURE_RESEARCH_REPORT} />);
-    const sources = view
-      .getByText(`Sources · ${FIXTURE_RESEARCH_REPORT.sources.length}`)
-      .closest("details")!;
-    const limits = view.getByText(/Limitations & open questions/).closest("details")!;
-    const evidence = view.getByText(/Inspect evidence/).closest("details")!;
+    const evidence = view.getByRole("button", { name: /Inspect evidence/ });
 
-    expect(sources.open).toBe(false);
-    expect(limits.open).toBe(false);
-    expect(evidence.open).toBe(false);
+    // Source rows list titles only; their synopses and the quoted evidence wait for a click.
+    expect(evidence.getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByText(FIXTURE_RESEARCH_REPORT.sources[0]!.synopsis)).toBeNull();
+    expect(view.getByText(FIXTURE_RESEARCH_REPORT.sources[0]!.title, { selector: "span" })).toBeTruthy();
     expect(view.getByText(FIXTURE_RESEARCH_REPORT.claims[0]!.statement)).toBeTruthy();
     expect(view.getByText(FIXTURE_RESEARCH_REPORT.claims[0]!.assessment)).toBeTruthy();
-    expect(
-      view.getByText(FIXTURE_RESEARCH_REPORT.sources[0]!.synopsis).closest("details")?.open
-    ).toBe(false);
+    // No disclosure triangles: everything grows in place.
+    expect(view.container.querySelector("details")).toBeNull();
   });
 
   test("main sections share design-system inset and stack token classes", () => {
     const view = render(<ResearchReport block={FIXTURE_RESEARCH_REPORT} />);
     const root = view.getByLabelText(FIXTURE_RESEARCH_REPORT.title);
     const findings = view.getByLabelText("Findings and evidence");
-    const limits = view.getByText(/Limitations & open questions/).closest("details")!;
+    const limits = view.getByText(/Limitations & open questions/).closest("section")!;
     const sources = view
       .getByText(`Sources · ${FIXTURE_RESEARCH_REPORT.sources.length}`)
-      .closest("details")!;
+      .closest("section")!;
     const headers = [
       findings.querySelector("[data-research-section-header='findings']"),
       limits.querySelector("[data-research-section-header='limitations']"),
