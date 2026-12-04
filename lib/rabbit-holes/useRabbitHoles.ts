@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useState, useTransition } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 
 import { RabbitHoleContext } from "../context/rabbithole-context";
 
 import { analyzeSource, generateQuickPreview } from "./actions";
 import { RABBIT_HOLE_UNTITLED } from "./constants";
+import { rabbitHoleGenerationHasStalled } from "./generation-step";
 import { buildEmptyRabbitHoleSession } from "./new-session";
 
 import {
@@ -18,7 +19,11 @@ import {
 import { useGenerationCompletion } from "@/lib/rabbit-holes/useGenerationCompletion";
 import { createLogger } from "@/lib/logger";
 import { Result, SimpleResult } from "@/types";
-import { getSessionById, saveSession } from "@/data/supabase/rabbitholes";
+import {
+  getSessionById,
+  saveRabbitHoleNodePreview,
+  saveSession,
+} from "@/data/supabase/rabbitholes";
 import { clientRandomUUID } from "@/lib/client-uuid";
 import { getOnboardingSnapshot } from "@/lib/onboarding/onboarding-store";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
@@ -38,8 +43,10 @@ export interface UseRabbitHolesReturn {
   selectedSourceId: string | null;
   sourceAnalysis: RabbitHoleSourceAnalysis | null;
   isAnalyzingSource: boolean;
+  isRetryingArticle: boolean;
   createSession: () => void;
-  loadExistingSession: (sessionId: string) => Promise<SimpleResult>;
+  loadExistingSession: (sessionId: string, signal?: AbortSignal) => Promise<SimpleResult>;
+  retryArticle: (sessionId: string, nodeId: string) => Promise<SimpleResult>;
   exploreQuestion: (question: string, id?: string) => Promise<SimpleResult>;
   /** Create and persist an empty session for chat-first flow (no article generation). */
   ensureEmptySessionForChat: () => Promise<SimpleResult & { sessionId?: string }>;
@@ -68,6 +75,9 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [sourceAnalysis, setSourceAnalysis] = useState<RabbitHoleSourceAnalysis | null>(null);
   const [isAnalyzingSource, setIsAnalyzingSource] = useState(false);
+  const [retryingSessionId, setRetryingSessionId] = useState<string | null>(null);
+  const retryingSessions = useRef(new Set<string>());
+  const loadRequest = useRef(0);
 
   const { session: ctxSession, setSession: setCtxSession } = useContext(RabbitHoleContext);
 
@@ -89,7 +99,7 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
 
   useGenerationCompletion(
     session?.sessionId ?? null,
-    session?.generatingNodeId ?? null,
+    session?.generatingNodeId === generatingNodeId ? generatingNodeId : null,
     handleGenerationComplete
   );
 
@@ -144,51 +154,90 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
     setIsSavingSession(false);
   }
 
-  async function loadExistingSession(sessionId: string): Promise<SimpleResult> {
-    setIsLoading(true);
-    try {
-      const res = await getSessionById(sessionId);
+  const loadExistingSession = useCallback(
+    async (sessionId: string, signal?: AbortSignal): Promise<SimpleResult> => {
+      const request = ++loadRequest.current;
 
-      if (res.error || !res.data) {
-        logger.error("loadExistingSession", "Error loading existing session", res.error);
-        setError(res.error?.message ?? "Unknown error loading session");
+      setError(null);
+      setIsLoading(true);
+      try {
+        const res = await getSessionById(sessionId);
+
+        if (signal?.aborted || request !== loadRequest.current) return { ok: true, error: null };
+
+        if (res.error || !res.data) {
+          logger.error("loadExistingSession", "Error loading existing session", res.error);
+          setError(res.error?.message ?? "Unknown error loading session");
+
+          return {
+            ok: false,
+            error: res.error ?? new Error("Unknown error loading session"),
+          };
+        }
+
+        const session = res.data;
+
+        setSession(session);
+        setActiveNodeId(session.activeNodeId ?? session.rootNodeId ?? null);
+        const generatingId = rabbitHoleGenerationHasStalled(
+          session.updatedAt ?? session.createdAt,
+          Date.now()
+        )
+          ? null
+          : (session.generatingNodeId ?? null);
+
+        setGeneratingNodeId(generatingId);
+        setPreview(generatingId ? (session.nodesById[generatingId]?.preview ?? null) : null);
+
+        return {
+          ok: true,
+          error: null,
+        };
+      } catch (error) {
+        if (signal?.aborted || request !== loadRequest.current) return { ok: true, error: null };
+
+        logger.error("loadExistingSession", "Error loading existing session", error);
+        setError(error instanceof Error ? error.message : "Unknown loading session error");
 
         return {
           ok: false,
-          error: res.error ?? new Error("Unknown error loading session"),
+          error: error instanceof Error ? error : new Error("Unknown error"),
         };
+      } finally {
+        if (request === loadRequest.current) setIsLoading(false);
+      }
+    },
+    []
+  );
+
+  async function retryArticle(sessionId: string, nodeId: string): Promise<SimpleResult> {
+    if (retryingSessions.current.has(sessionId)) return { ok: true, error: null };
+
+    const request = loadRequest.current;
+
+    retryingSessions.current.add(sessionId);
+    setRetryingSessionId(sessionId);
+    try {
+      const response = await fetch(`/api/rabbitholes/${sessionId}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nodeId }),
+      });
+
+      if (response.ok || response.status === 409) {
+        if (request !== loadRequest.current) return { ok: true, error: null };
+
+        return await loadExistingSession(sessionId);
       }
 
-      const session = res.data;
-
-      setSession(session);
-      setActiveNodeId(session.activeNodeId ?? session.rootNodeId ?? null);
-      // If a node is still generating, restore generating state + preview from the session
-      if (session.generatingNodeId) {
-        setGeneratingNodeId(session.generatingNodeId);
-        const generatingNode = session.nodesById[session.generatingNodeId];
-
-        if (generatingNode && generatingNode.preview) {
-          setPreview(generatingNode.preview);
-        }
-      } else {
-        setGeneratingNodeId(null);
-      }
-
-      return {
-        ok: true,
-        error: null,
-      };
+      return { ok: false, error: new Error(`Article retry failed (HTTP ${response.status})`) };
     } catch (error) {
-      logger.error("loadExistingSession", "Error loading existing session", error);
-      setError(error instanceof Error ? error.message : "Unknown loading session error");
+      logger.error("retryArticle", "Failed to retry article", error);
 
-      return {
-        ok: false,
-        error: error instanceof Error ? error : new Error("Unknown error"),
-      };
+      return { ok: false, error: new Error("Article retry failed") };
     } finally {
-      setIsLoading(false);
+      retryingSessions.current.delete(sessionId);
+      setRetryingSessionId((current) => (current === sessionId ? null : current));
     }
   }
 
@@ -320,7 +369,10 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
           generationStep: "sources",
         });
         /* Preview in parallel after 202 so UI can show it without blocking first save. */
+        const request = loadRequest.current;
+
         generateQuickPreview(question).then((quickPreview) => {
+          if (request !== loadRequest.current) return;
           if (quickPreview.error) {
             logger.error("exploreQuestion", "Error generating quick preview", quickPreview.error);
             setError(quickPreview.error.message);
@@ -332,30 +384,12 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
           if (quickPreview.data) {
             setPreview(quickPreview.data);
 
-            // Persist preview on the generating node so it survives refresh.
-            setSession((prev) => {
-              if (!prev || !prev.generatingNodeId) return prev;
-              const node = prev.nodesById[prev.generatingNodeId];
-
-              if (!node) return prev;
-
-              const updatedNode: RabbitHoleNode = {
-                ...node,
-                preview: quickPreview.data,
-              };
-              const updatedSession: RabbitHoleSession = {
-                ...prev,
-                nodesById: {
-                  ...prev.nodesById,
-                  [updatedNode.id]: updatedNode,
-                },
-              };
-
-              // Fire-and-forget save; errors will surface via logger in saveSessionToStorage.
-              void saveSessionToStorage(updatedSession);
-
-              return updatedSession;
-            });
+            // A session snapshot can overwrite sources or an article the worker just saved.
+            void saveRabbitHoleNodePreview(baseSession.sessionId, node.id, quickPreview.data).catch(
+              (error: unknown) => {
+                logger.error("exploreQuestion", "Error saving quick preview", error);
+              }
+            );
           }
         });
       } else {
@@ -373,6 +407,7 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
     } catch (error) {
       logger.error("exploreQuestion", "Error exploring question", error);
       setError(error instanceof Error ? error.message : "Unknown exploration error");
+      setGeneratingNodeId(null);
 
       return {
         ok: false,
@@ -523,13 +558,10 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
     });
   };
 
-  function clearSourceSelection() {
-    logger.log("clearSourceSelection", "Not yet fully implemented");
+  const clearSourceSelection = useCallback(() => {
     setSelectedSourceId(null);
     setIsAnalyzingSource(false);
-
-    return;
-  }
+  }, []);
 
   function resetSourceAnalysisState() {
     logger.log("resetSourceAnalysisState", "Not yet implemented");
@@ -584,6 +616,7 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
 
   function reset() {
     logger.log("reset", "Resetting session");
+    loadRequest.current++;
     setSession(null);
     setError(null);
     setIsLoading(false);
@@ -635,8 +668,10 @@ export function useRabbitHoles(): UseRabbitHolesReturn {
     selectedSourceId: selectedSourceId,
     sourceAnalysis: sourceAnalysis,
     isAnalyzingSource: isAnalyzingSource,
+    isRetryingArticle: retryingSessionId !== null && retryingSessionId === session?.sessionId,
     createSession,
     loadExistingSession,
+    retryArticle,
     exploreQuestion,
     ensureEmptySessionForChat,
     followBranch,
