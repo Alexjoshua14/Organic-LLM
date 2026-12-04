@@ -29,10 +29,28 @@ export type LabInstructionDoc = {
   sections: LabInstructionSection[];
 };
 
+/** The shared rules and tie-breaks, exactly as the model reads them in the appendix. */
+function appendixSection(heading: string, end?: string): string {
+  const text = GEN_UI_TOOL_INSTRUCTIONS;
+  const start = text.indexOf(heading);
+
+  if (start < 0) return "";
+  const from = start + heading.length;
+  const stop = end ? text.indexOf(end, from) : -1;
+
+  return text.slice(from, stop < 0 ? undefined : stop).trim();
+}
+
 const SHARED_RULES_BODY = [
-  "- Call `render_gen_ui` at most **once** per assistant turn.",
-  "- Put structured content in the tool payload; brief prose before/after is fine.",
-  "- Respect schema size caps listed in the tool instructions appendix.",
+  appendixSection("Structured UI (render_gen_ui):", "When to use (with examples):"),
+  "",
+  "**When not to use**",
+  "",
+  appendixSection("When NOT to use:", "Tie-breaks:"),
+  "",
+  "**Tie-breaks**",
+  "",
+  appendixSection("Tie-breaks:"),
 ].join("\n");
 
 /** Lab-only Mermaid diagram page (not a gen-UI block type). */
@@ -42,20 +60,22 @@ export const LAB_DIAGRAM_INSTRUCTION_DOC: LabInstructionDoc = {
   typeId: "mermaid-diagram",
   hint: "lab-only gallery page for `make_mermaid_diagram` tool results",
   sections: [
-    ...whenAndHowSections(splitInstruction(MERMAID_DIAGRAM_TOOL_DESCRIPTION), ""),
+    ...whenAndHowSections(
+      splitInstruction(MERMAID_DIAGRAM_TOOL_DESCRIPTION),
+      "make_mermaid_diagram — not render_gen_ui"
+    ),
     {
-      id: "tool",
-      title: "How to fill it",
-      summary: "make_mermaid_diagram — not render_gen_ui",
-      defaultOpen: true,
+      id: "output",
+      title: "What the tool produces",
+      summary: "Overview and detailed Mermaid, written by the diagram generator",
+      defaultOpen: false,
       body: [
-        "Mermaid diagrams are **not** produced by `render_gen_ui`. The chat tool is `make_mermaid_diagram`:",
+        "The chat model only passes `prompt` and `diagramType`. A separate generator writes the diagram:",
         "",
-        "- Emit dual-source JSON: `overviewCode` (gist) + `detailedCode` (full), shared node IDs.",
-        "- Declare density: `glance` (≤5 nodes), `overview` (6–12), `detailed` (13+).",
-        "- Allowed types: flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram.",
-        "- Avoid HTML labels and `click` handlers — the renderer sanitizes them away.",
-        "- Quote labels that contain special characters.",
+        "- Dual-source JSON: `overviewCode` (gist) + `detailedCode` (full), shared node IDs.",
+        "- Density: `glance` (≤5 nodes), `overview` (6–12), `detailed` (13+).",
+        "- Types: flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram.",
+        "- No HTML labels or `click` handlers; the renderer strips them.",
         "",
         "This Gen UI Lab page cycles showcase outputs (flowchart, sequence, state, ER, densities) through the same Mermaid chat renderer.",
       ].join("\n"),
@@ -189,7 +209,7 @@ export function modelInstructionDocForBlock(type: GenUIBlockType): LabInstructio
     {
       id: "shared",
       title: "Shared rules",
-      summary: "Once per turn · payload · schema caps",
+      summary: "Once per turn · when not to use · tie-breaks",
       defaultOpen: false,
       body: SHARED_RULES_BODY,
     },
@@ -241,7 +261,9 @@ export function instructionDocForArchetype(archetype: string): LabInstructionDoc
       sections: whenAndHowSections(
         {
           ...splitInstruction(COMPOSITION_WHEN_GUIDANCE),
-          how: COMPOSITION_TOOL_GUIDANCE.slice(COMPOSITION_WHEN_GUIDANCE.length).trim(),
+          how: COMPOSITION_TOOL_GUIDANCE.slice(COMPOSITION_WHEN_GUIDANCE.length)
+            .trim()
+            .replace(/^How:\s*/, ""),
         },
         "Primitives, caps and data rules"
       ),

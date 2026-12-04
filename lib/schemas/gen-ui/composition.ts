@@ -65,7 +65,7 @@ const leaves = {
         .min(1)
         .max(MAX_LIST_ITEMS),
     }),
-    `Show up to ${MAX_LIST_ITEMS} related rows. Use ordered for sequences. Use ${PlanStepStatusSchema.options.join(", ")} only for work status.`
+    `items [{label, status?, detail?}] (1–${MAX_LIST_ITEMS}). Use ordered for sequences. Use status (${PlanStepStatusSchema.options.join(", ")}) only for work status.`
   ),
   scale: primitive(
     z
@@ -117,7 +117,7 @@ const leaves = {
           }
         });
       }),
-    `Compare up to ${MAX_SCALE_ROWS} numeric rows or show progress. Supply a shared domain and value, range, or both. The optional value in a range is its point estimate.`
+    `Compare up to ${MAX_SCALE_ROWS} numeric rows. Give \`title\`, \`domain\` {min, max} with min < max, optional \`unit\` (≤12 chars) and rows [{label, value?, range?, tone?}] with no \`id\`. Each row needs a value, a range [low, high] or both, inside the domain; a range contains its value, the point estimate.`
   ),
   source: primitive(
     z.strictObject({ kind: z.literal("source"), label, url: httpsSource }),
@@ -185,15 +185,16 @@ export type CompositionNode = CompositionBlock["nodes"][number];
 
 /** When to compose at all; the first part of the guidance, and its own section in the Gen UI Lab. */
 export const COMPOSITION_WHEN_GUIDANCE = [
-  "Use a composition when no single dedicated block fits and the answer mixes two or more structures, such as a scale with its evidence or a status list with a readiness scale.",
-  "Not for: answers one dedicated block covers (measure, plan-timeline, decision-matrix and the rest); use that block. Not for prose that reads fine as Markdown.",
+  "Use a composition (render_gen_ui type composition) when no single type fits because the answer mixes two or more structures, such as a status list with a readiness scale, or an estimate with the sources behind it.",
+  "Not for: answers one type covers (measure, plan-timeline, decision-matrix, answer-card and the rest), a single list or single scale (Markdown or measure), or prose that reads fine as Markdown.",
+  'Example: "Where is hiring at: which roles are open or filled, and how strong is each shortlist on a 0–10 score?"',
 ].join("\n");
 
 export const COMPOSITION_TOOL_GUIDANCE = [
   COMPOSITION_WHEN_GUIDANCE,
-  `Use type "composition", version 1, with title, ordered nodes, and a plain-text fallback. Use at most ${MAX_ROOT_NODES} top-level nodes, ${MAX_TOTAL_NODES} overall, and ${MAX_COMPOSITION_BYTES} UTF-8 bytes.`,
+  `How: type "composition", version 1, a \`title\`, ordered \`nodes\` and a plain-text \`fallback\` (≤${MAX_FALLBACK_LENGTH} chars) that answers on its own. At most ${MAX_ROOT_NODES} top-level nodes, ${MAX_TOTAL_NODES} in all, and ${MAX_COMPOSITION_BYTES} UTF-8 bytes. Every object is strict: extra fields fail. Headings and labels ≤120 chars, text ≤800.`,
   ...Object.entries({ ...leaves, disclosure }).map(([kind, entry]) => `- ${kind}: ${entry.usage}`),
-  "Put the primary result at the top level so it stays visible in Condensed. Use only verified values and source URLs. Compose with data only.",
+  "Put the main result in a top-level node, not inside a disclosure; compact views show only top-level nodes. All strings are plain text: no Markdown, HTML or code fences. Use only verified values and source URLs.",
 ].join("\n");
 
 // Plain text must remain text when copied or handed to the Markdown renderer.

@@ -51,7 +51,7 @@ describe("Gen UI Lab model instructions", () => {
 
   test("extracts Arcadia tip for measure and hyp-graph", () => {
     expect(extractGenUiToolInstruction("measure")).toContain("shared numeric scale");
-    expect(extractGenUiToolInstruction("hyp-graph")).toContain("causal");
+    expect(extractGenUiToolInstruction("hyp-graph")).toContain("causes or evidence");
     expect(extractGenUiToolInstruction("preview-blob")).toContain("previewURL");
   });
 
