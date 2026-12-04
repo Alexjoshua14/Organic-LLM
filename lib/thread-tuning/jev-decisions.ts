@@ -37,6 +37,40 @@ const DOMAIN_FOCUS: Record<IntentDomain, string> = {
 
 const SCORE_LEVELS = ["not at all", "somewhat", "central"] as const;
 
+type JevAnswers = Record<
+  string,
+  { probability?: number; choice?: string; score?: number } | undefined
+>;
+
+const DEPTHS: readonly IntentDepth[] = ["light", "standard", "deep"];
+
+/**
+ * Jev's raw answers → what the intake uses. Pure, so the boundary the live call crosses is
+ * tested: a missing benign answer reads as 0 (flagged, so it escalates), an unknown depth as
+ * `standard`, and each 0-2 score as a 0-1 weight.
+ */
+export function mapIntentAnswers(answers: JevAnswers): {
+  benign: number;
+  depth: IntentDepth;
+  domains: Record<IntentDomain, number>;
+} {
+  const benign = clamp01(answers.benign?.probability ?? 0);
+  const choice = answers.depth?.choice;
+  const depth = DEPTHS.includes(choice as IntentDepth) ? (choice as IntentDepth) : "standard";
+  const domains = Object.fromEntries(
+    INTENT_DOMAINS.map((domain) => [
+      domain,
+      clamp01((answers[domain]?.score ?? 0) / (SCORE_LEVELS.length - 1)),
+    ])
+  ) as Record<IntentDomain, number>;
+
+  return { benign, depth, domains };
+}
+
+function clamp01(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
 /** Jev's half of an intent review: is it benign, which domains, how deep. */
 export async function jevIntentDecision(text: string) {
   const questions = {
@@ -75,20 +109,8 @@ export async function jevIntentDecision(text: string) {
     questions,
     providerOptions: ZDR_ONLY,
   });
-  const answers = result.answers as Record<
-    string,
-    { probability?: number; choice?: string; score?: number }
-  >;
-  const benign = answers.benign?.probability ?? 0;
-  const depth = (answers.depth?.choice ?? "standard") as IntentDepth;
-  const domains = Object.fromEntries(
-    INTENT_DOMAINS.map((domain) => [
-      domain,
-      Math.max(0, Math.min(1, (answers[domain]?.score ?? 0) / (SCORE_LEVELS.length - 1))),
-    ])
-  ) as Record<IntentDomain, number>;
 
-  return { benign, depth, domains };
+  return mapIntentAnswers(result.answers as JevAnswers);
 }
 
 export async function jevPersonaDecision(instruction: string): Promise<number> {
@@ -109,5 +131,5 @@ export async function jevPersonaDecision(instruction: string): Promise<number> {
     providerOptions: ZDR_ONLY,
   });
 
-  return (result.answers.benign as { probability?: number }).probability ?? 0;
+  return clamp01((result.answers.benign as { probability?: number } | undefined)?.probability ?? 0);
 }

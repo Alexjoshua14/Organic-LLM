@@ -149,3 +149,28 @@ describe("pick explanation", () => {
     expect(chatty?.topDomains[0]).toBe("quick");
   });
 });
+
+describe("Jev answer mapping", () => {
+  test("maps the decision model's answers to verdict inputs, defaulting to caution", async () => {
+    const { mapIntentAnswers, JEV_BENIGN_FLOOR } = await import("@/lib/thread-tuning/jev-decisions");
+    const live = mapIntentAnswers({
+      benign: { probability: 0.97 },
+      depth: { choice: "deep" },
+      ideation: { score: 2 },
+      coding: { score: 0.5 },
+    });
+
+    expect(live.benign).toBeGreaterThanOrEqual(JEV_BENIGN_FLOOR);
+    expect(live.depth).toBe("deep");
+    expect(live.domains.ideation).toBe(1);
+    expect(live.domains.coding).toBeCloseTo(0.25);
+    expect(live.domains.writing).toBe(0);
+
+    const missing = mapIntentAnswers({});
+
+    expect(missing.benign).toBeLessThan(JEV_BENIGN_FLOOR);
+    expect(missing.depth).toBe("standard");
+    expect(mapIntentAnswers({ depth: { choice: "galaxy-brain" } }).depth).toBe("standard");
+    expect(mapIntentAnswers({ benign: { probability: Number.NaN } }).benign).toBe(0);
+  });
+});
