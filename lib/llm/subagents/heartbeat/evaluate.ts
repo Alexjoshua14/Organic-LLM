@@ -204,6 +204,9 @@ export async function evaluateSubagentHeartbeat(args: {
   current: ReadonlyArray<SubagentThreadSnapshot>;
   ownerId: string;
   decide?: JevHeartbeatDecide;
+  /** Trusted, server-authored criteria for an alternate heartbeat source. */
+  question?: string;
+  prompt?: string;
 }): Promise<{
   decision: SubagentHeartbeatDecision;
   modelId: string;
@@ -224,8 +227,8 @@ export async function evaluateSubagentHeartbeat(args: {
 
   const result = await (args.decide ?? defaultDecide)({
     model: call.model,
-    question: JEV_HEARTBEAT_QUESTION,
-    prompt: buildHeartbeatPrompt(args),
+    question: args.question ?? JEV_HEARTBEAT_QUESTION,
+    prompt: args.prompt ?? buildHeartbeatPrompt(args),
     previous: args.previous,
     current: args.current,
     providerOptions,
