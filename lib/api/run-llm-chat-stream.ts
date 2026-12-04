@@ -7,6 +7,7 @@ import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import { smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
+import { after } from "next/server";
 
 import { chatUsageSurface } from "@/lib/usage/surfaces";
 import { shouldSkipMemoryWriteForExperience } from "@/lib/chat/chat-experience";
@@ -446,13 +447,20 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
           const savedReply = messagesWithModel.find((saved) => saved.id === assistantMessageId);
 
           if (savedReply?.role === "assistant") {
-            void persistDissectionTitle({
+            const titleJob = persistDissectionTitle({
               chatId,
               ownerId: sbUserId,
               clerkUserId,
               message: savedReply,
               route: "/api/chat",
             }).catch(() => undefined);
+
+            // Keep the request alive until the title is stored, not just until the stream ends.
+            try {
+              after(() => titleJob);
+            } catch {
+              // Outside a request scope (tests): the job still runs, unregistered.
+            }
           }
 
           if (onAssistantMessage) {

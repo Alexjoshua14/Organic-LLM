@@ -12,10 +12,11 @@ import {
   heuristicTitle,
   normalizeModelTitle,
   replyPlainText,
+  storedDissectionTitle,
   stripMarkdown,
 } from "./title";
 
-import { saveChat } from "@/lib/chat/chat-store";
+import { getMessageWithAdmin, updateMessageWithAdmin } from "@/data/supabase/chat-admin";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { models } from "@/lib/schemas/chat";
@@ -89,8 +90,9 @@ export function withDissectionTitle<M extends UIMessage>(message: M, title: Diss
 }
 
 /**
- * Writes the title onto the saved assistant message (one idempotent read-modify-write of the
- * copy that was just saved, through the same `saveChat` path). Fire-and-forget after a reply.
+ * Writes the title onto the stored reply: read the latest stored copy, merge the title part in,
+ * and update that one row (owner-checked, re-encrypted, update-only). A reply deleted meanwhile
+ * stays deleted, and a title already stored is kept, so a second request never pays twice.
  */
 export async function persistDissectionTitle(params: {
   chatId: string;
@@ -99,6 +101,9 @@ export async function persistDissectionTitle(params: {
   message: UIMessage;
   route: string;
 }): Promise<DissectionTitle | null> {
+  const stored = storedDissectionTitle(params.message);
+
+  if (stored) return stored;
   const text = replyPlainText(params.message);
 
   if (!text) return null;
@@ -111,10 +116,19 @@ export async function persistDissectionTitle(params: {
 
   // A heuristic is free to recompute on the client; only store what took work or is exact.
   if (title.source === "heuristic") return title;
-  const saved = await saveChat({
+  const latest = await getMessageWithAdmin({
     chatId: params.chatId,
-    messages: [withDissectionTitle(params.message, title)],
-    useAdminForSave: true,
+    messageId: params.message.id,
+    ownerId: params.ownerId,
+  });
+
+  if (!latest) return title;
+  const already = storedDissectionTitle(latest);
+
+  if (already) return already;
+  const saved = await updateMessageWithAdmin({
+    chatId: params.chatId,
+    message: withDissectionTitle(latest, title),
     ownerId: params.ownerId,
   });
 
