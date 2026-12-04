@@ -101,10 +101,23 @@ describe("choice submit and hydrate", () => {
     submit.mockClear();
     const view = render(thread());
     const send = view.getByRole("button", { name: "Submit choice" }) as HTMLButtonElement;
+    const publish = view.getByRole("radio", { name: "Publish release notes" });
+    const keep = view.getByRole("radio", { name: "Keep the draft" });
+    const submitShell = send.closest(".home-composer-lumen-host");
 
     expect(send.disabled).toBe(true);
-    fireEvent.click(view.getByRole("radio", { name: "Publish release notes" }));
-    fireEvent.click(view.getByRole("radio", { name: "Keep the draft" }));
+    expect(submitShell?.querySelector(".home-composer-lumen-rim")).toBeNull();
+    fireEvent.click(publish);
+    expect(publish.closest("label")?.classList.contains("text-muted-foreground")).toBe(false);
+    expect(keep.closest("label")?.classList.contains("text-muted-foreground")).toBe(true);
+    expect(
+      publish.closest(".chat-style-card-stage")?.querySelector(".chat-style-lumen-rim")
+    ).toBeTruthy();
+    expect(submitShell?.querySelector(".home-composer-lumen-rim")).toBeTruthy();
+    fireEvent.click(keep);
+    expect(
+      publish.closest(".chat-style-card-stage")?.querySelector(".chat-style-lumen-rim")
+    ).toBeNull();
     fireEvent.click(send);
 
     expect(submit).toHaveBeenCalledTimes(1);
@@ -119,6 +132,12 @@ describe("choice submit and hydrate", () => {
     const view = render(thread(FIXTURE_CHOICE_MULTIPLE));
 
     fireEvent.click(view.getByRole("checkbox", { name: "Create a release checklist" }));
+    expect(
+      view
+        .getByRole("checkbox", { name: "Comment on ORC-42" })
+        .closest("label")
+        ?.classList.contains("text-muted-foreground")
+    ).toBe(false);
     fireEvent.click(view.getByRole("checkbox", { name: "Comment on ORC-42" }));
     fireEvent.click(view.getByRole("button", { name: "Submit choice" }));
 
@@ -173,6 +192,12 @@ describe("choice submit and hydrate", () => {
 
     expect(document.activeElement).toBe(field);
     expect(send.disabled).toBe(true);
+    expect(
+      field.closest(".home-composer-lumen-host")?.querySelector(".home-composer-lumen-rim")
+    ).toBeTruthy();
+    expect(
+      send.closest(".home-composer-lumen-host")?.querySelector(".home-composer-lumen-rim")
+    ).toBeNull();
     await user.type(field, "   {Enter}");
     expect(send.disabled).toBe(true);
     expect(submit).not.toHaveBeenCalled();
@@ -255,6 +280,7 @@ describe("choice submit and hydrate", () => {
 
     expect(status.textContent).toBe("Diving deeper into Keep the draft");
     expect(status.querySelector(".organic-glass-smoke")?.textContent).toBe("Keep the draft");
+    expect(status.querySelector("svg")).toBeNull();
 
     view.unmount();
     const legacy = { ...block, summaryPrefix: undefined };

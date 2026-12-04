@@ -1,24 +1,60 @@
 "use client";
 
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import type { ChoiceBlock } from "@/lib/schemas/gen-ui/choice";
 import type { ChoiceInteraction } from "../choice-context";
 
 import { Fragment, useId, useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
-import { Check } from "lucide-react";
 
 import { choiceMotion } from "./choice-motion";
 
-import { glass } from "@/components/design-system/primitives";
+import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
+import {
+  useChatStyleCardLumen,
+  useChatStyleCardLumenHostRef,
+} from "@/components/chat/use-chat-style-card-lumen";
+import { glass, homeComposerGlassSurface } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
-import { Input } from "@/components/third-party/ui/input";
 import { validateChoiceSelection } from "@/lib/chat/gen-ui-choice";
 import { spacing } from "@/lib/design-tokens/spacing";
 import { choiceReplyText, OTHER_CHOICE_LABEL } from "@/lib/schemas/gen-ui/choice";
 import { cn } from "@/lib/utils";
 
 type OpenChoice = Extract<ChoiceInteraction, { state: "open" }>;
+
+function ChoiceOptionSurface({
+  children,
+  selected,
+  muted,
+}: {
+  children: ReactNode;
+  selected: boolean;
+  muted: boolean;
+}) {
+  const hostRef = useChatStyleCardLumenHostRef();
+
+  useChatStyleCardLumen(hostRef, selected);
+
+  return (
+    <span ref={hostRef} className="chat-style-card-host flex min-w-0">
+      <span className="chat-style-card-stage relative flex w-full min-w-0 overflow-visible">
+        {selected ? <span aria-hidden className="chat-style-lumen-rim" /> : null}
+        <label
+          className={cn(
+            glass({ opaque: true }),
+            "chat-style-card organic-focus-scope relative z-10 flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-inline-md rounded-xl border-border/60 px-inset-md py-inset-sm",
+            muted
+              ? "text-muted-foreground hover:text-foreground focus-within:text-foreground"
+              : "text-foreground"
+          )}
+        >
+          {children}
+        </label>
+      </span>
+    </span>
+  );
+}
 
 function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: OpenChoice }) {
   const groupId = useId();
@@ -68,14 +104,11 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
             const optionId = `${groupId}-${index}`;
 
             return (
-              <div
-                className={cn(
-                  "rounded-xl border bg-background/30 text-foreground",
-                  checked ? "border-foreground/50" : "border-border/60"
-                )}
-                key={optionId}
-              >
-                <label className="organic-focus-scope flex min-h-11 cursor-pointer items-center gap-inline-md px-inset-md py-inset-sm">
+              <div className="grid min-w-0 gap-stack-sm" key={optionId}>
+                <ChoiceOptionSurface
+                  selected={checked}
+                  muted={!multiple && selected.length > 0 && !checked}
+                >
                   <input
                     aria-describedby={detail ? `${optionId}-detail` : undefined}
                     aria-labelledby={`${optionId}-label`}
@@ -103,32 +136,44 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
                       </span>
                     ) : null}
                   </span>
-                </label>
+                </ChoiceOptionSurface>
                 {index === otherIndex && checked ? (
-                  <div className="px-inset-md pb-inset-sm">
-                    <Input
-                      aria-label="Your answer"
-                      className="organic-focus min-h-11"
-                      placeholder="Type your answer"
-                      required
-                      type="text"
-                      value={otherAnswer}
-                      onChange={(event) => setOtherAnswer(event.target.value)}
-                    />
+                  <div className="px-inset-md">
+                    <HomeComposerLumenShell enabled={!disabled}>
+                      <div className={homeComposerGlassSurface} data-prompt-input-shell>
+                        <input
+                          aria-label="Your answer"
+                          // The shell indicates focus. outline-hidden retains the forced-colors outline.
+                          className="min-h-11 w-full min-w-0 rounded-xl bg-transparent px-inset-md py-inset-sm text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden disabled:opacity-50 sm:text-sm"
+                          placeholder="Type your answer"
+                          required
+                          type="text"
+                          value={otherAnswer}
+                          onChange={(event) => setOtherAnswer(event.target.value)}
+                        />
+                      </div>
+                    </HomeComposerLumenShell>
                   </div>
                 ) : null}
               </div>
             );
           })}
         </div>
-        <Button
-          className="organic-lumen-interactive h-11 px-inset-lg text-foreground motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
-          disabled={!canSubmit}
-          type="submit"
-          variant="glass"
-        >
-          Submit choice
-        </Button>
+        <HomeComposerLumenShell className="max-w-max" enabled={canSubmit}>
+          <Button
+            className={cn(
+              homeComposerGlassSurface,
+              "h-11 px-inset-lg text-foreground motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100",
+              canSubmit && "font-semibold"
+            )}
+            data-prompt-input-shell
+            disabled={!canSubmit}
+            type="submit"
+            variant="glass"
+          >
+            Submit choice
+          </Button>
+        </HomeComposerLumenShell>
       </fieldset>
     </form>
   );
@@ -179,16 +224,12 @@ export function Choice({
               <span
                 className={glass({
                   chip: true,
-                  class:
-                    "inline-flex max-w-full items-center gap-inline-sm rounded-full px-inset-md py-inset-sm align-middle text-sm",
+                  class: "box-decoration-clone wrap-anywhere rounded-full px-inset-sm",
                 })}
               >
-                <Check aria-hidden="true" className="size-4 shrink-0" />
-                <span className="min-w-0 break-words">
-                  {block.options[index]?.label ??
-                    (interaction.state === "closed" ? interaction.otherAnswer : undefined) ??
-                    OTHER_CHOICE_LABEL}
-                </span>
+                {block.options[index]?.label ??
+                  (interaction.state === "closed" ? interaction.otherAnswer : undefined) ??
+                  OTHER_CHOICE_LABEL}
               </span>
             </Fragment>
           ))}
