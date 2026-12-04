@@ -260,3 +260,56 @@ describe("context message ids", () => {
     expect(ids.at(-1)).toBe(`m${CONTEXT_MESSAGE_IDS_CAP + 4}`);
   });
 });
+
+describe("tool output breakdown", () => {
+  test("splits the Tool outputs segment per tool, biggest first, and adds up to it", async () => {
+    const { toolOutputBreakdown } = await import("@/lib/dissection/tool-breakdown");
+    const { getMessageToolPartsForTokenEstimate } = await import("@/lib/chat/context-budget");
+    const { approximateTokenCount } = await import("@/lib/chat/approximate-token-count");
+    const history: UIMessage = {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "reasoning", text: "thinking ".repeat(50) } as never,
+        {
+          type: "tool-get_full_chat_history",
+          toolCallId: "t1",
+          state: "output-available",
+          input: {},
+          output: { messages: "x".repeat(4000) },
+        } as never,
+        {
+          type: "tool-web_search",
+          toolCallId: "t2",
+          state: "output-available",
+          input: { query: "q" },
+          output: { results: "y".repeat(400) },
+        } as never,
+        {
+          type: "tool-web_search",
+          toolCallId: "t3",
+          state: "output-available",
+          input: { query: "r" },
+          output: { results: "z".repeat(800) },
+        } as never,
+        { type: "text", text: "visible answer" },
+      ],
+    };
+    const breakdown = toolOutputBreakdown([history]);
+
+    expect(breakdown.rows.map((r) => r.name)).toEqual([
+      "get_full_chat_history",
+      "web_search",
+      "Reasoning",
+    ]);
+    expect(breakdown.rows[1]).toMatchObject({ calls: 2, kind: "tool" });
+    expect(breakdown.rows[1]!.largestCallTokens).toBeLessThan(breakdown.rows[1]!.tokens);
+    expect(breakdown.rows[0]!.outputTokens).toBeGreaterThan(900);
+    // Within a few tokens of the segment estimate (part-by-part vs one array).
+    expect(
+      Math.abs(
+        breakdown.totalTokens - approximateTokenCount(getMessageToolPartsForTokenEstimate(history))
+      )
+    ).toBeLessThan(5);
+  });
+});

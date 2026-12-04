@@ -2,6 +2,7 @@
 
 import type { DissectionTitle } from "@/lib/dissection/title";
 import type { MessageDissection } from "@/lib/dissection/model";
+import type { ToolOutputBreakdown, ToolOutputRow } from "@/lib/dissection/tool-breakdown";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Minimize2 } from "lucide-react";
@@ -9,9 +10,15 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
-import { ContextCompositionBar, ContextDonut } from "@/components/chat/context-budget-indicator";
+import {
+  ContextCompositionBar,
+  ContextDonut,
+  ContextPill,
+} from "@/components/chat/context-budget-indicator";
 import { glass } from "@/components/design-system/primitives";
 import { getContextComposition } from "@/lib/chat/context-budget";
+import { summarizeContextMemories } from "@/lib/chat/context-memory";
+import { getActiveToolCategories } from "@/lib/chat/tool-categories";
 import { formatPercent, formatTokens, formatUsd } from "@/lib/dissection/format";
 import {
   DISSECTION_CONTENT_DELAY_S,
@@ -49,7 +56,7 @@ function Section({
     <motion.section
       animate={{ opacity: 1, y: 0 }}
       aria-label={title}
-      className="space-y-stack-sm"
+      className="space-y-stack-md py-stack-xl first:pt-0 last:pb-0"
       initial={{ opacity: 0, y: reduceMotion ? 0 : 6 }}
       transition={{
         delay: reduceMotion ? 0 : DISSECTION_CONTENT_DELAY_S + index * DISSECTION_SECTION_STAGGER_S,
@@ -65,6 +72,78 @@ function Section({
       </div>
       {children}
     </motion.section>
+  );
+}
+
+const TOOL_OUTPUT_PREVIEW = 5;
+
+function ToolOutputRowItem({ row, total }: { row: ToolOutputRow; total: number }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-inline-sm gap-y-stack-xs text-sm">
+      <ul className="flex">
+        <ContextPill>{row.kind === "tool" ? toolLabel(row.name) : row.name}</ContextPill>
+      </ul>
+      <span className="text-xs text-muted-foreground">
+        {row.calls} {row.kind === "tool" ? (row.calls === 1 ? "call" : "calls") : "parts"}
+        {row.calls > 1 ? ` · largest ${formatTokens(row.largestCallTokens)}` : ""}
+      </span>
+      <span className="ml-auto tabular-nums text-foreground">≈{formatTokens(row.tokens)}</span>
+      <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+        {formatPercent(total > 0 ? row.tokens / total : null)}
+      </span>
+    </li>
+  );
+}
+
+/** What "Tool outputs" is made of: per tool, its calls, tokens and share, biggest first. */
+function ToolOutputList({ breakdown }: { breakdown: ToolOutputBreakdown }) {
+  const { rows, totalTokens } = breakdown;
+  const calls = rows.reduce((sum, row) => sum + row.calls, 0);
+
+  return (
+    <Group label={`Tool outputs by tool · ≈${formatTokens(totalTokens)} across ${calls} parts`}>
+      <ul aria-label="Tool outputs by tool" className="space-y-stack-xs">
+        {rows.slice(0, TOOL_OUTPUT_PREVIEW).map((row) => (
+          <ToolOutputRowItem key={row.key} row={row} total={totalTokens} />
+        ))}
+      </ul>
+      {rows.length > TOOL_OUTPUT_PREVIEW ? (
+        <details className="group/tool-outputs">
+          <summary className="organic-focus cursor-pointer select-none text-xs text-muted-foreground">
+            <span className="group-open/tool-outputs:hidden">
+              Show {rows.length - TOOL_OUTPUT_PREVIEW} more
+            </span>
+            <span className="hidden group-open/tool-outputs:inline">Show fewer</span>
+          </summary>
+          <ul className="space-y-stack-xs pt-stack-xs">
+            {rows.slice(TOOL_OUTPUT_PREVIEW).map((row) => (
+              <ToolOutputRowItem key={row.key} row={row} total={totalTokens} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </Group>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-sm font-medium tabular-nums text-foreground">
+        {value.toLocaleString("en-US")}
+      </dd>
+    </div>
+  );
+}
+
+/** A labelled block inside a section: label and content sit close; blocks sit apart. */
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-stack-xs">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      {children}
+    </div>
   );
 }
 
@@ -104,8 +183,12 @@ export type MessageDissectionCardProps = {
 export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const { cost, context, tools, memories, model, usage } = dissection;
+  const { cost, context, tools, memories, model, usage, toolOutputs } = dissection;
   const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
+  const memoryRefs = dissection.budget?.memoryContext
+    ? summarizeContextMemories(dissection.budget.memoryContext)
+    : null;
+  const armedCategories = getActiveToolCategories(tools.armed);
   const delegates = tools.called.filter((call) => call.delegate);
   const otherCalls = tools.called.filter((call) => !call.delegate);
 
@@ -165,7 +248,8 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
         </ComposerActionButton>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-stack-xl overflow-y-auto px-4 py-4">
+      {/* Sections are divided and spaced apart; everything inside one sits close together. */}
+      <div className="min-h-0 flex-1 divide-y divide-border/40 overflow-y-auto px-4 py-stack-xl">
         {!dissection.recorded ? (
           <p className="text-sm text-muted-foreground">
             This reply was saved before Organic recorded what went into each message, so only its
@@ -191,6 +275,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
                 <ContextCompositionBar budget={dissection.budget} />
               </div>
             </div>
+            {toolOutputs.rows.length > 0 ? <ToolOutputList breakdown={toolOutputs} /> : null}
           </Section>
         ) : null}
 
@@ -295,66 +380,77 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
         </Section>
 
         <Section index={3} title="Memories and tools">
-          <dl className="grid grid-cols-2 gap-inline-md text-sm sm:grid-cols-3">
-            <div>
-              <dt className="text-xs text-muted-foreground">Memories injected</dt>
-              <dd className="tabular-nums text-foreground">{memories.injected}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Memories referenced</dt>
-              <dd className="tabular-nums text-foreground">{memories.referenced}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Tools armed</dt>
-              <dd className="tabular-nums text-foreground">{tools.armed.length}</dd>
-            </div>
-          </dl>
-          {delegates.length > 0 ? (
-            <div className="space-y-stack-xs">
-              <p className="text-xs text-muted-foreground">Other models called</p>
-              <ul className="space-y-stack-xs">
-                {delegates.map((call) => (
-                  <li key={call.id} className="flex items-baseline gap-inline-sm text-sm">
-                    <span className="text-foreground">{call.delegate!.modelName}</span>
-                    {call.delegate!.lane ? (
-                      <span className="text-xs text-muted-foreground">
-                        {call.delegate!.lane} lane
+          <div className="space-y-stack-lg">
+            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-4">
+              <Stat label="Memories in context" value={memoryRefs?.total ?? memories.injected} />
+              {memoryRefs ? (
+                <>
+                  <Stat label="Automatic retrieval" value={memoryRefs.automatic} />
+                  <Stat label="Fetched by tools" value={memoryRefs.tools} />
+                </>
+              ) : null}
+              <Stat label="Tools armed" value={tools.armed.length} />
+            </dl>
+
+            {armedCategories.length > 0 ? (
+              <Group label="Armed for this turn">
+                <ul aria-label="Armed tool categories" className="flex flex-wrap gap-1">
+                  {armedCategories.map((category) => (
+                    <ContextPill key={category}>{category}</ContextPill>
+                  ))}
+                </ul>
+                <details className="group/armed">
+                  <summary className="organic-focus cursor-pointer select-none text-xs text-muted-foreground">
+                    <span className="group-open/armed:hidden">Show all {tools.armed.length}</span>
+                    <span className="hidden group-open/armed:inline">Hide tools</span>
+                  </summary>
+                  <ul aria-label="Armed tools" className="flex flex-wrap gap-1 pt-stack-sm">
+                    {tools.armed.map((name) => (
+                      <ContextPill key={name}>{toolLabel(name)}</ContextPill>
+                    ))}
+                  </ul>
+                </details>
+              </Group>
+            ) : null}
+
+            {otherCalls.length > 0 ? (
+              <Group label="Tools called">
+                <ul aria-label="Tools called" className="flex flex-wrap gap-1">
+                  {otherCalls.map((call) => (
+                    <ContextPill
+                      key={call.id}
+                      className={cn(call.state === "output-error" && "text-destructive")}
+                      title={call.state}
+                    >
+                      {toolLabel(call.name)}
+                      {call.state === "output-error" ? " · failed" : ""}
+                    </ContextPill>
+                  ))}
+                </ul>
+              </Group>
+            ) : null}
+
+            {delegates.length > 0 ? (
+              <Group label="Other models called">
+                <ul className="space-y-stack-xs">
+                  {delegates.map((call) => (
+                    <li key={call.id} className="flex items-baseline gap-inline-sm text-sm">
+                      <span className="text-foreground">{call.delegate!.modelName}</span>
+                      {call.delegate!.lane ? (
+                        <ul className="flex">
+                          <ContextPill>{call.delegate!.lane} lane</ContextPill>
+                        </ul>
+                      ) : null}
+                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                        {formatTokens(call.delegate!.inputTokens)} in ·{" "}
+                        {formatTokens(call.delegate!.outputTokens)} out
                       </span>
-                    ) : null}
-                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                      {formatTokens(call.delegate!.inputTokens)} in ·{" "}
-                      {formatTokens(call.delegate!.outputTokens)} out
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {otherCalls.length > 0 ? (
-            <div className="space-y-stack-xs">
-              <p className="text-xs text-muted-foreground">Tools called</p>
-              <ul className="flex flex-wrap gap-inline-sm">
-                {otherCalls.map((call) => (
-                  <li
-                    key={call.id}
-                    className="rounded-md px-2 py-0.5 text-xs text-foreground/90 ring-1 ring-inset ring-border/50"
-                    title={call.state}
-                  >
-                    {toolLabel(call.name)}
-                    {call.state === "output-error" ? " · failed" : ""}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {tools.armed.length > 0 ? (
-            <details className="text-xs text-muted-foreground">
-              <summary className="organic-focus cursor-pointer select-none">
-                Armed for this turn
-              </summary>
-              <p className="pt-1 leading-relaxed">{tools.armed.map(toolLabel).join(" · ")}</p>
-            </details>
-          ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </Group>
+            ) : null}
+          </div>
         </Section>
       </div>
     </article>

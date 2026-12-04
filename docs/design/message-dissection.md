@@ -56,6 +56,13 @@ into a card showing what went into it. The card covers:
 - **Context sent** reuses the context-usage panel's own visuals, `ContextDonut` and
   `ContextCompositionBar` from `components/chat/context-budget-indicator.tsx`, so the two read as
   one system. Don't redraw them here.
+- **Tool outputs by tool** sits under the context bar. It shows the five largest contributors to
+  the "Tool outputs" segment (calls, largest call, tokens, share), with *Show more* for the rest.
+  Rows use the same JSON serialization as the segment, so they add up to it. Reasoning and file
+  parts count in that segment, so they get rows too.
+- **Pills and spacing.** Tools are `ContextPill`s, the context-usage panel's own pill. Sections are
+  divided (`divide-y`) and spaced `py-stack-xl`. Within a section, blocks are `space-y-stack-lg`,
+  and a label sits `stack-xs` from its content, so things that belong together read together.
 - **Tokens and cost** is one compact row: fresh input, cached input (with hit rate), output and the
   total. Two columns on phones, four from `sm`.
 - **Messages in context** is collapsed by default: one line saying how many went in, expanded on

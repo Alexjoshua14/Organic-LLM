@@ -13,6 +13,7 @@ import type {
 } from "@/lib/chat/context-budget";
 
 import { replyPlainText } from "./title";
+import { toolOutputBreakdown, type ToolOutputBreakdown } from "./tool-breakdown";
 
 import { getModelCost } from "@/lib/rate-limit/llm-cost";
 import { chatModelById } from "@/lib/schemas/chat";
@@ -71,6 +72,8 @@ export type MessageDissection = {
     unavailable: number;
   };
   memories: { injected: number; referenced: number };
+  /** The "Tool outputs" segment, per tool, from the window's messages this client holds. */
+  toolOutputs: ToolOutputBreakdown;
   tools: { armed: string[]; called: DissectionToolCall[] };
 };
 
@@ -206,6 +209,8 @@ export function buildMessageDissection(params: {
   const byId = new Map(threadMessages.map((m) => [m.id, m]));
 
   let contextMessages: DissectionContextMessage[];
+  /** The window's messages before the prompt: what the "Tool outputs" segment counted. */
+  let historyMessages: UIMessage[];
   let unavailable = 0;
   const ids = lastTurn?.contextMessageIds;
 
@@ -218,16 +223,23 @@ export function buildMessageDissection(params: {
 
   if (ids && ids.length > 0) {
     contextMessages = [];
+    historyMessages = [];
     for (const id of ids) {
       const found = byId.get(id);
 
-      if (found) contextMessages.push(toContext(found));
-      else unavailable += 1;
+      if (!found) {
+        unavailable += 1;
+        continue;
+      }
+      contextMessages.push(toContext(found));
+      if (found.id !== promptId) historyMessages.push(found);
     }
   } else {
     const packed = budget?.packedMessageCount ?? before.length;
+    const window = before.slice(-Math.max(0, packed));
 
-    contextMessages = before.slice(-Math.max(0, packed)).map(toContext);
+    contextMessages = window.map(toContext);
+    historyMessages = window.filter((m) => m.id !== promptId);
   }
 
   const inputTokens = usage?.inputTokens;
@@ -264,5 +276,6 @@ export function buildMessageDissection(params: {
       referenced: budget?.memoryContext?.length ?? 0,
     },
     tools: { armed: budget?.activeToolNames ?? [], called: toolCallsOf(message) },
+    toolOutputs: toolOutputBreakdown(historyMessages),
   };
 }
