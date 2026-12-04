@@ -18,6 +18,7 @@ import { useRabbitHoleMobileDrawer } from "./RabbitHoleMobileDrawer";
 import { RABBIT_HOLE_OPEN_NODE_EVENT } from "@/components/chat/organic-tool-call-presence";
 import { RabbitHoleAmbientLayer } from "@/app/rabbitholes/_components/RabbitHoleAmbientLayer";
 import { RabbitHoleArticle } from "@/app/rabbitholes/_components/RabbitHoleArticle";
+import { RabbitHoleArticleUnavailable } from "@/app/rabbitholes/_components/RabbitHoleArticleUnavailable";
 import { RabbitHoleLoadingState } from "@/app/rabbitholes/_components/RabbitHoleLoadingState";
 import { RabbitHoleSourceAnalysis } from "@/app/rabbitholes/_components/RabbitHoleSourceAnalysis";
 import { DelayedContent } from "@/app/rabbitholes/_components/DelayedContent";
@@ -36,6 +37,7 @@ export interface RabbitHoleMobileViewProps {
   setActiveTakeawayIndex: (i: number | null) => void;
   preview: string | null;
   isBusy: boolean;
+  isRetryingArticle: boolean;
   generatingNodeId: string | null;
   sourceAnalysis: RabbitHoleSourceAnalysisType | null;
   followBranch: (branchId: string) => void;
@@ -44,6 +46,7 @@ export interface RabbitHoleMobileViewProps {
   reset: () => void;
   ensureEmptySession: () => Promise<{ ok: boolean; error: Error | null; sessionId?: string }>;
   onSessionCreated?: (sessionId: string) => void;
+  onRetryArticle: () => void;
   setActiveNode: (id: string) => void;
   getCurrentPathIndex: () => number;
   canGoBack: () => boolean;
@@ -95,6 +98,7 @@ export function RabbitHoleMobileView({
   setActiveTakeawayIndex,
   preview,
   isBusy,
+  isRetryingArticle,
   sourceAnalysis,
   followBranch,
   selectSource,
@@ -102,6 +106,7 @@ export function RabbitHoleMobileView({
   reset,
   ensureEmptySession,
   onSessionCreated,
+  onRetryArticle,
   setActiveNode,
   getCurrentPathIndex,
   canGoBack,
@@ -238,13 +243,14 @@ export function RabbitHoleMobileView({
               </DelayedContent>
             )}
 
-            {centerViewState.kind === "article_loaded" &&
-              activeNode &&
-              !activeNode.articleHtml?.trim() && (
-                <DelayedContent key="article-pending" delayMs={400}>
-                  <RabbitHoleLoadingState preview={preview} variant="branch" />
-                </DelayedContent>
-              )}
+            {centerViewState.kind === "article_unavailable" && (
+              <RabbitHoleArticleUnavailable
+                key="article-unavailable"
+                isBusy={isBusy}
+                isRetrying={isRetryingArticle}
+                onRetry={onRetryArticle}
+              />
+            )}
 
             {centerViewState.kind === "article_loaded" && activeNode?.articleHtml && (
               <motion.div
@@ -281,11 +287,11 @@ export function RabbitHoleMobileView({
           </AnimatePresence>
         </div>
 
-        {showSheet && (
+        <div hidden={!showSheet}>
           <MobileBottomSheet composer={composer} snap={sheetSnap} onSnapChange={setSheetSnap}>
             {body}
           </MobileBottomSheet>
-        )}
+        </div>
       </div>
 
       <AnimatePresence>

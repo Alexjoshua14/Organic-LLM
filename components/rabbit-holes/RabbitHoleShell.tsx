@@ -9,7 +9,7 @@
  * navigation, source analysis, and prompt bar with the useRabbitHoles hook.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bug,
@@ -36,6 +36,7 @@ import { RABBIT_HOLE_OPEN_NODE_EVENT } from "@/components/chat/organic-tool-call
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
 import { RabbitHolePathRail } from "@/app/rabbitholes/_components/RabbitHolePathRail";
 import { RabbitHoleArticle } from "@/app/rabbitholes/_components/RabbitHoleArticle";
+import { RabbitHoleArticleUnavailable } from "@/app/rabbitholes/_components/RabbitHoleArticleUnavailable";
 import { RabbitHoleBranchSuggestionsBlock } from "@/app/rabbitholes/_components/RabbitHoleBranchSuggestionsBlock";
 import { RabbitHoleSourceList } from "@/app/rabbitholes/_components/RabbitHoleSourceList";
 import { RabbitHoleSourceAnalysis } from "@/app/rabbitholes/_components/RabbitHoleSourceAnalysis";
@@ -85,8 +86,8 @@ function RabbitHoleShellInner() {
   // --- Session state and actions from useRabbitHoles ---
   const {
     session,
-    isLoading,
     isGeneratingNode,
+    isRetryingArticle,
     generatingNodeId,
     preview,
     error,
@@ -99,6 +100,7 @@ function RabbitHoleShellInner() {
     clearSourceSelection,
     reset,
     loadExistingSession,
+    retryArticle,
     ensureEmptySessionForChat,
   } = useRabbitHoles();
 
@@ -153,25 +155,26 @@ function RabbitHoleShellInner() {
   const sessionIdToLoad = searchParams.get("sessionId") ?? null;
 
   useEffect(() => {
-    if (!sessionIdToLoad || error) return;
+    if (!sessionIdToLoad) return;
     const currentId = session?.sessionId ?? null;
 
     if (currentId === sessionIdToLoad) {
       return;
     }
-    let cancelled = false;
+    clearSourceSelection();
+    const controller = new AbortController();
 
-    loadExistingSession(sessionIdToLoad).then((result) => {
-      if (cancelled) return;
+    loadExistingSession(sessionIdToLoad, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
       if (!result.ok) {
-        logger.error("RabbitHoleShell", "Failed to load session from browse", result.error);
+        logger.error("RabbitHoleShell", "Failed to load saved session", result.error);
       }
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [sessionIdToLoad, loadExistingSession, session?.sessionId, router]);
+  }, [sessionIdToLoad, loadExistingSession, session?.sessionId, clearSourceSelection]);
 
   // --- Error feedback ---
   useEffect(() => {
@@ -179,78 +182,39 @@ function RabbitHoleShellInner() {
   }, [error]);
 
   // --- Derived: the node currently being viewed (article + sources/branches) ---
-  const activeNode = session?.activeNodeId ? session.nodesById[session.activeNodeId] : null;
+  const openingSavedSession = Boolean(sessionIdToLoad && sessionIdToLoad !== session?.sessionId);
+  const activeNode =
+    !openingSavedSession && session?.activeNodeId
+      ? (session.nodesById[session.activeNodeId] ?? null)
+      : null;
 
   // --- Centralized center-column view state (single source of truth for what we show) ---
-  const centerViewState: CenterViewState = useMemo(() => {
-    const loadingPrevious =
-      sessionIdToLoad != null &&
-      isLoading &&
-      (session == null || session.sessionId !== sessionIdToLoad);
-    const isBranch = Boolean(
-      activeNode && session?.rootNodeId && activeNode.id !== session.rootNodeId
-    );
-
-    return resolveRabbitHoleCenterView({
-      loadingPrevious,
-      isAnalyzingSource,
-      selectedSourceId,
-      hasSourceAnalysis: Boolean(sourceAnalysis),
-      activeNode,
-      isBranch,
-    });
-  }, [
-    sessionIdToLoad,
-    isLoading,
-    session,
-    isAnalyzingSource,
-    selectedSourceId,
-    sourceAnalysis,
+  const centerViewState = resolveRabbitHoleCenterView({
+    loadingPrevious: openingSavedSession && !error,
+    isAnalyzingSource: !openingSavedSession && isAnalyzingSource,
+    selectedSourceId: openingSavedSession ? null : selectedSourceId,
+    hasSourceAnalysis: Boolean(sourceAnalysis),
     activeNode,
-  ]);
+    generatingNodeId,
+    isBranch: Boolean(activeNode && session?.rootNodeId && activeNode.id !== session.rootNodeId),
+  });
 
-  const resumeAttemptedRef = useRef<Set<string>>(new Set());
-  const loadSessionRef = useRef(loadExistingSession);
+  const handleRetryArticle = async () => {
+    if (!session || !activeNode || isBusy) return;
 
-  loadSessionRef.current = loadExistingSession;
+    const result = await retryArticle(session.sessionId, activeNode.id);
 
-  // A node with no article is never a finished page. Kick resume once so a failed
-  // background job (cleared generatingNodeId) starts again, then reload so polling
-  // or the finished article can take over.
-  useEffect(() => {
-    const sessionId = session?.sessionId;
-    const nodeId = activeNode?.id;
-
-    if (!sessionId || !nodeId || activeNode.articleHtml?.trim()) return;
-    if (isAnalyzingSource || selectedSourceId) return;
-
-    const generationInFlight = generatingNodeId === nodeId || session.generatingNodeId === nodeId;
-
-    if (generationInFlight) return;
-
-    const key = `${sessionId}:${nodeId}`;
-
-    if (resumeAttemptedRef.current.has(key)) return;
-    resumeAttemptedRef.current.add(key);
-
-    void fetch(`/api/rabbitholes/${sessionId}/resume`, { method: "POST" })
-      .then(async (res) => {
-        if (!res.ok) {
-          logger.error("resume", `Resume failed: HTTP ${res.status}`);
-        }
-      })
-      .catch((error: unknown) => {
-        logger.error("resume", "Resume request failed", error);
-      })
-      .finally(() => {
-        void loadSessionRef.current(sessionId);
-      });
-  }, [session, activeNode, generatingNodeId, isAnalyzingSource, selectedSourceId]);
+    if (!result.ok) {
+      logger.error("RabbitHoleShell", "Failed to retry article", result.error);
+      toast.error("Couldn’t restart the article. Try again.");
+    }
+  };
 
   const showSourcesColumn =
-    Boolean(activeNode) &&
-    (centerViewState.kind === "article_loaded" ||
-      (centerViewState.kind === "generating_new_node" && (activeNode?.sources?.length ?? 0) > 0));
+    centerViewState.kind === "article_loaded" ||
+    ((centerViewState.kind === "generating_new_node" ||
+      centerViewState.kind === "article_unavailable") &&
+      Boolean(activeNode?.sources?.length));
 
   // --- Event handlers (thin wrappers around hook actions) ---
   const handleBackToArticle = () => {
@@ -367,10 +331,12 @@ function RabbitHoleShellInner() {
           generatingNodeId={generatingNodeId}
           getCurrentPathIndex={getCurrentPathIndex}
           isBusy={isBusy}
+          isRetryingArticle={isRetryingArticle}
           navigateBack={handleNavigateBack}
           navigateForward={handleNavigateForward}
           ensureEmptySession={ensureEmptySessionForChat}
           onSessionCreated={syncSessionToUrl}
+          onRetryArticle={handleRetryArticle}
           preview={preview}
           reset={handleReset}
           selectSource={selectSource}
@@ -389,6 +355,13 @@ function RabbitHoleShellInner() {
       </>
     );
   }
+
+  const explorerColumns = cn(
+    "mx-auto w-full",
+    layoutTokens.gridMaxWidth,
+    layoutTokens.gridDisplay,
+    focusMode ? layoutTokens.gridColsFocus : layoutTokens.gridCols
+  );
 
   // --- Layout: ambient layer + header + main (path rail | article | sources & branches) ---
   return (
@@ -433,161 +406,227 @@ function RabbitHoleShellInner() {
             session={session}
           />
 
-          <main
-            className={cn(
-              "flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-8 lg:px-12 pt-8",
-              layoutTokens.gridContainer,
-              focusMode ? "scroll-pb-8" : "scroll-pb-36"
-            )}
-          >
+          <main className="flex min-h-0 flex-1 flex-col">
             <div
               className={cn(
-                cn("mx-auto w-full", layoutTokens.gridMaxWidth),
-                "flex flex-col gap-12",
-                layoutTokens.gridDisplay,
-                focusMode ? layoutTokens.gridColsFocus : layoutTokens.gridCols
+                "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-8 pt-8 lg:px-12",
+                layoutTokens.gridContainer
               )}
             >
-              {/* ── Left column: Exploration Path ── */}
-              <AnimatePresence initial={false} mode="popLayout">
-                {!focusMode && (
-                  <motion.aside
-                    key="rabbit-hole-path-rail"
-                    animate={{ opacity: 1, x: 0 }}
-                    className={layoutTokens.gridColStart1}
-                    exit={{ opacity: 0, x: -32 }}
-                    initial={{ opacity: 0, x: -32 }}
-                    transition={chromeMotionTransition}
-                  >
-                    <RabbitHolePathRail
-                      activeNodeId={session?.activeNodeId ?? null}
-                      generatingNodeId={generatingNodeId}
-                      session={session}
-                      onNewRabbitHole={handleReset}
-                      onNodeClick={setActiveNode}
-                    />
-                  </motion.aside>
-                )}
-              </AnimatePresence>
-
-              {/* ── Center column: Article + Prompt ── */}
-              <section
-                className={cn(
-                  "min-w-0 w-full",
-                  focusMode ? layoutTokens.gridColSpan1 : layoutTokens.gridColStart2
-                )}
-              >
-                {session &&
-                  session.path.length > 1 &&
-                  centerViewState.kind === "article_loaded" && (
-                    <div className="flex items-center justify-between mb-6 shrink-0 px-4">
-                      <Button
-                        isIconOnly
-                        className={cn(
-                          "text-muted-foreground",
-                          "hover:text-foreground",
-                          "disabled:opacity-30 disabled:cursor-not-allowed"
-                        )}
-                        isDisabled={!canGoBack()}
-                        variant="ghost"
-                        onPress={handleNavigateBack}
-                      >
-                        <ChevronLeft size={20} />
-                      </Button>
-                      <div className="text-xs text-muted-foreground">
-                        {getCurrentPathIndex() + 1} / {session.path.length}
-                      </div>
-                      <Button
-                        isIconOnly
-                        className={cn(
-                          "text-muted-foreground",
-                          "hover:text-foreground",
-                          "disabled:opacity-30 disabled:cursor-not-allowed"
-                        )}
-                        isDisabled={!canGoForward()}
-                        variant="ghost"
-                        onPress={handleNavigateForward}
-                      >
-                        <ChevronRight size={20} />
-                      </Button>
-                    </div>
-                  )}
-
-                <div className={cn("w-full px-4 pt-4", focusMode ? "pb-8" : "pb-36")}>
-                  <AnimatePresence mode="wait">
-                    {centerViewState.kind === "loading_previous_session" && (
-                      <DelayedContent key="loading-session" delayMs={400}>
-                        <RabbitHoleLoadingState message="Loading session..." variant="sources" />
-                      </DelayedContent>
-                    )}
-
-                    {centerViewState.kind === "loading_source_analysis" && (
-                      <DelayedContent key="analyzing-source" delayMs={400}>
-                        <RabbitHoleLoadingState variant="sources" />
-                      </DelayedContent>
-                    )}
-
-                    {centerViewState.kind === "viewing_source_analysis" && sourceAnalysis && (
-                      <RabbitHoleSourceAnalysis
-                        key={centerViewState.sourceId}
-                        analysis={sourceAnalysis}
-                        sourceId={centerViewState.sourceId}
-                        onBack={handleBackToArticle}
+              <div className={cn("flex shrink-0 flex-col gap-12", explorerColumns)}>
+                {/* ── Left column: Exploration Path ── */}
+                <AnimatePresence initial={false} mode="popLayout">
+                  {!focusMode && (
+                    <motion.aside
+                      key="rabbit-hole-path-rail"
+                      animate={{ opacity: 1, x: 0 }}
+                      className={layoutTokens.gridColStart1}
+                      exit={{ opacity: 0, x: -32 }}
+                      initial={{ opacity: 0, x: -32 }}
+                      transition={chromeMotionTransition}
+                    >
+                      <RabbitHolePathRail
+                        activeNodeId={session?.activeNodeId ?? null}
+                        generatingNodeId={generatingNodeId}
+                        session={session}
+                        onNewRabbitHole={handleReset}
+                        onNodeClick={setActiveNode}
                       />
-                    )}
+                    </motion.aside>
+                  )}
+                </AnimatePresence>
 
-                    {centerViewState.kind === "generating_new_node" && (
-                      <DelayedContent key={`generating-${centerViewState.variant}`} delayMs={400}>
-                        <RabbitHoleLoadingState
-                          preview={preview}
-                          variant={centerViewState.variant}
-                        />
-                      </DelayedContent>
-                    )}
-
-                    {centerViewState.kind === "article_loaded" && activeNode?.articleHtml && (
-                      <div key={activeNode.id}>
-                        <RabbitHoleArticle
-                          activeTakeawayIndex={activeTakeawayIndex}
-                          articleHtml={activeNode.articleHtml}
-                          nodeId={activeNode.id}
-                          takeaways={activeNode.keyTakeaways}
-                          title={activeNode.title?.trim() || RABBIT_HOLE_UNTITLED}
-                          onActiveSectionChange={setActiveTakeawayIndex}
-                          onBranchClick={followBranch}
-                        />
+                {/* ── Center column: Article ── */}
+                <section
+                  className={cn(
+                    "min-w-0 w-full",
+                    focusMode ? layoutTokens.gridColSpan1 : layoutTokens.gridColStart2
+                  )}
+                >
+                  {session &&
+                    session.path.length > 1 &&
+                    centerViewState.kind === "article_loaded" && (
+                      <div className="flex items-center justify-between mb-6 shrink-0 px-4">
+                        <Button
+                          isIconOnly
+                          className={cn(
+                            "text-muted-foreground",
+                            "hover:text-foreground",
+                            "disabled:opacity-30 disabled:cursor-not-allowed"
+                          )}
+                          isDisabled={!canGoBack()}
+                          variant="ghost"
+                          onPress={handleNavigateBack}
+                        >
+                          <ChevronLeft size={20} />
+                        </Button>
+                        <div className="text-xs text-muted-foreground">
+                          {getCurrentPathIndex() + 1} / {session.path.length}
+                        </div>
+                        <Button
+                          isIconOnly
+                          className={cn(
+                            "text-muted-foreground",
+                            "hover:text-foreground",
+                            "disabled:opacity-30 disabled:cursor-not-allowed"
+                          )}
+                          isDisabled={!canGoForward()}
+                          variant="ghost"
+                          onPress={handleNavigateForward}
+                        >
+                          <ChevronRight size={20} />
+                        </Button>
                       </div>
                     )}
 
-                    {centerViewState.kind === "article_loaded" &&
-                      activeNode &&
-                      !activeNode.articleHtml?.trim() && (
-                        <DelayedContent key="article-pending" delayMs={400}>
-                          <RabbitHoleLoadingState preview={preview} variant="branch" />
+                  <div className="w-full px-4 pb-8 pt-4">
+                    <AnimatePresence mode="wait">
+                      {centerViewState.kind === "loading_previous_session" && (
+                        <DelayedContent key="loading-session" delayMs={400}>
+                          <RabbitHoleLoadingState message="Loading session..." variant="sources" />
                         </DelayedContent>
                       )}
 
-                    {centerViewState.kind === "empty" && (
-                      <RabbitHoleEmptyState
-                        onStarterPrompt={(q) => {
-                          void desktopChat.sendChatText(q);
-                        }}
-                      />
-                    )}
-                  </AnimatePresence>
-                </div>
+                      {centerViewState.kind === "loading_source_analysis" && (
+                        <DelayedContent key="analyzing-source" delayMs={400}>
+                          <RabbitHoleLoadingState variant="sources" />
+                        </DelayedContent>
+                      )}
 
-                <AnimatePresence initial={false}>
-                  {!focusMode && !chatOpen && (
-                    <motion.div
-                      key="rabbit-hole-prompt"
-                      animate={{ opacity: 1, y: 0 }}
-                      className="pointer-events-none sticky bottom-6 z-40 px-4 pb-2"
-                      exit={{ opacity: 0, y: 56 }}
-                      initial={{ opacity: 0, y: 56 }}
+                      {centerViewState.kind === "viewing_source_analysis" && sourceAnalysis && (
+                        <RabbitHoleSourceAnalysis
+                          key={centerViewState.sourceId}
+                          analysis={sourceAnalysis}
+                          sourceId={centerViewState.sourceId}
+                          onBack={handleBackToArticle}
+                        />
+                      )}
+
+                      {centerViewState.kind === "generating_new_node" && (
+                        <DelayedContent key={`generating-${centerViewState.variant}`} delayMs={400}>
+                          <RabbitHoleLoadingState
+                            preview={preview}
+                            variant={centerViewState.variant}
+                          />
+                        </DelayedContent>
+                      )}
+
+                      {centerViewState.kind === "article_loaded" && activeNode?.articleHtml && (
+                        <div key={activeNode.id}>
+                          <RabbitHoleArticle
+                            activeTakeawayIndex={activeTakeawayIndex}
+                            articleHtml={activeNode.articleHtml}
+                            nodeId={activeNode.id}
+                            takeaways={activeNode.keyTakeaways}
+                            title={activeNode.title?.trim() || RABBIT_HOLE_UNTITLED}
+                            onActiveSectionChange={setActiveTakeawayIndex}
+                            onBranchClick={followBranch}
+                          />
+                        </div>
+                      )}
+
+                      {centerViewState.kind === "article_unavailable" && (
+                        <RabbitHoleArticleUnavailable
+                          key="article-unavailable"
+                          isBusy={isBusy}
+                          isRetrying={isRetryingArticle}
+                          onRetry={handleRetryArticle}
+                        />
+                      )}
+
+                      {centerViewState.kind === "empty" && (
+                        <RabbitHoleEmptyState
+                          onStarterPrompt={(q) => {
+                            void desktopChat.sendChatText(q);
+                          }}
+                        />
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </section>
+
+                {/* ── Right column: Sources + Explore Further ── */}
+                <AnimatePresence initial={false} mode="popLayout">
+                  {!focusMode && (chatOpen || showSourcesColumn) && (
+                    <motion.aside
+                      key={chatOpen ? "rabbit-hole-assistant" : "rabbit-hole-right-column"}
+                      animate={{ opacity: 1, x: 0 }}
+                      className={layoutTokens.gridColStart3}
+                      exit={{ opacity: 0, x: 32 }}
+                      initial={{ opacity: 0, x: 32 }}
                       transition={chromeMotionTransition}
                     >
-                      <div className="pointer-events-auto w-full min-w-0">
+                      {chatOpen ? (
+                        <RabbitHoleAssistantPanel
+                          activeNode={activeNode}
+                          canGoBack={canGoBack()}
+                          isBusy={isBusy}
+                          planBudget={desktopChat.planBudget}
+                          processingIntensity={desktopChat.processingIntensity}
+                          session={session}
+                          subagents={desktopChat.subagents}
+                          zeroDataRetention={desktopChat.zeroDataRetention}
+                          onBranchClick={followBranch}
+                          onClose={() => setChatOpen(false)}
+                          ensureEmptySession={ensureEmptySessionForChat}
+                          onSessionCreated={handleSessionCreated}
+                          onNavFromTool={setActiveNode}
+                          onNavigateBack={handleNavigateBack}
+                          onReset={handleReset}
+                          onSourceClick={selectSource}
+                        />
+                      ) : (
+                        <AnimatePresence>
+                          {showSourcesColumn && activeNode && (
+                            <div key={activeNode.id} className="flex flex-col gap-3">
+                              <RabbitHoleSourceList
+                                hasBranches={
+                                  generatingNodeId !== activeNode.id &&
+                                  (activeNode.branchSuggestions ?? []).length > 0
+                                }
+                                sources={activeNode.sources ?? []}
+                                onSourceClick={selectSource}
+                              />
+                              {generatingNodeId !== activeNode.id && (
+                                <RabbitHoleBranchSuggestionsBlock
+                                  branches={activeNode.branchSuggestions ?? []}
+                                  hasSources={(activeNode.sources ?? []).length > 0}
+                                  isLoading={isBusy}
+                                  onBranchClick={followBranch}
+                                />
+                              )}
+                            </div>
+                          )}
+                        </AnimatePresence>
+                      )}
+                    </motion.aside>
+                  )}
+                </AnimatePresence>
+              </div>
+              {/* Keep the dock in the scrollport so the article can pass behind its glass. */}
+              <AnimatePresence initial={false}>
+                {!focusMode && !chatOpen && (
+                  <div
+                    key="rabbit-hole-prompt"
+                    className={cn(
+                      "pointer-events-none sticky bottom-0 z-40 mt-auto shrink-0 pb-4",
+                      explorerColumns
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "relative w-full min-w-0 px-4",
+                        "before:pointer-events-none before:absolute before:inset-x-0 before:-bottom-4 before:h-12 before:mask-x-from-[calc(100%-var(--spacing-inset-lg))] before:mask-t-from-50% before:bg-background/90 before:backdrop-blur-xl",
+                        layoutTokens.gridColStart2
+                      )}
+                    >
+                      <motion.div
+                        animate={{ opacity: 1, y: 0 }}
+                        className="pointer-events-auto"
+                        exit={{ opacity: 0, y: 56 }}
+                        initial={{ opacity: 0, y: 56 }}
+                        transition={chromeMotionTransition}
+                      >
                         <RabbitHolePromptBar
                           disabled={desktopChat.bootstrapping}
                           isBusy={isBusy || desktopChat.isStreaming}
@@ -597,67 +636,9 @@ function RabbitHoleShellInner() {
                           stop={desktopChat.stop}
                           onReset={handleReset}
                         />
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </section>
-
-              {/* ── Right column: Sources + Explore Further ── */}
-              <AnimatePresence initial={false} mode="popLayout">
-                {!focusMode && (chatOpen || showSourcesColumn) && (
-                  <motion.aside
-                    key={chatOpen ? "rabbit-hole-assistant" : "rabbit-hole-right-column"}
-                    animate={{ opacity: 1, x: 0 }}
-                    className={layoutTokens.gridColStart3}
-                    exit={{ opacity: 0, x: 32 }}
-                    initial={{ opacity: 0, x: 32 }}
-                    transition={chromeMotionTransition}
-                  >
-                    {chatOpen ? (
-                      <RabbitHoleAssistantPanel
-                        activeNode={activeNode}
-                        canGoBack={canGoBack()}
-                        isBusy={isBusy}
-                        planBudget={desktopChat.planBudget}
-                        processingIntensity={desktopChat.processingIntensity}
-                        session={session}
-                        subagents={desktopChat.subagents}
-                        zeroDataRetention={desktopChat.zeroDataRetention}
-                        onBranchClick={followBranch}
-                        onClose={() => setChatOpen(false)}
-                        ensureEmptySession={ensureEmptySessionForChat}
-                        onSessionCreated={handleSessionCreated}
-                        onNavFromTool={setActiveNode}
-                        onNavigateBack={handleNavigateBack}
-                        onReset={handleReset}
-                        onSourceClick={selectSource}
-                      />
-                    ) : (
-                      <AnimatePresence>
-                        {showSourcesColumn && activeNode && (
-                          <div key={activeNode.id} className="flex flex-col gap-3">
-                            <RabbitHoleSourceList
-                              hasBranches={
-                                generatingNodeId !== activeNode.id &&
-                                (activeNode.branchSuggestions ?? []).length > 0
-                              }
-                              sources={activeNode.sources ?? []}
-                              onSourceClick={selectSource}
-                            />
-                            {generatingNodeId !== activeNode.id && (
-                              <RabbitHoleBranchSuggestionsBlock
-                                branches={activeNode.branchSuggestions ?? []}
-                                hasSources={(activeNode.sources ?? []).length > 0}
-                                isLoading={isBusy}
-                                onBranchClick={followBranch}
-                              />
-                            )}
-                          </div>
-                        )}
-                      </AnimatePresence>
-                    )}
-                  </motion.aside>
+                      </motion.div>
+                    </div>
+                  </div>
                 )}
               </AnimatePresence>
             </div>
