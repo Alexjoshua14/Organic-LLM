@@ -139,7 +139,7 @@ const disclosure = primitive(
     label,
     children: z.array(z.discriminatedUnion("kind", leafSchemas)).min(1).max(MAX_DISCLOSURE_NODES),
   }),
-  `Group up to ${MAX_DISCLOSURE_NODES} supporting nodes under an expandable label. Disclosures cannot nest.`
+  `Group up to ${MAX_DISCLOSURE_NODES} supporting nodes under an expandable label. Label it with what it holds ("Evidence", "Activity"), not an action. Disclosures cannot nest.`
 );
 
 const compositionNode = z.discriminatedUnion("kind", [...leafSchemas, disclosure.schema]);
@@ -183,10 +183,17 @@ export const CompositionBlockSchema = z
 export type CompositionBlock = z.infer<typeof CompositionBlockSchema>;
 export type CompositionNode = CompositionBlock["nodes"][number];
 
+/** When to compose at all; the first part of the guidance, and its own section in the Gen UI Lab. */
+export const COMPOSITION_WHEN_GUIDANCE = [
+  "Use a composition when no single dedicated block fits and the answer mixes two or more structures, such as a scale with its evidence or a status list with a readiness scale.",
+  "Not for: answers one dedicated block covers (measure, plan-timeline, decision-matrix and the rest); use that block. Not for prose that reads fine as Markdown.",
+].join("\n");
+
 export const COMPOSITION_TOOL_GUIDANCE = [
+  COMPOSITION_WHEN_GUIDANCE,
   `Use type "composition", version 1, with title, ordered nodes, and a plain-text fallback. Use at most ${MAX_ROOT_NODES} top-level nodes, ${MAX_TOTAL_NODES} overall, and ${MAX_COMPOSITION_BYTES} UTF-8 bytes.`,
   ...Object.entries({ ...leaves, disclosure }).map(([kind, entry]) => `- ${kind}: ${entry.usage}`),
-  "Use Markdown when prose alone is enough. Combine primitives when their structure makes the answer easier to read, such as a scale plus an evidence disclosure or a status list plus a release readiness scale. Put the primary result at the top level so it stays visible in Condensed. Use only verified values and source URLs. Compose with data only.",
+  "Put the primary result at the top level so it stays visible in Condensed. Use only verified values and source URLs. Compose with data only.",
 ].join("\n");
 
 // Plain text must remain text when copied or handed to the Markdown renderer.

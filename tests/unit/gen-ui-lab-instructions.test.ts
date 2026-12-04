@@ -6,6 +6,7 @@ import {
   instructionDocForArchetype,
   modelInstructionDocForBlock,
   modelInstructionMarkdownForBlock,
+  splitInstruction,
 } from "@/lib/sandbox/gen-ui-lab-instructions";
 
 describe("Gen UI Lab model instructions", () => {
@@ -16,9 +17,27 @@ describe("Gen UI Lab model instructions", () => {
       expect(doc.typeId).toBe(type);
       expect(doc.eyebrow).toContain("Model instructions");
       expect(doc.sections.length).toBeGreaterThanOrEqual(2);
-      expect(doc.sections.some((s) => s.id === "model" && s.defaultOpen)).toBe(true);
+      // "When to use" leads, open, for every type.
+      expect(doc.sections[0]).toMatchObject({ id: "when", defaultOpen: true });
+      expect(doc.sections[0]!.body).toContain("**Use when:**");
       expect(doc.sections.some((s) => s.id === "shared")).toBe(true);
     }
+  });
+
+  test("every render_gen_ui type in the prompt says what it is not for", () => {
+    for (const type of GEN_UI_BLOCK_TYPES) {
+      if (type === "research-report") continue;
+      const parts = splitInstruction(extractGenUiToolInstruction(type) ?? "");
+
+      expect(parts.notFor, type).toBeTruthy();
+      expect(parts.example, type).toBeTruthy();
+    }
+  });
+
+  test("splits an instruction into when, not for, example and how", () => {
+    expect(
+      splitInstruction("Use it for X.\n  Not for: Y.\n  Example: \"Z\"\n  How: fill A.\n  More on A.")
+    ).toEqual({ use: "Use it for X.", notFor: "Y.", example: '"Z"', how: "fill A.\nMore on A." });
   });
 
   test("markdown form still includes the type id", () => {
@@ -26,7 +45,7 @@ describe("Gen UI Lab model instructions", () => {
       const md = modelInstructionMarkdownForBlock(type);
 
       expect(md).toContain(`\`${type}\``);
-      expect(md).toContain("## Model instructions");
+      expect(md).toContain("## When to use");
     }
   });
 
@@ -40,6 +59,10 @@ describe("Gen UI Lab model instructions", () => {
     expect(extractGenUiToolInstruction("research-report")).toBeNull();
     expect(modelInstructionDocForBlock("research-report").sections[0]!.body).toContain(
       "research_publish"
+    );
+    expect(instructionDocForArchetype("composition")?.sections[0]!.body).toContain("**Not for:**");
+    expect(instructionDocForArchetype("mermaid-diagram")?.sections[0]!.body).toContain(
+      "**Not for:**"
     );
   });
 

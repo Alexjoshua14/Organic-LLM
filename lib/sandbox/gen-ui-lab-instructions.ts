@@ -1,9 +1,15 @@
-import { COMPOSITION_TOOL_GUIDANCE } from "@/lib/schemas/gen-ui/composition";
+import {
+  COMPOSITION_TOOL_GUIDANCE,
+  COMPOSITION_WHEN_GUIDANCE,
+} from "@/lib/schemas/gen-ui/composition";
 import { GEN_UI_REGISTRY } from "@/components/chat/gen-ui/registry";
 import { GEN_UI_LAB_ARCHETYPE_HINTS } from "@/lib/sandbox/gen-ui-lab";
 import { isGenUIBlockType, type GenUIBlockType } from "@/lib/schemas/gen-ui";
 import { designerBlockShapes } from "@/lib/stage/block-shapes";
-import { GEN_UI_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/gen-ui";
+import {
+  GEN_UI_TOOL_INSTRUCTIONS,
+  MERMAID_DIAGRAM_TOOL_DESCRIPTION,
+} from "@/lib/system-prompt/gen-ui";
 
 export type LabInstructionSection = {
   id: string;
@@ -36,9 +42,10 @@ export const LAB_DIAGRAM_INSTRUCTION_DOC: LabInstructionDoc = {
   typeId: "mermaid-diagram",
   hint: "lab-only gallery page for `make_mermaid_diagram` tool results",
   sections: [
+    ...whenAndHowSections(splitInstruction(MERMAID_DIAGRAM_TOOL_DESCRIPTION), ""),
     {
       id: "tool",
-      title: "Model instructions",
+      title: "How to fill it",
       summary: "make_mermaid_diagram — not render_gen_ui",
       defaultOpen: true,
       body: [
@@ -57,7 +64,9 @@ export const LAB_DIAGRAM_INSTRUCTION_DOC: LabInstructionDoc = {
 };
 
 /** @deprecated Prefer `LAB_DIAGRAM_INSTRUCTION_DOC`. Kept for callers that still want a single markdown blob. */
-export const LAB_DIAGRAM_INSTRUCTION_MARKDOWN = labInstructionDocToMarkdown(LAB_DIAGRAM_INSTRUCTION_DOC);
+export const LAB_DIAGRAM_INSTRUCTION_MARKDOWN = labInstructionDocToMarkdown(
+  LAB_DIAGRAM_INSTRUCTION_DOC
+);
 
 /**
  * Pull the `- {type}: …` bullet (and indented follow-on lines) from Arcadia's
@@ -97,15 +106,77 @@ function designerShapeFor(type: GenUIBlockType): string | null {
   }
 }
 
-function tipBodyFor(type: GenUIBlockType): string {
-  const tip = extractGenUiToolInstruction(type);
+export type InstructionParts = { use: string; notFor?: string; example?: string; how?: string };
 
-  if (tip) return tip;
-  if (type === "research-report") {
-    return "Constructed by `research_publish` from saved source/claim ids — do not invent a research-report by hand in `render_gen_ui`.";
+/**
+ * Splits instruction text on its line labels: the first line says when to use it, then
+ * `Not for:`, `Example:` and `How:` lines. Unlabelled follow-on lines belong to how.
+ */
+export function splitInstruction(text: string): InstructionParts {
+  const [first = "", ...rest] = text.split("\n").map((line) => line.trim());
+  const parts: InstructionParts = { use: first };
+  const how: string[] = [];
+
+  for (const line of rest.filter(Boolean)) {
+    const labelled = /^(Not for|Example|How):\s*(.*)$/.exec(line);
+
+    if (labelled?.[1] === "Not for") parts.notFor = labelled[2];
+    else if (labelled?.[1] === "Example") parts.example = labelled[2];
+    else how.push(labelled ? labelled[2]! : line);
   }
 
-  return "_No dedicated Arcadia tip for this type yet._";
+  if (how.length) parts.how = how.join("\n");
+
+  return parts;
+}
+
+function whenBody({ use, notFor, example }: InstructionParts) {
+  return [
+    `**Use when:** ${use}`,
+    notFor ? `**Not for:** ${notFor}` : null,
+    example ? `**Example:** ${example}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function whenAndHowSections(parts: InstructionParts, howSummary: string): LabInstructionSection[] {
+  const sections: LabInstructionSection[] = [
+    {
+      id: "when",
+      title: "When to use",
+      summary: parts.notFor ? "Use when · not for · example" : "Use when · example",
+      defaultOpen: true,
+      body: whenBody(parts),
+    },
+  ];
+
+  if (parts.how) {
+    sections.push({
+      id: "how",
+      title: "How to fill it",
+      summary: howSummary,
+      defaultOpen: true,
+      body: parts.how,
+    });
+  }
+
+  return sections;
+}
+
+function tipPartsFor(type: GenUIBlockType): InstructionParts {
+  const tip = extractGenUiToolInstruction(type);
+
+  if (tip) return splitInstruction(tip.slice(tip.indexOf(":") + 1));
+  if (type === "research-report") {
+    return {
+      use: "A research run has saved sources and findings to publish.",
+      notFor:
+        "writing one by hand in `render_gen_ui`. `research_publish` constructs it from saved source and claim ids.",
+    };
+  }
+
+  return { use: "_No dedicated Arcadia tip for this type yet._" };
 }
 
 /** Structured instruction document for the Gen UI Lab Instructions tab. */
@@ -114,13 +185,7 @@ export function modelInstructionDocForBlock(type: GenUIBlockType): LabInstructio
   const hint = GEN_UI_LAB_ARCHETYPE_HINTS[type];
   const shape = designerShapeFor(type);
   const sections: LabInstructionSection[] = [
-    {
-      id: "model",
-      title: "Model instructions",
-      summary: "`render_gen_ui` tip for this archetype",
-      defaultOpen: true,
-      body: tipBodyFor(type),
-    },
+    ...whenAndHowSections(tipPartsFor(type), "Fields and rules sent to the model"),
     {
       id: "shared",
       title: "Shared rules",
@@ -150,12 +215,7 @@ export function modelInstructionDocForBlock(type: GenUIBlockType): LabInstructio
 }
 
 export function labInstructionDocToMarkdown(doc: LabInstructionDoc): string {
-  const parts: string[] = [
-    `# ${doc.title}`,
-    "",
-    `\`${doc.typeId}\` — ${doc.hint}`,
-    "",
-  ];
+  const parts: string[] = [`# ${doc.title}`, "", `\`${doc.typeId}\` — ${doc.hint}`, ""];
 
   for (const section of doc.sections) {
     parts.push(`## ${section.title}`, "", section.body, "");
@@ -177,15 +237,14 @@ export function instructionDocForArchetype(archetype: string): LabInstructionDoc
       title: "Read-only compositions",
       typeId: archetype,
       hint: "Combine reusable primitives in one result.",
-      sections: [
+      // The same guidance sent to Arcadia, split into when to compose and the primitives.
+      sections: whenAndHowSections(
         {
-          id: "model",
-          title: "Model instructions",
-          summary: "The same primitive guidance sent to Arcadia",
-          defaultOpen: true,
-          body: COMPOSITION_TOOL_GUIDANCE,
+          ...splitInstruction(COMPOSITION_WHEN_GUIDANCE),
+          how: COMPOSITION_TOOL_GUIDANCE.slice(COMPOSITION_WHEN_GUIDANCE.length).trim(),
         },
-      ],
+        "Primitives, caps and data rules"
+      ),
     };
   }
 
