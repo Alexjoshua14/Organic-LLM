@@ -2,6 +2,7 @@
 
 import type { GenerationStep as GenerationStepType } from "@/lib/schemas/rabbitHoleSchemas";
 import type { RabbitHoleSessionMetadata } from "@/app/rabbitholes/_lib/sessionStorage";
+import type { Database } from "@/lib/supabase/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { mergeRabbitHoleBrowseMetadata } from "./rabbitHoleBrowseMetadata";
@@ -189,6 +190,35 @@ export async function getSessionById(
   sessionId: string,
   client?: RabbitHolesSupabaseClient
 ): Promise<Result<RabbitHoleSession | null>> {
+  return loadSession(sessionId, client);
+}
+
+export type RabbitHoleReadProjection =
+  | { kind: "map" }
+  | { kind: "outline" | "article" | "section" | "summary"; nodeId: string }
+  | { kind: "sources"; nodeId: string; sourceId?: string };
+
+/** Tool reads use the signed-in client and select only the parts this projection consumes. */
+export async function getRabbitHoleReadSession(
+  sessionId: string,
+  projection: RabbitHoleReadProjection,
+  client?: RabbitHolesSupabaseClient
+): Promise<Result<RabbitHoleSession | null>> {
+  return loadSession(sessionId, client, projection);
+}
+
+type Tables = Database["public"]["Tables"];
+type NodeRow = Tables["rabbit_hole_nodes"]["Row"];
+type SourceRow = Tables["rabbit_hole_sources"]["Row"];
+type ReadNodeRow = Pick<NodeRow, "node_id" | "title" | "user_question"> & Partial<NodeRow>;
+type ReadSourceRow = Pick<SourceRow, "node_id" | "source_id" | "title" | "url"> &
+  Partial<SourceRow>;
+
+async function loadSession(
+  sessionId: string,
+  client?: RabbitHolesSupabaseClient,
+  projection?: RabbitHoleReadProjection
+): Promise<Result<RabbitHoleSession | null>> {
   const supabase = client ?? (await supabaseServer());
 
   const { data: sessionRow, error: sessionError } = await supabase
@@ -210,33 +240,70 @@ export async function getSessionById(
     return { data: null, error: null };
   }
 
-  // Fetch all related entities for the session.
+  const kind = projection?.kind;
+  const nodeId = projection && "nodeId" in projection ? projection.nodeId : undefined;
+  const loadGraph = !kind || kind === "map" || kind === "outline" || kind === "article";
+  const loadSources = !kind || kind === "article" || kind === "section" || kind === "sources";
+  const loadBranches = !kind || kind === "article";
+  const skipped = { data: [], error: null };
+
+  const nodeColumns = (() => {
+    switch (kind) {
+      case "map":
+      case "summary":
+        return "node_id, user_question, title, key_takeaways, preview, summary";
+      case "sources":
+        return "node_id, user_question, title";
+      case "section":
+        return "node_id, user_question, title, article_html";
+      case "outline":
+        return "node_id, user_question, title, key_takeaways, article_html, created_at";
+      case "article":
+        return "node_id, user_question, title, key_takeaways, article_html, summary, created_at";
+      default:
+        return "node_id, raw_prompt, user_question, title, key_takeaways, article_html, preview, summary, created_at";
+    }
+  })();
+  const nodes = supabase.from("rabbit_hole_nodes").select(nodeColumns).eq("session_id", sessionId);
+  const sources = supabase
+    .from("rabbit_hole_sources")
+    .select(
+      kind
+        ? "node_id, source_id, title, url, snippet, published_date, author, highlights"
+        : "node_id, source_id, title, url, favicon_url, snippet, published_date, author, highlights, analysis"
+    )
+    .eq("session_id", sessionId);
+  const branches = supabase
+    .from("rabbit_hole_branch_suggestions")
+    .select("node_id, branch_id, label, short_description")
+    .eq("session_id", sessionId);
+
+  if (nodeId !== undefined) {
+    nodes.eq("node_id", nodeId);
+    sources.eq("node_id", nodeId);
+    branches.eq("node_id", nodeId);
+  }
+  if (projection?.kind === "sources" && projection.sourceId !== undefined) {
+    sources.eq("source_id", projection.sourceId);
+  }
+
   const [pathRes, nodesRes, edgesRes, sourcesRes, branchesRes] = await Promise.all([
-    supabase
-      .from("rabbit_hole_path_segments")
-      .select("node_id, label, parent_node_id, position")
-      .eq("session_id", sessionId)
-      .order("position", { ascending: true }),
-    supabase
-      .from("rabbit_hole_nodes")
-      .select(
-        "node_id, raw_prompt, user_question, title, key_takeaways, article_html, preview, summary, created_at"
-      )
-      .eq("session_id", sessionId),
-    supabase
-      .from("rabbit_hole_edges")
-      .select("from_node_id, to_node_id, edge_type")
-      .eq("session_id", sessionId),
-    supabase
-      .from("rabbit_hole_sources")
-      .select(
-        "node_id, source_id, title, url, favicon_url, snippet, published_date, author, highlights, analysis"
-      )
-      .eq("session_id", sessionId),
-    supabase
-      .from("rabbit_hole_branch_suggestions")
-      .select("node_id, branch_id, label, short_description")
-      .eq("session_id", sessionId),
+    loadGraph
+      ? supabase
+          .from("rabbit_hole_path_segments")
+          .select("node_id, label, parent_node_id, position")
+          .eq("session_id", sessionId)
+          .order("position", { ascending: true })
+      : skipped,
+    nodes.overrideTypes<ReadNodeRow[], { merge: false }>(),
+    loadGraph
+      ? supabase
+          .from("rabbit_hole_edges")
+          .select("from_node_id, to_node_id, edge_type")
+          .eq("session_id", sessionId)
+      : skipped,
+    loadSources ? sources.overrideTypes<ReadSourceRow[], { merge: false }>() : skipped,
+    loadBranches ? branches : skipped,
   ]);
 
   const firstError =
@@ -295,18 +362,18 @@ export async function getSessionById(
   const nodesById: RabbitHoleSession["nodesById"] = {};
 
   for (const node of nodesRes.data ?? []) {
+    const { article_html: articleHtml, key_takeaways: keyTakeaways } = node;
+
     nodesById[node.node_id] = {
       id: node.node_id,
-      rawPrompt: node.raw_prompt,
+      rawPrompt: node.raw_prompt ?? "",
       userQuestion: node.user_question,
       title: rabbitHoleNodeTitleFromDb(node.title),
       refinedQuestion: null,
       preview: node.preview ?? null,
       summary: node.summary ?? null,
-      keyTakeaways: Array.isArray(node.key_takeaways) ? (node.key_takeaways as string[]) : [],
-      articleHtml: node.article_html
-        ? await sanitizeRabbitHoleArticleHtml(node.article_html)
-        : node.article_html,
+      keyTakeaways: Array.isArray(keyTakeaways) ? (keyTakeaways as string[]) : [],
+      articleHtml: articleHtml ? await sanitizeRabbitHoleArticleHtml(articleHtml) : articleHtml,
       sources: sourcesByNodeId.get(node.node_id) ?? [],
       branchSuggestions: branchesByNodeId.get(node.node_id) ?? [],
       createdAt: typeof node.created_at === "string" ? node.created_at : new Date().toISOString(),
