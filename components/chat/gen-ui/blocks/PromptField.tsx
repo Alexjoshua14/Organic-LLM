@@ -115,7 +115,7 @@ export function PromptField({ block, onUse, condensed = false }: PromptFieldProp
           onClick={() => onUse(value)}
           className={cn(genUiActionClass(), "disabled:opacity-40", FOCUS)}
         >
-          Use prompt
+          Send prompt
         </button>
       ) : null}
 
