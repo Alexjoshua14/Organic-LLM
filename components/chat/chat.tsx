@@ -1123,7 +1123,7 @@ export const Chat: React.FC<ChatProps> = ({
                   isBlankChat={messages.length === 0 && persona !== "strata"}
                   modelRef={selectedModelRef}
                   effortRef={selectedEffortRef}
-                  personaEnabled={personaHost && !btw.isOpen && !tuningOpen}
+                  personaEnabled={personaHost && !btw.isOpen}
                   sendMessage={
                     tuningOpen
                       ? tuningSendMessage
