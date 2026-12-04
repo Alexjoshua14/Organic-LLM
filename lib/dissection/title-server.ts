@@ -94,13 +94,16 @@ export function withDissectionTitle<M extends UIMessage>(message: M, title: Diss
  * and update that one row (owner-checked, re-encrypted, update-only). A reply deleted meanwhile
  * stays deleted, and a title already stored is kept, so a second request never pays twice.
  */
-export async function persistDissectionTitle(params: {
-  chatId: string;
-  ownerId: string;
-  clerkUserId?: string;
-  message: UIMessage;
-  route: string;
-}): Promise<DissectionTitle | null> {
+export async function persistDissectionTitle(
+  params: {
+    chatId: string;
+    ownerId: string;
+    clerkUserId?: string;
+    message: UIMessage;
+    route: string;
+  },
+  store = { getMessageWithAdmin, updateMessageWithAdmin }
+): Promise<DissectionTitle | null> {
   const stored = storedDissectionTitle(params.message);
 
   if (stored) return stored;
@@ -116,7 +119,7 @@ export async function persistDissectionTitle(params: {
 
   // A heuristic is free to recompute on the client; only store what took work or is exact.
   if (title.source === "heuristic") return title;
-  const latest = await getMessageWithAdmin({
+  const latest = await store.getMessageWithAdmin({
     chatId: params.chatId,
     messageId: params.message.id,
     ownerId: params.ownerId,
@@ -126,7 +129,7 @@ export async function persistDissectionTitle(params: {
   const already = storedDissectionTitle(latest);
 
   if (already) return already;
-  const saved = await updateMessageWithAdmin({
+  const saved = await store.updateMessageWithAdmin({
     chatId: params.chatId,
     message: withDissectionTitle(latest, title),
     ownerId: params.ownerId,

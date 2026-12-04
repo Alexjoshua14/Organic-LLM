@@ -1,9 +1,9 @@
 import type { UIMessage } from "ai";
 
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import * as chatAdmin from "@/data/supabase/chat-admin";
-import { mockModulePreservingReal } from "@/tests/helpers/module-mock";
+import { persistDissectionTitle } from "@/lib/dissection/title-server";
+import { storedDissectionTitle } from "@/lib/dissection/title";
 
 const getMessageWithAdmin = mock(
   async (_p: { chatId: string; messageId: string; ownerId: string }): Promise<UIMessage | null> =>
@@ -13,15 +13,7 @@ const updateMessageWithAdmin = mock(async (_p: { message: UIMessage }) => ({
   ok: true,
   error: null,
 }));
-const restore = mockModulePreservingReal("@/data/supabase/chat-admin", chatAdmin, {
-  getMessageWithAdmin,
-  updateMessageWithAdmin,
-} as never);
-
-afterAll(restore);
-
-const { persistDissectionTitle } = await import("@/lib/dissection/title-server");
-const { storedDissectionTitle } = await import("@/lib/dissection/title");
+const store = { getMessageWithAdmin, updateMessageWithAdmin };
 
 const reply = (body: string, extra: UIMessage["parts"] = []): UIMessage => ({
   id: "a1",
@@ -47,7 +39,7 @@ describe("persisting the dissection title", () => {
     ]);
 
     getMessageWithAdmin.mockImplementation(async () => latest);
-    const title = await persistDissectionTitle(args(reply("Yes, ship it.")));
+    const title = await persistDissectionTitle(args(reply("Yes, ship it.")), store);
 
     expect(title).toEqual({ title: "Yes, ship it.", source: "verbatim" });
     const written = updateMessageWithAdmin.mock.calls[0]?.[0].message;
@@ -62,7 +54,7 @@ describe("persisting the dissection title", () => {
 
   test("a reply deleted meanwhile is not recreated", async () => {
     getMessageWithAdmin.mockImplementation(async () => null);
-    await persistDissectionTitle(args(reply("Short one.")));
+    await persistDissectionTitle(args(reply("Short one.")), store);
     expect(updateMessageWithAdmin).not.toHaveBeenCalled();
   });
 
@@ -71,10 +63,13 @@ describe("persisting the dissection title", () => {
       { type: "data-dissection", id: "dissection", data: { title: "Kept", source: "model" } } as never,
     ]);
 
-    expect(await persistDissectionTitle(args(titled))).toEqual({ title: "Kept", source: "model" });
+    expect(await persistDissectionTitle(args(titled), store)).toEqual({
+      title: "Kept",
+      source: "model",
+    });
     expect(getMessageWithAdmin).not.toHaveBeenCalled();
     getMessageWithAdmin.mockImplementation(async () => titled);
-    expect(await persistDissectionTitle(args(reply("Short one.")))).toEqual({
+    expect(await persistDissectionTitle(args(reply("Short one.")), store)).toEqual({
       title: "Kept",
       source: "model",
     });
