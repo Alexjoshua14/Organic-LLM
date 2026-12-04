@@ -295,7 +295,7 @@ async function compileBaseChatTools({
   // started it earlier in the request pass it in, so the round trip overlaps other setup.
   const ergonSnapshot = ergonConnection ?? startErgonConnectionSnapshot(sbUserId);
 
-  // Mira's agents-scoped path stands in for the chat's write ticket tools on her turns.
+  // Mira's toolset already includes the ticket tools permitted by her connector.
   const ticketTools = useErgonAgent
     ? {}
     : await createErgonTicketTools(sbUserId, { connectionSnapshot: ergonSnapshot });
