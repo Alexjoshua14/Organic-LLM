@@ -24,9 +24,8 @@ export const JEV_GATEWAY_TRACE_MODEL = "typesafe-ai/jev";
 export const JEV_STAGE_REPLY_CHAR_CAP = 8000;
 
 /**
- * AI SDK tool-loop steps for Respond (`stopWhen: stepCountIs`). Stage's central model uses 4
- * steps and returns view/captures/recall/specialists as structured output; Respond makes those
- * tool calls, so it gets room for lookups, a couple of Stage effects, and the closing reply.
+ * AI SDK tool-loop limit for Respond and Orchestrate. The last step can still perform a
+ * Stage action or specialist handoff when that completes the request.
  */
 export const JEV_STAGE_MODEL_MAX_STEPS = 8;
 

@@ -11,6 +11,12 @@ import {
   PENULTIMATE_STEP_NOTICE,
   prepareChatCompletionStep,
 } from "@/lib/api/chat-step-completion";
+import { JEV_STAGE_MODEL_MAX_STEPS } from "@/lib/jev-stage/constants";
+import {
+  JEV_FINAL_STEP_NOTICE,
+  JEV_THREE_STEPS_NOTICE,
+  prepareJevStageCompletionStep,
+} from "@/lib/jev-stage/step-completion";
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -72,5 +78,45 @@ test("actual SDK keeps the prompt prefix stable while reserving the final step",
   expect(JSON.stringify(finalCall.prompt[0])).toContain("Keep original instructions.");
 
   // Notices are step input only; they never become response messages that get saved.
+  expect(JSON.stringify(result.response.messages)).not.toContain("runtime_notice");
+});
+
+test("Jev warns with three and one steps left and can finish on a final tool call", async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: Array.from({ length: JEV_STAGE_MODEL_MAX_STEPS }, (_, index) =>
+      toolCallStep(`lookup-${index}`)
+    ),
+  });
+  let toolCalls = 0;
+  const result = await generateText({
+    model,
+    instructions: "Complete the Stage action.",
+    prompt: "Update the Stage",
+    tools: {
+      lookup: tool({
+        inputSchema: z.object({}),
+        execute: async () => ({ ok: true, index: ++toolCalls }),
+      }),
+    },
+    stopWhen: isStepCount(JEV_STAGE_MODEL_MAX_STEPS),
+    prepareStep: prepareJevStageCompletionStep,
+  });
+  const calls = model.doGenerateCalls;
+  const warningIndex = JEV_STAGE_MODEL_MAX_STEPS - 3;
+  const finalCall = calls.at(-1)!;
+
+  expect(calls).toHaveLength(JEV_STAGE_MODEL_MAX_STEPS);
+  expect(toolCalls).toBe(JEV_STAGE_MODEL_MAX_STEPS);
+  expect(result.text).toBe("");
+  expect(result.finishReason).toBe("tool-calls");
+  expect(JSON.stringify(calls[warningIndex - 1].prompt)).not.toContain("runtime_notice");
+  expect(JSON.stringify(calls[warningIndex].prompt.at(-1))).toContain(JEV_THREE_STEPS_NOTICE);
+  expect(JSON.stringify(calls[warningIndex + 1].prompt.at(-1))).not.toContain("runtime_notice");
+  expect(JSON.stringify(finalCall.prompt.at(-1))).toContain(JEV_FINAL_STEP_NOTICE);
+  expect(finalCall.toolChoice?.type).not.toBe("none");
+  expect(finalCall.tools).toHaveLength(1);
+  for (let i = 1; i < calls.length; i++) {
+    expect(calls[i].prompt.slice(0, calls[i - 1].prompt.length)).toEqual(calls[i - 1].prompt);
+  }
   expect(JSON.stringify(result.response.messages)).not.toContain("runtime_notice");
 });

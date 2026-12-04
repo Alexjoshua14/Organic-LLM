@@ -15,7 +15,7 @@ export const FINAL_STEP_NOTICE =
  * later steps in AI SDK 7, and are not response messages, so they are never saved to the thread.
  * User role, because Anthropic rejects system messages after the conversation has started.
  */
-function withNotice(messages: ModelMessage[], notice: string): ModelMessage[] {
+export function withRuntimeNotice(messages: ModelMessage[], notice: string): ModelMessage[] {
   return [
     ...messages,
     {
@@ -33,7 +33,7 @@ function withNotice(messages: ModelMessage[], notice: string): ModelMessage[] {
 /**
  * Appends per-turn runtime state (the Arcadia subagent board, worktable, routing) after the
  * conversation instead of folding it into `instructions`, for the same cache reason as
- * {@link withNotice}: that state changes on every orchestrator turn, and in the system prompt it
+ * {@link withRuntimeNotice}: that state changes on every orchestrator turn, and in the system prompt it
  * re-billed the whole history uncached each time. Not saved to the thread, so the next turn's
  * prefix is this turn's history plus its reply.
  */
@@ -75,10 +75,10 @@ export function prepareChatCompletionStep({
   if (remainingSteps <= 1) {
     // Keep the tool definitions (no `activeTools: []`): removing them also breaks the cache
     // prefix, and the final step still carries tool calls and results from earlier steps.
-    return { toolChoice: "none", messages: withNotice(messages, FINAL_STEP_NOTICE) };
+    return { toolChoice: "none", messages: withRuntimeNotice(messages, FINAL_STEP_NOTICE) };
   }
   if (remainingSteps === 2) {
-    return { messages: withNotice(messages, PENULTIMATE_STEP_NOTICE) };
+    return { messages: withRuntimeNotice(messages, PENULTIMATE_STEP_NOTICE) };
   }
 
   return {};

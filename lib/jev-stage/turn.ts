@@ -66,7 +66,7 @@ export class JevStageTurnError extends Error {
   }
 }
 
-function applyStreamedReply(args: {
+function applyStreamedTurn(args: {
   state: StageState;
   message: string;
   requestId: string;
@@ -84,14 +84,18 @@ function applyStreamedReply(args: {
     messages: [
       ...args.state.messages,
       { id: args.requestId, role: "user" as const, text: args.message },
-      {
-        id: crypto.randomUUID(),
-        role: "assistant" as const,
-        text:
-          args.reply.length > JEV_STAGE_REPLY_CHAR_CAP
-            ? `${args.reply.slice(0, JEV_STAGE_REPLY_CHAR_CAP)}\n\n(Reply truncated at ${JEV_STAGE_REPLY_CHAR_CAP.toLocaleString()} characters.)`
-            : args.reply || "…",
-      },
+      ...(args.reply
+        ? [
+            {
+              id: crypto.randomUUID(),
+              role: "assistant" as const,
+              text:
+                args.reply.length > JEV_STAGE_REPLY_CHAR_CAP
+                  ? `${args.reply.slice(0, JEV_STAGE_REPLY_CHAR_CAP)}\n\n(Reply truncated at ${JEV_STAGE_REPLY_CHAR_CAP.toLocaleString()} characters.)`
+                  : args.reply,
+            },
+          ]
+        : []),
     ].slice(-24),
     summary: args.summary ?? args.state.summary,
     lastModel: args.model,
@@ -112,6 +116,21 @@ function applyStreamedReply(args: {
   }
 
   return next;
+}
+
+function appendTurnNotice(state: StageState, notice: string): StageState {
+  const last = state.messages.at(-1);
+  const messages = last?.role === "assistant"
+    ? [
+        ...state.messages.slice(0, -1),
+        { ...last, text: `${last.text}\n\n${notice}`.slice(0, JEV_STAGE_REPLY_CHAR_CAP) },
+      ]
+    : [
+        ...state.messages,
+        { id: crypto.randomUUID(), role: "assistant" as const, text: notice },
+      ].slice(-24);
+
+  return { ...state, messages };
 }
 
 function respondCandidate(reason: string): JevStageCandidate {
@@ -300,6 +319,7 @@ export async function runJevStageTurn(args: {
     let outcomeDetail: string | null = null;
     let action = selected;
     let steps = 0;
+    let toolCompletedTurn = false;
     let correction: JevStageCorrection | undefined;
     /** Lean digest + tool skips for the Respond phrase hop after a lookup direct. */
     let phraseHint: string | null = null;
@@ -447,21 +467,22 @@ export async function runJevStageTurn(args: {
 
         calls.push(streamed.call);
         const reply = streamed.text.trim();
+        toolCompletedTurn = !!streamed.designBrief || streamed.specialists.length > 0;
 
         trace.record({
           kind: "hop.end",
           t: trace.t(),
           hopId,
           ms: streamed.call.latencyMs,
-          ok: !!reply,
+          ok: !!reply || toolCompletedTurn,
           call: streamed.call,
           note: streamed.specialists.length
             ? `Dispatched ${streamed.specialists.map((agent) => agent.name).join(", ")}`
             : null,
         });
 
-        if (!reply) {
-          const reason = "Orchestrate returned no text; falling back to Respond";
+        if (!reply && !toolCompletedTurn) {
+          const reason = "Orchestrate returned no reply or effect; falling back to Respond";
           trace.record({ kind: "fallback", t: trace.t(), from: "orchestrate", to: "respond", reason });
           action = respondCandidate(reason);
           selected = action;
@@ -476,7 +497,7 @@ export async function runJevStageTurn(args: {
           designBrief: streamed.designBrief,
         });
 
-        stage = applyStreamedReply({
+        stage = applyStreamedTurn({
           state: stage,
           message: args.message,
           requestId: args.requestId,
@@ -519,21 +540,6 @@ export async function runJevStageTurn(args: {
       );
 
       calls.push(streamed.call);
-      trace.record({
-        kind: "hop.end",
-        t: trace.t(),
-        hopId,
-        ms: streamed.call.latencyMs,
-        ok: !streamed.limitError,
-        call: streamed.call,
-        note: streamed.limitError ? streamed.limitError.message : null,
-      });
-      if (streamed.limitError) {
-        outcome = "limit_error";
-        outcomeDetail = streamed.limitError.message;
-        args.emit({ type: "limit_error", message: streamed.limitError.message });
-      }
-
       const noOutput = "I couldn’t produce a reply or update the Stage. Please try again.";
       const text = streamed.text.trim();
       const rawReply = text || streamed.limitError?.message || "";
@@ -545,17 +551,7 @@ export async function runJevStageTurn(args: {
         designBrief: streamed.designBrief,
       });
 
-      if (presented.promoted) {
-        trace.record({
-          kind: "fallback",
-          t: trace.t(),
-          from: "respond",
-          to: "designer",
-          reason: "Promoted long reply onto Stage pieces",
-        });
-      }
-
-      stage = applyStreamedReply({
+      stage = applyStreamedTurn({
         state: stage,
         message: args.message,
         requestId: args.requestId,
@@ -573,52 +569,56 @@ export async function runJevStageTurn(args: {
       });
 
       stage = applied.state;
-      const hasStageOutput =
+      toolCompletedTurn =
+        streamed.effects.clearPieces ||
         stage.widgets !== previousStage.widgets ||
         stage.viewCommand !== previousStage.viewCommand ||
         stage.subagents !== previousStage.subagents ||
         stage.design !== previousStage.design ||
-        stage.pendingDesigns !== previousStage.pendingDesigns;
-      if (!text && !streamed.limitError) {
-        const reply = hasStageOutput
-          ? (presented.designBrief ? "I’m preparing a Stage update." : "I’ve updated the Stage.")
-          : noOutput;
+        stage.pendingDesigns !== previousStage.pendingDesigns ||
+        stage.nextModel !== previousStage.nextModel;
+      const failure = !rawReply && !toolCompletedTurn ? (applied.note ?? noOutput) : null;
 
-        if (!hasStageOutput) {
-          outcome = "error";
-          outcomeDetail = applied.note ?? noOutput;
-          args.emit({ type: "error", message: outcomeDetail });
-        }
-        stage = {
-          ...stage,
-          messages: stage.messages.map((entry, index) =>
-            index === stage.messages.length - 1 && entry.role === "assistant"
-              ? { ...entry, text: reply }
-              : entry
-          ),
-        };
+      trace.record({
+        kind: "hop.end",
+        t: trace.t(),
+        hopId,
+        ms: streamed.call.latencyMs,
+        ok: !streamed.limitError && !failure,
+        call: streamed.call,
+        note: streamed.limitError?.message ?? failure,
+      });
+      if (streamed.limitError) {
+        outcome = "limit_error";
+        outcomeDetail = streamed.limitError.message;
+        args.emit({ type: "limit_error", message: streamed.limitError.message });
       }
-      if (applied.note) {
-        const note = `\n\n${applied.note}`;
-
-        args.emit({ type: "delta", text: note });
-        stage = {
-          ...stage,
-          messages: stage.messages.map((entry, index) =>
-            index === stage.messages.length - 1 && entry.role === "assistant"
-              ? { ...entry, text: `${entry.text}${note}`.slice(0, JEV_STAGE_REPLY_CHAR_CAP) }
-              : entry
-          ),
-        };
+      if (presented.promoted) {
+        trace.record({
+          kind: "fallback",
+          t: trace.t(),
+          from: "respond",
+          to: "designer",
+          reason: "Promoted long reply onto Stage pieces",
+        });
+      }
+      if (failure) {
+        outcome = "error";
+        outcomeDetail = failure;
+        args.emit({ type: "error", message: outcomeDetail });
+        stage = appendTurnNotice(stage, outcomeDetail);
+      } else if (applied.note) {
+        args.emit({ type: "delta", text: rawReply ? `\n\n${applied.note}` : applied.note });
+        stage = appendTurnNotice(stage, applied.note);
       }
       break;
     }
 
-    // Final safety: never leave the user with a completed turn and no Conversation line.
-    if (!turnHasVisibleReply(stage, args.requestId)) {
+    // An applied tool action can complete the turn without adding assistant text.
+    if (!toolCompletedTurn && !turnHasVisibleReply(stage, args.requestId)) {
       const safety = "I got your message, but nothing rendered. Please try once more.";
       args.emit({ type: "delta", text: safety });
-      stage = applyStreamedReply({
+      stage = applyStreamedTurn({
         state: stage,
         message: args.message,
         requestId: args.requestId,
