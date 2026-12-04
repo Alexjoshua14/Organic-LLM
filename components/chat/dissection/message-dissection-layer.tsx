@@ -136,8 +136,8 @@ export function MessageDissectionLayer({
     <div className="pointer-events-none absolute inset-0 z-20" data-dissection-layer={phase}>
       {/*
        * The column the card fills: the thread's width and the composer's gutters, measured, not
-       * hard-coded. The composer overlaps the thread's bottom edge (`-mt-10` in chat.tsx), so
-       * `pb-12` keeps the card's last row clear of it at every breakpoint.
+       * hard-coded. The Arcadia stage ends above the composer dock. Other layouts can overlap
+       * the stage with the composer, so the column keeps bottom clearance.
        */}
       <div
         aria-hidden

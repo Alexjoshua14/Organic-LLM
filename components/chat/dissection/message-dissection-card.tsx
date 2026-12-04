@@ -75,7 +75,33 @@ function Section({
   );
 }
 
-const TOOL_OUTPUT_PREVIEW = 5;
+/**
+ * The card's second level: one summary line, closed when the card opens, details on demand.
+ * Every drill-down (messages in the window, per-tool output) uses this, so they behave alike.
+ */
+function Disclosure({
+  summary,
+  meta,
+  children,
+}: {
+  summary: ReactNode;
+  meta?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group/disclosure">
+      <summary className="organic-focus flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
+        <span className="min-w-0 truncate">{summary}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {meta ? <>{meta} · </> : null}
+          <span className="group-open/disclosure:hidden">Show</span>
+          <span className="hidden group-open/disclosure:inline">Hide</span>
+        </span>
+      </summary>
+      <div className="space-y-stack-sm pt-stack-sm">{children}</div>
+    </details>
+  );
+}
 
 function ToolOutputRowItem({ row, total }: { row: ToolOutputRow; total: number }) {
   return (
@@ -95,34 +121,29 @@ function ToolOutputRowItem({ row, total }: { row: ToolOutputRow; total: number }
   );
 }
 
-/** What "Tool outputs" is made of: per tool, its calls, tokens and share, biggest first. */
+/**
+ * What "Tool outputs" is made of: per tool, its calls, tokens and share, biggest first. Second
+ * level: closed when the card opens.
+ */
 function ToolOutputList({ breakdown }: { breakdown: ToolOutputBreakdown }) {
   const { rows, totalTokens } = breakdown;
-  const calls = rows.reduce((sum, row) => sum + row.calls, 0);
+  const top = rows[0];
 
   return (
-    <Group label={`Tool outputs by tool · ≈${formatTokens(totalTokens)} across ${calls} parts`}>
+    <Disclosure
+      meta={`${rows.length} source${rows.length === 1 ? "" : "s"}`}
+      summary={
+        top
+          ? `Tool outputs ≈${formatTokens(totalTokens)} · most from ${top.kind === "tool" ? toolLabel(top.name) : top.name}`
+          : "Tool outputs"
+      }
+    >
       <ul aria-label="Tool outputs by tool" className="space-y-stack-xs">
-        {rows.slice(0, TOOL_OUTPUT_PREVIEW).map((row) => (
+        {rows.map((row) => (
           <ToolOutputRowItem key={row.key} row={row} total={totalTokens} />
         ))}
       </ul>
-      {rows.length > TOOL_OUTPUT_PREVIEW ? (
-        <details className="group/tool-outputs">
-          <summary className="organic-focus cursor-pointer select-none text-xs text-muted-foreground">
-            <span className="group-open/tool-outputs:hidden">
-              Show {rows.length - TOOL_OUTPUT_PREVIEW} more
-            </span>
-            <span className="hidden group-open/tool-outputs:inline">Show fewer</span>
-          </summary>
-          <ul className="space-y-stack-xs pt-stack-xs">
-            {rows.slice(TOOL_OUTPUT_PREVIEW).map((row) => (
-              <ToolOutputRowItem key={row.key} row={row} total={totalTokens} />
-            ))}
-          </ul>
-        </details>
-      ) : null}
-    </Group>
+    </Disclosure>
   );
 }
 
@@ -325,58 +346,53 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
         ) : null}
 
         <Section index={2} title="Messages in context">
-          <details className="group/context">
-            <summary className="organic-focus flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
-              <span>
-                {context.messages.length === 0
-                  ? "No earlier messages went in"
-                  : `${context.messages.length} message${context.messages.length === 1 ? "" : "s"} went in`}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {context.packedMessageCount != null && context.totalThreadMessages != null
-                  ? `${context.packedMessageCount} of ${context.totalThreadMessages} in the thread · `
-                  : ""}
-                <span className="group-open/context:hidden">Show</span>
-                <span className="hidden group-open/context:inline">Hide</span>
-              </span>
-            </summary>
-            <div className="space-y-stack-sm pt-stack-sm">
-              {context.includesRollingSummary || context.unavailable > 0 || !context.exact ? (
-                <p className="text-xs text-muted-foreground">
-                  {[
-                    context.includesRollingSummary
-                      ? "Older messages went in as a rolling summary."
-                      : null,
-                    context.unavailable > 0
-                      ? `${context.unavailable} older message${context.unavailable === 1 ? " isn't" : "s aren't"} loaded here.`
-                      : null,
-                    !context.exact ? "Reconstructed from position: ids weren't recorded." : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                </p>
-              ) : null}
-              <ol className="space-y-stack-xs">
-                {context.messages.map((m) => (
-                  <li
-                    key={m.id}
-                    className={cn(
-                      "flex items-baseline gap-inline-md rounded-md px-2 py-1 text-sm",
-                      m.isPrompt && "ring-1 ring-inset ring-border/50"
-                    )}
-                  >
-                    <span className="min-w-16 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
-                      {m.role === "user" ? "You" : m.role === "assistant" ? "Organic" : "System"}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-foreground/90">{m.excerpt}</span>
-                    {m.isPrompt ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">prompt</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </details>
+          <Disclosure
+            meta={
+              context.packedMessageCount != null && context.totalThreadMessages != null
+                ? `${context.packedMessageCount} of ${context.totalThreadMessages} in the thread`
+                : undefined
+            }
+            summary={
+              context.messages.length === 0
+                ? "No earlier messages went in"
+                : `${context.messages.length} message${context.messages.length === 1 ? "" : "s"} went in`
+            }
+          >
+            {context.includesRollingSummary || context.unavailable > 0 || !context.exact ? (
+              <p className="text-xs text-muted-foreground">
+                {[
+                  context.includesRollingSummary
+                    ? "Older messages went in as a rolling summary."
+                    : null,
+                  context.unavailable > 0
+                    ? `${context.unavailable} older message${context.unavailable === 1 ? " isn't" : "s aren't"} loaded here.`
+                    : null,
+                  !context.exact ? "Reconstructed from position: ids weren't recorded." : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
+            ) : null}
+            <ol className="space-y-stack-xs">
+              {context.messages.map((m) => (
+                <li
+                  key={m.id}
+                  className={cn(
+                    "flex items-baseline gap-inline-md rounded-md px-2 py-1 text-sm",
+                    m.isPrompt && "ring-1 ring-inset ring-border/50"
+                  )}
+                >
+                  <span className="min-w-16 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
+                    {m.role === "user" ? "You" : m.role === "assistant" ? "Organic" : "System"}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-foreground/90">{m.excerpt}</span>
+                  {m.isPrompt ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">prompt</span>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </Disclosure>
         </Section>
 
         <Section index={3} title="Memories and tools">
