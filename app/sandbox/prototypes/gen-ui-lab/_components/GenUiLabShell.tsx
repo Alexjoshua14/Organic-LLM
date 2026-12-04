@@ -281,7 +281,9 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
   return (
     <div
       data-gen-ui-lab-root
-      className="@container relative flex h-full min-h-0 min-w-0 flex-col overflow-y-auto"
+      // `overflow-y-auto` alone makes x scrollable too, so the dot rail's overhang into the gap
+      // (`-right-3`) became a page-wide horizontal scrollbar. The lab never scrolls sideways.
+      className="@container relative flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto"
     >
       {/* Rows are bounded (`minmax(0,1fr)`), not `auto`: a tall block scrolls inside its panel instead of growing the row past the viewport. Narrow (a phone), the lab is the focused component and the dot rail: the control column below only exists from 56rem up. */}
       <div className="grid min-h-[30rem] min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-stack-lg @min-[56rem]:grid-cols-[15rem_minmax(0,1fr)] @min-[56rem]:grid-rows-[minmax(0,1fr)] @min-[56rem]:gap-x-stack-2xl">
