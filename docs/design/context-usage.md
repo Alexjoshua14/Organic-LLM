@@ -48,7 +48,6 @@ views alike. Their rails are not clipped, so the glow shows, and point marks (a 
 estimate, a progress milestone) stand above and below the stroke. Do not add another bar style;
 pass a colour to the stroke instead.
 
-Other lit marks share the stroke's light rather than inventing their own. Rating stars use a
-Lumen fill (the deeper Lumen-family amber in light mode, for contrast), the stroke's glow in
-Lumen (`strokeGlowFilter`), and a white core, so the light spills out while the five-point shape
-still reads as a rating.
+Rating stars are lit the way Lumen surfaces are, not like the stroke: a flat Lumen fill (the
+tracked-cost tone in the usage panel) over a soft, blurred Lumen bloom behind the shape. They
+have no outline, white core or highlight.
