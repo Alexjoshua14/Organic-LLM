@@ -228,6 +228,7 @@ const LENIENT_SCHEMAS = {
   "hyp-graph": HypGraphBlockSchema,
   "audit-line": AuditLineBlockSchema,
   "preview-blob": PreviewBlobBlockSchema,
+  choice: ChoiceBlockSchema,
 } as const;
 
 function tryLenientParse(type: GenUIBlockType, raw: unknown): GenUIBlock | null {

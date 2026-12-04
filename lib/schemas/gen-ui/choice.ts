@@ -2,6 +2,9 @@ import { z } from "zod";
 
 import { GEN_UI_VERSION } from "./shared";
 
+export const MAX_CHOICE_OPTIONS = 6;
+export const OTHER_CHOICE_LABEL = "Something else";
+
 const oneLine = (max: number) =>
   z
     .string()
@@ -18,11 +21,12 @@ export const ChoiceBlockSchema = z.object({
   type: z.literal("choice"),
   version: GEN_UI_VERSION,
   question: oneLine(240),
+  summaryPrefix: oneLine(72).optional().catch(undefined),
   mode: z.enum(["single", "multiple"]),
   options: z
     .array(ChoiceOptionSchema)
     .min(2)
-    .max(6)
+    .max(MAX_CHOICE_OPTIONS)
     .refine(
       (options) => new Set(options.map(({ label }) => label.toLowerCase())).size === options.length,
       "Choice labels must be distinct"
@@ -43,7 +47,7 @@ export function choiceBlockToMarkdown(block: ChoiceBlock): string {
 export function choiceBlockToMarkdownLoose(raw: Record<string, unknown>): string {
   const question = typeof raw.question === "string" ? raw.question : "Choose an option";
   const options = Array.isArray(raw.options)
-    ? raw.options.slice(0, 6).flatMap((option: unknown) => {
+    ? raw.options.slice(0, MAX_CHOICE_OPTIONS).flatMap((option: unknown) => {
         const parsed = ChoiceOptionSchema.safeParse(option);
 
         return parsed.success ? [`- ${choiceOptionText(parsed.data)}`] : [];
@@ -62,10 +66,18 @@ export function choiceBlockToMarkdownLoose(raw: Record<string, unknown>): string
     .trim();
 }
 
-export function choiceReplyText(block: ChoiceBlock, selected: readonly number[]): string {
+export function choiceReplyText(
+  block: ChoiceBlock,
+  selected: readonly number[],
+  otherAnswer = ""
+): string {
   const labels = block.options.flatMap((option, index) =>
     selected.includes(index) ? [`- ${choiceOptionText(option)}`] : []
   );
+
+  if (block.allowOther && selected.includes(block.options.length)) {
+    labels.push(`- ${OTHER_CHOICE_LABEL}: ${otherAnswer.trim()}`);
+  }
 
   return [`My selection for “${block.question}”`, "", ...labels].join("\n");
 }

@@ -4,16 +4,18 @@ import type { FormEvent } from "react";
 import type { ChoiceBlock } from "@/lib/schemas/gen-ui/choice";
 import type { ChoiceInteraction } from "../choice-context";
 
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { Check } from "lucide-react";
 
 import { choiceMotion } from "./choice-motion";
 
 import { glass } from "@/components/design-system/primitives";
+import { Button } from "@/components/third-party/ui/button";
+import { Input } from "@/components/third-party/ui/input";
 import { validateChoiceSelection } from "@/lib/chat/gen-ui-choice";
 import { spacing } from "@/lib/design-tokens/spacing";
-import { choiceReplyText } from "@/lib/schemas/gen-ui/choice";
+import { choiceReplyText, OTHER_CHOICE_LABEL } from "@/lib/schemas/gen-ui/choice";
 import { cn } from "@/lib/utils";
 
 type OpenChoice = Extract<ChoiceInteraction, { state: "open" }>;
@@ -21,15 +23,26 @@ type OpenChoice = Extract<ChoiceInteraction, { state: "open" }>;
 function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: OpenChoice }) {
   const groupId = useId();
   const [selected, setSelected] = useState<number[]>([]);
+  const [otherAnswer, setOtherAnswer] = useState("");
   const isPresent = useIsPresent();
   const multiple = block.mode === "multiple";
   const disabled = interaction.disabled || !isPresent;
+  const otherIndex = block.options.length;
+  const options = block.allowOther
+    ? [...block.options, { label: OTHER_CHOICE_LABEL }]
+    : block.options;
+  const canSubmit =
+    !disabled &&
+    validateChoiceSelection(block, selected) &&
+    (!selected.includes(otherIndex) || otherAnswer.trim().length > 0);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !validateChoiceSelection(block, selected)) return;
+    if (!canSubmit) return;
 
-    interaction.submit(selected, choiceReplyText(block, selected));
+    const answer = selected.includes(otherIndex) ? otherAnswer.trim() : undefined;
+
+    interaction.submit({ selected, otherAnswer: answer }, choiceReplyText(block, selected, answer));
   }
 
   return (
@@ -50,67 +63,72 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
           {multiple ? "Select one or more options." : "Select one option."}
         </p>
         <div className="grid gap-stack-sm">
-          {block.options.map(({ label, detail }, index) => {
+          {options.map(({ label, detail }, index) => {
             const checked = selected.includes(index);
             const optionId = `${groupId}-${index}`;
 
             return (
-              <label
+              <div
                 className={cn(
-                  "organic-focus-scope flex min-h-11 cursor-pointer items-center gap-inline-md rounded-xl border bg-background/30 px-inset-md py-inset-sm text-foreground",
+                  "rounded-xl border bg-background/30 text-foreground",
                   checked ? "border-foreground/50" : "border-border/60"
                 )}
-                key={label}
+                key={optionId}
               >
-                <input
-                  aria-describedby={detail ? `${optionId}-detail` : undefined}
-                  aria-labelledby={`${optionId}-label`}
-                  checked={checked}
-                  className="organic-focus size-4 shrink-0 accent-foreground"
-                  name={groupId}
-                  type={multiple ? "checkbox" : "radio"}
-                  onChange={() =>
-                    setSelected((current) =>
-                      !multiple
-                        ? [index]
-                        : checked
-                          ? current.filter((item) => item !== index)
-                          : [...current, index]
-                    )
-                  }
-                />
-                <span className="min-w-0 break-words text-sm">
-                  <span className="block font-medium" id={`${optionId}-label`}>
-                    {label}
-                  </span>
-                  {detail ? (
-                    <span className="block text-muted-foreground" id={`${optionId}-detail`}>
-                      {detail}
+                <label className="organic-focus-scope flex min-h-11 cursor-pointer items-center gap-inline-md px-inset-md py-inset-sm">
+                  <input
+                    aria-describedby={detail ? `${optionId}-detail` : undefined}
+                    aria-labelledby={`${optionId}-label`}
+                    checked={checked}
+                    className="organic-focus size-4 shrink-0 accent-foreground"
+                    name={groupId}
+                    type={multiple ? "checkbox" : "radio"}
+                    onChange={() =>
+                      setSelected((current) =>
+                        !multiple
+                          ? [index]
+                          : checked
+                            ? current.filter((item) => item !== index)
+                            : [...current, index]
+                      )
+                    }
+                  />
+                  <span className="min-w-0 break-words text-sm">
+                    <span className="block font-medium" id={`${optionId}-label`}>
+                      {label}
                     </span>
-                  ) : null}
-                </span>
-              </label>
+                    {detail ? (
+                      <span className="block text-muted-foreground" id={`${optionId}-detail`}>
+                        {detail}
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+                {index === otherIndex && checked ? (
+                  <div className="px-inset-md pb-inset-sm">
+                    <Input
+                      aria-label="Your answer"
+                      className="organic-focus min-h-11"
+                      placeholder="Type your answer"
+                      required
+                      type="text"
+                      value={otherAnswer}
+                      onChange={(event) => setOtherAnswer(event.target.value)}
+                    />
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-inline-sm">
-          <button
-            className="organic-focus min-h-11 rounded-full bg-foreground px-inset-lg text-sm font-medium text-background enabled:cursor-pointer enabled:hover:underline disabled:opacity-50"
-            disabled={selected.length === 0}
-            type="submit"
-          >
-            Submit choice
-          </button>
-          {block.allowOther && interaction.focusComposer ? (
-            <button
-              className="organic-focus min-h-11 cursor-pointer rounded-full px-inset-md text-sm text-muted-foreground hover:text-foreground hover:underline"
-              type="button"
-              onClick={interaction.focusComposer}
-            >
-              Something else
-            </button>
-          ) : null}
-        </div>
+        <Button
+          className="organic-lumen-interactive h-11 px-inset-lg text-foreground motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
+          disabled={!canSubmit}
+          type="submit"
+          variant="glass"
+        >
+          Submit choice
+        </Button>
       </fieldset>
     </form>
   );
@@ -128,8 +146,11 @@ export function Choice({
   const reveal = reduceMotion ? choiceMotion.instant : choiceMotion.reveal;
   const selected =
     interaction.state === "closed" && validateChoiceSelection(block, interaction.selected)
-      ? block.options.filter((_, index) => interaction.selected.includes(index))
+      ? [...interaction.selected].sort((a, b) => a - b)
       : [];
+  const question =
+    block.question.match(/(?:^|[.!?]\s+)((?:Which|What|Who|Where|When|How)\s+[^?]+\?)$/i)?.[1] ??
+    block.question;
 
   return (
     <AnimatePresence initial={false} mode="wait">
@@ -144,26 +165,32 @@ export function Choice({
         </motion.div>
       ) : selected.length > 0 ? (
         <motion.div
-          aria-label={`Selected for ${block.question}`}
           animate={{ height: "auto", opacity: 1 }}
-          className="flex flex-wrap gap-inline-sm overflow-clip"
+          className="overflow-clip text-sm leading-relaxed text-muted-foreground"
           initial={reduceMotion ? false : { height: 0, opacity: 0 }}
           key="resolved"
           role="status"
           transition={reveal}
         >
-          {selected.map(({ label }) => (
-            <span
-              className={glass({
-                chip: true,
-                class:
-                  "inline-flex max-w-full items-center gap-inline-sm rounded-full px-inset-md py-inset-sm text-sm",
-              })}
-              key={label}
-            >
-              <Check aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 break-words">{label}</span>
-            </span>
+          {block.summaryPrefix ?? `${question} You chose`}{" "}
+          {selected.map((index, position) => (
+            <Fragment key={index}>
+              {position > 0 && (position === selected.length - 1 ? " and " : ", ")}
+              <span
+                className={glass({
+                  chip: true,
+                  class:
+                    "inline-flex max-w-full items-center gap-inline-sm rounded-full px-inset-md py-inset-sm align-middle text-sm",
+                })}
+              >
+                <Check aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 break-words">
+                  {block.options[index]?.label ??
+                    (interaction.state === "closed" ? interaction.otherAnswer : undefined) ??
+                    OTHER_CHOICE_LABEL}
+                </span>
+              </span>
+            </Fragment>
           ))}
         </motion.div>
       ) : null}

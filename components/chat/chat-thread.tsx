@@ -8,6 +8,7 @@ import { FC, Fragment, useId } from "react";
 import { ConversationContent } from "../third-party/ai-elements/conversation";
 
 import { ChatAIAction, ChatMessage } from "./chat-message";
+import { useChoiceReceiptMessageIds } from "./gen-ui/choice-context";
 import {
   ActiveSubagentStrip,
   InlineSubagentActivity,
@@ -105,6 +106,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
 }) => {
   const activityId = useId();
   const multitask = useArcadiaMultitaskOptional();
+  const choiceReceiptMessageIds = useChoiceReceiptMessageIds();
   const agents =
     multitask && chatId === multitask.orchestratorThreadId && !multitask.viewingSubagentId
       ? multitask.agents
@@ -199,6 +201,8 @@ export const ChatThread: FC<ChatThreadProps> = ({
             )
           ) : (
             messages.map((message, index) => {
+              if (message.role === "user" && choiceReceiptMessageIds.has(message.id)) return null;
+
               const isLatestArcadiaHelp =
                 !ARCADIA_HELP_LATEST_ONLY ||
                 (lastArcadiaHelpMessageId != null && message.id === lastArcadiaHelpMessageId);

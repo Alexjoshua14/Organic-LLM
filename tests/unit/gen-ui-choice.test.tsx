@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { UIMessage } from "ai";
 import { cleanup, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
 import { render } from "../helpers/render";
@@ -8,7 +9,7 @@ import { render } from "../helpers/render";
 import { GenUIToolResult } from "@/components/chat/gen-ui/GenUIToolResult";
 import { ChoiceProvider } from "@/components/chat/gen-ui/choice-context";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
-import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
+import { readChoiceThread, type ChoiceReply } from "@/lib/chat/gen-ui-choice";
 import {
   ChoiceBlockSchema,
   GenUIBlockSchema,
@@ -16,31 +17,35 @@ import {
   genUIBlockToMarkdownLoose,
 } from "@/lib/schemas/gen-ui";
 import { UIMessageSchema } from "@/lib/schemas/chat";
+import { choiceReplyText, type ChoiceBlock } from "@/lib/schemas/gen-ui/choice";
 import { FIXTURE_CHOICE, FIXTURE_CHOICE_MULTIPLE } from "@/lib/schemas/gen-ui/fixtures";
 
 afterEach(cleanup);
 
 const source = { messageId: "question", toolCallId: "tool-1" };
-const assistant: UIMessage = {
-  id: source.messageId,
-  role: "assistant",
-  parts: [
-    {
-      type: "dynamic-tool",
-      state: "output-available",
-      toolName: "render_gen_ui",
-      toolCallId: source.toolCallId,
-      input: { block: FIXTURE_CHOICE },
-      output: { block: FIXTURE_CHOICE },
-    },
-  ],
-};
-const submit = mock((_reply: ChoiceReply, _text: string) => {});
-const focusComposer = mock(() => {});
+function offer(block: ChoiceBlock): UIMessage {
+  return {
+    id: source.messageId,
+    role: "assistant",
+    parts: [
+      {
+        type: "dynamic-tool",
+        state: "output-available",
+        toolName: "render_gen_ui",
+        toolCallId: source.toolCallId,
+        input: { block },
+        output: { block },
+      },
+    ],
+  };
+}
 
-function thread(block = FIXTURE_CHOICE, messages = [assistant], disabled = false) {
+const assistant = offer(FIXTURE_CHOICE);
+const submit = mock((_reply: ChoiceReply, _text: string) => {});
+
+function thread(block = FIXTURE_CHOICE, messages = [offer(block)], disabled = false) {
   return (
-    <ChoiceProvider actions={{ submit, focusComposer }} disabled={disabled} messages={messages}>
+    <ChoiceProvider actions={{ submit }} disabled={disabled} messages={messages}>
       <GenUIToolResult
         messageId={source.messageId}
         output={{ block }}
@@ -134,25 +139,173 @@ describe("choice submit and hydrate", () => {
     const restored = convertMessageToUIMessage(row)!;
 
     view.unmount();
-    const reloaded = render(thread(FIXTURE_CHOICE_MULTIPLE, [assistant, restored]));
+    const reloaded = render(
+      thread(FIXTURE_CHOICE_MULTIPLE, [offer(FIXTURE_CHOICE_MULTIPLE), restored])
+    );
 
     expect(reloaded.queryAllByRole("checkbox")).toHaveLength(0);
     expect(reloaded.getByRole("status").textContent).toBe(
-      "Comment on ORC-42Create a release checklist"
+      `${FIXTURE_CHOICE_MULTIPLE.question} You chose Comment on ORC-42 and Create a release checklist`
     );
     expect(reloaded.queryByText("Update the milestone")).toBeNull();
   });
 
-  test("Something else focuses the composer and a plain reply leaves the card collapsed", () => {
-    focusComposer.mockClear();
+  test("enters a single custom answer from the keyboard and reopens its receipt", async () => {
     submit.mockClear();
+    const user = userEvent.setup({ document });
     const view = render(thread());
+    const listed = view.getByRole("radio", { name: "Keep the draft" }) as HTMLInputElement;
+    const other = view.getByRole("radio", { name: "Something else" }) as HTMLInputElement;
+    const send = view.getByRole("button", { name: "Submit choice" }) as HTMLButtonElement;
 
-    fireEvent.click(view.getByRole("button", { name: "Something else" }));
-    expect(focusComposer).toHaveBeenCalledTimes(1);
+    expect(view.getAllByRole("radio").at(-1)).toBe(other);
+    expect(view.queryByRole("textbox", { name: "Your answer" })).toBeNull();
+    expect(other.name).toBe(listed.name);
+    await user.click(listed);
+    other.focus();
+    await user.keyboard(" ");
+    expect(other.checked).toBe(true);
+    expect(listed.checked).toBe(false);
+    expect(document.activeElement).toBe(other);
+
+    await user.tab();
+    const field = view.getByRole("textbox", { name: "Your answer" });
+
+    expect(document.activeElement).toBe(field);
+    expect(send.disabled).toBe(true);
+    await user.type(field, "   {Enter}");
+    expect(send.disabled).toBe(true);
     expect(submit).not.toHaveBeenCalled();
+    await user.type(field, "Post to the changelog instead.  {Enter}");
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(
+      { ...source, selected: [2] },
+      `My selection for “${FIXTURE_CHOICE.question}”\n\n- Something else: Post to the changelog instead.`
+    );
+
+    const [reply, text] = submit.mock.calls[0]!;
+    const message = UIMessageSchema.parse({
+      id: "reply",
+      role: "user",
+      parts: [{ type: "text", text }],
+      metadata: { genUiChoice: reply },
+    }) as UIMessage;
+    const row = convertUIMessageToMessage(message, "thread")!;
+    const restored = convertMessageToUIMessage(row)!;
 
     view.unmount();
+    const reloaded = render(thread(FIXTURE_CHOICE, [assistant, restored]));
+
+    expect(reloaded.queryByRole("textbox")).toBeNull();
+    expect(reloaded.getByRole("status").textContent).toBe(
+      `${FIXTURE_CHOICE.question} You chose Post to the changelog instead.`
+    );
+  });
+
+  test("accepts a custom answer with the full set of listed options", () => {
+    submit.mockClear();
+    const block = {
+      ...FIXTURE_CHOICE_MULTIPLE,
+      options: Array.from({ length: 6 }, (_, index) => ({ label: `Action ${index + 1}` })),
+    };
+    const view = render(thread(block));
+    const send = view.getByRole("button", { name: "Submit choice" }) as HTMLButtonElement;
+
+    for (const option of view.getAllByRole("checkbox")) fireEvent.click(option);
+
+    expect(send.disabled).toBe(true);
+    fireEvent.change(view.getByRole("textbox", { name: "Your answer" }), {
+      target: { value: "Link the related issue." },
+    });
+    fireEvent.click(send);
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    const [reply, text] = submit.mock.calls[0]!;
+
+    expect(reply).toEqual({ ...source, selected: [0, 1, 2, 3, 4, 5, 6] });
+    expect(text).toContain("- Action 6\n- Something else: Link the related issue.");
+
+    const message: UIMessage = {
+      id: "reply",
+      role: "user",
+      parts: [{ type: "text", text }],
+      metadata: { genUiChoice: reply },
+    };
+
+    view.unmount();
+    const reloaded = render(thread(block, [offer(block), message]));
+
+    expect(reloaded.getByRole("status").textContent).toBe(
+      `${block.question} You chose Action 1, Action 2, Action 3, Action 4, Action 5, Action 6 and Link the related issue.`
+    );
+  });
+
+  test("uses the model prefix with an inline pill and falls back to the question", () => {
+    const question = "I found a few options. Which project should we explore next?";
+    const block = { ...FIXTURE_CHOICE, question, summaryPrefix: "Diving deeper into" };
+    const reply: UIMessage = {
+      id: "reply",
+      role: "user",
+      parts: [{ type: "text", text: choiceReplyText(block, [1]) }],
+      metadata: { genUiChoice: { ...source, selected: [1] } },
+    };
+    const view = render(thread(block, [offer(block), reply]));
+    const status = view.getByRole("status");
+
+    expect(status.textContent).toBe("Diving deeper into Keep the draft");
+    expect(status.querySelector(".organic-glass-smoke")?.textContent).toBe("Keep the draft");
+
+    view.unmount();
+    const legacy = { ...block, summaryPrefix: undefined };
+    const reloaded = render(thread(legacy, [offer(legacy), reply]));
+
+    expect(reloaded.getByRole("status").textContent).toBe(
+      "Which project should we explore next? You chose Keep the draft"
+    );
+  });
+
+  test("only suppresses canonical receipts for the active rendered offer", () => {
+    const valid: UIMessage = {
+      id: "reply",
+      role: "user",
+      parts: [{ type: "text", text: choiceReplyText(FIXTURE_CHOICE, [1]) }],
+      metadata: { genUiChoice: { ...source, selected: [1] } },
+    };
+
+    expect(readChoiceThread([assistant, valid]).receiptMessageIds.has(valid.id)).toBe(true);
+    expect([
+      ...readChoiceThread([assistant, valid, { ...valid, id: "duplicate" }]).receiptMessageIds,
+    ]).toEqual([valid.id]);
+
+    const invalidSelection = { ...valid, metadata: { genUiChoice: { ...source, selected: [5] } } };
+    const unrelatedText: UIMessage = { ...valid, parts: [{ type: "text", text: "My own reply" }] };
+    const blankCustom: UIMessage = {
+      ...valid,
+      parts: [{ type: "text", text: choiceReplyText(FIXTURE_CHOICE, [2]) }],
+      metadata: { genUiChoice: { ...source, selected: [2] } },
+    };
+
+    for (const message of [invalidSelection, unrelatedText, blankCustom]) {
+      const parsed = readChoiceThread([assistant, message]);
+
+      expect(parsed.receiptMessageIds.size).toBe(0);
+      expect(parsed.replies.size).toBe(0);
+    }
+    expect(readChoiceThread([assistant, unrelatedText, valid]).receiptMessageIds.size).toBe(0);
+    expect(
+      readChoiceThread([offer({ ...FIXTURE_CHOICE, options: [] }), valid]).receiptMessageIds.size
+    ).toBe(0);
+  });
+
+  test("suppresses the custom option unless it is allowed", () => {
+    const view = render(thread({ ...FIXTURE_CHOICE, allowOther: undefined }));
+
+    expect(view.queryByRole("radio", { name: "Something else" })).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+  });
+
+  test("a plain reply leaves the card collapsed", () => {
     const reloaded = render(
       thread(FIXTURE_CHOICE, [
         assistant,
@@ -172,7 +325,7 @@ describe("choice submit and hydrate", () => {
       ])
     );
 
-    expect(view.getAllByRole("radio")).toHaveLength(2);
+    expect(view.getAllByRole("radio")).toHaveLength(3);
   });
 
   test("submitting replaces the controls with the selected chip in the live thread", async () => {
@@ -182,7 +335,6 @@ describe("choice submit and hydrate", () => {
       return (
         <ChoiceProvider
           actions={{
-            focusComposer,
             submit: (reply, text) =>
               setMessages([
                 assistant,
@@ -212,7 +364,9 @@ describe("choice submit and hydrate", () => {
     fireEvent.click(view.getByRole("radio", { name: "Keep the draft" }));
     fireEvent.click(view.getByRole("button", { name: "Submit choice" }));
 
-    expect((await view.findByRole("status")).textContent).toBe("Keep the draft");
+    expect((await view.findByRole("status")).textContent).toBe(
+      `${FIXTURE_CHOICE.question} You chose Keep the draft`
+    );
     expect(view.queryAllByRole("radio")).toHaveLength(0);
   });
 

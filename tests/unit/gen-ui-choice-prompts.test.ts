@@ -62,6 +62,27 @@ describe("choice prompts", () => {
     ).toBe(false);
   });
 
+  test("the choice tool keeps a valid summary prefix and discards an invalid one", async () => {
+    const tool = createRenderGenUiTool("choice-only");
+    const input = tool.inputSchema.safeParse({
+      block: { ...FIXTURE_CHOICE, summaryPrefix: "Getting ready to" },
+    });
+
+    expect(input.success).toBe(true);
+    if (!input.success) throw input.error;
+    const output = await tool.execute!(input.data, { toolCallId: "choice", messages: [] });
+
+    expect(output).toMatchObject({ block: { summaryPrefix: "Getting ready to" } });
+    const invalid = tool.inputSchema.safeParse({
+      block: { ...FIXTURE_CHOICE, summaryPrefix: "First line\nSecond line" },
+    });
+
+    expect(invalid.success).toBe(true);
+    if (!invalid.success) throw invalid.error;
+
+    expect(invalid.data.block).toMatchObject({ type: "choice", summaryPrefix: undefined });
+  });
+
   test("only the choice tool result stops the chat loop", async () => {
     const tool = createRenderGenUiTool();
     const output = await tool.execute!(

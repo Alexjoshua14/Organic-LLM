@@ -2,7 +2,7 @@
 
 import type { UIMessage } from "ai";
 import type { ReactNode } from "react";
-import type { ChoiceReply, ChoiceSource } from "@/lib/chat/gen-ui-choice";
+import type { ChoiceReply, ChoiceSelection, ChoiceSource } from "@/lib/chat/gen-ui-choice";
 
 import { createContext, useContext, useMemo } from "react";
 
@@ -10,7 +10,6 @@ import { choiceSourceKey, readChoiceThread } from "@/lib/chat/gen-ui-choice";
 
 type ChoiceActions = {
   submit: (reply: ChoiceReply, text: string) => void;
-  focusComposer: () => void;
 };
 
 const ChoiceContext = createContext<{
@@ -36,14 +35,19 @@ export function ChoiceProvider({
   return <ChoiceContext.Provider value={context}>{children}</ChoiceContext.Provider>;
 }
 
+const EMPTY_RECEIPT_IDS: ReadonlySet<string> = new Set();
+
+export function useChoiceReceiptMessageIds(): ReadonlySet<string> {
+  return useContext(ChoiceContext)?.thread.receiptMessageIds ?? EMPTY_RECEIPT_IDS;
+}
+
 export type ChoiceInteraction =
   | {
       state: "open";
       disabled?: boolean;
-      submit: (selected: number[], text: string) => void;
-      focusComposer?: () => void;
+      submit: (selection: ChoiceSelection, text: string) => void;
     }
-  | { state: "closed"; selected: readonly number[] };
+  | ({ state: "closed" } & ChoiceSelection);
 
 export function useChoiceInteraction(source?: ChoiceSource): ChoiceInteraction | undefined {
   const context = useContext(ChoiceContext);
@@ -52,16 +56,19 @@ export function useChoiceInteraction(source?: ChoiceSource): ChoiceInteraction |
 
   const { thread, actions, disabled } = context;
   const key = choiceSourceKey(source);
-  const selected = thread.replies.get(key);
+  const selection = thread.replies.get(key);
 
-  if (selected || thread.activeChoiceKey !== key) {
-    return { state: "closed", selected: selected ?? [] };
+  if (selection || thread.activeChoiceKey !== key) {
+    return {
+      state: "closed",
+      selected: selection?.selected ?? [],
+      otherAnswer: selection?.otherAnswer,
+    };
   }
 
   return {
     state: "open",
     disabled,
-    submit: (selection, text) => actions.submit({ ...source, selected: selection }, text),
-    focusComposer: actions.focusComposer,
+    submit: ({ selected }, text) => actions.submit({ ...source, selected: [...selected] }, text),
   };
 }

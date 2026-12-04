@@ -16,7 +16,7 @@ import {
   LAB_COMPOSITION_ARCHETYPE,
   LAB_COMPOSITION_LABEL,
 } from "./GenUiCompositionDemo";
-import { GenUiChoiceDemo } from "./GenUiChoiceDemo";
+import { GenUiChoiceCondensedDemo, GenUiChoiceDemo } from "./GenUiChoiceDemo";
 import { GenUiGalleryNav } from "./GenUiGalleryNav";
 import {
   GenUiCodeDemo,
@@ -94,12 +94,6 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
   const codeDemo = useGenUiCodeDemo(selectedType === "code-diff" && galleryActive);
   // Read inside callbacks that must not be recreated on every render.
   const codeDemoRef = useRef(codeDemo);
-  const labRootRef = useRef<HTMLDivElement>(null);
-  const focusLabComposer = useCallback(() => {
-    labRootRef.current
-      ?.querySelector<HTMLElement>('.editor-surface[contenteditable="true"]')
-      ?.focus();
-  }, []);
 
   codeDemoRef.current = codeDemo;
   const canGenerate = isBlockType(selectedType);
@@ -287,7 +281,6 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
 
   return (
     <div
-      ref={labRootRef}
       data-gen-ui-lab-root
       // `overflow-y-auto` alone makes x scrollable too, so the dot rail's overhang into the gap
       // (`-right-3`) became a page-wide horizontal scrollbar. The lab never scrolls sideways.
@@ -446,8 +439,7 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
               archetypeList.map(({ type }) => {
                 const active = selectedType === type;
 
-                // Most archetypes cycle content states; decision / code / diagram keep their
-                // dedicated arrangement demos.
+                // Choice and the arrangement demos have dedicated controls.
                 if (isBlockType(type) && isGenUiShowcaseType(type)) {
                   return (
                     <GenUiShowcaseGalleryItem
@@ -499,6 +491,8 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
                           <GenUiMermaidDiagramDemo demo={diagramDemo} condensed />
                         ) : type === "code-diff" ? (
                           <GenUiCodeDemo demo={codeDemo} fixture={blocks[type]} condensed />
+                        ) : type === "choice" && blocks[type].type === "choice" ? (
+                          <GenUiChoiceCondensedDemo block={blocks[type]} />
                         ) : undefined
                       }
                     >
@@ -512,7 +506,7 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
                       ) : type === "code-diff" ? (
                         <GenUiCodeDemo demo={codeDemo} fixture={blocks[type]} />
                       ) : type === "choice" && blocks[type].type === "choice" ? (
-                        <GenUiChoiceDemo block={blocks[type]} focusComposer={focusLabComposer} />
+                        <GenUiChoiceDemo block={blocks[type]} />
                       ) : null}
                     </GenUiArchetypeViewTabs>
                   </GenUiGallerySection>

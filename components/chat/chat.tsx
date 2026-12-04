@@ -804,11 +804,6 @@ export const Chat: React.FC<ChatProps> = ({
       submit: (reply: ChoiceReply, text: string) => {
         void sendMessageIfIdle({ text, metadata: { genUiChoice: reply } });
       },
-      focusComposer: () => {
-        composerAnchorRef.current
-          ?.querySelector<HTMLElement>('.editor-surface[contenteditable="true"]')
-          ?.focus();
-      },
     }),
     [sendMessageIfIdle]
   );

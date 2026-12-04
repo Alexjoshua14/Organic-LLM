@@ -1,8 +1,8 @@
 # Gen UI choice buttons
 
-Use a choice when the user can answer by selecting one or more concrete options. A native radio group handles mutually exclusive actions. Checkboxes let the user approve independent actions together. The optional Something else button focuses the composer and leaves any draft intact.
+Use a choice when the user can answer by selecting one or more concrete options. A native radio group handles mutually exclusive actions. Checkboxes let the user approve independent actions together. When the block allows a custom answer, Something else appears as the final option and reveals an inline text field when selected. The user can tab into the field and submit once it contains an answer. A multiple-choice block accepts a custom answer alongside listed options.
 
-The selected labels become compact chips. A typed reply closes the earlier card. Reloading reconstructs both outcomes from the conversation, using the selection receipt on the user message when present. The [Gen UI Lab](../../app/sandbox/prototypes/gen-ui-lab/page.tsx) includes open and submitted examples of both modes and the collapsed state.
+The choice uses the shared glass Submit button. On submit, the card contracts to a sentence with the selected labels or custom answer as inline glass chips. The choice block can supply a short `summaryPrefix`, such as “Diving deeper into”. Older blocks use the question as context. The reply stays in conversation history so the model receives it. The UI hides that duplicate reply once it verifies the receipt and can display the answer in the collapsed card. A reply typed in the composer stays visible and closes the earlier card. Reloading reconstructs these outcomes from the conversation. The [Gen UI Lab](../../app/sandbox/prototypes/gen-ui-lab/page.tsx) includes open and submitted examples of both modes and the collapsed state.
 
 ## Motion
 

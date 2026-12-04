@@ -1,6 +1,7 @@
 "use client";
 
 import type { ChoiceInteraction } from "@/components/chat/gen-ui/choice-context";
+import type { ChoiceSelection } from "@/lib/chat/gen-ui-choice";
 import type { ChoiceBlock } from "@/lib/schemas/gen-ui/choice";
 
 import { useState } from "react";
@@ -16,24 +17,21 @@ const CHOICE_STATES = [
   { label: "Collapsed", multiple: false, selected: [] },
 ] as const;
 
-export function GenUiChoiceDemo({
-  block,
-  focusComposer,
-}: {
-  block: ChoiceBlock;
-  focusComposer: () => void;
-}) {
+export function GenUiChoiceCondensedDemo({ block }: { block: ChoiceBlock }) {
+  return <GenUIRenderer choice={{ state: "closed", selected: [0] }} data={block} />;
+}
+
+export function GenUiChoiceDemo({ block }: { block: ChoiceBlock }) {
   const [state, setState] = useState<(typeof CHOICE_STATES)[number]>(CHOICE_STATES[0]);
-  const [submission, setSubmission] = useState<number[]>();
+  const [submission, setSubmission] = useState<ChoiceSelection>();
   const singleBlock = { ...block, mode: "single" as const };
   const multipleBlock = block.mode === "multiple" ? block : FIXTURE_CHOICE_MULTIPLE;
-  const selected = submission ?? ("selected" in state ? state.selected : undefined);
-  const interaction: ChoiceInteraction = selected
-    ? { state: "closed", selected }
+  const selection = submission ?? ("selected" in state ? { selected: state.selected } : undefined);
+  const interaction: ChoiceInteraction = selection
+    ? { state: "closed", ...selection }
     : {
         state: "open",
         submit: setSubmission,
-        focusComposer,
       };
 
   return (
