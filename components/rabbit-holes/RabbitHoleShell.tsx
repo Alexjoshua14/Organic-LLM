@@ -616,7 +616,8 @@ function RabbitHoleShellInner() {
                   >
                     <div
                       className={cn(
-                        "pointer-events-auto w-full min-w-0 px-4",
+                        "pointer-events-auto relative w-full min-w-0 px-4",
+                        "before:pointer-events-none before:absolute before:inset-x-0 before:-bottom-4 before:h-12 before:mask-x-from-4 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl",
                         layoutTokens.gridColStart2
                       )}
                     >

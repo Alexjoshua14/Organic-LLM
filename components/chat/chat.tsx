@@ -925,7 +925,7 @@ export const Chat: React.FC<ChatProps> = ({
             className={[
               "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
               overlayComposer
-                ? "pointer-events-none relative z-10 mt-auto"
+                ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl md:before:h-12"
                 : conversationHidden
                   ? ""
                   : "-mt-10",
