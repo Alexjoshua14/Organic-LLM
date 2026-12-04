@@ -127,14 +127,16 @@ export function pickCoreModel(params: {
   depth: IntentDepth;
   profiles?: ModelProfile[];
 }): CoreModelPick | null {
-  const ranked = scoreCoreModels(params);
-  const [best, second] = ranked;
+  const scored = scoreCoreModels(params);
+  const [best, second] = scored;
 
   if (!best) return null;
   const weights = normalizeDomainWeights(params.domains);
-  const topDomains = INTENT_DOMAINS.filter((domain) => (weights[domain] ?? 0) > 0)
-    .sort((a, b) => (weights[b] ?? 0) - (weights[a] ?? 0))
-    .slice(0, 3);
+  const ranked = INTENT_DOMAINS.filter((domain) => (weights[domain] ?? 0) > 0).sort(
+    (a, b) => (weights[b] ?? 0) - (weights[a] ?? 0)
+  );
+  // "Quick back-and-forth" is a reason only when it leads; otherwise it reads as noise.
+  const topDomains = ranked.filter((domain, i) => domain !== "quick" || i === 0).slice(0, 3);
   const name = (profile: ModelProfile) => chatModelById(profile.modelId)?.name ?? profile.modelId;
 
   return {

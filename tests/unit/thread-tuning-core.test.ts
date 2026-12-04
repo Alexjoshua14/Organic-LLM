@@ -136,3 +136,16 @@ describe("core model pick", () => {
     expect(total).toBeCloseTo(1);
   });
 });
+
+describe("pick explanation", () => {
+  test("quick back-and-forth is a reason only when it leads", () => {
+    const mixed = pickCoreModel({
+      domains: { coding: 0.6, quick: 0.3, architecture: 0.1 },
+      depth: "standard",
+    });
+    const chatty = pickCoreModel({ domains: { quick: 0.8, writing: 0.2 }, depth: "light" });
+
+    expect(mixed?.topDomains).toEqual(["coding", "architecture"]);
+    expect(chatty?.topDomains[0]).toBe("quick");
+  });
+});
