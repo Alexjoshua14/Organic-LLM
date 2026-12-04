@@ -59,7 +59,10 @@ export type StageSubagentRuntime = {
   }) => Promise<void>;
 };
 
-const defaultRuntime: StageSubagentRuntime = { read: readStage, mutate: mutateStage };
+const defaultRuntime: StageSubagentRuntime = {
+  read: (ownerId) => readStage(ownerId),
+  mutate: (...args) => mutateStage(...args),
+};
 
 function runKey(ownerId: string, id: string, namespace = "stage") {
   return `${namespace}-worker:${createHash("sha256").update(`${ownerId}:${id}`).digest("hex")}`;
@@ -134,7 +137,7 @@ export async function runStageSubagent(
     const ergonTools = mira ? await createErgonAgentTools(actor.ownerId) : {};
 
     if (mira && !Object.keys(ergonTools).length) {
-      await mutateStage(
+      await runtime.mutate(
         actor.ownerId,
         "subagent-complete",
         (state) => settleStageSubagent(state, job.id, "done", ERGON_CONNECT_MESSAGE),
