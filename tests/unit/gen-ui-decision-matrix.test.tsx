@@ -98,13 +98,19 @@ describe("DecisionMatrix arrangements", () => {
     expect(view.container.querySelector('[data-arrangement="evidence"]')).toBeTruthy();
     expect(view.getByRole("region", { name: "Operational burden evidence" })).toBeTruthy();
     expect(view.getByText("Managed RDS")).toBeTruthy();
-    const plotDisclosure = view.getByText("Score map (optional)").closest("details");
-    expect(plotDisclosure).toBeTruthy();
-    expect(plotDisclosure?.hasAttribute("open")).toBe(false);
-    expect(plotDisclosure?.querySelector("svg")).toBeTruthy();
-    fireEvent.click(view.getByText("Score map (optional)"));
-    expect(plotDisclosure?.hasAttribute("open")).toBe(true);
+    const plotSection = view.getByRole("region", { name: "Score map" });
+    const showMap = view.getByRole("button", { name: "Show score map" });
+    expect(plotSection.tagName).toBe("SECTION");
+    expect(showMap.getAttribute("aria-expanded")).toBe("false");
+    expect(plotSection.querySelector("svg")).toBeNull();
+    fireEvent.click(showMap);
+    const hideMap = view.getByRole("button", { name: "Show less" });
+    expect(hideMap.getAttribute("aria-expanded")).toBe("true");
+    expect(plotSection.querySelector("svg")).toBeTruthy();
     expect(view.getByText("Scores, 1–5 · not a ranking")).toBeTruthy();
+    fireEvent.click(hideMap);
+    expect(showMap.getAttribute("aria-expanded")).toBe("false");
+    expect(plotSection.querySelector("svg")).toBeNull();
     expect(view.queryByText(/winner|best score/i)).toBeNull();
   });
 
@@ -117,7 +123,11 @@ describe("DecisionMatrix arrangements", () => {
     expect(view.getByText("Cost at scale")).toBeTruthy();
     expect(view.getByText("p99 latency")).toBeTruthy();
     expect(view.getByText(/Head-to-head shows two options/)).toBeTruthy();
-    expect(view.getByText("Notes for options not in this pair")).toBeTruthy();
+    expect(
+      view
+        .getByRole("button", { name: /^Show notes for options not in this pair/ })
+        .getAttribute("aria-expanded")
+    ).toBe("false");
     expect(view.container.querySelector("svg")).toBeNull();
 
     fireEvent.change(view.getByLabelText("Option A"), { target: { value: "sqlite" } });
@@ -134,7 +144,11 @@ describe("DecisionMatrix arrangements", () => {
     expect(view.getByRole("table")).toBeTruthy();
     expect(view.getByLabelText("Postgres, Operational burden: 4")).toBeTruthy();
     expect(view.getByLabelText("DynamoDB, p99 latency: 5")).toBeTruthy();
-    expect(view.getByText("Option and criterion notes")).toBeTruthy();
+    expect(
+      view
+        .getByRole("button", { name: /^Show option and criterion notes/ })
+        .getAttribute("aria-expanded")
+    ).toBe("false");
     expect(view.getByText(/not a ranking/i)).toBeTruthy();
     expect(view.queryByText(/winner|Weighted total/i)).toBeNull();
   });
@@ -153,7 +167,7 @@ describe("DecisionMatrix arrangements", () => {
       expect(view.getByText("Aion’s recommendation · Postgres")).toBeTruthy();
 
       if (arrangement === "compact") {
-        fireEvent.click(view.getByText("Option and criterion notes"));
+        fireEvent.click(view.getByRole("button", { name: /^Show option and criterion notes/ }));
         expect(view.getByText("Managed RDS")).toBeTruthy();
         expect(view.getByText("On-demand spikes")).toBeTruthy();
       } else if (arrangement === "recommendation") {
@@ -163,7 +177,9 @@ describe("DecisionMatrix arrangements", () => {
         expect(view.getByText("On-demand spikes")).toBeTruthy();
       } else if (arrangement === "head-to-head") {
         expect(view.getByText("Managed RDS")).toBeTruthy();
-        fireEvent.click(view.getByText("Notes for options not in this pair"));
+        fireEvent.click(
+          view.getByRole("button", { name: /^Show notes for options not in this pair/ })
+        );
         expect(view.getByText("On-demand spikes")).toBeTruthy();
       } else {
         expect(view.getByText("Managed RDS")).toBeTruthy();

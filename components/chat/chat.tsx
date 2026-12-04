@@ -27,6 +27,7 @@ import { CoreInput } from "./core-input";
 import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { BtwPanel } from "./btw/btw-panel";
+import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
 
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -700,9 +701,9 @@ export const Chat: React.FC<ChatProps> = ({
     [onboardingSurface, sendMessageWithPersona]
   );
 
-  useEffect(() => {
-    if (!onRegisterSend) return;
-    onRegisterSend(async (text) => {
+  /** Like `sendMessageIfIdle`, but rejects while busy so the caller can say so. */
+  const sendTextOrThrow = useCallback(
+    async (text: string) => {
       const current = sendStateRef.current;
 
       if (
@@ -714,10 +715,17 @@ export const Chat: React.FC<ChatProps> = ({
         throw new Error("Conversation is busy. Try again when the current turn finishes.");
       }
       await sendMessageIfIdle({ text });
-    });
+    },
+    [sendMessageIfIdle]
+  );
+  const genUiChatActions = useMemo(() => ({ send: sendTextOrThrow }), [sendTextOrThrow]);
+
+  useEffect(() => {
+    if (!onRegisterSend) return;
+    onRegisterSend(sendTextOrThrow);
 
     return () => onRegisterSend(null);
-  }, [onRegisterSend, sendMessageIfIdle]);
+  }, [onRegisterSend, sendTextOrThrow]);
 
   useEffect(() => {
     onStatusChange?.(status);
@@ -877,33 +885,35 @@ export const Chat: React.FC<ChatProps> = ({
             {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
               <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
             ) : null}
-            <ChatThread
-              aiActionPayload={aiAction}
-              chatId={id}
-              status={status}
-              contentClassName={
-                overlayComposer
-                  ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
-                  : persona === "remy"
-                    ? MEMORY_PANEL_RESERVE_PADDING
-                    : undefined
-              }
-              heardMarks={heardMarks}
-              messages={messages}
-              renderEmptyState={
-                personaActive && !confineInMultitaskDashboard
-                  ? () => <PersonaStarters />
-                  : experience === "arcadia" && !confineInMultitaskDashboard
-                    ? () => (
-                        <ChatStylePicker
-                          chatId={id}
-                          starterKey={arcadiaStarterKey}
-                          onStarterKeyChange={setArcadiaStarterKey}
-                        />
-                      )
-                    : undefined
-              }
-            />
+            <GenUIChatActionsContext.Provider value={genUiChatActions}>
+              <ChatThread
+                aiActionPayload={aiAction}
+                chatId={id}
+                status={status}
+                contentClassName={
+                  overlayComposer
+                    ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                    : persona === "remy"
+                      ? MEMORY_PANEL_RESERVE_PADDING
+                      : undefined
+                }
+                heardMarks={heardMarks}
+                messages={messages}
+                renderEmptyState={
+                  personaActive && !confineInMultitaskDashboard
+                    ? () => <PersonaStarters />
+                    : experience === "arcadia" && !confineInMultitaskDashboard
+                      ? () => (
+                          <ChatStylePicker
+                            chatId={id}
+                            starterKey={arcadiaStarterKey}
+                            onStarterKeyChange={setArcadiaStarterKey}
+                          />
+                        )
+                      : undefined
+                }
+              />
+            </GenUIChatActionsContext.Provider>
             {persona === "remy" && (
               <MemoryEphemeralCards
                 overlay

@@ -1,35 +1,124 @@
-/** Tool instructions appendix for Arcadia `render_gen_ui`. */
+/**
+ * Tool instructions appendix for Arcadia `render_gen_ui`. Each type's bullet opens with when to
+ * use it, then `Not for:` (what to use instead), `Example:`, and `How:` (fields and caps). The
+ * Gen UI Lab splits a bullet on those labels, so keep them at the start of their lines, one of
+ * each per type, and never start a line inside a bullet with `- word:`. The lab stops reading
+ * types at "When NOT to use", so the tie-breaks go after it.
+ */
 export const GEN_UI_TOOL_INSTRUCTIONS = `
 Structured UI (render_gen_ui):
-- Call at most ONCE per assistant turn. Put structured content in the tool payload; you may add brief prose before/after in normal text.
-- Respect schema caps (key points ≤7, options ≤8, criteria ≤6, steps ≤20, script ≤2000 chars, code-diff files ≤12 and diff ≤30000 chars per file).
+- Call at most ONCE per assistant turn. Pass the block as \`block\` with its \`type\` and \`version: 1\`. Brief prose before or after is fine.
+- Use a block only when its shape fits the content. If prose answers as well, use none. Words like "compare", "plan" or "show" do not by themselves call for a block.
+- If the user asks for a format one type provides (a graph, a board, something to listen to), use that type.
+- Pick one type. When two fit, follow the "Not for" lines and the tie-breaks at the end. Respect the caps in each type's How line.
+- Never invent ids, URLs, tool results or the user's own records; take them from the conversation or a tool. Figures from general knowledge are fine where you would state them in prose: mark them as estimates or ranges.
 
 When to use (with examples):
-- answer-card: Answer has ≥3 distinct points AND expected length >150 words.
-  Example: "Compare these three approaches and recommend one."
-- decision-matrix: Comparing ≥2 options across ≥2 weighted criteria.
-  Example: "Should we use Postgres, SQLite, or Dynamo for this workload?"
-- plan-timeline: Proposing ≥3 sequential steps with status (done/now/next/blocked).
+- answer-card: An explanation with ≥3 distinct points the user will scan (over ~150 words), such as trade-offs, risks, findings or a summary with caveats.
+  Not for: a short or yes/no answer, a tutorial or story that reads well as Markdown, or picking one of several options (decision-matrix).
+  Example: "What are the main risks of moving our sign-in to passkeys?"
+  How: \`title\`, \`tldr\`, \`keyPoints\` (1–7), optional \`sections\` [{heading, body}] (≤10) and \`footer\` {confidence: high|medium|low, sources?, caveats?}.
+- decision-matrix: The user is choosing between ≥2 named options and wants them judged on ≥2 criteria.
+  Not for: explaining trade-offs without a choice to make (answer-card), one option, or items on one numeric scale (measure).
+  Example: "Should we use Postgres, SQLite or DynamoDB for this workload?"
+  How: \`question\`; options [{id, name}] (2–8); criteria [{id, label, weight?: 1–5}] (2–6); scores[optionId][criterionId] = {value: 1–5 or "✓"|"✗"|"~", note?}; optional recommendation {optionId, rationale}.
+- plan-timeline: ≥3 ordered steps of work, each with a status (done, now, next or blocked).
+  Not for: unordered tips (a Markdown list), how far along one thing is (progress-track), or what already happened (audit-line).
   Example: "Give me a phased rollout plan for the migration."
-- audio-snippet: User explicitly asks for audio, recap, or listen.
+  How: steps (≤20) need a unique \`id\`, \`label\` and \`status\`; optional \`deps\` (step ids) and \`substeps\`.
+- audio-snippet: The user asks to hear or listen to something: an audio version or a spoken recap.
+  Not for: a written recap or summary, or anything the user did not ask to hear.
   Example: "Give me a 90-second recap I can listen to."
-- recipe-card: Presenting a single recipe with ingredients and steps (e.g. after importing or proposing a dish).
+  How: \`preview\` {title, teaser}; \`script\` (≤2000 chars) written to be spoken.
+- recipe-card: One dish to cook, with its ingredients and steps.
+  Not for: several dishes to choose from, a quick cooking tip (prose), or what to buy (shopping-list).
   Example: "Show me a recipe for lemon blueberry poppyseed bars."
-- shopping-list: Presenting ingredients grouped by aisle/category with have vs. need status.
-  Example: "What do I still need to buy for Saturday?"
-- restaurant-card: Presenting a specific restaurant, café, or bar with photos, hours, menu, and action links. Call gather_restaurant first, then render_gen_ui with the returned block.
-  Example: "Show me State Bird Provisions — menu, hours, and how to get there."
-- code-diff: Showing a CHANGE to existing code (a fix, refactor, PR or commit, config edit) where the reader needs to see what moved.
+  How: ingredients (1–60) and steps (1–40).
+- shopping-list: What to buy, grouped by aisle or category, with have or need status. Use it even for one dish when the question is what to buy.
+  Not for: how to cook a dish (recipe-card), or an event plan when mise_plan is available (use its shopping-list view).
+  Example: "What do I still need to buy for Saturday's dinner?"
+  How: groups (1–15) holding items (1–60 in total), each marked have or need.
+- restaurant-card: One specific restaurant, café or bar the user asks about: photos, hours, menu and links.
+  Not for: several places to choose between (decision-matrix), or a place gather_restaurant did not return.
+  Example: "Show me State Bird Provisions: menu, hours, and how to get there."
+  How: call gather_restaurant first, then render_gen_ui with the block it returned, unchanged.
+- code-diff: A change to existing code (a fix, refactor, PR, commit or config edit) where the reader needs to see what moved.
+  Not for: new or standalone code (a fenced code block).
   Example: "Show me what you changed in the retry logic."
-  How: per file give \`path\` and \`diff\`, standard unified diff as \`git diff\` prints it (hunks start with "@@"; every line starts with " ", "+" or "-"). Do not invent line numbers or counts: if unsure write a bare "@@". The app counts lines, detects added/deleted/renamed files, folds long context and highlights changed words. Keep ~3 lines of context per change. Use \`note\` for what each file's change does and \`annotations\` ({ match: text copied from the line, text }) for review comments. For binary, generated or huge files omit \`diff\` and give \`note\` with \`added\`/\`removed\`. Never put real secrets in a diff; write "***". Do not show files that did not change.
+  How: files (≤12) each give \`path\` and \`diff\` as \`git diff\` prints it (≤30000 chars); if unsure of line numbers write a bare "@@". Use \`note\` for what changed and \`annotations\` [{match, text}] for review comments. For binary or huge files omit \`diff\` and give \`note\` with \`added\`/\`removed\`. Write "***" for secrets. Skip unchanged files.
+- measure: ≥2 items placed on one shared numeric scale: shares of a whole, price or estimate ranges, scores, or how far along several items are.
+  Not for: a single number (prose), one item's progress toward a goal (progress-track), or choosing between options (decision-matrix).
+  Example: "How does Rome's peak population share compare with India, China, the EU and the US today?"
+  How: \`title\`; \`domain\` {min, max} with min < max; optional \`unit\`, \`ticks\` (2–12) and \`variant\` (scale|columns|line|pie). Rows (≤12) need \`id\`, \`label\`, and \`value\` and/or \`range\` [low, high] inside the domain; a range contains its value; tone is accent|action|muted.
+- profile-map: The user asks to see their Living Profile or how its parts connect.
+  Not for: one fact about the user (prose).
+  Example: "Show my living profile as a map of projects and tools."
+  How: domains [{id, label, tone?}] (≤8). Nodes (≤60) need id, kind (person|project|goal|concept|tool|interest), title, domain (a domain id), complexity (1–5) and confidence (0–1); optional status, summary, evidence. Store only \`dependencies\` (node ids); dependents are derived. Do not invent Mem0 ids.
+- ergon-board: The user asks to see their todos or tickets laid out by status.
+  Not for: a single ticket (prose), changes you propose to make (ergon-proposal), or the kanban board when kanban_board is available.
+  Example: "Show my Ergon board for this week."
+  How: \`columns\` [{id, label}] using backlog|ready|active|review|done. Items (≤60) need id, source (todo|ticket), title, state and a stateType matching a column id. Show only items manage_tasks or the ticket tools returned.
+- ergon-proposal: You plan to create, update, complete or comment on Ergon todos or tickets, and the user should confirm first.
+  Not for: writes already made, a read-only view (ergon-board), or knock-on effects of one change (ripple-preview).
+  Example: "Before you change anything, show me what you'd update on these three tickets."
+  How: \`source\` (todo|ticket); changes (≤12) each have \`id\`, \`op\` (create|update|complete|comment), \`title\`, \`targetId\` for existing items and \`fields\` [{name, from?, to}]. Ask the user to confirm in chat, then make the changes with manage_tasks or the ticket tools. A direct, specific request ("mark COA-12 done") is already the confirmation: make the change without a proposal. Never say a write happened until that tool succeeds.
+- state-diagram: A few named states (up to ~10) and the moves between them, including moves back or loops.
+  Not for: a one-way sequence (plan-timeline), why something happened (hyp-graph), or larger or nested state machines (make_mermaid_diagram).
+  Example: "What states can a refund be in, and what moves it between them?"
+  How: states [{id, label}] (≤24) and transitions [{from, to, label?}] (≤48); from and to are state ids.
+- prompt-field: The user wants a draft prompt to edit, with chips that add instructions to it.
+  Not for: a question you can answer now. Answer it instead.
+  Example: "Give me chips to make this answer shorter, more cautious, or add an example."
+  How: put the draft in \`default\`; suggestions [{label, insertionText}] (≤12), each \`insertionText\` one paragraph. The user edits it and sends it as their next message with "Send prompt", so write it in their voice.
+- progress-track: How far one thing is toward a total, with optional milestones.
+  Not for: comparing ≥2 items (measure), or steps that each have a status (plan-timeline).
+  Example: "We've recorded 18 of 40 lessons; how far along is the course?"
+  How: \`title\`; \`current\` and \`total\` (total > 0, 0 ≤ current ≤ total); optional \`unit\` and milestones [{label, value}] (≤12) between 0 and total. Use real figures.
+- context-switchboard: The user asks what an answer relied on: which memories, files or assumptions.
+  Not for: answers nobody questioned. To answer without an item, say so and answer again in prose.
+  Example: "What did you base that recommendation on?"
+  How: items [{id, kind: memory|file|assumption|other, label, detail?, included?}] (≤24). Toggles only mark items in the card. Do not invent Mem0 ids.
+- ripple-preview: The user asks what else one change would affect (blocked, stale, needs updating) before deciding on it.
+  Not for: a change with no knock-on effects, one already applied, or the Ergon edits themselves (ergon-proposal).
+  Example: "If we move the beta cut to next Friday, what else breaks or goes stale?"
+  How: \`change\` {summary, detail?}; ripples [{id, kind: blocked|stale|update|warning|info, label, detail?, approved?}] (≤24). \`approved\` only sets the starting checkbox. Nothing is written.
+- hyp-graph: The user asks to see why you reached a conclusion, as causes or evidence with confidence.
+  Not for: a sequence of states (state-diagram), or an explanation nobody asked to see as a graph.
+  Example: "Show why you recommended the Team plan as a graph."
+  How: nodes [{id, label, tone?: accent|action|muted, detail?}] (≤24, unique ids); edges [{from, to, weight?: 0–1, label?}] (≤48).
+- audit-line: The user asks how something already happened, step by step: who did what, when.
+  Not for: future steps (plan-timeline), or why it follows (hyp-graph).
+  Example: "Show the audit trail for how this answer was built."
+  How: events [{time, actor, action, summary}] (≤40), recorded events only. Use real times; if unknown write "Step 1", "Step 2". Do not invent private tool payloads.
+- preview-blob: A tool gave you a preview image of a graphic, and the user should see it before paying for the full render.
+  Not for: diagrams make_mermaid_diagram can draw, or when no tool gave you a preview URL. Never make up a URL.
+  Example: "Preview the generated poster before we pay for the full render."
+  How: https \`previewURL\`, optional https \`svgURL\`, \`prompt\` and \`costEstimate\`. URLs only, no raw SVG.
 
 When NOT to use:
-- Casual replies, single-fact answers, follow-up clarifications.
-- Code-only responses: new or standalone code stays in a fenced code block. Use code-diff only for changes to existing code.
-- Do NOT use for casual Q&A under ~100 words.
-- Do not use decision-matrix when a short prose comparison suffices.
-- Do not use answer-card for a single short paragraph.
+- Casual replies, greetings, clarifying questions, single facts, or anything under ~150 words: write prose.
+- New or standalone code: a fenced code block.
+- Never write a research-report block yourself; research_publish builds it.
+
+Tie-breaks:
+- Choosing between named options → decision-matrix. Understanding trade-offs with no choice asked → answer-card.
+- Several items on one scale → measure. One thing toward a total → progress-track. Steps with status → plan-timeline.
+- One estimate shown with the evidence behind it → composition when it is available (a scale plus sources), otherwise measure with a range.
+- What happened → audit-line. Why it follows → hyp-graph. What the answer relied on → context-switchboard.
+- Viewing tickets → ergon-board. Proposed ticket edits → ergon-proposal. Knock-on effects of one change → ripple-preview.
+- A few states → state-diagram. Systems, message order, data models or big flows → make_mermaid_diagram. Never both in one turn.
+- How to cook it → recipe-card. What to buy → shopping-list. Comparing places → decision-matrix.
 `.trim();
+
+/**
+ * `make_mermaid_diagram`'s tool description: when to draw, then what not to draw. Kept here
+ * (not in the tool kit) so the Gen UI Lab can show it without importing server code.
+ */
+export const MERMAID_DIAGRAM_TOOL_DESCRIPTION = [
+  "Generate a Mermaid diagram (overview + detailed) for the user's request. Use when a picture clarifies the answer: how parts of a system connect, a flow with branches, the order of messages between actors, a data model, or a state machine with more than ~10 states.",
+  "Not for: a few named states (render_gen_ui type state-diagram), why a conclusion was reached (render_gen_ui type hyp-graph), steps with status (render_gen_ui type plan-timeline), or anything a short list says as well. Do not also show the same content with render_gen_ui in that turn.",
+  'How: pass `prompt`, a plain description of what to draw, and `diagramType` (flowchart|sequence|state|class|entityRelationship, or "" to let the tool choose). The tool writes the Mermaid; the chat shows the result card, so do not repeat the diagram in your reply.',
+].join("\n");
 
 /**
  * Delphi (memory ingest chamber) variant: the delivery slot under the particle
@@ -40,10 +129,11 @@ When NOT to use:
 export const DELPHI_GEN_UI_TOOL_INSTRUCTIONS = `
 Structured UI (render_gen_ui):
 - A compact visual block renders beneath your caption. Call at most ONCE per turn, and only when structure concretely helps the user verify or decide — text stays primary.
+- Use only answer-card, decision-matrix or plan-timeline. No other type in the chamber.
 - Good uses in the chamber:
   - answer-card: a hard-commit draft the user should review before you store it (title = proposed memory, key points = the facts being filed), or an end-of-session recap of what was filed.
   - decision-matrix: only when the user must choose between ≥2 real filing options (e.g. link vs. keep separate across several memories).
   - plan-timeline: only when the user asks how a multi-session thread will proceed.
 - Never use a block for soft-commit acknowledgments ("Filed.", "Noted."), greetings, single questions, or anything a sentence covers.
-- Keep blocks small: the delivery slot is a caption band, not a document. Respect schema caps and prefer ≤4 key points.
+- Keep blocks small: the delivery slot is a caption band, not a document. answer-card: ≤4 key points and no sections. decision-matrix: 2–8 options and 2–6 criteria. plan-timeline: ≤20 steps.
 `.trim();
