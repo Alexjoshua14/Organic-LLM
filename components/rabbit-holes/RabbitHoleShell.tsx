@@ -603,35 +603,39 @@ function RabbitHoleShellInner() {
               {/* Keep the dock in the scrollport so the article can pass behind its glass. */}
               <AnimatePresence initial={false}>
                 {!focusMode && !chatOpen && (
-                  <motion.div
+                  <div
                     key="rabbit-hole-prompt"
-                    animate={{ opacity: 1, y: 0 }}
                     className={cn(
                       "pointer-events-none sticky bottom-0 z-40 mt-auto shrink-0 pb-4",
                       explorerColumns
                     )}
-                    exit={{ opacity: 0, y: 56 }}
-                    initial={{ opacity: 0, y: 56 }}
-                    transition={chromeMotionTransition}
                   >
                     <div
                       className={cn(
-                        "pointer-events-auto relative w-full min-w-0 px-4",
-                        "before:pointer-events-none before:absolute before:inset-x-0 before:-bottom-4 before:h-12 before:mask-x-from-4 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl",
+                        "relative w-full min-w-0 px-4",
+                        "before:pointer-events-none before:absolute before:inset-x-0 before:-bottom-4 before:h-12 before:mask-x-from-[calc(100%-var(--spacing-inset-lg))] before:mask-t-from-50% before:bg-background/90 before:backdrop-blur-xl",
                         layoutTokens.gridColStart2
                       )}
                     >
-                      <RabbitHolePromptBar
-                        disabled={desktopChat.bootstrapping}
-                        isBusy={isBusy || desktopChat.isStreaming}
-                        isLoading={isBusy || desktopChat.isStreaming}
-                        sendMessage={desktopChat.sendChatMessage}
-                        status={desktopChat.status}
-                        stop={desktopChat.stop}
-                        onReset={handleReset}
-                      />
+                      <motion.div
+                        animate={{ opacity: 1, y: 0 }}
+                        className="pointer-events-auto"
+                        exit={{ opacity: 0, y: 56 }}
+                        initial={{ opacity: 0, y: 56 }}
+                        transition={chromeMotionTransition}
+                      >
+                        <RabbitHolePromptBar
+                          disabled={desktopChat.bootstrapping}
+                          isBusy={isBusy || desktopChat.isStreaming}
+                          isLoading={isBusy || desktopChat.isStreaming}
+                          sendMessage={desktopChat.sendChatMessage}
+                          status={desktopChat.status}
+                          stop={desktopChat.stop}
+                          onReset={handleReset}
+                        />
+                      </motion.div>
                     </div>
-                  </motion.div>
+                  </div>
                 )}
               </AnimatePresence>
             </div>
