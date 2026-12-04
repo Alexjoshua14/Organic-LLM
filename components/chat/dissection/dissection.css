@@ -4,19 +4,6 @@
   background: rgb(var(--cl-lumen));
 }
 
-/* Cached input is the number worth noticing: a faint Lumen wash marks it. */
-.dissection-cached-tile {
-  background: rgb(var(--cl-lumen) / 0.06);
-}
-
-.dark .dissection-cached-tile {
-  background: rgb(var(--cl-lumen) / 0.1);
-}
-
-.dissection-cache-meter {
-  background: rgb(var(--cl-lumen) / 0.85);
-}
-
 /* The conversation stays mounted under the card: invisible, inert and unselectable. */
 .dissection-under {
   opacity: 0;

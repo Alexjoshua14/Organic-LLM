@@ -236,7 +236,8 @@ export function ContextDonut({
   );
 }
 
-function ContextCompositionBar({ budget }: { budget: ContextBudgetEstimate }) {
+/** The segmented, glowing composition bar. Exported for message dissection. */
+export function ContextCompositionBar({ budget }: { budget: ContextBudgetEstimate }) {
   const rows = budget.segments.filter((segment) => segment.id !== "free");
   const total = rows.reduce((sum, segment) => sum + segment.tokens, 0);
   const [selectedId, setSelectedId] = useState<string | null>(null);

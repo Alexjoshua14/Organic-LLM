@@ -9,7 +9,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
+import { ContextCompositionBar, ContextDonut } from "@/components/chat/context-budget-indicator";
 import { glass } from "@/components/design-system/primitives";
+import { getContextComposition } from "@/lib/chat/context-budget";
 import { formatPercent, formatTokens, formatUsd } from "@/lib/dissection/format";
 import {
   DISSECTION_CONTENT_DELAY_S,
@@ -66,27 +68,25 @@ function Section({
   );
 }
 
-function UsageTile({
+function UsageCell({
   label,
   tokens,
   usd,
-  accent,
+  note,
 }: {
   label: string;
   tokens: number | null;
   usd: number | null;
-  accent?: boolean;
+  note?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-lg px-3 py-2 ring-1 ring-inset ring-border/40",
-        accent && "dissection-cached-tile"
-      )}
-    >
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-lg font-medium tabular-nums text-foreground">{formatTokens(tokens)}</p>
-      <p className="text-xs tabular-nums text-muted-foreground">{formatUsd(usd)}</p>
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="flex flex-wrap items-baseline gap-x-inline-sm tabular-nums">
+        <span className="text-sm font-medium text-foreground">{formatTokens(tokens)}</span>
+        <span className="text-xs text-muted-foreground">{formatUsd(usd)}</span>
+        {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
+      </dd>
     </div>
   );
 }
@@ -104,8 +104,8 @@ export type MessageDissectionCardProps = {
 export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const { cost, context, segments, tools, memories, model, usage } = dissection;
-  const segmentTotal = segments.reduce((sum, s) => sum + s.tokens, 0);
+  const { cost, context, tools, memories, model, usage } = dissection;
+  const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
   const delegates = tools.called.filter((call) => call.delegate);
   const otherCalls = tools.called.filter((call) => !call.delegate);
 
@@ -165,7 +165,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
         </ComposerActionButton>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-stack-2xl overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 space-y-stack-xl overflow-y-auto px-4 py-4">
         {!dissection.recorded ? (
           <p className="text-sm text-muted-foreground">
             This reply was saved before Organic recorded what went into each message, so only its
@@ -173,45 +173,24 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
           </p>
         ) : null}
 
-        {segments.length > 0 ? (
-          <Section
-            aside={
-              dissection.windowTokens != null && dissection.contextWindowTokens
-                ? `${formatTokens(dissection.windowTokens)} of ${formatTokens(dissection.contextWindowTokens)} tokens`
-                : undefined
-            }
-            index={0}
-            title="Context sent"
-          >
-            <div aria-hidden className="flex h-2 w-full overflow-hidden rounded-full bg-muted/60">
-              {segments.map((segment) => (
-                <span
-                  key={segment.id}
-                  className="h-full"
-                  style={{ flexGrow: segment.tokens, backgroundColor: segment.color }}
-                />
-              ))}
+        {dissection.budget ? (
+          <Section index={0} title="Context sent">
+            <div className="flex items-center gap-inline-lg">
+              <ContextDonut budget={dissection.budget} size="lg" />
+              <div className="min-w-0 flex-1 space-y-stack-xs">
+                <p className="font-mono text-xs text-muted-foreground">
+                  {formatTokens(dissection.budget.nextSubmitTokens)} /{" "}
+                  {formatTokens(dissection.budget.inputBudgetTokens)} input tokens
+                </p>
+                {composition ? (
+                  <p className="text-xs text-muted-foreground">
+                    {composition.conversationPercent}% conversation ·{" "}
+                    {composition.scaffoldingPercent}% scaffolding
+                  </p>
+                ) : null}
+                <ContextCompositionBar budget={dissection.budget} />
+              </div>
             </div>
-            <ul className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-xs text-xs sm:grid-cols-3">
-              {segments.map((segment) => (
-                <li key={segment.id} className="flex items-center gap-inline-sm">
-                  <span
-                    aria-hidden
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: segment.color }}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {segment.label}
-                  </span>
-                  <span className="tabular-nums text-foreground/90">
-                    {formatTokens(segment.tokens)}
-                  </span>
-                  <span className="sr-only">
-                    {formatPercent(segmentTotal ? segment.tokens / segmentTotal : null)}
-                  </span>
-                </li>
-              ))}
-            </ul>
           </Section>
         ) : null}
 
@@ -227,34 +206,31 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             index={1}
             title="Tokens and cost"
           >
-            <div className="grid grid-cols-3 gap-inline-sm">
-              <UsageTile
+            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-4">
+              <UsageCell
                 label="Fresh input"
                 tokens={cost.uncachedInput.tokens}
                 usd={cost.uncachedInput.usd}
               />
-              <UsageTile
-                accent
+              <UsageCell
                 label="Cached input"
+                note={
+                  dissection.cacheHitRatio != null
+                    ? `${formatPercent(dissection.cacheHitRatio)} hit`
+                    : undefined
+                }
                 tokens={cost.cachedInput.tokens}
                 usd={cost.cachedInput.usd}
               />
-              <UsageTile label="Output" tokens={cost.output.tokens} usd={cost.output.usd} />
-            </div>
-            {dissection.cacheHitRatio != null ? (
-              <div className="space-y-stack-xs">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Cache hit</span>
-                  <span className="tabular-nums">{formatPercent(dissection.cacheHitRatio)}</span>
-                </div>
-                <div aria-hidden className="h-1 w-full overflow-hidden rounded-full bg-muted/60">
-                  <span
-                    className="dissection-cache-meter block h-full rounded-full"
-                    style={{ width: `${Math.round(dissection.cacheHitRatio * 100)}%` }}
-                  />
-                </div>
+              <UsageCell label="Output" tokens={cost.output.tokens} usd={cost.output.usd} />
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Total</dt>
+                <dd className="text-sm font-medium tabular-nums text-foreground">
+                  {cost.totalSource === "estimate" ? "~" : ""}
+                  {formatUsd(cost.totalUsd)}
+                </dd>
               </div>
-            ) : null}
+            </dl>
             {!usage.complete ? (
               <p className="text-xs text-muted-foreground">
                 The reply stopped early; these totals cover what ran.
@@ -263,53 +239,59 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
           </Section>
         ) : null}
 
-        <Section
-          aside={
-            context.packedMessageCount != null && context.totalThreadMessages != null
-              ? `${context.packedMessageCount} of ${context.totalThreadMessages} in the thread`
-              : undefined
-          }
-          index={2}
-          title="Messages in context"
-        >
-          {context.includesRollingSummary || context.unavailable > 0 || !context.exact ? (
-            <p className="text-xs text-muted-foreground">
-              {[
-                context.includesRollingSummary
-                  ? "Older messages went in as a rolling summary."
-                  : null,
-                context.unavailable > 0
-                  ? `${context.unavailable} older message${context.unavailable === 1 ? " isn't" : "s aren't"} loaded here.`
-                  : null,
-                !context.exact ? "Reconstructed from position: ids weren't recorded." : null,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            </p>
-          ) : null}
-          {context.messages.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No earlier messages went in.</p>
-          ) : (
-            <ol className="space-y-stack-xs">
-              {context.messages.map((m) => (
-                <li
-                  key={m.id}
-                  className={cn(
-                    "flex items-baseline gap-inline-sm rounded-md px-2 py-1 text-sm",
-                    m.isPrompt && "ring-1 ring-inset ring-border/50"
-                  )}
-                >
-                  <span className="w-12 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
-                    {m.role === "user" ? "You" : m.role === "assistant" ? "Organic" : "System"}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-foreground/90">{m.excerpt}</span>
-                  {m.isPrompt ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">prompt</span>
-                  ) : null}
-                </li>
-              ))}
-            </ol>
-          )}
+        <Section index={2} title="Messages in context">
+          <details className="group/context">
+            <summary className="organic-focus flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
+              <span>
+                {context.messages.length === 0
+                  ? "No earlier messages went in"
+                  : `${context.messages.length} message${context.messages.length === 1 ? "" : "s"} went in`}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {context.packedMessageCount != null && context.totalThreadMessages != null
+                  ? `${context.packedMessageCount} of ${context.totalThreadMessages} in the thread · `
+                  : ""}
+                <span className="group-open/context:hidden">Show</span>
+                <span className="hidden group-open/context:inline">Hide</span>
+              </span>
+            </summary>
+            <div className="space-y-stack-sm pt-stack-sm">
+              {context.includesRollingSummary || context.unavailable > 0 || !context.exact ? (
+                <p className="text-xs text-muted-foreground">
+                  {[
+                    context.includesRollingSummary
+                      ? "Older messages went in as a rolling summary."
+                      : null,
+                    context.unavailable > 0
+                      ? `${context.unavailable} older message${context.unavailable === 1 ? " isn't" : "s aren't"} loaded here.`
+                      : null,
+                    !context.exact ? "Reconstructed from position: ids weren't recorded." : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </p>
+              ) : null}
+              <ol className="space-y-stack-xs">
+                {context.messages.map((m) => (
+                  <li
+                    key={m.id}
+                    className={cn(
+                      "flex items-baseline gap-inline-md rounded-md px-2 py-1 text-sm",
+                      m.isPrompt && "ring-1 ring-inset ring-border/50"
+                    )}
+                  >
+                    <span className="min-w-16 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
+                      {m.role === "user" ? "You" : m.role === "assistant" ? "Organic" : "System"}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-foreground/90">{m.excerpt}</span>
+                    {m.isPrompt ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">prompt</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </details>
         </Section>
 
         <Section index={3} title="Memories and tools">

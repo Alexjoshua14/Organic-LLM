@@ -51,7 +51,19 @@ into a card showing what went into it. The card covers:
    otherwise the first sentence or clause. It is synchronous and well under 5 ms. The written
    title crossfades in when it arrives.
 
+## Layout of the card
+
+- **Context sent** reuses the context-usage panel's own visuals, `ContextDonut` and
+  `ContextCompositionBar` from `components/chat/context-budget-indicator.tsx`, so the two read as
+  one system. Don't redraw them here.
+- **Tokens and cost** is one compact row: fresh input, cached input (with hit rate), output and the
+  total. Two columns on phones, four from `sm`.
+- **Messages in context** is collapsed by default: one line saying how many went in, expanded on
+  demand.
+- **Bottom clearance.** The composer overlaps the thread's bottom edge (`-mt-10` in `chat.tsx`), so
+  the card's column keeps `pb-12` and never sits under CoreInput. Gutters match the composer's
+  (`px-4`, `sm:px-7`).
+
 ## Lumen
 
-Cached input is the number worth noticing. Its tile carries a faint Lumen wash, and the cache-hit
-meter and the model dot use Lumen.
+The model dot uses Lumen.

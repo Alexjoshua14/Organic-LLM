@@ -45,6 +45,8 @@ export type MessageDissection = {
   messageId: string;
   /** False for replies saved before the context record existed. */
   recorded: boolean;
+  /** The saved context record itself, for the shared context-usage visuals. */
+  budget: ContextBudgetEstimate | null;
   model: { id: string | null; name: string | null; viaAuto: boolean };
   usage: ContextBudgetUsage | null;
   cost: {
@@ -234,6 +236,7 @@ export function buildMessageDissection(params: {
   return {
     messageId: message.id,
     recorded: Boolean(budget),
+    budget,
     model: {
       id: modelId,
       name: modelId ? (chatModelById(modelId)?.name ?? modelId) : null,

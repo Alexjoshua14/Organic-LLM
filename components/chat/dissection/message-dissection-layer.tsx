@@ -134,10 +134,14 @@ export function MessageDissectionLayer({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20" data-dissection-layer={phase}>
-      {/* The column the card fills: the thread's own width and gutters, measured, not hard-coded. */}
+      {/*
+       * The column the card fills: the thread's width and the composer's gutters, measured, not
+       * hard-coded. The composer overlaps the thread's bottom edge (`-mt-10` in chat.tsx), so
+       * `pb-12` keeps the card's last row clear of it at every breakpoint.
+       */}
       <div
         aria-hidden
-        className="invisible absolute inset-0 mx-auto w-full max-w-232 px-4 py-stack-md"
+        className="invisible absolute inset-0 mx-auto w-full max-w-232 px-4 pb-12 pt-stack-md sm:px-7"
       >
         <div ref={targetRef} className="h-full w-full" />
       </div>
