@@ -16,6 +16,18 @@ const CRITERIA = {
   "restaurant-card": "Restaurant options grounded in known venue details.",
   "code-diff":
     "A real before/after code comparison or patch. Plain examples and prose are native pieces.",
+  measure: "Compare numeric values on a shared scale or chart.",
+  "profile-map": "Map domains or profile topics and their dependencies.",
+  "ergon-board": "Present existing Ergon tickets grouped by workflow state.",
+  "ergon-proposal": "Present a proposed Ergon ticket or ticket change for review.",
+  "state-diagram": "Show the states of a system and which events cause transitions.",
+  "prompt-field": "Provide an editable prompt with suggestions the user can insert.",
+  "progress-track": "Show progress toward a goal with labeled milestones.",
+  "context-switchboard": "Show the memories, files, and assumptions used in an answer.",
+  "ripple-preview": "Preview the downstream effects of a proposed change.",
+  "hyp-graph": "Map hypotheses and possible causal relationships.",
+  "audit-line": "Show a chronological audit trail of changes.",
+  "preview-blob": "Show a preview of a graphic from a supplied image or diagram URL.",
 } satisfies Record<DesignerBlockType | "native-piece", string>;
 
 const MAX_BLOCK_SCHEMAS = 3;
