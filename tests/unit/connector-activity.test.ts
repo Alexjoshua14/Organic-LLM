@@ -190,3 +190,37 @@ describe("connector grouping", () => {
     ]);
   });
 });
+
+describe("calls that never reported back", () => {
+  test("a write still pending after its reply ended is not confirmed, not running", () => {
+    const pending = {
+      toolName: "ergon_save_comment",
+      state: "input-available" as const,
+      input: { issueId: "COA-827", body: "Both defaults confirmed." },
+    };
+
+    expect(resolveConnectorActivity(pending)?.status).toBe("running");
+    const ended = resolveConnectorActivity({ ...pending, streamEnded: true });
+
+    expect(ended?.status).toBe("unconfirmed");
+    expect(ended?.summary).toContain("not confirmed");
+    expect(ended?.details.join(" ")).toContain("Check Ergon before retrying");
+  });
+
+  test("an agent run is started only when Ergon returns a run id", () => {
+    const base = {
+      toolName: "ergon_start_agent_run",
+      state: "output-available" as const,
+      input: { issue: "COA-827" },
+    };
+
+    expect(resolveConnectorActivity({ ...base, output: {} })?.status).toBe("unconfirmed");
+    expect(resolveConnectorActivity({ ...base, output: { output: "ok" } })?.status).toBe(
+      "unconfirmed"
+    );
+    const started = resolveConnectorActivity({ ...base, output: { runId: "run_123" } });
+
+    expect(started?.status).toBe("done");
+    expect(started?.details).toContain("Run run_123");
+  });
+});

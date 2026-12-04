@@ -6,6 +6,11 @@ export type ConnectorCall = {
   input?: unknown;
   output?: unknown;
   errorText?: string;
+  /**
+   * The reply this call belongs to has stopped streaming. A call still without a result then
+   * never got one: its outcome is unknown, not "running".
+   */
+  streamEnded?: boolean;
 };
 
 export type ConnectorTicket = { id: string; title?: string; url?: string };
@@ -29,7 +34,8 @@ type Action = {
 export type ConnectorActivity = {
   connector: ConnectorIdentity;
   verb: Action["verb"];
-  status: "preparing" | "running" | "done" | "failed";
+  /** `unconfirmed`: the call never reported back (stream ended, or no proof of success). */
+  status: "preparing" | "running" | "done" | "failed" | "unconfirmed";
   write: boolean;
   summary: string;
   ticket?: ConnectorTicket;
@@ -111,7 +117,7 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
   const input = asRecord(state === "input-streaming" ? undefined : call.input);
   const output = asRecord(state === "output-available" ? call.output : undefined);
   const error = textValue(output.error, 260);
-  const status =
+  let status: ConnectorActivity["status"] =
     state === "output-error" ||
     output.error ||
     output.isError === true ||
@@ -123,6 +129,12 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
         : state === "input-available"
           ? "running"
           : "preparing";
+
+  // A call still pending after its reply ended never got an answer; for a write, the change
+  // may or may not have landed in Ergon.
+  if (call.streamEnded && (status === "preparing" || status === "running")) {
+    status = "unconfirmed";
+  }
 
   const query = textValue(input.query);
   const project = textValue(input.project);
@@ -212,6 +224,12 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     const issue = ticketId(input.issue);
 
     if (issue) action.subject += ` for ${issue}`;
+    // Only a run id confirms a start. An empty or plain-text response proves nothing.
+    const run = asRecord(output.run);
+    const runId = textValue(output.runId ?? output.id ?? run.id ?? run.runId, 80);
+
+    if (status === "done" && !runId) status = "unconfirmed";
+    if (runId && status === "done") details.push(`Run ${runId}`);
   } else {
     return null;
   }
@@ -223,6 +241,13 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
   if (issueState) details.push(`Issue status · ${issueState}`);
   if (status === "failed")
     details.push(error ?? textValue(call.errorText, 260) ?? "Ergon reported an error.");
+  if (status === "unconfirmed") {
+    details.push(
+      action.write
+        ? "Ergon never confirmed this. Check Ergon before retrying, so it isn't done twice."
+        : "The reply ended before Ergon answered."
+    );
+  }
 
   const subject = ticket
     ? toolName === "ergon_save_comment"
@@ -237,7 +262,10 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
       : status === "failed"
         ? `Couldn’t ${action.failure}`
         : action.verb;
-  const summary = `${verb} ${subject}${status === "preparing" || status === "running" ? "…" : ""}`;
+  const summary =
+    status === "unconfirmed"
+      ? `${verb} ${subject} · not confirmed`
+      : `${verb} ${subject}${status === "preparing" || status === "running" ? "…" : ""}`;
 
   return {
     connector: ERGON,

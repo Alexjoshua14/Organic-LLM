@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Circle,
   CircleDot,
+  CircleHelp,
   ListTodo,
   Pencil,
   TriangleAlert,
@@ -36,6 +37,7 @@ const STEP_STATUS = {
   running: { label: "Running", icon: CircleDot, ink: "text-accent" },
   done: { label: "Done", icon: Check, ink: "text-muted-foreground" },
   failed: { label: "Failed", icon: TriangleAlert, ink: "text-destructive" },
+  unconfirmed: { label: "Not confirmed", icon: CircleHelp, ink: "text-muted-foreground" },
 };
 
 function isLive({ status }: ConnectorActivityEntry) {

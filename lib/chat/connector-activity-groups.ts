@@ -18,7 +18,10 @@ const LEGACY_STATES = {
   "output-error": "output-error",
 } satisfies Record<string, ConnectorCall["state"]>;
 
-function readEntry(part: UIMessage["parts"][number]): ConnectorActivityEntry | null {
+function readEntry(
+  part: UIMessage["parts"][number],
+  streamEnded: boolean
+): ConnectorActivityEntry | null {
   const legacy = getLegacyToolInvocationPart(part);
 
   if (legacy) {
@@ -30,6 +33,7 @@ function readEntry(part: UIMessage["parts"][number]): ConnectorActivityEntry | n
       input: legacy.args,
       output: legacy.result,
       errorText: legacy.errorText,
+      streamEnded,
     });
 
     return activity && { ...activity, callId: legacy.toolInvocationId };
@@ -44,6 +48,7 @@ function readEntry(part: UIMessage["parts"][number]): ConnectorActivityEntry | n
       const activity = resolveConnectorActivity({
         ...part,
         toolName: getToolOrDynamicToolName(part),
+        streamEnded,
       });
 
       return activity && { ...activity, callId: part.toolCallId };
@@ -54,7 +59,11 @@ function readEntry(part: UIMessage["parts"][number]): ConnectorActivityEntry | n
 }
 
 /** The first call anchors the card as newer calls arrive. Visible intervening parts split it. */
-export function groupConnectorActivity(parts: UIMessage["parts"]) {
+export function groupConnectorActivity(
+  parts: UIMessage["parts"],
+  /** False while the reply streams; once it ends, calls without results read as unconfirmed. */
+  streamEnded = true
+) {
   type Group = [ConnectorActivityEntry, ...ConnectorActivityEntry[]];
 
   const groupsByStartIndex = new Map<number, Group>();
@@ -64,7 +73,7 @@ export function groupConnectorActivity(parts: UIMessage["parts"]) {
   parts.forEach((part, index) => {
     if (part.type === "step-start" || (part.type === "text" && !part.text.trim())) return;
 
-    const entry = readEntry(part);
+    const entry = readEntry(part, streamEnded);
 
     if (!entry) {
       current = null;

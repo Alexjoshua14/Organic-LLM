@@ -156,7 +156,7 @@ const AIMessage: FC<ChatMessageProps> = ({
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
   const trails = groupActivityTrails(message.parts);
-  const connectors = groupConnectorActivity(message.parts);
+  const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
       trailStartIndices: new Set(trails.trailsByStartIndex.keys()),
