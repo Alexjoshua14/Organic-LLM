@@ -1,0 +1,194 @@
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+
+import {
+  emptyJevStageBundle,
+  type JevStageActionKind,
+  type JevStageBundle,
+  type JevStageStreamEvent,
+} from "@/lib/jev-stage/schema";
+
+const store = { ...(await import("@/lib/jev-stage/store")) };
+const steering = { ...(await import("@/lib/jev-stage/steering")) };
+const router = { ...(await import("@/lib/jev-stage/router")) };
+const respond = { ...(await import("@/lib/jev-stage/respond")) };
+const orchestrate = { ...(await import("@/lib/jev-stage/orchestrate")) };
+const budget = { ...(await import("@/lib/api/plan-budget-gate")) };
+const limiter = { ...(await import("@/lib/rate-limit/llm")) };
+
+let bundle: JevStageBundle;
+let action: JevStageActionKind;
+const call = {
+  id: "model-call",
+  operation: "respond",
+  model: "test",
+  inputTokens: 10,
+  outputTokens: 1,
+  cachedInputTokens: 0,
+  costUsd: 0,
+  latencyMs: 10,
+  timeToFirstTokenMs: null,
+  tokensPerSecond: null,
+};
+const response = {
+  text: "",
+  summary: null,
+  designBrief: null,
+  effects: respond.emptyJevRespondEffects(),
+  model: "test",
+  call,
+  limitError: null,
+};
+const orchestration = {
+  text: "",
+  summary: null,
+  designBrief: null,
+  specialists: [],
+  model: "test",
+  call: { ...call, operation: "orchestrate" },
+  arcadiaThreadId: null,
+};
+const streamRespond = mock(respond.streamJevRespond);
+const streamOrchestrate = mock(orchestrate.streamJevOrchestrate);
+
+mock.module("@/lib/jev-stage/store", () => ({
+  ...store,
+  beginJevStageRequest: async () => 1,
+  endJevStageRequest: async () => undefined,
+  finishJevStageRequest: async (
+    _owner: string,
+    _id: string,
+    _lease: string,
+    _admittedUntil: number,
+    next: JevStageBundle
+  ) => {
+    bundle = next;
+  },
+  hasJevStageRequest: async () => false,
+  readJevStage: async () => bundle,
+  releaseJevStageLease: async () => undefined,
+  waitForJevStageLease: async () => "lease",
+}));
+mock.module("@/lib/jev-stage/steering", () => ({
+  ...steering,
+  jevStageWorkers: async () => [],
+  withJevStageSteering: (_owner: string, _turn: string, _goal: string, run: () => unknown) => run(),
+}));
+mock.module("@/lib/jev-stage/router", () => ({
+  ...router,
+  routeJevStage: async () => {
+    const selected = { kind: action, confidence: 1, reason: "Test route", args: {} };
+
+    return {
+      route: { candidates: [selected] },
+      selected,
+      ranked: [selected],
+      fellBack: false,
+      fallbackReason: null,
+      routerMs: 0,
+      source: "jev",
+      choice: action,
+      usage: { inputTokens: 0, outputTokens: 0 },
+      costUsd: 0,
+      request: { state: {}, questions: {} },
+    };
+  },
+}));
+mock.module("@/lib/jev-stage/respond", () => ({ ...respond, streamJevRespond: streamRespond }));
+mock.module("@/lib/jev-stage/orchestrate", () => ({
+  ...orchestrate,
+  streamJevOrchestrate: streamOrchestrate,
+}));
+mock.module("@/lib/api/plan-budget-gate", () => ({
+  ...budget,
+  requirePlanBudget: async () => null,
+}));
+mock.module("@/lib/rate-limit/llm", () => ({
+  ...limiter,
+  checkLlmMessageLimit: async () => ({ success: true }),
+}));
+
+const { runJevStageTurn } = await import("@/lib/jev-stage/turn");
+
+afterAll(() => {
+  mock.module("@/lib/jev-stage/store", () => store);
+  mock.module("@/lib/jev-stage/steering", () => steering);
+  mock.module("@/lib/jev-stage/router", () => router);
+  mock.module("@/lib/jev-stage/respond", () => respond);
+  mock.module("@/lib/jev-stage/orchestrate", () => orchestrate);
+  mock.module("@/lib/api/plan-budget-gate", () => budget);
+  mock.module("@/lib/rate-limit/llm", () => limiter);
+});
+beforeEach(() => {
+  bundle = emptyJevStageBundle();
+  action = "respond";
+  streamRespond.mockReset().mockResolvedValue(response);
+  streamOrchestrate.mockReset().mockResolvedValue(orchestration);
+});
+
+async function runTurn(message: string) {
+  const events: JevStageStreamEvent[] = [];
+  const result = await runJevStageTurn({
+    ownerId: "turn-owner",
+    clerkUserId: "turn-clerk",
+    requestId: crypto.randomUUID(),
+    message,
+    emit: (event) => events.push(event),
+  });
+
+  return { result, events };
+}
+
+test("Respond persists an applied Stage action without an assistant message", async () => {
+  streamRespond.mockResolvedValue({
+    ...response,
+    effects: { ...respond.emptyJevRespondEffects(), view: { kind: "overview", id: null } },
+  });
+  const { result, events } = await runTurn("Show all Stage pieces.");
+
+  expect(result.stage.viewCommand?.target).toEqual({ kind: "overview", id: null });
+  expect(result.stage.messages.map((message) => message.role)).toEqual(["user"]);
+  expect(result.insights.at(-1)?.outcome).toBe("ok");
+  expect(events.some((event) => event.type === "delta" || event.type === "error")).toBe(false);
+  expect(events.at(-1)?.type).toBe("done");
+});
+
+test("clearing an already empty Stage still completes the requested action", async () => {
+  streamRespond.mockResolvedValue({
+    ...response,
+    effects: { ...respond.emptyJevRespondEffects(), clearPieces: true },
+  });
+  const { result } = await runTurn("Clear the Stage.");
+
+  expect(result.stage.widgets).toEqual([]);
+  expect(result.stage.messages.map((message) => message.role)).toEqual(["user"]);
+  expect(result.insights.at(-1)?.outcome).toBe("ok");
+});
+
+test("Orchestrate persists a confirmed dispatch without reprocessing the turn", async () => {
+  action = "orchestrate";
+  streamOrchestrate.mockResolvedValue({
+    ...orchestration,
+    specialists: [{ name: "Mira", goal: "List projects", backend: "arcadia" }],
+  });
+  const { result, events } = await runTurn("Ask Mira to list projects.");
+
+  expect(streamRespond).not.toHaveBeenCalled();
+  expect(result.stage.subagents).toMatchObject([{ name: "Mira", status: "working" }]);
+  expect(result.stage.messages.map((message) => message.role)).toEqual(["user"]);
+  expect(result.insights.at(-1)?.outcome).toBe("ok");
+  expect(events.at(-1)?.type).toBe("done");
+});
+
+test("Orchestrate falls back and reports an error if both hops leave no outcome", async () => {
+  action = "orchestrate";
+  streamRespond.mockResolvedValue({
+    ...response,
+    summary: "Background note unrelated to the requested result.",
+  });
+  const { result, events } = await runTurn("Find the answer.");
+
+  expect(streamRespond).toHaveBeenCalledTimes(1);
+  expect(result.insights.at(-1)).toMatchObject({ fellBack: true, outcome: "error" });
+  expect(result.stage.messages.at(-1)?.text).toContain("Please try again");
+  expect(events.some((event) => event.type === "error")).toBe(true);
+});
