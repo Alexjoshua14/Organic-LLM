@@ -6,9 +6,11 @@ import { getToolOrDynamicToolName, isToolUIPart, UIMessage } from "ai";
 import { glass } from "../design-system/primitives";
 
 import { AssistantMessageActions } from "./assistant-message-actions";
+import { useMessageDissection } from "./dissection/dissection-context";
 import { ChatMessageMarkdown } from "./chat-message-markdown";
 import { ArcadiaHelpMessage } from "./arcadia-help-message";
 import { ChatActivityTrail, ChatReasoningProse } from "./chat-activity-trail";
+import { ConnectorActivityCard } from "./connector-activity-card";
 import { ChatReasoning, ChatThinking, ChatSearching } from "./chat-loading";
 import {
   FullChatHistoryToolResultCard,
@@ -25,6 +27,7 @@ import {
 } from "./memory-search-tool-result";
 import { tryParseWebSearchToolOutput, WebSearchToolResultCard } from "./web-search-tool-result";
 import { OrganicToolCallPresence } from "./organic-tool-call-presence";
+import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
@@ -41,6 +44,8 @@ import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
 import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
+import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
+import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
 import {
   type ActivityTrail,
   groupActivityTrails,
@@ -133,6 +138,7 @@ const AIMessage: FC<ChatMessageProps> = ({
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
   const [openTrails, setOpenTrails] = useState<Record<number, boolean>>({});
+  const dissection = useMessageDissection();
 
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
     setPinnedToolIds((prev) => ({ ...prev, [toolInvocationId]: !prev[toolInvocationId] }));
@@ -150,6 +156,7 @@ const AIMessage: FC<ChatMessageProps> = ({
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
   const trails = groupActivityTrails(message.parts);
+  const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
       trailStartIndices: new Set(trails.trailsByStartIndex.keys()),
@@ -317,6 +324,7 @@ const AIMessage: FC<ChatMessageProps> = ({
                   messageId={message.id}
                   output={part.output}
                   partIndex={i}
+                  toolCallId={part.toolCallId}
                 />
               );
             }
@@ -573,6 +581,7 @@ const AIMessage: FC<ChatMessageProps> = ({
   return (
     <div
       className={cn("group/ai-message flex flex-col gap-2 rounded-lg", embedded ? "p-0" : "p-4")}
+      data-dissect-origin={message.id}
     >
       {modelLabel ? (
         <div className="not-prose mb-1 flex justify-start">
@@ -587,6 +596,35 @@ const AIMessage: FC<ChatMessageProps> = ({
 
           if (trail) return renderTrail(trail);
           if (trails.foldedIndices.has(i)) return null;
+
+          const connectorGroup = connectors.groupsByStartIndex.get(i);
+
+          if (connectorGroup) {
+            const { callId } = connectorGroup[0];
+            const isPinned = pinnedToolIds[callId] === true;
+            const canPin = connectorGroup.some(
+              ({ status }) => status === "done" || status === "failed"
+            );
+
+            return (
+              <ToolResultInlineRow
+                key={callId}
+                isPinned={isPinned}
+                pin={
+                  canPin ? (
+                    <ToolResultPinButton
+                      isPinned={isPinned}
+                      quiet
+                      onTogglePin={() => toggleToolPinned(callId)}
+                    />
+                  ) : null
+                }
+              >
+                <ConnectorActivityCard entries={connectorGroup} />
+              </ToolResultInlineRow>
+            );
+          }
+          if (connectors.foldedIndices.has(i)) return null;
 
           const carousel = restaurantPlan.carouselsByStartIndex.get(i);
 
@@ -610,33 +648,18 @@ const AIMessage: FC<ChatMessageProps> = ({
           )}
       </div>
       {showActions && !isActivelyStreaming && (
-        <AssistantMessageActions showPinAndCopy={!showCustomArcadiaHelp} text={text} />
+        <AssistantMessageActions
+          showPinAndCopy={!showCustomArcadiaHelp}
+          text={text}
+          onDissect={dissection && !embedded ? () => dissection.open(message.id) : undefined}
+          onDissectIntent={dissection ? () => dissection.prefetch(message) : undefined}
+        />
       )}
     </div>
   );
 };
 
 type MessageParts = UIMessage["parts"];
-
-type ToolInvocationPartLike = {
-  type: "tool-invocation";
-  toolInvocationId: string;
-  toolName: string;
-  state: "partial-call" | "call" | "result" | "output-error";
-  args?: unknown;
-  result?: unknown;
-  errorText?: string;
-};
-
-/** Runtime parts may include legacy tool-invocation entries not in the UIMessage union. */
-type MessagePartLike = MessageParts[number] | ToolInvocationPartLike;
-
-function getLegacyToolInvocationPart(part: MessagePartLike): ToolInvocationPartLike | null {
-  if (part.type !== "tool-invocation") return null;
-  if (!("toolInvocationId" in part) || typeof part.toolInvocationId !== "string") return null;
-
-  return part;
-}
 
 function toolPartCallId(part: MessageParts[number]): string | null {
   if (isToolUIPart(part)) return part.toolCallId;

@@ -196,6 +196,17 @@ function finalizeBudgetEstimate(params: {
 /**
  * Build a budget snapshot from an already-assembled turn (avoids duplicate getContext).
  */
+/** Enough for any real window; the dissection view says when older messages were summarized. */
+export const CONTEXT_MESSAGE_IDS_CAP = 200;
+
+/** Ids of the packed window (after trimming), oldest first, capped to the newest ids. */
+export function contextMessageIdsFor(validatedMessages: readonly UIMessage[]): string[] {
+  return validatedMessages
+    .map((message) => message.id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+    .slice(-CONTEXT_MESSAGE_IDS_CAP);
+}
+
 export async function buildBudgetFromAssembledTurn(params: {
   modelId: string;
   resolvedModelId?: string;
@@ -322,6 +333,7 @@ export async function buildBudgetFromAssembledTurn(params: {
       inputTokens: estimate.nextSubmitTokens,
       memoryTokens: scaffoldTokens.memoryTokens,
       memoriesInjected: memoriesInjected ?? 0,
+      contextMessageIds: contextMessageIdsFor(validatedMessages),
     },
   };
 }

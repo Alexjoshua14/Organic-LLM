@@ -7,6 +7,7 @@ import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import { smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
+import { after } from "next/server";
 
 import { chatUsageSurface } from "@/lib/usage/surfaces";
 import { shouldSkipMemoryWriteForExperience } from "@/lib/chat/chat-experience";
@@ -14,11 +15,13 @@ import { getMessageCount, markChatStreamStarted } from "@/data/supabase/chat";
 import { recordThreadActivityWithAdmin } from "@/data/supabase/chat-admin";
 import { shouldAttemptInitialTitle } from "@/lib/chat/summary-title-cadence";
 import { saveChat } from "@/lib/chat/chat-store";
+import { persistDissectionTitle } from "@/lib/dissection/title-server";
 import { createActivityTrailTimer } from "@/lib/chat/activity-trail";
 import { finalizeStreamingParts } from "@/lib/chat/finalize-message-parts";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import { CHAT_MODEL, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
+import { renderedGenUiChoice } from "@/lib/llm/gen-ui-tool";
 import { serializeError } from "@/lib/llm/log-error";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { buildChatReasoningProviderOptions, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
@@ -267,7 +270,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     },
     tools,
     toolChoice: hasTools ? "auto" : "none",
-    stopWhen: isStepCount(maxSteps),
+    stopWhen: [isStepCount(maxSteps), renderedGenUiChoice],
   });
 
   void Promise.resolve(result.totalUsage)
@@ -439,6 +442,26 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
             logger.error("POST", `Error saving chat: ${msg}`);
 
             return; // Don't continue if save fails
+          }
+
+          // Message dissection: the card's one-line title, written before anyone opens it.
+          const savedReply = messagesWithModel.find((saved) => saved.id === assistantMessageId);
+
+          if (savedReply?.role === "assistant") {
+            const titleJob = persistDissectionTitle({
+              chatId,
+              ownerId: sbUserId,
+              clerkUserId,
+              message: savedReply,
+              route: "/api/chat",
+            }).catch(() => undefined);
+
+            // Keep the request alive until the title is stored, not just until the stream ends.
+            try {
+              after(() => titleJob);
+            } catch {
+              // Outside a request scope (tests): the job still runs, unregistered.
+            }
           }
 
           if (onAssistantMessage) {

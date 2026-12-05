@@ -37,6 +37,8 @@ export type ChatUIMessage = UIMessage<
     "introspection-view"?: IntrospectionGuidedState;
     /** Server-measured context budget for the assembled turn. */
     "context-budget"?: ContextBudgetEstimate;
+    /** Message dissection: the reply's one-line title, written when the reply finishes. */
+    dissection?: { title: string; source: "verbatim" | "model" };
     /** Unified persona: the respond-or-hold receipt for the user's message. */
     "persona-receipt"?: PersonaReceipt;
     /**

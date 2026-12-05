@@ -59,8 +59,9 @@ describe("connected-app tools in hard-set worker runs", () => {
 
       expect(names.some((name) => name.startsWith("chronos_"))).toBe(agent.tools.chronos === true);
       expect(names.includes("ergon_start_agent_run")).toBe(agent.tools.ergon === true);
-      // Mira (`tools.ergon`) stays agents-only; write ticket tools stay on main chat.
-      expect(names.includes("ergon_save_issue")).toBe(false);
+      expect(names.includes("ergon_list_projects")).toBe(agent.tools.ergon === true);
+      expect(names.includes("ergon_list_issues")).toBe(agent.tools.ergon === true);
+      expect(names.includes("ergon_save_issue")).toBe(agent.tools.ergon === true);
     }
   });
 

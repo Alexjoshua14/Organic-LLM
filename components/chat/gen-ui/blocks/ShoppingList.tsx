@@ -5,6 +5,7 @@ import type { ShoppingListBlock } from "@/lib/schemas/gen-ui";
 import { useState } from "react";
 import { Check, Square } from "lucide-react";
 
+import { GrowToggle } from "@/components/chat/gen-ui/GrowToggle";
 import { cn } from "@/lib/utils";
 
 /** Where an item sits in the block, so callers can map back to their own state. */
@@ -13,6 +14,7 @@ export type ShoppingItemLocation = { groupIndex: number; itemIndex: number };
 type ShoppingListProps = {
   block: ShoppingListBlock;
   partial?: boolean;
+  condensed?: boolean;
   /**
    * When provided, the checkbox is controlled by the caller (used by the mise view): `block`
    * already carries the state. When omitted, the list keeps the tick in local view state.
@@ -47,6 +49,15 @@ function useLocalItemState(block: ShoppingListBlock) {
   return { items, update };
 }
 
+/** Have / need in the system's tones: accent for settled, Lumen-family warm for still to buy. */
+const STATUS_CHIP = {
+  have: "bg-accent/15 text-foreground",
+  need: "bg-accent-warm/15 text-foreground",
+} as const;
+
+/** Condensed shows the first group; the rest grow in place below it. */
+const CONDENSED_VISIBLE_GROUPS = 1;
+
 function itemText(name: string, quantity?: string, unit?: string): string {
   const qty = [quantity, unit].filter(Boolean).join(" ").trim();
 
@@ -58,8 +69,10 @@ export function ShoppingList({
   partial,
   onToggleChecked,
   onToggleStatus,
+  condensed = false,
 }: ShoppingListProps) {
   const local = useLocalItemState(block);
+  const [showAllGroups, setShowAllGroups] = useState(false);
   const toggleChecked =
     onToggleChecked ??
     ((loc: ShoppingItemLocation) =>
@@ -95,19 +108,18 @@ export function ShoppingList({
     .filter((i) => i.status === "need" && !i.checked).length;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-baseline justify-between gap-2">
+    <div className={condensed ? "space-y-stack-sm" : "space-y-stack-md"}>
+      <div className="flex items-baseline justify-between gap-inline-sm">
         <p className="text-sm font-semibold text-foreground">{block.title}</p>
-        <span className="text-[11px] text-muted-foreground">{needCount} still to buy</span>
+        <span className="text-xs text-muted-foreground">{needCount} still to buy</span>
       </div>
 
-      <div className="space-y-3">
-        {block.groups.map((group, groupIndex) => (
-          <div key={group.category}>
-            <p className="mb-1.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {group.category}
-            </p>
-            <ul className="space-y-1">
+      <div className={condensed ? "space-y-stack-sm" : "space-y-stack-md"}>
+        {block.groups.map((group, groupIndex) => {
+          if (condensed && !showAllGroups && groupIndex >= CONDENSED_VISIBLE_GROUPS) return null;
+
+          const items = (
+            <ul className="space-y-stack-xs">
               {group.items.map((rawItem, itemIndex) => {
                 const item = { ...rawItem, ...resolve(groupIndex, itemIndex, rawItem) };
                 const Box = item.checked ? Check : Square;
@@ -117,7 +129,7 @@ export function ShoppingList({
                 return (
                   <li
                     key={`${item.name}-${itemIndex}`}
-                    className="flex items-center gap-2 text-xs text-foreground"
+                    className="flex items-center gap-inline-sm text-xs text-foreground"
                   >
                     {/* Interactive unless `partial`: a streaming list can still change under the user. */}
                     {partial ? (
@@ -141,7 +153,7 @@ export function ShoppingList({
 
                     <span className={cn("flex-1", item.checked && "line-through opacity-60")}>
                       {itemText(item.name, item.quantity, item.unit)}
-                      {item.recipe ? (
+                      {item.recipe && !condensed ? (
                         <span className="text-muted-foreground"> — {item.recipe}</span>
                       ) : null}
                     </span>
@@ -149,10 +161,8 @@ export function ShoppingList({
                     {!partial ? (
                       <button
                         className={cn(
-                          "rounded-full px-2 py-0.5 text-2xs font-medium focus-visible:outline-none focus-visible:underline",
-                          item.status === "have"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          "rounded-full px-inset-sm py-0.5 text-2xs font-medium focus-visible:outline-none focus-visible:underline",
+                          STATUS_CHIP[item.status === "have" ? "have" : "need"]
                         )}
                         type="button"
                         onClick={() => toggleStatus({ groupIndex, itemIndex })}
@@ -162,10 +172,8 @@ export function ShoppingList({
                     ) : (
                       <span
                         className={cn(
-                          "rounded-full px-2 py-0.5 text-2xs font-medium",
-                          item.status === "have"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          "rounded-full px-inset-sm py-0.5 text-2xs font-medium",
+                          STATUS_CHIP[item.status === "have" ? "have" : "need"]
                         )}
                       >
                         {item.status === "have" ? "have" : "need"}
@@ -175,11 +183,34 @@ export function ShoppingList({
                 );
               })}
             </ul>
-          </div>
-        ))}
+          );
+
+          return (
+            <div key={group.category}>
+              {!condensed || block.groups.length > 1 ? (
+                <p className="mb-1.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {group.category}
+                </p>
+              ) : null}
+              {items}
+            </div>
+          );
+        })}
       </div>
+
+      {condensed && block.groups.length > CONDENSED_VISIBLE_GROUPS ? (
+        <GrowToggle
+          expanded={showAllGroups}
+          more={hiddenItemCount(block, CONDENSED_VISIBLE_GROUPS)}
+          onToggle={() => setShowAllGroups((v) => !v)}
+        />
+      ) : null}
 
       {partial ? <div className="h-3 w-1/2 rounded bg-muted/40 animate-pulse" /> : null}
     </div>
   );
+}
+
+function hiddenItemCount(block: ShoppingListBlock, visibleGroups: number) {
+  return block.groups.slice(visibleGroups).reduce((sum, group) => sum + group.items.length, 0);
 }

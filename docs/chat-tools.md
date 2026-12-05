@@ -93,18 +93,49 @@ Single **generator** call (plans + emits in one pass) with syntax validation and
 
 ### `render_gen_ui`
 
+Use the `choice` block for a question with two to six fixed options or confirmation before writing to another app. Main chat exposes this block through `render_gen_ui`. Arcadia exposes it alongside the display blocks. The selection becomes a normal user reply and a receipt in the saved thread. See the [choice interaction and lab](./design/gen-ui-choice.md).
+
 Structured blocks as first-class UI, not markdown-only. Block types (Zod schemas in [`lib/schemas/gen-ui/`](../lib/schemas/gen-ui/)):
 
 | Block type | Purpose |
 |------------|---------|
+| **choice** | One or more user selections from a fixed set of options |
 | **answer-card** | Focused answer with optional metadata |
 | **decision-matrix** | Compare options in a grid |
 | **plan-timeline** | Phased plans with milestones |
 | **audio-snippet** | Short audio-oriented payloads in-thread |
 | **research-report** | Lyra's source synopses, takeaways and quoted evidence; constructed by `research_publish` from saved source/claim ids. |
 | **code-diff** | A change to existing code. The model sends standard unified-diff text per file (plus optional title, summary, notes and line comments); the app parses it, counts lines, detects added/deleted/renamed files, folds long context and marks changed words. See [`lib/diff/`](../lib/diff/) and [`components/chat/gen-ui/diff/`](../components/chat/gen-ui/diff/). |
+| **measure** | Rows on a shared numeric scale — share of a whole, estimate ranges, benchmark scores, or progress. Schema in [`lib/schemas/gen-ui/measure.ts`](../lib/schemas/gen-ui/measure.ts); view in [`components/chat/gen-ui/measure/`](../components/chat/gen-ui/measure/). |
+| **profile-map** | Living Profile map: domains + nodes with tappable dependency chips (dependents derived). Schema in [`lib/schemas/gen-ui/profile-map.ts`](../lib/schemas/gen-ui/profile-map.ts); view in [`components/chat/gen-ui/profile-map/`](../components/chat/gen-ui/profile-map/). Host surfaces may pass `onEdit` / `onDelete`; Mem0 mapping is not wired yet. |
+| **ergon-board** | Status board for personal todos and engineering tickets (shared `WorkItem` shape). Schema/view in [`lib/schemas/gen-ui/ergon.ts`](../lib/schemas/gen-ui/ergon.ts) and [`components/chat/gen-ui/ergon/`](../components/chat/gen-ui/ergon/). |
+| **ergon-proposal** | Consent gate before writes. Host binds `apply`; preview without `apply` is read-only. |
+| **state-diagram** | Named states and transitions (list UI; no layout engine). Schema in [`lib/schemas/gen-ui/state-diagram.ts`](../lib/schemas/gen-ui/state-diagram.ts); view in [`components/chat/gen-ui/blocks/StateDiagram.tsx`](../components/chat/gen-ui/blocks/StateDiagram.tsx). |
+| **prompt-field** | Editable draft prompt with suggestion chips that toggle instruction paragraphs (click again to remove). Host may bind `onUse`. Schema/view: [`prompt-field.ts`](../lib/schemas/gen-ui/prompt-field.ts), [`PromptField.tsx`](../components/chat/gen-ui/blocks/PromptField.tsx). |
+| **progress-track** | One continuous progress bar with milestone markers. Prefer **measure** when comparing ≥2 items. Schema/view: [`progress-track.ts`](../lib/schemas/gen-ui/progress-track.ts), [`ProgressTrack.tsx`](../components/chat/gen-ui/blocks/ProgressTrack.tsx). |
+| **context-switchboard** | Toggle which memories, files, and assumptions shaped an answer. Host may bind `onRerun`; toggling deletes nothing. Schema/view: [`context-switchboard.ts`](../lib/schemas/gen-ui/context-switchboard.ts), [`ContextSwitchboard.tsx`](../components/chat/gen-ui/blocks/ContextSwitchboard.tsx). |
+| **ripple-preview** | Stage a change, review cascading effects, apply only approved ripples. Host binds `onApply(approvedIds)`; without it the card is preview-only. Schema/view: [`ripple-preview.ts`](../lib/schemas/gen-ui/ripple-preview.ts), [`RipplePreview.tsx`](../components/chat/gen-ui/blocks/RipplePreview.tsx). |
+| **hyp-graph** | Mini interactive causal / hypothesis graph (nodes + directed edges, optional edge confidence). Node tone is `accent`\|`action`\|`muted` (no freeform colors). Schema/view: [`hyp-graph.ts`](../lib/schemas/gen-ui/hyp-graph.ts), [`HypGraph.tsx`](../components/chat/gen-ui/blocks/HypGraph.tsx). Heavy LLM→graph parse can run in an agent sandbox later. |
+| **audit-line** | Timeline / audit log of an iteration (`time`, `actor`, `action`, `summary`). Schema/view: [`audit-line.ts`](../lib/schemas/gen-ui/audit-line.ts), [`AuditLine.tsx`](../components/chat/gen-ui/blocks/AuditLine.tsx). |
+| **preview-blob** | Low-cost graphic preview (`previewURL`, optional `svgURL` / `prompt` / `costEstimate`). https URLs only; no inline SVG. Host may bind `onCommit` for a full-fidelity / sandbox render. Schema/view: [`preview-blob.ts`](../lib/schemas/gen-ui/preview-blob.ts), [`PreviewBlob.tsx`](../components/chat/gen-ui/blocks/PreviewBlob.tsx). |
 
-Also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
+#### Read-only composition pilot
+
+Set the server flag `GEN_UI_COMPOSITION_PILOT=true` to offer the version 1 `composition` payload
+through `render_gen_ui` in Arcadia. It uses the same per-turn call limit. The agent supplies a title,
+ordered nodes, and a plain-text fallback. It can combine headings, text, lists with optional work
+status, numeric scales, source links, and one level of disclosure. Each node has a bounded shape.
+The whole composition is capped at 24 nodes and 12,000 UTF-8 bytes.
+
+Use Markdown for prose. Compose when several kinds of structured content belong in one result.
+Put the primary result at the top level and place supporting material in disclosures. Chat renders
+the saved payload with Organic components, opens disclosures by default in Full, and folds them
+on phones. The Gen UI Lab's **Read-only compositions** entry demonstrates both densities.
+The schema rejects invalid ranges, unexpected fields and non-HTTPS source links. The renderer
+recovers the supplied fallback text when validation fails. Clearing the flag disables generation
+and still allows saved compositions to render and copy as Markdown.
+
+Display blocks are also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
 
 - Implementation: [`createRenderGenUiTool`](../lib/llm/gen-ui-tool.ts) · prompt hints: [`lib/system-prompt/gen-ui.ts`](../lib/system-prompt/gen-ui.ts) (`GEN_UI_TOOL_INSTRUCTIONS`, `DELPHI_GEN_UI_TOOL_INSTRUCTIONS`)
 
@@ -220,9 +251,8 @@ The rabbit hole drawer keeps its older `generate_rabbit_hole_node` (branch from 
 
 These are registered only when a hard-set subagent's tool policy forces them on, in its shell, its
 queued sends and its dispatched worker runs. They are never composer toggles. Chronos remains
-owner-gated via env. Mira uses the user's Ergon MCP OAuth connection when it includes `agents`
-scope. Main chat loads write ticket tools whenever the user is connected with Organic `write`
-scope. Mira's turns skip that write set.
+owner-gated via env. Mira uses the user's Ergon MCP OAuth connection. Her toolkit combines the
+agent tools available with `agents` scope and ticket tools available with `read` or `write` scope.
 
 ### `chronos_list_repos` + `chronos_git` (Reed, `tools.chronos`)
 
@@ -241,17 +271,22 @@ Mira owns Ergon docs / agent-run representation (`tools.ergon`) — there is no 
 agent for that surface. Through Ergon MCP (same OAuth session as ticket tools) she can
 list/search vault docs, read a doc (content capped at 12,000 characters, clauses complete),
 resolve clauses, list open questions, read issue briefs, hooks and agent runs, and start an
-agent run. She uses the user's own MCP OAuth connection with `agents` scope. Her turns skip the
-write connected-ticket tools. Starts are never retried automatically.
+agent run. She uses the user's own MCP OAuth connection with `agents` scope. Starts are never
+retried automatically. Stage reaches the same
+toolbelt by assigning Mira as a Stage subagent (`agentId: "agent-planner"`); the central Stage
+agent never mounts these tools itself
+([decision](./stage/decisions/20261120-stage-mira-ergon.md)).
 
 - Implementation: [`createErgonAgentTools`](../lib/llm/ergon-agent-tools.ts) ·
   [`ergon-mcp-client.ts`](../lib/llm/ergon-mcp-client.ts) ·
-  [`ergonConfigForUser`](../lib/llm/ergon-config.ts)
+  [`ergonConfigForUser`](../lib/llm/ergon-config.ts) ·
+  Stage wiring: [`lib/stage/subagents.ts`](../lib/stage/subagents.ts)
 
-### `ergon_*` ticket tools (main chat)
+### `ergon_*` ticket tools (main chat and Mira)
 
-Write ticket tools register for main chat when the user is connected with Organic `write` scope. There is no second Ergon hard-set ticket-steward — Mira owns
-Ergon representation (`tools.ergon`); Aion uses ticket tools directly in chat when connected.
+Main chat and Mira can create or update tickets and add comments with Organic `write` scope.
+With a read-only connection, Mira can list projects, search tickets, read full ticket details,
+and look up statuses and labels.
 
 - Implementation: [`createErgonTicketTools`](../lib/llm/ergon-ticket-tools.ts) ·
   [`ergonConfigForUser`](../lib/llm/ergon-config.ts)
