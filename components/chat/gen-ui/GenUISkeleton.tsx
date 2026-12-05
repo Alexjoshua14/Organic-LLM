@@ -24,6 +24,14 @@ export function GenUISkeleton({ type }: GenUISkeletonProps) {
         </div>
       ) : null}
 
+      {type === "choice" ? (
+        <div className="grid gap-stack-sm motion-reduce:**:animate-none">
+          <Shimmer className="h-4 w-2/3" />
+          <Shimmer className="h-11 w-full" />
+          <Shimmer className="h-11 w-full" />
+        </div>
+      ) : null}
+
       {type === "plan-timeline" ? (
         <div className="space-y-stack-md border-l border-border/40 pl-inset-sm">
           <Shimmer className="h-10 w-full" />

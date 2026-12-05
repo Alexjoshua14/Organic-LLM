@@ -25,6 +25,7 @@ export const GEN_UI_BLOCK_TYPES = [
   "hyp-graph",
   "audit-line",
   "preview-blob",
+  "choice",
 ] as const;
 
 export type GenUIBlockType = (typeof GEN_UI_BLOCK_TYPES)[number];

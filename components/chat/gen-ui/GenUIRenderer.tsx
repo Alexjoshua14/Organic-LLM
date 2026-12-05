@@ -1,5 +1,7 @@
 "use client";
 
+import type { ChoiceSource } from "@/lib/chat/gen-ui-choice";
+
 import { useMemo } from "react";
 import { toast } from "sonner";
 
@@ -7,6 +9,7 @@ import { PromptField } from "./blocks/PromptField";
 import { useGenUIChatActions, type GenUIChatActions } from "./chat-actions";
 import { CompositionView, type CompositionDensity } from "./CompositionView";
 import { GenUIFallbackMarkdown } from "./GenUIFallbackMarkdown";
+import { type ChoiceInteraction, useChoiceInteraction } from "./choice-context";
 import { GEN_UI_REGISTRY } from "./registry";
 
 import {
@@ -21,6 +24,8 @@ type GenUIRendererProps = {
   data: unknown;
   messageId?: string;
   compositionDensity?: CompositionDensity;
+  choiceSource?: ChoiceSource;
+  choice?: ChoiceInteraction;
 };
 
 function sendOrToast(actions: GenUIChatActions, text: string) {
@@ -29,7 +34,12 @@ function sendOrToast(actions: GenUIChatActions, text: string) {
   });
 }
 
-function renderBlock(block: GenUIBlock, partial: boolean, actions: GenUIChatActions | null) {
+function renderBlock(
+  block: GenUIBlock,
+  partial: boolean,
+  actions: GenUIChatActions | null,
+  choice?: ChoiceInteraction
+) {
   // A prompt field in a chat sends its draft as the next message. Only complete blocks act.
   if (block.type === "prompt-field" && actions && !partial) {
     return (
@@ -42,13 +52,46 @@ function renderBlock(block: GenUIBlock, partial: boolean, actions: GenUIChatActi
   const { Component } = GEN_UI_REGISTRY[block.type];
 
   return (
-    <div className={cn("not-prose", partial && "opacity-95")}>
-      <Component block={block} partial={partial} />
+    <div
+      className={cn(
+        "not-prose",
+        partial && "opacity-95",
+        block.type === "choice" && "empty:hidden"
+      )}
+    >
+      <Component block={block} partial={partial} choice={choice} />
     </div>
   );
 }
 
-export function GenUIRenderer({ data, messageId, compositionDensity }: GenUIRendererProps) {
+function RenderChoice({
+  block,
+  source,
+  choice,
+  messageId,
+}: {
+  block: Extract<GenUIBlock, { type: "choice" }>;
+  source?: ChoiceSource;
+  choice?: ChoiceInteraction;
+  messageId?: string;
+}) {
+  const liveChoice = useChoiceInteraction(source);
+  const interaction = choice ?? liveChoice;
+
+  return interaction ? (
+    renderBlock(block, false, null, interaction)
+  ) : (
+    <GenUIFallbackMarkdown messageId={messageId} raw={block} />
+  );
+}
+
+export function GenUIRenderer({
+  data,
+  messageId,
+  compositionDensity,
+  choiceSource,
+  choice,
+}: GenUIRendererProps) {
   const actions = useGenUIChatActions();
   // Schema validation walks the whole block; redo it only when the tool output changes.
   const { raw, parsed } = useMemo(() => {
@@ -66,7 +109,16 @@ export function GenUIRenderer({ data, messageId, compositionDensity }: GenUIRend
       );
     }
 
-    return renderBlock(parsed.block, parsed.hadPartialFailures, actions);
+    return parsed.block.type === "choice" ? (
+      <RenderChoice
+        block={parsed.block}
+        source={choiceSource}
+        choice={choice}
+        messageId={messageId}
+      />
+    ) : (
+      renderBlock(parsed.block, parsed.hadPartialFailures, actions)
+    );
   }
 
   return <GenUIFallbackMarkdown messageId={messageId} raw={parsed.partial ?? raw} />;
