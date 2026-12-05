@@ -1,4 +1,4 @@
-import type { CodeDiffBlock, GenUIBlock } from "./index";
+import type { ChoiceBlock, CodeDiffBlock, GenUIBlock } from "./index";
 
 export const FIXTURE_ANSWER_CARD: GenUIBlock = {
   type: "answer-card",
@@ -1282,6 +1282,34 @@ export const FIXTURE_PREVIEW_BLOB: GenUIBlock = {
   footnote: "Expand the preview, then commit a full render when ready.",
 };
 
+export const FIXTURE_CHOICE: ChoiceBlock = {
+  type: "choice",
+  version: 1,
+  mode: "single",
+  question: "Publish the draft release notes to the Orchard wiki?",
+  options: [
+    {
+      label: "Publish release notes",
+      detail: "Create the 2.4 release notes page in the Orchard wiki.",
+    },
+    { label: "Keep the draft", detail: "Leave the wiki as it is." },
+  ],
+  allowOther: true,
+};
+
+export const FIXTURE_CHOICE_MULTIPLE: ChoiceBlock = {
+  type: "choice",
+  version: 1,
+  mode: "multiple",
+  question: "Which updates should I make in the Orchard tracker?",
+  options: [
+    { label: "Comment on ORC-42", detail: "Record the approved handoff date." },
+    { label: "Create a release checklist", detail: "File the checklist in the Orchard project." },
+    { label: "Update the milestone", detail: "Move the Orchard 2.4 milestone to Friday." },
+  ],
+  allowOther: true,
+};
+
 export const ALL_VALID_FIXTURES: GenUIBlock[] = [
   FIXTURE_ANSWER_CARD,
   FIXTURE_DECISION_MATRIX,
@@ -1304,4 +1332,5 @@ export const ALL_VALID_FIXTURES: GenUIBlock[] = [
   FIXTURE_HYP_GRAPH,
   FIXTURE_AUDIT_LINE,
   FIXTURE_PREVIEW_BLOB,
+  FIXTURE_CHOICE,
 ];

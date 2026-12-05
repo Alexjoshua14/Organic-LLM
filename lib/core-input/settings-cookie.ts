@@ -16,6 +16,7 @@ const MAX_COOKIE_LENGTH = 512;
 export type CoreInputCookieFlags = {
   experimentalContextEffort: boolean;
   experimentalArcadiaMarkdownPreview: boolean;
+  experimentalThreadTuning: boolean;
 };
 export type CoreInputCookie = CoreInputCookieFlags & { entries: Array<[number, number]> };
 export type CoreInputInitialSettings = CoreInputCookieFlags & {
@@ -34,7 +35,8 @@ export function selectCookieEntries(entries: SnapshotEntries): Array<[number, nu
 export function encodeSettingsCookie(cookie: CoreInputCookie): string {
   const flags =
     Number(cookie.experimentalContextEffort) |
-    (Number(cookie.experimentalArcadiaMarkdownPreview) << 1);
+    (Number(cookie.experimentalArcadiaMarkdownPreview) << 1) |
+    (Number(cookie.experimentalThreadTuning) << 2);
 
   return [
     "1",
@@ -50,7 +52,7 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   if (!raw || raw.length > MAX_COOKIE_LENGTH) return null;
   const [version, flags, ...rows] = raw.split("_");
 
-  if (version !== "1" || !/^[0-3]$/.test(flags ?? "") || rows.length > MAX_ENTRIES) return null;
+  if (version !== "1" || !/^[0-7]$/.test(flags ?? "") || rows.length > MAX_ENTRIES) return null;
   const entries: Array<[number, number]> = [];
   const seen = new Set<number>();
 
@@ -69,6 +71,7 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   return {
     experimentalContextEffort: (Number(flags) & 1) !== 0,
     experimentalArcadiaMarkdownPreview: (Number(flags) & 2) !== 0,
+    experimentalThreadTuning: (Number(flags) & 4) !== 0,
     entries,
   };
 }
@@ -90,6 +93,7 @@ export function resolveCookieSettings(
         scopeKey: scope.key,
         experimentalContextEffort: cookie.experimentalContextEffort,
         experimentalArcadiaMarkdownPreview: cookie.experimentalArcadiaMarkdownPreview,
+        experimentalThreadTuning: cookie.experimentalThreadTuning,
         settings: {
           ...stored,
           modelId: stored.modelId,
@@ -115,6 +119,7 @@ export function writeSettingsCookie(update: Partial<CoreInputCookie>): void {
       entries: [],
       experimentalContextEffort: false,
       experimentalArcadiaMarkdownPreview: false,
+      experimentalThreadTuning: false,
     };
     const value = encodeSettingsCookie({ ...previous, ...update });
     const secure = document.location.protocol === "https:" ? "; Secure" : "";

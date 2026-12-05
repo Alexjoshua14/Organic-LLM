@@ -93,10 +93,13 @@ Single **generator** call (plans + emits in one pass) with syntax validation and
 
 ### `render_gen_ui`
 
+Use the `choice` block for a question with two to six fixed options or confirmation before writing to another app. Main chat exposes this block through `render_gen_ui`. Arcadia exposes it alongside the display blocks. The selection becomes a normal user reply and a receipt in the saved thread. See the [choice interaction and lab](./design/gen-ui-choice.md).
+
 Structured blocks as first-class UI, not markdown-only. Block types (Zod schemas in [`lib/schemas/gen-ui/`](../lib/schemas/gen-ui/)):
 
 | Block type | Purpose |
 |------------|---------|
+| **choice** | One or more user selections from a fixed set of options |
 | **answer-card** | Focused answer with optional metadata |
 | **decision-matrix** | Compare options in a grid |
 | **plan-timeline** | Phased plans with milestones |
@@ -132,7 +135,7 @@ The schema rejects invalid ranges, unexpected fields and non-HTTPS source links.
 recovers the supplied fallback text when validation fails. Clearing the flag disables generation
 and still allows saved compositions to render and copy as Markdown.
 
-Also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
+Display blocks are also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
 
 - Implementation: [`createRenderGenUiTool`](../lib/llm/gen-ui-tool.ts) · prompt hints: [`lib/system-prompt/gen-ui.ts`](../lib/system-prompt/gen-ui.ts) (`GEN_UI_TOOL_INSTRUCTIONS`, `DELPHI_GEN_UI_TOOL_INSTRUCTIONS`)
 

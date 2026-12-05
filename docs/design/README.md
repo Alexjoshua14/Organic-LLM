@@ -13,11 +13,13 @@ feel — so improvements stay consistent and do not regress quality.
 | [Lumen](./lumen.md) | Natural light in dark mode, shadow in light mode: tokens, intensities, rules for new surfaces |
 | [Focus feedback](./focus-feedback.md) | Lumen-based keyboard focus, shared controls and system-color fallback |
 | [Blog layout](./blog-layout.md) | Article shell, reading measure, bento index, glass Lumen cards |
+| [Gen UI choice buttons](./gen-ui-choice.md) | Fixed-option questions, keyboard interaction, and collapse timing |
 | [Spacing](./spacing.md) | Card density, stack/gap/inset tokens, gen-ui vertical rhythm |
 | [Switches & quick settings](./switches-and-quick-settings.md) | Compact glass switches, caption popovers, quick-settings density |
 | [Context usage](./context-usage.md) | Composer context charts, source colors, percentage ramp, hover labels |
 | [Conversation scrolling](./conversation-scrolling.md) | Native reading, reduced-motion following, and isolated browser regression checks |
 | [Rabbit-hole tool presence](./rabbit-hole-tool-presence.md) | Data-shaped rabbit-hole cards in the app's path-rail language, distinct from web search; dev-only tool details |
+| [Connector activity](./connector-activity.md) | Ergon identity, live status, grouped receipts and action timing |
 | [Reasoning display](./reasoning-display.md) | Secondary summary typography, stable streaming disclosure, and provider-stream verification |
 | [Subagent card lab](./subagent-card-lab.md) | Refining the subagent card: Current vs Next, "promote", shared Speak bar |
 | [Subagent identity mark](./subagent-identity-mark.md) | Layered SVG dots, glass diffusion, agent-state motion |
@@ -26,6 +28,8 @@ feel — so improvements stay consistent and do not regress quality.
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
+| [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |
+| [Message dissection](./message-dissection.md) | Reply → dissection card morph, hidden-but-mounted thread, title in under 125 ms |
 | [Motion & character text timing](./motion-and-text-timing.md) | Any char-by-char / stagger / status-label / loading-state animation |
 | [Sidebar session signals](./sidebar-session-signals.md) | Sidebar rows: experience glyphs, working / new / live signals, gaze hierarchy |
 | [Onboarding](./onboarding.md) | Welcome card, the Guide, feature tips: pacing, dismissal, non-blocking presentation |

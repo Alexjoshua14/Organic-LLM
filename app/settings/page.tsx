@@ -45,6 +45,7 @@ export default function SettingsPage() {
     useState(false);
   const onboarding = useOnboardingSnapshot();
   const [experimentalContextEffort, setExperimentalContextEffort] = useState(false);
+  const [experimentalThreadTuning, setExperimentalThreadTuning] = useState(false);
   const [experimentalKnowledgeCapsuleTitles, setExperimentalKnowledgeCapsuleTitles] =
     useState(false);
   const { userId } = useAuth();
@@ -74,6 +75,7 @@ export default function SettingsPage() {
       setCoalescenceMode(getSettings().coalescenceMode);
       setExperimentalArcadiaMarkdownPreview(getSettings().experimentalArcadiaMarkdownPreview);
       setExperimentalContextEffort(getSettings().experimentalContextEffort);
+      setExperimentalThreadTuning(getSettings().experimentalThreadTuning);
       setExperimentalKnowledgeCapsuleTitles(getSettings().experimentalKnowledgeCapsuleTitles);
     }
   }, []);
@@ -267,6 +269,19 @@ export default function SettingsPage() {
                       onValueChange={(enabled) => {
                         setExperimentalContextEffort(enabled);
                         setSettings({ experimentalContextEffort: enabled });
+                      }}
+                    />
+                  </QuickSettingRow>
+                  <QuickSettingRow
+                    caption="Arcadia only. Tell a thread what you're working on and Auto pins the model best suited to it, with a brief on why and when to delegate. /persona tunes how that thread answers. This experimental feature may change."
+                    label="Thread tuning"
+                  >
+                    <Switch
+                      aria-label="Thread tuning (experimental)"
+                      isSelected={experimentalThreadTuning}
+                      onValueChange={(enabled) => {
+                        setExperimentalThreadTuning(enabled);
+                        setSettings({ experimentalThreadTuning: enabled });
                       }}
                     />
                   </QuickSettingRow>
