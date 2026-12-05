@@ -3,6 +3,7 @@ import type { RabbitHoleToolsetDeps } from "./deps";
 import {
   getAllSessions,
   getRabbitHoleNodeSearchRows,
+  getRabbitHoleReadSession,
   getRabbitHoleSessionOwnerId,
   getSessionById,
 } from "@/data/supabase/rabbitholes";
@@ -35,6 +36,7 @@ export const defaultRabbitHoleToolsetDeps: RabbitHoleToolsetDeps = {
   listSessions: () => getAllSessions(),
   getNodeSearchRows: (sessionIds) => getRabbitHoleNodeSearchRows(sessionIds),
   getSession: (sessionId) => getSessionById(sessionId),
+  getReadSession: (sessionId, projection) => getRabbitHoleReadSession(sessionId, projection),
   getSessionOwnerId: (sessionId) => getRabbitHoleSessionOwnerId(sessionId),
   checkSpend,
   scheduleGeneration: (params) => scheduleNodeGeneration(params),
