@@ -1,9 +1,11 @@
 import type { ComponentType } from "react";
+import type { ChoiceInteraction } from "./choice-context";
 import type { GenUIBlock, GenUIBlockType } from "@/lib/schemas/gen-ui";
 
 import { AnswerCard } from "./blocks/AnswerCard";
 import { AudioSnippet } from "./blocks/AudioSnippet";
 import { AuditLine } from "./blocks/AuditLine";
+import { Choice } from "./blocks/Choice";
 import { CodeDiff } from "./blocks/CodeDiff";
 import { ContextSwitchboard } from "./blocks/ContextSwitchboard";
 import { DecisionMatrix } from "./blocks/DecisionMatrix";
@@ -47,11 +49,13 @@ import {
   AuditLineBlockSchema,
   PreviewBlobBlockSchema,
   codeDiffTitle,
+  ChoiceBlockSchema,
 } from "@/lib/schemas/gen-ui";
 
 export type GenUIBlockComponentProps = {
   block: GenUIBlock;
   partial?: boolean;
+  choice?: ChoiceInteraction;
 };
 
 export type GenUIRegistryEntry = {
@@ -77,7 +81,8 @@ export type GenUIRegistryEntry = {
     | typeof RipplePreviewBlockSchema
     | typeof HypGraphBlockSchema
     | typeof AuditLineBlockSchema
-    | typeof PreviewBlobBlockSchema;
+    | typeof PreviewBlobBlockSchema
+    | typeof ChoiceBlockSchema;
   Component: ComponentType<GenUIBlockComponentProps>;
   toMarkdown: (block: GenUIBlock) => string;
 };
@@ -129,6 +134,13 @@ export const GEN_UI_REGISTRY: Record<GenUIBlockType, GenUIRegistryEntry> = {
     label: "Restaurant",
     schema: RestaurantCardBlockSchema,
     Component: RestaurantCard as ComponentType<GenUIBlockComponentProps>,
+    toMarkdown: genUIBlockToMarkdown,
+  },
+  choice: {
+    label: "Choice",
+    schema: ChoiceBlockSchema,
+    Component: ({ block, choice }) =>
+      block.type === "choice" && choice ? <Choice block={block} interaction={choice} /> : null,
     toMarkdown: genUIBlockToMarkdown,
   },
   "code-diff": {
@@ -231,6 +243,7 @@ export function getGenUIBlockTitle(block: GenUIBlock): string {
     case "recipe-card":
     case "shopping-list":
       return block.title;
+    case "choice":
     case "decision-matrix":
       return block.question;
     case "audio-snippet":

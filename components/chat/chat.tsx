@@ -7,6 +7,7 @@ import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session"
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
+import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
 
 import { UIMessage, useChat } from "@ai-sdk/react";
 import {
@@ -22,6 +23,7 @@ import { toast } from "sonner";
 
 import { Conversation, ConversationScrollButton } from "../third-party/ai-elements/conversation";
 
+import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
 import { CoreInput } from "./core-input";
@@ -30,7 +32,13 @@ import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { BtwPanel } from "./btw/btw-panel";
 import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
 import { ThreadTuningPanel } from "./thread-tuning/thread-tuning-panel";
+import { MessageDissectionProvider } from "./dissection/dissection-context";
+import {
+  MessageDissectionLayer,
+  type DissectionPhase,
+} from "./dissection/message-dissection-layer";
 
+import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { PersonaStarters } from "@/components/personas/persona-starters";
@@ -64,6 +72,8 @@ import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
 import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
 import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
+import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
+import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
 import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -390,7 +400,16 @@ export const Chat: React.FC<ChatProps> = ({
           }
         : undefined,
       ...(clientTools
-        ? { sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls }
+        ? {
+            sendAutomaticallyWhen: (state) => {
+              const lastMessage = state.messages.at(-1);
+
+              return (
+                (!lastMessage || !readChoiceThread([lastMessage]).activeChoiceKey) &&
+                lastAssistantMessageIsCompleteWithToolCalls(state)
+              );
+            },
+          }
         : {}),
       transport: createChatTransport({
         api:
@@ -780,6 +799,14 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [onboardingSurface, sendMessageWithPersona]
   );
+  const choiceActions = useMemo(
+    () => ({
+      submit: (reply: ChoiceReply, text: string) => {
+        void sendMessageIfIdle({ text, metadata: { genUiChoice: reply } });
+      },
+    }),
+    [sendMessageIfIdle]
+  );
   // While the tuning panel is open, CoreInput's send goes to the tuning intake instead.
   const tuningSendMessage = useCallback<typeof sendMessage>(
     async (message) => {
@@ -791,6 +818,52 @@ export const Chat: React.FC<ChatProps> = ({
     [submitTuning]
   );
   const noopStop = useCallback(async () => {}, []);
+
+  // Message dissection: a reply morphs into a card that takes the thread's space. The
+  // conversation stays mounted underneath (invisible, inert), so its scroll position survives.
+  const conversationStageRef = useRef<HTMLDivElement | null>(null);
+  const dissectScrollTopRef = useRef<number | null>(null);
+  const [dissection, setDissection] = useState<{
+    messageId: string;
+    phase: DissectionPhase;
+  } | null>(null);
+  const conversationScroller = () =>
+    conversationStageRef.current?.querySelector<HTMLElement>(".conversation-scroll") ?? null;
+  const openDissection = useCallback((messageId: string) => {
+    dissectScrollTopRef.current = conversationScroller()?.scrollTop ?? null;
+    setDissection({ messageId, phase: "open" });
+  }, []);
+  const requestCloseDissection = useCallback(() => {
+    // Put the thread back where it was first, so the card lands on its reply.
+    const scroller = conversationScroller();
+    const top = dissectScrollTopRef.current;
+
+    if (scroller && top != null && Math.abs(scroller.scrollTop - top) > 1) {
+      scroller.scrollTop = top;
+    }
+    setDissection((current) =>
+      current?.phase === "open" ? { ...current, phase: "closing" } : current
+    );
+  }, []);
+  const finishCloseDissection = useCallback(() => setDissection(null), []);
+  const dissectionControls = useMemo(
+    () => ({
+      activeMessageId: dissection?.messageId ?? null,
+      open: openDissection,
+      prefetch: (message: Pick<UIMessage, "id" | "parts">) =>
+        void prefetchDissectionTitle(id, message),
+    }),
+    [dissection?.messageId, openDissection, id]
+  );
+  const dissectionOpen = dissection?.phase === "open";
+
+  // A send, or another thread, returns to the conversation.
+  useEffect(() => {
+    if (status === "submitted") requestCloseDissection();
+  }, [status, requestCloseDissection]);
+  useEffect(() => {
+    setDissection(null);
+  }, [id]);
 
   /** Like `sendMessageIfIdle`, but rejects while busy so the caller can say so. */
   const sendTextOrThrow = useCallback(
@@ -956,71 +1029,104 @@ export const Chat: React.FC<ChatProps> = ({
             "overflow-x-hidden",
           ].join(" ")}
         >
-          <Conversation
-            aria-hidden={conversationHidden || undefined}
-            inert={conversationHidden || undefined}
-            className={[
-              "flex-1",
-              "min-h-0",
-              "w-full",
-              overlayComposer
-                ? "absolute inset-0 [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
-                : "relative",
-              conversationHidden ? "hidden" : "flex",
-              "flex-col",
-              "items-center",
-              "overflow-x-hidden",
-              "overscroll-x-none",
-            ].join(" ")}
-          >
-            {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
-              <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
-            ) : null}
-            <GenUIChatActionsContext.Provider value={genUiChatActions}>
-              <ChatThread
-                aiActionPayload={aiAction}
-                chatId={id}
-                status={status}
-                contentClassName={
-                  overlayComposer
-                    ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
-                    : persona === "remy"
-                      ? MEMORY_PANEL_RESERVE_PADDING
-                      : undefined
-                }
-                heardMarks={heardMarks}
-                messages={messages}
-                renderEmptyState={
-                  personaActive && !confineInMultitaskDashboard
-                    ? () => <PersonaStarters />
-                    : experience === "arcadia" && !confineInMultitaskDashboard
-                      ? () => (
-                          <ChatStylePicker
-                            chatId={id}
-                            starterKey={arcadiaStarterKey}
-                            onStarterKeyChange={setArcadiaStarterKey}
-                          />
-                        )
-                      : undefined
-                }
-              />
-            </GenUIChatActionsContext.Provider>
-            {persona === "remy" && (
-              <MemoryEphemeralCards
-                overlay
-                added={mem0Added}
-                autoClearMs={12000}
-                retrieved={mem0Retrieved}
-              />
-            )}
-            <ConversationScrollButton
-              className={
-                overlayComposer
-                  ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
-                  : "bottom-14"
+          <MessageDissectionProvider value={dissectionControls}>
+            {/* The stage ends above the dock. Only the transcript extends behind it. */}
+            <div
+              ref={conversationStageRef}
+              className={[
+                "relative min-h-0 w-full flex-1 flex-col",
+                conversationHidden ? "hidden" : "flex",
+              ].join(" ")}
+              style={
+                { "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms` } as CSSProperties
               }
-            />
-          </Conversation>
+            >
+              <Conversation
+                aria-hidden={conversationHidden || dissectionOpen || undefined}
+                inert={conversationHidden || dissectionOpen || undefined}
+                className={[
+                  "flex-1",
+                  "min-h-0",
+                  "w-full",
+                  overlayComposer
+                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                    : "relative",
+                  conversationHidden ? "hidden" : "flex",
+                  "flex-col",
+                  "items-center",
+                  "overflow-x-hidden",
+                  "overscroll-x-none",
+                  "dissection-fade",
+                  dissectionOpen ? "dissection-under" : "",
+                ].join(" ")}
+              >
+                {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
+                  <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
+                ) : null}
+                <GenUIChatActionsContext.Provider value={genUiChatActions}>
+                  <ChoiceProvider
+                    actions={choiceActions}
+                    disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
+                    messages={messages}
+                  >
+                    <ChatThread
+                      aiActionPayload={aiAction}
+                      chatId={id}
+                      status={status}
+                      contentClassName={
+                        overlayComposer
+                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                          : persona === "remy"
+                            ? MEMORY_PANEL_RESERVE_PADDING
+                            : undefined
+                      }
+                      heardMarks={heardMarks}
+                      messages={messages}
+                      renderEmptyState={
+                        personaActive && !confineInMultitaskDashboard
+                          ? () => <PersonaStarters />
+                          : experience === "arcadia" && !confineInMultitaskDashboard
+                            ? () => (
+                                <ChatStylePicker
+                                  chatId={id}
+                                  starterKey={arcadiaStarterKey}
+                                  onStarterKeyChange={setArcadiaStarterKey}
+                                />
+                              )
+                            : undefined
+                      }
+                    />
+                  </ChoiceProvider>
+                </GenUIChatActionsContext.Provider>
+                {persona === "remy" && (
+                  <MemoryEphemeralCards
+                    overlay
+                    added={mem0Added}
+                    autoClearMs={12000}
+                    retrieved={mem0Retrieved}
+                  />
+                )}
+                <ConversationScrollButton
+                  className={
+                    overlayComposer
+                      ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                      : "bottom-14"
+                  }
+                />
+              </Conversation>
+              {dissection ? (
+                <MessageDissectionLayer
+                  messageId={dissection.messageId}
+                  messages={messages}
+                  phase={dissection.phase}
+                  stageRef={conversationStageRef}
+                  threadId={id}
+                  onClosed={finishCloseDissection}
+                  onRequestClose={requestCloseDissection}
+                />
+              ) : null}
+            </div>
+          </MessageDissectionProvider>
           <div
             ref={overlayComposer ? observeComposerDock : undefined}
             className={[
