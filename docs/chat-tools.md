@@ -93,10 +93,13 @@ Single **generator** call (plans + emits in one pass) with syntax validation and
 
 ### `render_gen_ui`
 
+Use the `choice` block for a question with two to six fixed options or confirmation before writing to another app. Main chat exposes this block through `render_gen_ui`. Arcadia exposes it alongside the display blocks. The selection becomes a normal user reply and a receipt in the saved thread. See the [choice interaction and lab](./design/gen-ui-choice.md).
+
 Structured blocks as first-class UI, not markdown-only. Block types (Zod schemas in [`lib/schemas/gen-ui/`](../lib/schemas/gen-ui/)):
 
 | Block type | Purpose |
 |------------|---------|
+| **choice** | One or more user selections from a fixed set of options |
 | **answer-card** | Focused answer with optional metadata |
 | **decision-matrix** | Compare options in a grid |
 | **plan-timeline** | Phased plans with milestones |
@@ -132,7 +135,7 @@ The schema rejects invalid ranges, unexpected fields and non-HTTPS source links.
 recovers the supplied fallback text when validation fails. Clearing the flag disables generation
 and still allows saved compositions to render and copy as Markdown.
 
-Also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
+Display blocks are also available in the **Delphi** memory-ingest chamber (stricter guidance: one compact block, reserved for hard-commit drafts, session recaps, or genuine filing choices; rendered in the delivery slot beneath the assistant caption).
 
 - Implementation: [`createRenderGenUiTool`](../lib/llm/gen-ui-tool.ts) · prompt hints: [`lib/system-prompt/gen-ui.ts`](../lib/system-prompt/gen-ui.ts) (`GEN_UI_TOOL_INSTRUCTIONS`, `DELPHI_GEN_UI_TOOL_INSTRUCTIONS`)
 
@@ -209,10 +212,12 @@ Always on in the **Remy** route (`/api/ai/remy`); in Arcadia it's the **Remy** c
 | `list_rabbit_holes` | The user's sessions, newest first: id, title, description, dates, node count, link. |
 | `search_rabbit_holes` | Keyword search over session titles/questions and node titles, questions, key takeaways and summaries (never article bodies), ranked, with the nodes that matched. |
 | `get_rabbit_hole` | One session by id at a `detail` level (below). |
-| `get_rabbit_hole_node` | One node by id at a `detail` level. |
-| `get_rabbit_hole_node_section` | One article section as plain text, by `sectionIndex` or `sectionId` from the node's section outline. |
+| `get_rabbit_hole_node` | One node by id at a `detail` level. Use `view: "summary"` for the stored summary and takeaways, or `view: "sources"` for source links and excerpts. Pass `sourceId` with the sources view to select one source. |
+| `get_rabbit_hole_node_section` | One article section by `sectionId` or `sectionIndex` from the node's outline. Returns text and inline source links. |
 
-`detail` is `high_level` (title, description, dates, and the node graph with ids and titles; for a node, its relatives and section outline), `overview` (adds key takeaways), or `detailed` (adds the full article text, sources and branch suggestions).
+`high_level` includes the session's root question and parent-linked map with short branch orientation. On a node it returns the article outline. `overview` includes key takeaways. `detailed` includes full article text, sources and branch suggestions.
+
+Maps, summaries and source-only reads omit article bodies. An outline or section reads the selected node's HTML. Section source links come from the article's inline links. A captured passage is attached when a linked blockquote matches an excerpt stored for that source. A link without a matched excerpt provides a destination for inspection. Chat shows the full section and those passages in the section read's disclosure.
 
 **Create**
 

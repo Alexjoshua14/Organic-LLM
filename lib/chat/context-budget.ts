@@ -146,6 +146,11 @@ export type ContextBudgetLastTurn = {
   memoriesInjected: number;
   /** Provider-reported totals across every model call in this response. */
   usage?: ContextBudgetUsage;
+  /**
+   * Ids of the messages packed into this send's window, oldest first, ending with the user's
+   * message (capped). Message dissection lists them; opaque ids only, never text.
+   */
+  contextMessageIds?: string[];
 };
 
 export type ContextBudgetUsage = {

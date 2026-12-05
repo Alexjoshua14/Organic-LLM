@@ -67,6 +67,7 @@ export function buildDefaultBlockMap(): Record<GenUIBlockType, GenUIBlock> {
  */
 export const GEN_UI_LAB_ARCHETYPE_HINTS: Record<GenUIBlockType, string> = {
   "answer-card": "multi-point answers with TL;DR and key points",
+  choice: "single or multiple selections, with an optional custom reply",
   "decision-matrix": "weighted comparisons across options",
   "plan-timeline": "phased plans with step status",
   "audio-snippet": "listen/recap scripts",

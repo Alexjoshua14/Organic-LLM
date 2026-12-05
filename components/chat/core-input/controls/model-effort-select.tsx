@@ -5,6 +5,8 @@ import { useCoreInputControls } from "../core-input-context";
 import { ComposerEffortSelect } from "./effort-select";
 import { ComposerModelSelect } from "./model-select";
 
+import { ThreadTuningEditButton } from "@/components/chat/thread-tuning/thread-tuning-edit-button";
+
 import { modelSupportsEffortControl } from "@/lib/schemas/chat-effort";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +21,7 @@ import { cn } from "@/lib/utils";
  * divider exactly full-height.
  */
 export function ComposerModelEffortSelect({ className }: { className?: string }) {
-  const { model } = useCoreInputControls();
+  const { model, threadTuning } = useCoreInputControls();
   const effortAdjustable = modelSupportsEffortControl(model.id);
 
   return (
@@ -33,6 +35,14 @@ export function ComposerModelEffortSelect({ className }: { className?: string })
       data-effort={effortAdjustable ? "shown" : "hidden"}
     >
       <ComposerModelSelect />
+      {threadTuning?.show ? (
+        <ThreadTuningEditButton
+          active={threadTuning.active}
+          pinned={Boolean(threadTuning.pinnedLabel)}
+          pinnedLabel={threadTuning.pinnedLabel}
+          onClick={threadTuning.onEdit}
+        />
+      ) : null}
       {/*
        * Clipping the collapsing track at the model's edge is what sells the
        * "slides underneath" read — the translate alone would look like a drift.

@@ -29,6 +29,12 @@ export const UserSettingsSchema = z.object({
   /** Beta: Arcadia composer shows a context-effort slider (Instant / Quick / Heavy). */
   experimentalContextEffort: z.boolean().default(false),
   /**
+   * Experimental: per-thread tuning in Arcadia. An edit icon beside Auto opens the intent panel
+   * (describe your line of thought; Auto pins a core model for it), and `/persona` refines how
+   * the thread's model responds.
+   */
+  experimentalThreadTuning: z.boolean().default(false),
+  /**
    * Experimental / Coalescence: thread titles use the knowledge-capsule grammar pipeline
    * (action ≤2 / subject ≤2 / additional ≤2 / combined ≤5 words) instead of legacy short titles.
    */
@@ -53,6 +59,7 @@ export const defaultUserSettings = (): UserSettings => ({
   coalescenceMode: false,
   experimentalArcadiaMarkdownPreview: false,
   experimentalContextEffort: false,
+  experimentalThreadTuning: false,
   experimentalKnowledgeCapsuleTitles: false,
   contextEffortLevel: DEFAULT_CONTEXT_EFFORT,
   ergonLiquidChrome: true,
