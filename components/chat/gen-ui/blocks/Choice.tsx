@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from "react";
 import type { ChoiceBlock } from "@/lib/schemas/gen-ui/choice";
 import type { ChoiceInteraction } from "../choice-context";
 
-import { Fragment, useId, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 
 import { choiceMotion } from "./choice-motion";
@@ -25,10 +25,12 @@ type OpenChoice = Extract<ChoiceInteraction, { state: "open" }>;
 
 function ChoiceOptionSurface({
   children,
+  answer,
   selected,
   muted,
 }: {
   children: ReactNode;
+  answer?: ReactNode;
   selected: boolean;
   muted: boolean;
 }) {
@@ -40,17 +42,26 @@ function ChoiceOptionSurface({
     <span ref={hostRef} className="chat-style-card-host flex min-w-0">
       <span className="chat-style-card-stage relative flex w-full min-w-0 overflow-visible">
         {selected ? <span aria-hidden className="chat-style-lumen-rim" /> : null}
-        <label
+        <div
           className={cn(
             glass({ opaque: true }),
-            "chat-style-card organic-focus-scope relative z-10 flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-inline-md rounded-xl border-border/60 px-inset-md py-inset-sm",
-            muted
-              ? "text-muted-foreground hover:text-foreground focus-within:text-foreground"
-              : "text-foreground"
+            "chat-style-card relative z-10 flex min-h-11 w-full min-w-0 gap-inline-md rounded-xl border-border/60"
           )}
+          data-prompt-input-shell={answer ? "" : undefined}
         >
-          {children}
-        </label>
+          <label
+            className={cn(
+              "organic-focus-scope flex min-w-0 cursor-pointer items-center gap-inline-md py-inset-sm pl-inset-md",
+              answer ? "shrink-0" : "flex-1 pr-inset-md",
+              muted
+                ? "text-muted-foreground hover:text-foreground focus-within:text-foreground"
+                : "text-foreground"
+            )}
+          >
+            {children}
+          </label>
+          {answer}
+        </div>
       </span>
     </span>
   );
@@ -60,6 +71,16 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
   const groupId = useId();
   const [selected, setSelected] = useState<number[]>([]);
   const [otherAnswer, setOtherAnswer] = useState("");
+  const otherAnswerRef = useRef<HTMLInputElement | null>(null);
+  const focusOtherAnswerOnMount = useRef(false);
+  const attachOtherAnswer = useCallback((input: HTMLInputElement | null) => {
+    otherAnswerRef.current = input;
+
+    if (input && focusOtherAnswerOnMount.current) {
+      focusOtherAnswerOnMount.current = false;
+      input.focus();
+    }
+  }, []);
   const isPresent = useIsPresent();
   const multiple = block.mode === "multiple";
   const disabled = interaction.disabled || !isPresent;
@@ -101,60 +122,80 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
         <div className="grid gap-stack-sm">
           {options.map(({ label, detail }, index) => {
             const checked = selected.includes(index);
+            const isOther = index === otherIndex;
+            const editingAnswer = isOther && checked;
             const optionId = `${groupId}-${index}`;
 
-            return (
-              <div className="grid min-w-0 gap-stack-sm" key={optionId}>
-                <ChoiceOptionSurface
-                  selected={checked}
-                  muted={!multiple && selected.length > 0 && !checked}
-                >
-                  <input
-                    aria-describedby={detail ? `${optionId}-detail` : undefined}
-                    aria-labelledby={`${optionId}-label`}
-                    checked={checked}
-                    className="organic-focus size-4 shrink-0 accent-foreground"
-                    name={groupId}
-                    type={multiple ? "checkbox" : "radio"}
-                    onChange={() =>
-                      setSelected((current) =>
-                        !multiple
-                          ? [index]
-                          : checked
-                            ? current.filter((item) => item !== index)
-                            : [...current, index]
-                      )
-                    }
-                  />
-                  <span className="min-w-0 break-words text-sm">
-                    <span className="block font-medium" id={`${optionId}-label`}>
-                      {label}
-                    </span>
-                    {detail ? (
-                      <span className="block text-muted-foreground" id={`${optionId}-detail`}>
-                        {detail}
-                      </span>
-                    ) : null}
+            const option = (
+              <ChoiceOptionSurface
+                selected={checked && !editingAnswer}
+                muted={!multiple && selected.length > 0 && !checked}
+                answer={
+                  editingAnswer ? (
+                    <input
+                      ref={attachOtherAnswer}
+                      aria-label="Your answer"
+                      // The shell indicates focus. outline-hidden retains the forced-colors outline.
+                      className="min-w-0 flex-1 rounded-xl bg-transparent pr-inset-md text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden disabled:opacity-50 sm:text-sm"
+                      placeholder="Type your answer"
+                      required
+                      type="text"
+                      value={otherAnswer}
+                      onChange={(event) => setOtherAnswer(event.target.value)}
+                    />
+                  ) : undefined
+                }
+              >
+                <input
+                  aria-describedby={detail ? `${optionId}-detail` : undefined}
+                  aria-labelledby={`${optionId}-label`}
+                  checked={checked}
+                  className="organic-focus size-4 shrink-0 accent-foreground"
+                  name={groupId}
+                  type={multiple ? "checkbox" : "radio"}
+                  onChange={() =>
+                    setSelected((current) =>
+                      !multiple
+                        ? [index]
+                        : checked
+                          ? current.filter((item) => item !== index)
+                          : [...current, index]
+                    )
+                  }
+                  onClick={
+                    isOther
+                      ? (event) => {
+                          // Keep native focus when the keyboard selects a radio or checkbox.
+                          if (event.detail === 0 || !event.currentTarget.checked) return;
+
+                          if (otherAnswerRef.current) otherAnswerRef.current.focus();
+                          else focusOtherAnswerOnMount.current = true;
+                        }
+                      : undefined
+                  }
+                />
+                <span className={editingAnswer ? "sr-only" : "min-w-0 break-words text-sm"}>
+                  <span className="block font-medium" id={`${optionId}-label`}>
+                    {label}
                   </span>
-                </ChoiceOptionSurface>
-                {index === otherIndex && checked ? (
-                  <div className="px-inset-md">
-                    <HomeComposerLumenShell enabled={!disabled}>
-                      <div className={homeComposerGlassSurface} data-prompt-input-shell>
-                        <input
-                          aria-label="Your answer"
-                          // The shell indicates focus. outline-hidden retains the forced-colors outline.
-                          className="min-h-11 w-full min-w-0 rounded-xl bg-transparent px-inset-md py-inset-sm text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden disabled:opacity-50 sm:text-sm"
-                          placeholder="Type your answer"
-                          required
-                          type="text"
-                          value={otherAnswer}
-                          onChange={(event) => setOtherAnswer(event.target.value)}
-                        />
-                      </div>
-                    </HomeComposerLumenShell>
-                  </div>
-                ) : null}
+                  {detail ? (
+                    <span className="block text-muted-foreground" id={`${optionId}-detail`}>
+                      {detail}
+                    </span>
+                  ) : null}
+                </span>
+              </ChoiceOptionSurface>
+            );
+
+            return (
+              <div className="grid min-w-0" key={optionId}>
+                {isOther ? (
+                  <HomeComposerLumenShell enabled={editingAnswer && !disabled}>
+                    {option}
+                  </HomeComposerLumenShell>
+                ) : (
+                  option
+                )}
               </div>
             );
           })}

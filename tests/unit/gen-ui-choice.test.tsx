@@ -169,6 +169,24 @@ describe("choice submit and hydrate", () => {
     expect(reloaded.queryByText("Update the milestone")).toBeNull();
   });
 
+  test.each([FIXTURE_CHOICE, FIXTURE_CHOICE_MULTIPLE])(
+    "clicking Something else replaces the label in place and focuses the answer ($mode)",
+    async (block) => {
+      const user = userEvent.setup({ document });
+      const view = render(thread(block, [offer(block)]));
+      const label = view.getByText("Something else");
+      const row = label.closest(".chat-style-card");
+
+      await user.click(label);
+
+      const answer = view.getByRole("textbox", { name: "Your answer" });
+
+      expect(answer.closest(".chat-style-card")).toBe(row);
+      expect(label.closest(".sr-only")).toBeTruthy();
+      expect(document.activeElement).toBe(answer);
+    }
+  );
+
   test("enters a single custom answer from the keyboard and reopens its receipt", async () => {
     submit.mockClear();
     const user = userEvent.setup({ document });
