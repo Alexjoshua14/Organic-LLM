@@ -14,6 +14,10 @@ import {
   useChatStyleCardLumen,
   useChatStyleCardLumenHostRef,
 } from "@/components/chat/use-chat-style-card-lumen";
+import {
+  useComposerChipLumen,
+  useComposerChipLumenHostRef,
+} from "@/components/chat/use-composer-chip-lumen";
 import { glass, homeComposerGlassSurface } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import { validateChoiceSelection } from "@/lib/chat/gen-ui-choice";
@@ -71,14 +75,12 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
   const groupId = useId();
   const [selected, setSelected] = useState<number[]>([]);
   const [otherAnswer, setOtherAnswer] = useState("");
-  const otherAnswerRef = useRef<HTMLInputElement | null>(null);
+  const navigatingOptions = useRef(false);
   const focusOtherAnswerOnMount = useRef(false);
   const attachOtherAnswer = useCallback((input: HTMLInputElement | null) => {
-    otherAnswerRef.current = input;
-
     if (input && focusOtherAnswerOnMount.current) {
       focusOtherAnswerOnMount.current = false;
-      input.focus();
+      input.focus({ preventScroll: true });
     }
   }, []);
   const isPresent = useIsPresent();
@@ -153,26 +155,29 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
                   className="organic-focus size-4 shrink-0 accent-foreground"
                   name={groupId}
                   type={multiple ? "checkbox" : "radio"}
-                  onChange={() =>
+                  onChange={(event) => {
+                    if (isOther && event.currentTarget.checked) {
+                      focusOtherAnswerOnMount.current = !navigatingOptions.current;
+                    }
+
                     setSelected((current) =>
                       !multiple
                         ? [index]
                         : checked
                           ? current.filter((item) => item !== index)
                           : [...current, index]
-                    )
-                  }
-                  onClick={
-                    isOther
-                      ? (event) => {
-                          // Keep native focus when the keyboard selects a radio or checkbox.
-                          if (event.detail === 0 || !event.currentTarget.checked) return;
-
-                          if (otherAnswerRef.current) otherAnswerRef.current.focus();
-                          else focusOtherAnswerOnMount.current = true;
-                        }
-                      : undefined
-                  }
+                    );
+                  }}
+                  onKeyDown={(event) => {
+                    // Arrowing into this radio must leave focus in the group.
+                    navigatingOptions.current = !multiple && event.key.startsWith("Arrow");
+                  }}
+                  onKeyUp={() => {
+                    navigatingOptions.current = false;
+                  }}
+                  onPointerDown={() => {
+                    navigatingOptions.current = false;
+                  }}
                 />
                 <span className={editingAnswer ? "sr-only" : "min-w-0 break-words text-sm"}>
                   <span className="block font-medium" id={`${optionId}-label`}>
@@ -220,6 +225,30 @@ function ChoiceForm({ block, interaction }: { block: ChoiceBlock; interaction: O
   );
 }
 
+function SubmittedChoicePill({ label }: { label: string }) {
+  const hostRef = useComposerChipLumenHostRef();
+
+  useComposerChipLumen(hostRef);
+
+  return (
+    <span ref={hostRef} className="composer-tool-chip-host inline-flex max-w-full align-baseline">
+      <span className="composer-tool-chip-stage relative inline-flex min-w-0 max-w-full">
+        <span aria-hidden className="lumen-rim-backlight lumen-rim-backlight--on" />
+        <span
+          className={glass({
+            chip: true,
+            class:
+              "composer-tool-chip composer-tool-chip-active relative z-10 min-w-0 truncate rounded-full px-inset-sm",
+          })}
+          title={label}
+        >
+          {label}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export function Choice({
   block,
   interaction,
@@ -252,7 +281,7 @@ export function Choice({
       ) : selected.length > 0 ? (
         <motion.div
           animate={{ height: "auto", opacity: 1 }}
-          className="overflow-clip text-sm leading-relaxed text-muted-foreground"
+          className="text-sm leading-relaxed text-muted-foreground"
           initial={reduceMotion ? false : { height: 0, opacity: 0 }}
           key="resolved"
           role="status"
@@ -262,16 +291,13 @@ export function Choice({
           {selected.map((index, position) => (
             <Fragment key={index}>
               {position > 0 && (position === selected.length - 1 ? " and " : ", ")}
-              <span
-                className={glass({
-                  chip: true,
-                  class: "box-decoration-clone wrap-anywhere rounded-full px-inset-sm",
-                })}
-              >
-                {block.options[index]?.label ??
+              <SubmittedChoicePill
+                label={
+                  block.options[index]?.label ??
                   (interaction.state === "closed" ? interaction.otherAnswer : undefined) ??
-                  OTHER_CHOICE_LABEL}
-              </span>
+                  OTHER_CHOICE_LABEL
+                }
+              />
             </Fragment>
           ))}
         </motion.div>

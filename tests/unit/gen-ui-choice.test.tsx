@@ -203,9 +203,7 @@ describe("choice submit and hydrate", () => {
     await user.keyboard(" ");
     expect(other.checked).toBe(true);
     expect(listed.checked).toBe(false);
-    expect(document.activeElement).toBe(other);
 
-    await user.tab();
     const field = view.getByRole("textbox", { name: "Your answer" });
 
     expect(document.activeElement).toBe(field);
@@ -299,6 +297,7 @@ describe("choice submit and hydrate", () => {
     expect(status.textContent).toBe("Diving deeper into Keep the draft");
     expect(status.querySelector(".organic-glass-smoke")?.textContent).toBe("Keep the draft");
     expect(status.querySelector("svg")).toBeNull();
+    expect(status.querySelector(".lumen-rim-backlight--on")).toBeTruthy();
 
     view.unmount();
     const legacy = { ...block, summaryPrefix: undefined };
@@ -307,6 +306,25 @@ describe("choice submit and hydrate", () => {
     expect(reloaded.getByRole("status").textContent).toBe(
       "Which project should we explore next? You chose Keep the draft"
     );
+  });
+
+  test("retains the full custom answer in an ellipsized Lumen pill", () => {
+    const answer = "Review the notes and document every dependency before the handoff. "
+      .repeat(8)
+      .trim();
+    const selected = [FIXTURE_CHOICE.options.length];
+    const reply: UIMessage = {
+      id: "reply",
+      role: "user",
+      parts: [{ type: "text", text: choiceReplyText(FIXTURE_CHOICE, selected, answer) }],
+      metadata: { genUiChoice: { ...source, selected } },
+    };
+    const view = render(thread(FIXTURE_CHOICE, [assistant, reply]));
+    const pill = view.getByRole("status").querySelector(".composer-tool-chip-active");
+
+    expect(pill?.classList.contains("truncate")).toBe(true);
+    expect(pill?.textContent).toBe(answer);
+    expect(pill?.getAttribute("title")).toBe(answer);
   });
 
   test("only suppresses canonical receipts for the active rendered offer", () => {
