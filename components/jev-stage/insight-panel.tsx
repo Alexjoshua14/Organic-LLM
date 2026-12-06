@@ -554,7 +554,7 @@ export function JevStageInsightPanel({
           aria-label="Show Insight"
           className={cn(
             glass({ opaque: true }),
-            "organic-focus pointer-events-auto absolute right-0 top-0 hidden min-h-11 items-center gap-inline-xs rounded-2xl px-inset-sm text-2xs font-medium uppercase tracking-widest text-muted-foreground shadow-lg md:flex"
+            "organic-focus pointer-events-auto absolute right-0 top-0 z-10 hidden min-h-11 items-center gap-inline-xs rounded-2xl px-inset-sm text-2xs font-medium uppercase tracking-widest text-foreground md:flex"
           )}
           initial={{ opacity: 0 }}
           style={{ translate }}
