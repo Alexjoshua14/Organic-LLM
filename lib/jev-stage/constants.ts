@@ -46,3 +46,5 @@ export const JEV_STAGE_HEARTBEAT_MS = 10_000;
 export const JEV_STAGE_CLIENT_TIMEOUT_MS = 45_000;
 export const JEV_STAGE_DESIGN_POLL_MS = 3_000;
 export const JEV_STAGE_TURN_DEADLINE_MS = 260_000;
+/** How often an interrupted turn's elapsed time updates while the client checks for it. */
+export const JEV_STAGE_ELAPSED_TICK_MS = 1_000;

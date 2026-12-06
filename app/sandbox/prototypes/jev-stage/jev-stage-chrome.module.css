@@ -3,6 +3,16 @@
   background: transparent;
 }
 
+/* An error above the composer is something to act on: give it a surface for the attention Lumen. */
+.surface :global(.stage-error.organic-lumen-attention) {
+  margin-bottom: var(--spacing-stack-sm);
+  padding: var(--spacing-inset-sm) var(--spacing-inset-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .background > div {
     transition: none !important;

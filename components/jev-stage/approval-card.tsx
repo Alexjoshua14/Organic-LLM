@@ -27,7 +27,7 @@ export function JevStageApprovalCard({
   return (
     <section
       aria-labelledby={titleId}
-      className="pointer-events-auto flex max-h-full min-h-0 w-full max-w-lg flex-col gap-stack-sm rounded-2xl border border-border bg-background p-inset-md shadow-lg"
+      className="organic-lumen-attention pointer-events-auto flex max-h-full min-h-0 w-full max-w-lg flex-col gap-stack-sm rounded-2xl border border-border bg-background p-inset-md"
     >
       <div className="flex items-center gap-inline-sm">
         <ShieldCheck aria-hidden className="size-4 shrink-0" />

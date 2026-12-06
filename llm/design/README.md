@@ -60,6 +60,7 @@ The rim hooks write `--cl-lumen-inset`, `-outset`, `-band`, `-blur`, `-bleed`,
 | Card rim | `.chat-style-card-host` › `.chat-style-card-stage` › `.chat-style-lumen-rim` + `.chat-style-card` | A selected card |
 | Orb | `.lumen-orb` | Lumen on its own, such as a Kelvin swatch. Dark surfaces only. |
 | Interactive | `.organic-lumen-interactive` | Shared buttons, selectors and menu rows |
+| Attention | `.organic-lumen-attention` on an opaque surface that starts no stacking context | A surface waiting on the person, such as an approval or an error to act on |
 
 The class names come from Organic LLM, where Lumen started. They are part of this package's API.
 

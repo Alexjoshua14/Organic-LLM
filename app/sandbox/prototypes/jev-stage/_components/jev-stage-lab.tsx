@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowLeft, ListTree } from "lucide-react";
 import { Dialog } from "radix-ui";
 
+import { JevStageInterruptionNotice } from "./jev-stage-interruption";
 import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
 
@@ -17,6 +18,7 @@ import { useJevStage } from "@/components/jev-stage/use-jev-stage";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { StageView } from "@/components/stage/stage";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
 import { triggerInsetX } from "@/lib/layout/nav-chrome";
 import { cn } from "@/lib/utils";
 
@@ -35,10 +37,14 @@ export function JevStageLab() {
   const outcome = latestTurn?.outcome;
   const completedTurnId = outcome === "ok" ? latestTurn?.turnId : undefined;
   const [settledTurnId, setSettledTurnId] = useState<string>();
+  const interruption = stage.interruption;
   const agentState: AgentDotState =
     working || voiceWorking || stage.sending || stage.designerStatus
       ? "working"
-      : stage.error || activeDesign?.status === "failed" || (outcome && outcome !== "ok")
+      : stage.error ||
+          (interruption && interruptionNeedsAction(interruption)) ||
+          activeDesign?.status === "failed" ||
+          (outcome && outcome !== "ok")
         ? "blocked"
         : completedTurnId && settledTurnId !== completedTurnId
           ? "complete"
@@ -109,7 +115,10 @@ export function JevStageLab() {
             stage={stage}
             agentState={agentState}
             conversationRail={conversationRail}
-            composerPlaceholder="Ask Organic…"
+            composerPlaceholder={
+              interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"
+            }
+            noticeClassName="organic-lumen-attention"
             extraTools={
               <div className="md:hidden">
                 <Dialog.Trigger
@@ -124,13 +133,24 @@ export function JevStageLab() {
             }
             agentMessage={
               stage.submittedMessage ? (
-                <JevStageMessage
-                  key={stage.submittedMessage.id}
-                  text={stage.submittedMessage.text}
-                />
+                <>
+                  <JevStageMessage
+                    key={stage.submittedMessage.id}
+                    text={stage.submittedMessage.text}
+                  />
+                  {interruption ? (
+                    <JevStageInterruptionNotice
+                      key={`${interruption.requestId}:${interruption.kind}`}
+                      busy={stage.sending}
+                      interruption={interruption}
+                      onDismiss={stage.dismiss}
+                      onResend={() => void stage.resend()}
+                    />
+                  ) : null}
+                </>
               ) : null
             }
-            renderAgentStatus={(status) => (
+            renderAgentStatus={(status) => interruption ? null : (
               <JevStageStatus
                 className={
                   stage.submittedMessage || stage.designerStatus

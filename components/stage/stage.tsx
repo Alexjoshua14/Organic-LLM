@@ -110,6 +110,7 @@ export function StageView({
   extraTools,
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
+  noticeClassName,
 }: {
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
@@ -128,6 +129,8 @@ export function StageView({
   extraTools?: ReactNode;
   stackPiecesOnMobile?: boolean;
   composerPlaceholder?: string;
+  /** Extra classes for the error notices above the composer, such as an attention treatment. */
+  noticeClassName?: string;
 }) {
   const liveVoice = useVoiceSessionOptional();
   const voice = scripted && !jevStage ? null : liveVoice;
@@ -637,7 +640,7 @@ export function StageView({
               <p role="status" className="text-xs text-muted-foreground">Recording your decision…</p>
             ) : null}
             {error || voice?.error ? (
-              <div className="stage-error">
+              <div className={noticeClassName ? `stage-error ${noticeClassName}` : "stage-error"}>
                 <p role="alert">{error || voice?.error}</p>
                 {!state && (
                   <button
@@ -652,7 +655,13 @@ export function StageView({
               </div>
             ) : null}
             {failed ? (
-              <div className="stage-error stage-design-error">
+              <div
+                className={
+                  noticeClassName
+                    ? `stage-error stage-design-error ${noticeClassName}`
+                    : "stage-error stage-design-error"
+                }
+              >
                 <p role="status">
                   {state?.design?.error ?? "The designer couldn’t finish this arrangement."}
                 </p>

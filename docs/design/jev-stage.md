@@ -44,8 +44,8 @@ After Jev routes, execution is a bounded step loop (`JEV_STAGE_TURN_MAX_STEPS`):
    designer brief and keeps only a short spoken line under Organic so the board — not a rigid
    reply box — carries the answer.
 5. A turn with neither a reply nor a completed action shows a message explaining what happened.
-6. The server sends heartbeats while the turn runs. When the stream loses contact,
-   the client checks for the saved turn by request ID without sending the message again.
+6. The server sends heartbeats while the turn runs. A dropped connection shows a notice under
+   Organic with the message, **Send again** and **Dismiss**. See [Dropped turns](#dropped-turns).
 7. Designer jobs reuse Stage's generator and layout reconciler against the prototype store.
    Stage polls for queued and working jobs, shows progress, and opens Overview when new
    pieces land from the Organic view. Failed jobs offer a retry. Jev ranks the authorable
@@ -134,6 +134,28 @@ motion budget and gives close-together steps time to settle. Events received dur
 leave it running to completion. Reduced motion and forced colors skip the ripple. Route,
 fallback, model, and tool updates come from the turn stream. Once the reply is saved, the full
 message is available in Conversation. A failed turn leaves the echo visible until retry or reset.
+
+## Dropped turns
+
+The client records whether the route answered before the connection dropped
+([`lib/jev-stage/interruption.ts`](../../lib/jev-stage/interruption.ts)).
+
+| State | When | Notice | Composer placeholder |
+|---|---|---|---|
+| Didn’t reach Jev | No response opened, or Stage was full or busy and said why | Attention Lumen; Send again is primary | Press Send again, or type a new message |
+| Reply is still coming · checking | The stream opened, then dropped. The client polls for the saved turn and shows the elapsed time | Quiet; Send again and Dismiss stay available | Jev is still replying. You can send something new |
+| Jev is still working on this · checking | Send again found the turn still running | As above | As above |
+| No reply came through | Checking reached the turn deadline without a saved turn | Attention Lumen; Send again is primary | Press Send again, or type a new message |
+
+Send again reuses the request ID. The server returns the saved turn, reports
+`turn_running` (the turn is still going, so the client goes back to checking) or runs the
+turn for the first time. A full or busy Stage reports `stage_busy` before the turn starts,
+so the notice keeps Send again. Dismiss clears the notice. A turn that is still being checked
+keeps polling, and its reply lands as usual.
+
+The interrupted turn, error notices above the composer and the approval card share one
+**attention** Lumen ([Lumen variants](./lumen.md#variants)), so whatever is waiting on the
+person reads the same way.
 
 ## Insight panel
 

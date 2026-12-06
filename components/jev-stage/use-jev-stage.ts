@@ -23,6 +23,13 @@ import {
   JEV_STAGE_MAX_TURN_INSIGHTS,
   JEV_STAGE_TURN_DEADLINE_MS,
 } from "@/lib/jev-stage/constants";
+import {
+  codedTurnKind,
+  droppedTurnKind,
+  interruptionStatus,
+  newJevStageInterruption,
+  type JevStageInterruption,
+} from "@/lib/jev-stage/interruption";
 import { createLiveStreamBatch } from "@/lib/jev-stage/live-stream-batch";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { shortModel } from "@/lib/jev-stage/trace-view";
@@ -103,6 +110,11 @@ export function useJevStage(): StageController & {
   working: boolean;
   correctionStatus: string | null;
   submittedMessage: { id: string; text: string } | null;
+  /** The latest turn's dropped connection, while it needs a notice under Organic. */
+  interruption: JevStageInterruption | null;
+  /** Send the interrupted turn again with its request ID. */
+  resend: () => Promise<boolean>;
+  dismiss: () => void;
   turnStatus: string;
   statusPulse: number;
   liveTrace: JevStageTraceEvent[];
@@ -131,6 +143,7 @@ export function useJevStage(): StageController & {
   const [admissionTiming, setAdmissionTiming] = useState<JevStageAdmissionTiming | null>(null);
   const [quietTurn, setQuietTurn] = useState(false);
   const [recovery, setRecovery] = useState<Record<string, number>>({});
+  const [interruption, setInterruption] = useState<JevStageInterruption | null>(null);
   const recovering = Object.keys(recovery).length > 0;
   const [designOffline, setDesignOffline] = useState(false);
   const designActive = bundle.stage.design?.status === "working";
@@ -230,6 +243,7 @@ export function useJevStage(): StageController & {
             delete next[id];
             return next;
           });
+          setInterruption((value) => (value?.requestId === id ? null : value));
           if (latestRequest.current === id) {
             setSubmittedMessage(null);
             if (recovered.correction) setCorrectionStatus(CORRECTION_LABEL[recovered.correction.status]);
@@ -249,9 +263,10 @@ export function useJevStage(): StageController & {
               delete next[id];
               return next;
             });
-            if (latestRequest.current === id) {
-              setError("The connection was interrupted and no completed turn was found.");
-            }
+            // No saved turn by the deadline: the notice offers Send again and Dismiss.
+            setInterruption((value) =>
+              value?.requestId === id ? { ...value, kind: "expired", stillRunning: false } : value
+            );
           }
           timer = window.setTimeout(poll, JEV_STAGE_DESIGN_POLL_MS);
         }
@@ -266,16 +281,27 @@ export function useJevStage(): StageController & {
     };
   }, [accept, designActive, specialistActive, recovery, recovering]);
 
-  const send = useCallback(
-    async (message: string, settings?: StageTurnSettings) => {
-      if (sendLock.current) return false;
+  /**
+   * Post one turn and follow its stream. A resend passes the interrupted turn's request ID, so
+   * the server answers with the saved turn, reports it still running, or runs it once.
+   */
+  const startTurn = useCallback(
+    (
+      requestId: string,
+      message: string,
+      settings: StageTurnSettings | undefined,
+      startedAt: number,
+      resending: boolean
+    ) => {
       sendLock.current = true;
       setSending(true);
       setError(null);
       setStreamingText("");
-      const requestId = crypto.randomUUID();
       const isLatest = () => mounted.current && latestRequest.current === requestId;
+      const clearInterruption = () =>
+        setInterruption((value) => (value?.requestId === requestId ? null : value));
       latestRequest.current = requestId;
+      if (!resending) setInterruption(null);
       const liveBatch = createLiveStreamBatch({
         onFlush: ({ delta, traces }) => {
           if (!isLatest()) return;
@@ -287,7 +313,7 @@ export function useJevStage(): StageController & {
       setCorrectionStatus(null);
 
       setSubmittedMessage({ id: requestId, text: message });
-      setTurnStatus("Received");
+      setTurnStatus(resending ? "Sending again" : "Received");
       setLiveTrace([]);
       const submitAt = performance.now();
       const timing = emptyAdmissionTiming();
@@ -296,11 +322,24 @@ export function useJevStage(): StageController & {
       const abort = new AbortController();
       let timeout: number | undefined;
       let lastUpdate = performance.now();
-      const recover = () =>
-        setRecovery((pending) => ({
-          ...pending,
-          [requestId]: Date.now() + JEV_STAGE_TURN_DEADLINE_MS,
-        }));
+      // Whether the route answered. Before that, a dropped connection most likely never reached Jev.
+      let opened = false;
+      const interrupt = (
+        kind: JevStageInterruption["kind"],
+        extra: { detail?: string | null; stillRunning?: boolean } = {}
+      ) => {
+        if (kind === "checking") {
+          setRecovery((pending) => ({
+            ...pending,
+            [requestId]: Date.now() + JEV_STAGE_TURN_DEADLINE_MS,
+          }));
+        }
+        if (isLatest()) {
+          setInterruption(
+            newJevStageInterruption({ requestId, message, settings, startedAt, kind, ...extra })
+          );
+        }
+      };
       let admitted = false;
       let resolveSend: (accepted: boolean) => void;
       const submitted = new Promise<boolean>((resolve) => { resolveSend = resolve; });
@@ -368,14 +407,24 @@ export function useJevStage(): StageController & {
 
             throw new StageRequestError(data?.error ?? "Turn failed", response.status);
           }
+          opened = true;
 
           let sawDone = false;
           let streamFailed = false;
+          let coded: { kind: "unsent" | "checking"; message: string } | null = null;
           let writing: string | null = null;
 
           await readNdjson(response, (event) => {
             if (!mounted.current) return;
             resetTimeout();
+            if (event.type === "error") {
+              const kind = codedTurnKind(event.code);
+
+              if (kind) {
+                coded = { kind, message: event.message };
+                return;
+              }
+            }
             if (event.type === "admission") {
               markAdmission(event.phase, event.t);
               if (!isLatest()) return;
@@ -387,6 +436,7 @@ export function useJevStage(): StageController & {
             }
             if (event.type === "accepted") {
               if (timing.submitToAcceptedMs == null) markAdmission("accepted", null);
+              clearInterruption();
               releaseComposer(true);
               return;
             }
@@ -400,6 +450,7 @@ export function useJevStage(): StageController & {
               }
               sawDone = true;
               liveBatch.flush();
+              clearInterruption();
               releaseComposer(true);
               if (event.stage.revision <= resetRevision.current) return;
               const currentBundle = current.current;
@@ -497,20 +548,39 @@ export function useJevStage(): StageController & {
             }
           });
           liveBatch.flush();
-          if (!sawDone && !streamFailed) recover();
+          if (isLatest()) setStreamingText("");
+          // TS narrows `coded` to null here; the stream callback assigns it.
+          const turnedAway = coded as { kind: "unsent" | "checking"; message: string } | null;
+
+          if (turnedAway) {
+            interrupt(
+              turnedAway.kind,
+              turnedAway.kind === "checking"
+                ? { stillRunning: true }
+                : { detail: turnedAway.message }
+            );
+            releaseComposer(true);
+            return;
+          }
+          if (!sawDone && !streamFailed) interrupt("checking");
+          if (streamFailed) clearInterruption();
           if (isLatest()) {
-            setStreamingText("");
             if (sawDone && !streamFailed) setSubmittedMessage(null);
-            else setTurnStatus("Message could not be completed");
+            else if (streamFailed) setTurnStatus("Message could not be completed");
           }
           releaseComposer(!streamFailed);
         } catch (cause) {
           liveBatch.flush();
           if (isLatest()) setStreamingText("");
           if (abort.signal.aborted || cause instanceof TypeError) {
-            recover();
+            interrupt(droppedTurnKind(opened));
+            releaseComposer(true);
+          } else if (resending && cause instanceof StageRequestError) {
+            // The route answered before the turn started, so Send again stays safe.
+            interrupt("unsent", { detail: cause.message });
             releaseComposer(true);
           } else {
+            clearInterruption();
             if (isLatest()) {
               setError(cause instanceof Error ? cause.message : "Your message couldn’t be sent.");
               setTurnStatus("Message could not be completed");
@@ -528,6 +598,41 @@ export function useJevStage(): StageController & {
     },
     [accept]
   );
+
+  const send = useCallback(
+    async (message: string, settings?: StageTurnSettings) => {
+      if (sendLock.current) return false;
+
+      return startTurn(crypto.randomUUID(), message, settings, Date.now(), false);
+    },
+    [startTurn]
+  );
+
+  const resend = useCallback(async () => {
+    const pending = interruption;
+
+    if (!pending || pending.resending || sendLock.current) return false;
+    setRecovery((entries) => {
+      if (!(pending.requestId in entries)) return entries;
+      const next = { ...entries };
+
+      delete next[pending.requestId];
+      return next;
+    });
+    setInterruption({ ...pending, resending: true, detail: null });
+
+    return startTurn(pending.requestId, pending.message, pending.settings, pending.startedAt, true);
+  }, [interruption, startTurn]);
+
+  /** Clear the notice. A turn still being checked keeps polling, and its reply lands normally. */
+  const dismiss = useCallback(() => {
+    if (interruption && latestRequest.current === interruption.requestId) {
+      latestRequest.current = null;
+    }
+    setInterruption(null);
+    setSubmittedMessage(null);
+    setTurnStatus("");
+  }, [interruption]);
 
   const mutate = useCallback(
     async (operations: StageOperation[]) => {
@@ -598,6 +703,7 @@ export function useJevStage(): StageController & {
       setError(null);
       setSubmittedMessage(null);
       setRecovery({});
+      setInterruption(null);
       setCorrectionStatus(null);
 
       return true;
@@ -649,6 +755,10 @@ export function useJevStage(): StageController & {
     [requestDesignChange]
   );
 
+  // The notice belongs to the message under Organic; a dismissed or replaced one isn't shown.
+  const shownInterruption =
+    interruption && submittedMessage?.id === interruption.requestId ? interruption : null;
+
   return useMemo(
     () => ({
       state: bundle.stage ?? emptyStageState(),
@@ -670,8 +780,11 @@ export function useJevStage(): StageController & {
       decideApproval,
       streamingText,
       submittedMessage,
-      turnStatus: submittedMessage && recovery[submittedMessage.id]
-        ? "Connection interrupted · checking for your reply"
+      interruption: shownInterruption,
+      resend,
+      dismiss,
+      turnStatus: shownInterruption
+        ? interruptionStatus(shownInterruption)
         : quietTurn && active > 0
           ? `Still working · ${turnStatus}`
           : turnStatus,
@@ -704,7 +817,9 @@ export function useJevStage(): StageController & {
       statusPulse,
       liveTrace,
       admissionTiming,
-      recovery,
+      shownInterruption,
+      resend,
+      dismiss,
       recovering,
       active,
       correctionStatus,
