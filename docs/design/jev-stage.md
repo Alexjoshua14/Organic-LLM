@@ -44,8 +44,8 @@ After Jev routes, execution is a bounded step loop (`JEV_STAGE_TURN_MAX_STEPS`):
    designer brief and keeps only a short spoken line under Organic so the board — not a rigid
    reply box — carries the answer.
 5. A turn with neither a reply nor a completed action shows a message explaining what happened.
-6. The server sends heartbeats while the turn runs. A dropped connection shows a notice under
-   Organic with the message, **Send again** and **Dismiss**. See [Dropped turns](#dropped-turns).
+6. The server sends heartbeats while the turn runs. A dropped connection shows the message,
+   **Send again** and **Dismiss** above CoreInput. See [Dropped turns](#dropped-turns).
 7. Designer jobs reuse Stage's generator and layout reconciler against the prototype store.
    Stage polls for queued and working jobs, shows progress, and opens Overview when new
    pieces land from the Organic view. Failed jobs offer a retry. Jev ranks the authorable
@@ -148,10 +148,10 @@ The client records whether the route answered before the connection dropped
 
 | State | When | Notice | Composer placeholder |
 |---|---|---|---|
-| Didn’t reach Jev | No response opened, or Stage was full or busy and said why | Attention Lumen; Send again is primary | Press Send again, or type a new message |
-| Reply is still coming · checking | The stream opened, then dropped. The client polls for the saved turn and shows the elapsed time | Quiet; Send again and Dismiss stay available | Jev is still replying. You can send something new |
+| Didn’t reach Jev | No response opened, or Stage was full or busy and said why | Attention Lumen; Send again is primary | Or type a new message |
+| Reply is still coming · checking | The stream opened, then dropped. The client polls for the saved turn and shows the elapsed time | Quiet; Send again and Dismiss stay available | Send a new message |
 | Jev is still working on this · checking | Send again found the turn still running | As above | As above |
-| No reply came through | Checking reached the turn deadline without a saved turn | Attention Lumen; Send again is primary | Press Send again, or type a new message |
+| No reply came through | Checking reached the turn deadline without a saved turn | Attention Lumen; Send again is primary | Or type a new message |
 
 Send again reuses the request ID. The server returns the saved turn, reports
 `turn_running` (the turn is still going, so the client goes back to checking) or runs the
@@ -162,6 +162,10 @@ keeps polling, and its reply lands as usual.
 The interrupted turn, error notices above the composer and the approval card share one
 **attention** Lumen ([Lumen variants](./lumen.md#variants)), so whatever is waiting on the
 person reads the same way.
+
+The interrupted message lives with its recovery actions in the measured composer area. The
+text and actions share a row when space permits. On a phone, the actions wrap below the text
+with their full touch targets. Organic takes the regular mark size while the notice is visible.
 
 ## Hover and press
 
@@ -188,7 +192,13 @@ approval titles, and recent Insight events. A reply enters once, as formatted Ma
 first words stream in, then grows in place. Saved replies and existing rows are ready to read as
 soon as their pane opens.
 
-## Insight panel
+## Page navigation and Insight
+
+Jev uses the shared two-row workspace chrome. The desktop sidebar trigger centers on the
+settings cluster’s existing `h-14` band. Mobile keeps its safe-area corner controls. Back,
+the Stage wordmark, Tools, Conversation and the mobile Insight control sit in the page row
+below, using the corner controls’ insets and the `min-h-11` touch target. The row spans the
+page when Conversation is open and Stage measures its height in the grid.
 
 On desktop, Conversation opens in a recessed right column and Stage adjusts its width. The
 fixed-height Insight note can move within the Stage area by dragging its grip or using the
@@ -197,7 +207,8 @@ arrow keys on the focused grip. Home returns it to its initial position. On mobi
 The button beside the grip minimizes Insight to a small **Insight** tab at its top-right corner,
 as the Rabbit Holes debug panel collapses. The note closes into that corner in 160ms and opens
 back out in 220ms (the brief disclosure band; reduced motion is instant), and focus moves to
-whichever control remains. The tab keeps the note's position. Lines that arrived while it was
+whichever control remains. The tab keeps the note's position and uses the shared control Lumen
+on hover and the shared keyboard focus treatment. Lines that arrived while it was
 minimized show still when it reopens. Minimized is per visit, like the position.
 
 Insight follows the latest interaction by default, including the in-flight turn. Paging back

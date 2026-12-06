@@ -80,7 +80,7 @@ export function formatJevStageElapsed(ms: number): string {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
-/** One line for the status under Organic and the Insight live row. */
+/** One line for the composer notice and the Insight live row. */
 export function interruptionStatus(interruption: JevStageInterruption, elapsedMs?: number): string {
   if (interruption.resending) return "Sending again";
   if (interruption.kind === "unsent") return "Didn’t reach Jev";
@@ -95,7 +95,7 @@ export function interruptionStatus(interruption: JevStageInterruption, elapsedMs
 /** The composer's placeholder, so it says whether to press Send again or type. */
 export function interruptionPlaceholder(interruption: JevStageInterruption): string {
   if (interruption.resending) return "Sending your message again…";
-  if (interruption.kind === "checking") return "Jev is still replying. You can send something new…";
+  if (interruption.kind === "checking") return "Send a new message…";
 
-  return "Press Send again, or type a new message…";
+  return "Or type a new message…";
 }

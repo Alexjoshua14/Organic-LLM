@@ -2,11 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { STAGE_HEADER_HEIGHT } from "@/lib/stage/frame";
+
 export function useStageMeasurements() {
   const root = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   const wordmark = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 1100, height: 620, composerHeight: 80 });
+  const header = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({
+    width: 1100,
+    height: 620,
+    composerHeight: 80,
+    headerHeight: STAGE_HEADER_HEIGHT,
+  });
 
   useEffect(() => {
     const observer = new ResizeObserver((entries) => {
@@ -24,7 +32,9 @@ export function useStageMeasurements() {
           const values =
             entry.target === root.current
               ? { width: Math.round(width), height: Math.round(height) }
-              : { composerHeight: Math.ceil(height) };
+              : entry.target === header.current
+                ? { headerHeight: Math.ceil(height) }
+                : { composerHeight: Math.ceil(height) };
 
           if (
             Object.entries(values).some(
@@ -41,9 +51,10 @@ export function useStageMeasurements() {
     if (root.current) observer.observe(root.current);
     if (composer.current) observer.observe(composer.current);
     if (wordmark.current) observer.observe(wordmark.current);
+    if (header.current) observer.observe(header.current);
 
     return () => observer.disconnect();
   }, []);
 
-  return { root, composer, wordmark, size };
+  return { root, composer, wordmark, header, size };
 }

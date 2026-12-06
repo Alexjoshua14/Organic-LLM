@@ -6,7 +6,7 @@ import { Popover } from "radix-ui";
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
-export function JevStageMessage({ text }: { text: string }) {
+export function JevStageMessage({ text, className }: { text: string; className?: string }) {
   const preview = useRef<HTMLParagraphElement>(null);
   const [clipped, setClipped] = useState(false);
 
@@ -24,7 +24,12 @@ export function JevStageMessage({ text }: { text: string }) {
   }, [text]);
 
   return (
-    <div className="mt-2 w-full max-w-sm space-y-1 px-2 text-center text-2xs text-muted-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1">
+    <div
+      className={cn(
+        "mt-2 w-full max-w-sm space-y-1 px-2 text-center text-2xs text-muted-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1",
+        className
+      )}
+    >
       <p ref={preview} className="line-clamp-2 whitespace-pre-wrap wrap-anywhere italic">
         {text}
       </p>

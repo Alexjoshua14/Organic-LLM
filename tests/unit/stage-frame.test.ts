@@ -60,6 +60,18 @@ test("one grid fits its chrome and saved placements without overlap or coordinat
   }
 });
 
+test("a measured page navigation row reserves its height without moving saved cells", () => {
+  const state = { ...emptyStageState(), widgets: [note(8)] };
+  const options = { width: 1280, height: 692, composerHeight: 120 };
+  const baseline = resolveStageFrame(state, options);
+  const withPageNavigation = resolveStageFrame(state, { ...options, headerHeight: 44 });
+
+  expect(stageRectPixels(withPageNavigation, withPageNavigation.header).h).toBe(44);
+  expect(stageRectPixels(withPageNavigation, withPageNavigation.composer).h).toBe(120);
+  expect(withPageNavigation.rowOffsets.at(-1)).toBeCloseTo(options.height);
+  expect(withPageNavigation.pieces).toEqual(baseline.pieces);
+});
+
 test("each view renders its saved cells without projection, and repeated selection is stable", () => {
   const source = { id: crypto.randomUUID(), name: "Timing checker" };
   const state = repairStageLayout({
@@ -124,6 +136,10 @@ test("the reply owns rows only on the home view and while reading, and phones gi
   expect(overviewReply.showReply).toBe(true);
   expect(overviewReply.pieces.map((piece) => piece.rect)).toEqual(pieces.pieces.map((piece) => piece.rect));
   expect(resolveStageFrame(state, { ...options, showOverviewReply: true, pieceId: state.widgets[0].id }).showReply).toBe(false);
+  const interrupted = resolveStageFrame(state, { ...options, home: true, showHomeReply: false });
+
+  expect(interrupted.showReply).toBe(false);
+  expect(stageRectPixels(interrupted, interrupted.reply).h).toBe(0);
   for (const width of [320, 375, 430]) {
     const phone = resolveStageFrame(emptyStageState(), {
       width,

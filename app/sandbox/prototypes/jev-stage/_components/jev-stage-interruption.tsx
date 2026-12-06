@@ -5,13 +5,16 @@ import type { JevStageInterruption } from "@/lib/jev-stage/interruption";
 import { useEffect, useState } from "react";
 import { useLumenRequest } from "@coalescence-labs/design/lumen";
 
+import { JevStageMessage } from "./jev-stage-message";
+
 import { ChatThinking } from "@/components/chat/chat-loading";
+import { glass } from "@/components/design-system/primitives";
 import { JEV_STAGE_ELAPSED_TICK_MS } from "@/lib/jev-stage/constants";
 import { interruptionNeedsAction, interruptionStatus } from "@/lib/jev-stage/interruption";
 import { cn } from "@/lib/utils";
 
 /**
- * A dropped turn under Organic. When the person has to act, the notice carries the shared
+ * A dropped turn above CoreInput. When the person has to act, the notice carries the shared
  * attention Lumen and Send again is the primary button; while Jev is still replying, it only
  * reports the wait. Key it by request ID, so Send again keeps its Lumen across a retry.
  */
@@ -53,19 +56,26 @@ export function JevStageInterruptionNotice({
 
   return (
     <section
-      aria-label="Your message"
+      aria-label="Interrupted message"
       className={cn(
-        "pointer-events-auto mt-2 flex w-full max-w-sm flex-col items-center gap-stack-xs rounded-xl p-inset-sm text-center",
-        needsAction && "organic-lumen-attention border border-border bg-background"
+        glass({ opaque: true }),
+        "pointer-events-auto mb-stack-sm flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs rounded-xl px-inset-md py-inset-sm text-sm",
+        needsAction && "organic-lumen-attention"
       )}
     >
-      <p aria-live="polite" className="text-xs font-medium text-foreground">
-        {waiting ? <ChatThinking as="span" text={status} /> : status}
-      </p>
-      {interruption.detail ? (
-        <p className="text-2xs text-muted-foreground">{interruption.detail}</p>
-      ) : null}
-      <div className="flex flex-wrap items-center justify-center gap-inline-sm">
+      <div className="flex min-w-0 grow basis-48 flex-col gap-stack-xs">
+        <p aria-live="polite" className="text-sm font-medium text-foreground">
+          {waiting ? <ChatThinking as="span" text={status} /> : status}
+        </p>
+        <JevStageMessage
+          className="mt-0 max-w-none px-0 text-start text-xs"
+          text={interruption.message}
+        />
+        {interruption.detail ? (
+          <p className="text-xs text-muted-foreground">{interruption.detail}</p>
+        ) : null}
+      </div>
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-inline-sm">
         <button
           type="button"
           className="organic-focus inline-flex min-h-11 items-center rounded-lg px-inset-sm text-sm text-muted-foreground"

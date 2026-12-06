@@ -23,7 +23,6 @@ import { StageView } from "@/components/stage/stage";
 import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
-import { triggerInsetX } from "@/lib/layout/nav-chrome";
 import { cn } from "@/lib/utils";
 
 export function JevStageLab() {
@@ -99,36 +98,14 @@ export function JevStageLab() {
   const lab = (
     <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
-      <div ref={lumenScope} className="organic-lumen-scope relative flex min-h-0 flex-1">
+      <div ref={lumenScope} className="organic-lumen-scope @container relative flex min-h-0 flex-1">
         <div
           className="jev-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
           data-adaptive-active={pendingApproval || stage.deciding ? "true" : undefined}
         >
-          <nav
-            aria-label="Jev Stage prototype"
-            className={cn(
-              "absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 text-sm",
-              triggerInsetX,
-              "pr-40"
-            )}
-          >
-            <Link
-              aria-label="Back to prototypes"
-              className="organic-focus flex min-h-11 shrink-0 items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
-              data-dim-background
-              href="/sandbox/prototypes"
-            >
-              <ArrowLeft aria-hidden className="size-4" />
-              <span className="hidden sm:inline">Prototypes</span>
-            </Link>
-            <span className="hidden truncate text-2xs uppercase tracking-widest text-muted-foreground/80 md:block">
-              Jev Stage · prototype
-            </span>
-            {/* The reply reads in the response pane; this only announces it as it streams. */}
-            <span aria-live="polite" className="sr-only">
-              {stage.streamingText}
-            </span>
-          </nav>
+          <span aria-live="polite" className="sr-only">
+            {stage.streamingText}
+          </span>
           <StageView
             scripted
             jevStage
@@ -156,8 +133,32 @@ export function JevStageLab() {
             }
             agentState={agentState}
             conversationRail={conversationRail}
+            pageNavigation={
+              <Link
+                aria-label="Back to prototypes"
+                className="organic-focus flex min-h-11 min-w-11 shrink-0 items-center text-sm text-muted-foreground @sm:pe-inset-sm"
+                data-dim-background
+                href="/sandbox/prototypes"
+              >
+                <span className="grid size-11 place-items-center md:size-9">
+                  <ArrowLeft aria-hidden className="size-4" />
+                </span>
+                <span className="hidden @sm:inline">Prototypes</span>
+              </Link>
+            }
             composerPlaceholder={
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"
+            }
+            composerNotice={
+              interruption && (
+                <JevStageInterruptionNotice
+                  key={interruption.requestId}
+                  busy={stage.sending}
+                  interruption={interruption}
+                  onDismiss={stage.dismiss}
+                  onResend={stage.resend}
+                />
+              )
             }
             noticeClassName="organic-lumen-attention"
             pieceClassName="organic-lumen-surface"
@@ -175,26 +176,15 @@ export function JevStageLab() {
               </div>
             }
             agentMessage={
-              stage.submittedMessage ? (
-                <>
-                  <JevStageMessage
-                    key={stage.submittedMessage.id}
-                    text={stage.submittedMessage.text}
-                  />
-                  {interruption ? (
-                    <JevStageInterruptionNotice
-                      key={interruption.requestId}
-                      busy={stage.sending}
-                      interruption={interruption}
-                      onDismiss={stage.dismiss}
-                      onResend={stage.resend}
-                    />
-                  ) : null}
-                </>
+              stage.submittedMessage && !interruption ? (
+                <JevStageMessage
+                  key={stage.submittedMessage.id}
+                  text={stage.submittedMessage.text}
+                />
               ) : null
             }
             renderAgentStatus={(status) => {
-              if (interruption) return null;
+              if (interruption) return "";
               const text = stage.submittedMessage
                 ? stage.turnStatus
                 : (stage.correctionStatus ?? stage.designerStatus ?? (working ? "Working on earlier requests" : status));
@@ -252,7 +242,7 @@ export function JevStageLab() {
         <div
           ref={setConversationRail}
           data-dim-background
-          className="absolute inset-x-4 bottom-28 top-20 z-30 overflow-hidden rounded-xl border border-border bg-background empty:hidden md:relative md:inset-auto md:z-auto md:w-64 md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 xl:w-80"
+          className="absolute inset-x-4 bottom-28 top-(--page-nav-clearance) z-30 overflow-hidden rounded-xl border border-border bg-background empty:hidden md:relative md:inset-auto md:z-auto md:mt-(--page-nav-clearance) md:w-64 md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 xl:w-80"
         />
       </div>
     </Dialog.Root>

@@ -37,9 +37,9 @@ test("each kind says what happened and what the composer is for", () => {
   expect(interruptionStatus(expired)).toBe("No reply came through");
   expect(interruptionStatus({ ...unsent, resending: true })).toBe("Sending again");
 
-  expect(interruptionPlaceholder(unsent)).toBe("Press Send again, or type a new message…");
+  expect(interruptionPlaceholder(unsent)).toBe("Or type a new message…");
   expect(interruptionPlaceholder(expired)).toBe(interruptionPlaceholder(unsent));
-  expect(interruptionPlaceholder(checking)).toContain("still replying");
+  expect(interruptionPlaceholder(checking)).toBe("Send a new message…");
 });
 
 test("only a turn that is not being checked or resent needs the person to act", () => {

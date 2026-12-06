@@ -41,6 +41,7 @@ import { useStageMeasurements } from "./use-stage-frame";
 
 import { placeStageWidget } from "@/lib/stage/placements";
 import { ContextPicker } from "@/components/continuity/context-picker";
+import { PageNavRow } from "@/components/layout/page-top-bar";
 import { resolveStageView } from "@/lib/stage/views";
 import {
   ORGANIC_STAGE_VIEW,
@@ -108,10 +109,12 @@ export function StageView({
   agentState,
   renderAgentStatus,
   conversationRail,
+  pageNavigation,
   defaultWebSearch = false,
   extraTools,
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
+  composerNotice,
   noticeClassName,
   pieceClassName,
   agentButtonProps,
@@ -131,10 +134,13 @@ export function StageView({
   agentState?: AgentDotState;
   renderAgentStatus?: (status: string) => ReactNode;
   conversationRail?: HTMLElement | null;
+  /** Return navigation to place beside the Stage wordmark in the shared page row. */
+  pageNavigation?: ReactNode;
   defaultWebSearch?: boolean;
   extraTools?: ReactNode;
   stackPiecesOnMobile?: boolean;
   composerPlaceholder?: string;
+  composerNotice?: ReactNode;
   /** Extra classes for the error notices above the composer, such as an attention treatment. */
   noticeClassName?: string;
   /** Extra classes for each piece, such as a lab's Lumen surface. */
@@ -203,7 +209,8 @@ export function StageView({
     return () => document.removeEventListener("keydown", onKey);
   }, [toolsOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { root, composer, wordmark, size } = useStageMeasurements();
+  const { root, composer, wordmark, header, size } = useStageMeasurements();
+  const Header = pageNavigation ? PageNavRow : "header";
   const [view, setView] = useState<StageView>(ORGANIC_STAGE_VIEW);
   const author = view.kind === "author" ? view.id! : "organic";
   const pieceId = view.kind === "piece" ? view.id : null;
@@ -223,6 +230,9 @@ export function StageView({
     Boolean(
       state && latestOrganicReply && stageReplyTurn(state, latestOrganicReply) === overviewReplyTurn
     );
+  const latestReply = state?.messages.findLast((message) => message.role === "assistant");
+  const hasReply = Boolean(latestReply || (liveReply?.text && author === "organic"));
+  const showHomeReply = !composerNotice || hasReply;
 
   const [preview, setPreview] = useState<{ id: string; rect: StageRect } | null>(null);
   const arrangePiece = useCallback((id: string) => {
@@ -259,10 +269,11 @@ export function StageView({
       home: view.kind === "organic",
       author,
       reading,
+      showHomeReply,
       showOverviewReply,
       pieceId,
     });
-  }, [state, size, view, author, reading, showOverviewReply, pieceId, preview]);
+  }, [state, size, view, author, reading, showHomeReply, showOverviewReply, pieceId, preview]);
 
   const selectView = useCallback((next: StageView) => {
     setView(next);
@@ -322,7 +333,6 @@ export function StageView({
   const selected = state?.widgets.find((widget) => widget.id === selectedId);
   const working = state?.design?.status === "working";
   const failed = state?.design?.status === "failed";
-  const latestReply = state?.messages.findLast((message) => message.role === "assistant");
   const empty = !state?.widgets.length;
   const activeSubagents = state ? stageAgentReservations(state).length - 1 : 0;
   const status = loading
@@ -387,6 +397,7 @@ export function StageView({
   }
 
   const hasMobilePieces = stackPiecesOnMobile && frame.pieces.length > 0;
+  const showHero = frame.hero && !composerNotice;
   const pieces = (
     <StagePieces
       widgets={state?.widgets ?? []}
@@ -402,6 +413,7 @@ export function StageView({
     <div
       ref={root}
       className="organic-stage"
+      data-stage-page-nav={pageNavigation ? "" : undefined}
       style={
         {
           gridTemplateRows: frame.gridTemplateRows,
@@ -411,17 +423,24 @@ export function StageView({
       data-grid={showGrid || !!selected}
       data-empty={empty}
       data-docked={!frame.centered}
-      data-hero={frame.hero}
+      data-hero={showHero}
       data-compact={frame.compact}
       data-tiny={frame.tiny}
       data-short-children={frame.shortChildren}
     >
       <div aria-hidden className="stage-grid-guide" />
-      <header className="stage-topbar" style={stageCellStyle(frame.header)}>
-        <div ref={wordmark} className="stage-wordmark">
-          <span>organic</span>
-          <span className="stage-wordmark-slash">/</span>
-          <span>stage</span>
+      <Header
+        ref={pageNavigation ? header : undefined}
+        className={pageNavigation ? "stage-page-nav" : "stage-topbar"}
+        style={stageCellStyle(frame.header)}
+      >
+        <div className={pageNavigation ? "flex min-w-0 items-center gap-inline-sm" : "contents"}>
+          {pageNavigation}
+          <div ref={wordmark} className="stage-wordmark">
+            <span>organic</span>
+            <span className="stage-wordmark-slash">/</span>
+            <span>stage</span>
+          </div>
         </div>
         <nav
           aria-label="Stage controls"
@@ -540,7 +559,7 @@ export function StageView({
           </button>
           {extraTools}
         </nav>
-      </header>
+      </Header>
 
       <section aria-label="Your 32 by 32 stage" className="stage-surface">
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
@@ -558,7 +577,7 @@ export function StageView({
                 : status
             }
             rect={frame.parent}
-            hero={frame.hero}
+            hero={showHero}
             state={
               agentState ??
               (sending ? "working" : loading || activeSubagents > 0 ? "waiting" : "idle")
@@ -632,7 +651,7 @@ export function StageView({
         {/* Overview can keep a live reply beside the pieces, including when it finishes saving. */}
         {frame.showReply && (
           <div className="stage-reply" style={stageCellStyle(frame.reply)}>
-            {latestReply || (liveReply?.text && author === "organic") ? (
+            {hasReply ? (
               <StageResponse
                 state={state!}
                 selectedAuthor={author}
@@ -703,6 +722,7 @@ export function StageView({
                 </button>
               </div>
             ) : null}
+            {composerNotice}
             <div className="stage-core-input" data-voice-active={voiceActive}>
               <CoreInput
                 variant="stage-beta"

@@ -1,9 +1,23 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { pageTopBarInsets, triggerInsetY, triggerRowAlignY } from "@/lib/layout/nav-chrome";
 
 type PageTopBarLayout = "split" | "stacked";
+
+/** The second row of the workspace chrome, aligned to the corner controls. */
+export function PageNavRow({ className, ...props }: ComponentProps<"header">) {
+  return (
+    <header
+      {...props}
+      data-page-nav-row=""
+      className={cn(
+        "page-nav-row organic-focus-scope flex min-w-0 items-center justify-between gap-inline-sm",
+        className
+      )}
+    />
+  );
+}
 
 type PageTopBarProps = {
   title: ReactNode;
