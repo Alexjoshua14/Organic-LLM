@@ -194,6 +194,12 @@ On desktop, Conversation opens in a recessed right column and Stage adjusts its 
 fixed-height Insight note can move within the Stage area by dragging its grip or using the
 arrow keys on the focused grip. Home returns it to its initial position. On mobile, the Insight sheet opens from the Stage toolbar. Pieces stack in a full-width reading column.
 
+The button beside the grip minimizes Insight to a small **Insight** tab at its top-right corner,
+as the Rabbit Holes debug panel collapses. The note closes into that corner in 160ms and opens
+back out in 220ms (the brief disclosure band; reduced motion is instant), and focus moves to
+whichever control remains. The tab keeps the note's position. Lines that arrived while it was
+minimized show still when it reopens. Minimized is per visit, like the position.
+
 Insight follows the latest interaction by default, including the in-flight turn. Paging back
 pauses following. The Follow latest toggle or paging to the newest turn resumes it.
 
@@ -205,6 +211,11 @@ pauses following. The Follow latest toggle or paging to the newest turn resumes 
   are attributed to the model call because providers report totals at that level.
 - The footer shows the turn's totals and evaluation controls. Context is kept with the
   lab’s authenticated, encrypted turn record.
+
+Glance shows **turn ready** at foreground completion. **Stage build** measures the additional
+time until the background designer finishes, including time in the queue. Older combined traces
+use the last foreground hop as an estimate. The copied log includes time to first streamed text
+when captured, plus both completion measurements.
 
 ## Confidence floor
 

@@ -218,6 +218,8 @@ export const JevStageTraceEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("done"),
     t: z.number().nonnegative(),
+    /** The original turn completion when this trace also includes a background Stage build. */
+    replyReadyMs: z.number().nonnegative().optional(),
     outcome: z.enum(["ok", "limit_error", "error"]),
     totals: z.object({
       inputTokens: z.number().int().nonnegative(),

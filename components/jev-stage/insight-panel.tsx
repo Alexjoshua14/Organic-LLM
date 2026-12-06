@@ -2,7 +2,8 @@
 
 import type { JevStageTraceEvent, JevStageTurnInsight } from "@/lib/jev-stage/schema";
 
-import { useMemo, useReducer, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   Check,
   ChevronLeft,
@@ -10,6 +11,8 @@ import {
   Copy,
   Grip,
   MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
   ThumbsDown,
   ThumbsUp,
   X,
@@ -17,6 +20,12 @@ import {
 import { Dialog, Popover, Tabs } from "radix-ui";
 
 import { InsightContext } from "./insight-context";
+import {
+  INSIGHT_CLOSED_CLIP,
+  INSIGHT_MINIMIZE_MS,
+  INSIGHT_OPEN_CLIP,
+  INSIGHT_RESTORE_MS,
+} from "./insight-panel-motion";
 import { useInsightPosition } from "./use-insight-position";
 
 import {
@@ -41,6 +50,7 @@ import {
   formatTraceUsd,
   jevTracePath,
   jevTraceTimeline,
+  jevTraceTiming,
   traceForInsight,
   type JevTraceView,
 } from "@/lib/jev-stage/trace-view";
@@ -107,24 +117,50 @@ function ConfidenceBars({ trace }: { trace: JevTraceView }) {
   );
 }
 
-function Glance({ insight }: { insight: Pick<JevStageTurnInsight, "calls" | "totals"> }) {
+function Glance({
+  insight,
+  timing,
+  elapsed,
+}: {
+  insight: Pick<JevStageTurnInsight, "calls" | "totals">;
+  timing: ReturnType<typeof jevTraceTiming>;
+  elapsed: number;
+}) {
   const rate = insight.calls.findLast((call) => call.tokensPerSecond != null)?.tokensPerSecond;
+  const approximate = timing.estimated ? "≈" : "";
 
   return (
-    <div className="grid grid-cols-3 gap-1 text-2xs tabular-nums text-muted-foreground">
+    <div
+      className={cn(
+        "grid gap-1 text-2xs tabular-nums text-muted-foreground",
+        timing.stageBuildMs == null ? "grid-cols-3" : "grid-cols-4"
+      )}
+    >
       <div>
         <div className="text-foreground/80">{formatTraceUsd(insight.totals.costUsd)}</div>
         <div>total</div>
       </div>
       <div>
-        <div className="text-foreground/80">{formatTraceMs(insight.totals.latencyMs)}</div>
-        <div>latency</div>
+        <div className="text-foreground/80">
+          {approximate}
+          {formatTraceMs(timing.replyMs ?? elapsed)}
+        </div>
+        <div>{timing.replyMs == null ? "elapsed" : "turn ready"}</div>
       </div>
+      {timing.stageBuildMs != null && (
+        <div>
+          <div className="text-foreground/80">
+            {approximate}
+            {formatTraceMs(timing.stageBuildMs)}
+          </div>
+          <div>Stage build</div>
+        </div>
+      )}
       <div>
         <div className="text-foreground/80">{insight.totals.cachedInputTokens}</div>
         <div>cached tok</div>
       </div>
-      <div className="col-span-3 flex flex-wrap gap-x-2 text-2xs leading-snug tabular-nums">
+      <div className="col-span-full flex flex-wrap gap-x-2 text-2xs leading-snug tabular-nums">
         <span>{insight.totals.inputTokens.toLocaleString()} in</span>
         <span>{insight.totals.outputTokens.toLocaleString()} out</span>
         {rate != null && <span>{rate} tok/s</span>}
@@ -177,6 +213,25 @@ export function JevStageInsightPanel({
     quiet();
     page(action);
   };
+  const [minimized, setMinimized] = useState(false);
+  const panelId = useId();
+  const minimizeButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const focusAfterToggle = useRef(false);
+  const reduceMotion = useReducedMotion();
+  const minimize = (next: boolean) => {
+    // Lines that arrived while Insight was minimized show still when it reopens.
+    if (!next) quiet();
+    focusAfterToggle.current = true;
+    setMinimized(next);
+  };
+
+  useEffect(() => {
+    if (!focusAfterToggle.current) return;
+    focusAfterToggle.current = false;
+    // Focus follows to the control that undoes the toggle.
+    (minimized ? restoreButton : minimizeButton).current?.focus({ preventScroll: true });
+  }, [minimized]);
   const trace = useMemo(
     () => buildJevTraceView(insight ? traceForInsight(insight) : (live?.events ?? [])),
     [insight, live?.events]
@@ -206,7 +261,7 @@ export function JevStageInsightPanel({
     ...insight,
     calls,
   };
-  const elapsed = trace.done?.t ?? (livePage ? trace.lastT : usage.totals.latencyMs);
+  const turnTiming = jevTraceTiming(trace);
 
   const follow = (
     <button
@@ -364,7 +419,7 @@ export function JevStageInsightPanel({
           </Tabs.Content>
         </Tabs.Root>
         <div className="shrink-0 border-t border-border/40 pt-2">
-          <Glance insight={{ ...usage, totals: { ...usage.totals, latencyMs: elapsed } }} />
+          <Glance insight={usage} timing={turnTiming} elapsed={trace.lastT} />
         </div>
         <div className="flex shrink-0 items-center gap-1 border-t border-border/40 pt-2">
           {(insight || livePage) && (
@@ -481,18 +536,57 @@ export function JevStageInsightPanel({
       </div>
     );
 
+  const translate = `${offset.x}px ${offset.y}px`;
+  const timing = (ms: number) => ({
+    duration: reduceMotion ? 0 : ms / 1000,
+    ease: "easeOut" as const,
+  });
+
   return (
     <>
-      <aside
+      {/* Desktop Insight minimizes into its top-right corner, where a tab reopens it. */}
+      {minimized && (
+        <motion.button
+          ref={restoreButton}
+          animate={{ opacity: 1 }}
+          aria-controls={panelId}
+          aria-expanded={false}
+          aria-label="Show Insight"
+          className={cn(
+            glass({ opaque: true }),
+            "organic-focus pointer-events-auto absolute right-0 top-0 hidden min-h-11 items-center gap-inline-xs rounded-2xl px-inset-sm text-2xs font-medium uppercase tracking-widest text-muted-foreground shadow-lg md:flex"
+          )}
+          initial={{ opacity: 0 }}
+          style={{ translate }}
+          transition={timing(INSIGHT_MINIMIZE_MS)}
+          type="button"
+          onClick={() => minimize(false)}
+        >
+          <PanelRightOpen aria-hidden className="size-3.5" />
+          Insight
+        </motion.button>
+      )}
+      <motion.aside
         ref={panel}
+        animate={
+          minimized
+            ? { clipPath: INSIGHT_CLOSED_CLIP, opacity: 0 }
+            : { clipPath: INSIGHT_OPEN_CLIP, opacity: 1, transitionEnd: { clipPath: "none" } }
+        }
+        aria-hidden={minimized || undefined}
         aria-label="Jev insight"
-        style={{ translate: `${offset.x}px ${offset.y}px` }}
         className={cn(
           glass({ opaque: true }),
-          "pointer-events-auto absolute right-0 top-0 hidden w-64 max-w-full flex-col rounded-2xl p-3 shadow-lg md:flex",
+          "absolute right-0 top-0 hidden w-64 max-w-full flex-col rounded-2xl p-3 shadow-lg md:flex",
           "h-96 max-h-full",
+          minimized ? "pointer-events-none" : "pointer-events-auto",
           className
         )}
+        id={panelId}
+        inert={minimized}
+        initial={false}
+        style={{ translate }}
+        transition={timing(minimized ? INSIGHT_MINIMIZE_MS : INSIGHT_RESTORE_MS)}
       >
         <header className="mb-2 flex items-center justify-between">
           <h2 className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
@@ -508,10 +602,21 @@ export function JevStageInsightPanel({
             >
               <Grip aria-hidden className="size-3.5" />
             </button>
+            <button
+              ref={minimizeButton}
+              aria-controls={panelId}
+              aria-expanded
+              aria-label="Minimize Insight"
+              className="organic-focus rounded p-1 text-muted-foreground"
+              type="button"
+              onClick={() => minimize(true)}
+            >
+              <PanelRightClose aria-hidden className="size-3.5" />
+            </button>
           </div>
         </header>
         {body}
-      </aside>
+      </motion.aside>
 
       <Dialog.Portal>
         <DialogOverlay className="bg-background/70" />

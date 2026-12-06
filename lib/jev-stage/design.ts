@@ -12,7 +12,7 @@ import { after } from "next/server";
 
 import { contextManifest, contextSegment } from "./context-manifest";
 import { finishModelCall, startCallClock, summarizeCalls } from "./trace";
-import { traceForInsight } from "./trace-view";
+import { buildJevTraceView, jevTraceTiming, traceForInsight } from "./trace-view";
 import { rankJevDesignerBlocks } from "./designer-block-rank";
 import { acquireJevStageLease, mutateJevStage, releaseJevStageLease } from "./store";
 
@@ -39,11 +39,12 @@ function captureDesignerAttempts(insight: JevStageTurnInsight | undefined) {
   const events: JevStageTraceEvent[] = [];
   const calls: JevStageModelCallTrace[] = [];
   const previous = insight ? traceForInsight(insight) : [];
-  const replyTime =
-    previous.findLast((event) => event.kind === "hop.end" && event.call?.operation !== "design")
-      ?.t ?? 0;
+  const { replyMs } = jevTraceTiming(buildJevTraceView(previous));
+  const previousEnd = previous.at(-1)?.t ?? 0;
+  const sinceReply = insight ? Math.max(0, Date.now() - Date.parse(insight.at)) : 0;
+  const clock = performance.now();
   const t = () =>
-    Math.max(previous.at(-1)?.t ?? 0, replyTime + Date.now() - Date.parse(insight?.at ?? ""));
+    Math.max(previousEnd, Math.round((replyMs ?? 0) + sinceReply + performance.now() - clock));
 
   const observe: NonNullable<Parameters<typeof generateStageDesign>[0]["observeAttempt"]> = ({
     model,
@@ -111,6 +112,7 @@ function captureDesignerAttempts(insight: JevStageTurnInsight | undefined) {
             {
               kind: "done",
               t: t(),
+              replyReadyMs: replyMs ?? undefined,
               outcome: entry.outcome,
               totals: spend.totals,
             },

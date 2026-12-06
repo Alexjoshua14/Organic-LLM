@@ -16,6 +16,7 @@ import {
   formatTraceUsd,
   jevTracePath,
   jevTraceTimeline,
+  jevTraceTiming,
   traceForInsight,
 } from "@/lib/jev-stage/trace-view";
 
@@ -145,6 +146,30 @@ describe("jev-stage trace view reducer", () => {
 
     expect(view.hops[0]!.status).toBe("done");
     expect(jevTracePath(view).at(-1)!.status).toBe("failed");
+  });
+
+  test("reports foreground readiness and the later Stage build separately", () => {
+    const events: JevStageTraceEvent[] = [
+      ...turn,
+      { kind: "hop.first_token", t: 3200, hopId: "h1" },
+      { kind: "hop.end", t: 4600, hopId: "h1", ms: 4130, ok: true, call, note: null },
+      { kind: "hop.start", t: 5200, hopId: "design", operation: "design", action: "designer_brief", model: "sol" },
+      { kind: "hop.end", t: 12_500, hopId: "design", ms: 7300, ok: true, call: null, note: null },
+    ];
+    const totals = { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, costUsd: 0, latencyMs: 1 };
+    const saved = buildJevTraceView([
+      ...events,
+      { kind: "done", t: 13_000, replyReadyMs: 5000, outcome: "ok", totals },
+    ]);
+
+    expect(jevTraceTiming(saved)).toEqual({ firstTextMs: 3200, replyMs: 5000, stageBuildMs: 8000, estimated: false });
+    expect(jevTracePath(saved).slice(-2).map((node) => node.id)).toEqual(["reply", "design"]);
+    expect(formatJevInsightDebugLog({ trace: saved })).toContain("Stage build after reply: 8000ms");
+
+    const older = buildJevTraceView([...events, { kind: "done", t: 13_000, outcome: "ok", totals }]);
+    expect(jevTraceTiming(older)).toMatchObject({ replyMs: 4600, stageBuildMs: 8400, estimated: true });
+    const foreground = buildJevTraceView([...events.slice(0, -2), { kind: "done", t: 5000, outcome: "ok", totals }]);
+    expect(jevTraceTiming(foreground)).toMatchObject({ replyMs: 5000, stageBuildMs: null, estimated: false });
   });
 
   test("costs keep four significant digits, never a <$0.01 floor", () => {
