@@ -9,6 +9,7 @@ import {
   defaultUserConnectorsProfile,
   UserConnectorsProfileSchema,
 } from "@/lib/schemas/user-connectors";
+import { StoredSubmitBindingSchema } from "@/lib/core-input/submit-binding";
 
 /**
  * Client-side user settings schema.
@@ -47,6 +48,12 @@ export const UserSettingsSchema = z.object({
   backgroundActivity: BackgroundActivityModeSchema.default(DEFAULT_BACKGROUND_ACTIVITY_MODE),
   /** Settings → Connectors: private profile connectors & personal dossier. */
   connectors: UserConnectorsProfileSchema.default(defaultUserConnectorsProfile),
+  /**
+   * Settings → Chats: the key that sends a message from Arcadia's composer. Unset means the
+   * surface's default (Shift+Enter). An invalid or unsafe value reads as unset, so it can never
+   * reset the other settings.
+   */
+  submitBinding: StoredSubmitBindingSchema.optional().catch(undefined),
 });
 
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
@@ -65,4 +72,5 @@ export const defaultUserSettings = (): UserSettings => ({
   ergonLiquidChrome: true,
   backgroundActivity: DEFAULT_BACKGROUND_ACTIVITY_MODE,
   connectors: defaultUserConnectorsProfile(),
+  submitBinding: undefined,
 });
