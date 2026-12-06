@@ -112,7 +112,7 @@ export function useJevStage(): StageController & {
   submittedMessage: { id: string; text: string } | null;
   /** The latest turn's dropped connection, while it needs a notice under Organic. */
   interruption: JevStageInterruption | null;
-  /** Send the interrupted turn again with its request ID. */
+  /** Send the interrupted turn again with its request ID. Resolves true once it reached Jev. */
   resend: () => Promise<boolean>;
   dismiss: () => void;
   turnStatus: string;
@@ -559,7 +559,9 @@ export function useJevStage(): StageController & {
                 ? { stillRunning: true }
                 : { detail: turnedAway.message }
             );
-            releaseComposer(true);
+            // A send's message now lives in the notice, so the composer clears. A resend reports
+            // whether it reached Jev.
+            releaseComposer(!resending || turnedAway.kind === "checking");
             return;
           }
           if (!sawDone && !streamFailed) interrupt("checking");
@@ -574,11 +576,11 @@ export function useJevStage(): StageController & {
           if (isLatest()) setStreamingText("");
           if (abort.signal.aborted || cause instanceof TypeError) {
             interrupt(droppedTurnKind(opened));
-            releaseComposer(true);
+            releaseComposer(!resending || opened);
           } else if (resending && cause instanceof StageRequestError) {
             // The route answered before the turn started, so Send again stays safe.
             interrupt("unsent", { detail: cause.message });
-            releaseComposer(true);
+            releaseComposer(false);
           } else {
             clearInterruption();
             if (isLatest()) {

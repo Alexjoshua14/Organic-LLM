@@ -88,7 +88,8 @@ test("a send that never reached Jev offers Send again, which reuses the request 
   expect(result.current.submittedMessage?.text).toBe("What is the premise of the game?");
 
   await act(async () => {
-    await result.current.resend();
+    // The turn is running, so the resend reached Jev.
+    expect(await result.current.resend()).toBe(true);
   });
   await waitFor(() => expect(result.current.interruption?.kind).toBe("checking"));
   expect(posts).toHaveLength(2);
@@ -97,6 +98,23 @@ test("a send that never reached Jev offers Send again, which reuses the request 
   expect(result.current.interruption?.stillRunning).toBe(true);
   expect(result.current.turnStatus).toBe("Jev is still working on this · checking");
   expect(result.current.error).toBeNull();
+});
+
+test("a resend that fails again reports it didn't reach Jev and keeps Send again", async () => {
+  serve(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  const { result } = await mount();
+
+  await act(async () => {
+    await result.current.send("Summarize the thread.");
+  });
+  await waitFor(() => expect(result.current.interruption?.kind).toBe("unsent"));
+  await act(async () => {
+    expect(await result.current.resend()).toBe(false);
+  });
+  await waitFor(() => expect(result.current.interruption?.resending).toBe(false));
+  expect(result.current.interruption?.kind).toBe("unsent");
 });
 
 test("a stream that opened and then dropped keeps checking for the reply", async () => {

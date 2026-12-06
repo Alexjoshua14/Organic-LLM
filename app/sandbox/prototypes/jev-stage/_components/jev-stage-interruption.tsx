@@ -3,6 +3,7 @@
 import type { JevStageInterruption } from "@/lib/jev-stage/interruption";
 
 import { useEffect, useState } from "react";
+import { useLumenRequest } from "@coalescence-labs/design/lumen";
 
 import { ChatThinking } from "@/components/chat/chat-loading";
 import { JEV_STAGE_ELAPSED_TICK_MS } from "@/lib/jev-stage/constants";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/utils";
 /**
  * A dropped turn under Organic. When the person has to act, the notice carries the shared
  * attention Lumen and Send again is the primary button; while Jev is still replying, it only
- * reports the wait. Key it by request and kind so the elapsed clock starts fresh.
+ * reports the wait. Key it by request ID, so Send again keeps its Lumen across a retry.
  */
 export function JevStageInterruptionNotice({
   interruption,
@@ -23,18 +24,26 @@ export function JevStageInterruptionNotice({
   interruption: JevStageInterruption;
   /** Another message is still being admitted, so Send again has to wait. */
   busy: boolean;
-  onResend: () => void;
+  /** Resolves true when the resend reached Jev. */
+  onResend: () => Promise<boolean>;
   onDismiss: () => void;
 }) {
+  // Seeded on mount; the effect below refreshes it while checking.
   const [now, setNow] = useState(() => Date.now());
   const waiting = interruption.kind === "checking" || interruption.resending;
   const needsAction = interruptionNeedsAction(interruption);
+  const lumen = useLumenRequest();
 
   useEffect(() => {
     if (interruption.kind !== "checking") return;
-    const timer = window.setInterval(() => setNow(Date.now()), JEV_STAGE_ELAPSED_TICK_MS);
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, JEV_STAGE_ELAPSED_TICK_MS);
 
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
   }, [interruption.kind]);
 
   const status = interruptionStatus(
@@ -65,6 +74,7 @@ export function JevStageInterruptionNotice({
           Dismiss
         </button>
         <button
+          {...lumen.props}
           type="button"
           aria-busy={interruption.resending || undefined}
           className={cn(
@@ -72,7 +82,7 @@ export function JevStageInterruptionNotice({
             needsAction ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground"
           )}
           disabled={busy || interruption.resending}
-          onClick={onResend}
+          onClick={() => void lumen.track(onResend(), (reached) => reached)}
         >
           Send again
         </button>

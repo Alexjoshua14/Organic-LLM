@@ -86,6 +86,7 @@ export const StageWidget = memo(function StageWidget({
   hidden = false,
   stored,
   onChange,
+  className,
 }: {
   widget: Widget;
   selected: boolean;
@@ -94,6 +95,8 @@ export const StageWidget = memo(function StageWidget({
   /** The saved widget. `widget` may carry a view-local rect; edits must never persist that. */
   stored?: Widget;
   onChange?: (operations: StageOperation[]) => Promise<boolean>;
+  /** Extra classes for the piece, such as a lab's Lumen surface. */
+  className?: string;
 }) {
   const reduced = useReducedMotion();
 
@@ -102,7 +105,7 @@ export const StageWidget = memo(function StageWidget({
       hidden={hidden}
       inert={hidden}
       aria-label={widget.title}
-      className="stage-piece"
+      className={className ? `stage-piece ${className}` : "stage-piece"}
       data-kind={widget.kind}
       data-selected={selected}
       data-widget-id={widget.id}

@@ -111,6 +111,7 @@ export function StageView({
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
   noticeClassName,
+  pieceClassName,
 }: {
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
@@ -131,6 +132,8 @@ export function StageView({
   composerPlaceholder?: string;
   /** Extra classes for the error notices above the composer, such as an attention treatment. */
   noticeClassName?: string;
+  /** Extra classes for each piece, such as a lab's Lumen surface. */
+  pieceClassName?: string;
 }) {
   const liveVoice = useVoiceSessionOptional();
   const voice = scripted && !jevStage ? null : liveVoice;
@@ -368,6 +371,7 @@ export function StageView({
       selectedId={selectedId}
       onArrange={arrangePiece}
       onChange={mutate}
+      pieceClassName={pieceClassName}
     />
   );
 

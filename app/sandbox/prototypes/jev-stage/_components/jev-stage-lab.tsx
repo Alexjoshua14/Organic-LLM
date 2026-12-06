@@ -2,8 +2,9 @@
 
 import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useLumenPress } from "@coalescence-labs/design/lumen";
 import { ArrowLeft, ListTree } from "lucide-react";
 import { Dialog } from "radix-ui";
 
@@ -50,6 +51,10 @@ export function JevStageLab() {
           ? "complete"
           : "idle";
 
+  const lumenScope = useRef<HTMLDivElement>(null);
+
+  useLumenPress(lumenScope);
+
   useEffect(() => {
     if (agentState !== "complete" || !completedTurnId) return;
     const timer = window.setTimeout(() => setSettledTurnId(completedTurnId), AGENT_DOT_COMPLETION_MS);
@@ -59,7 +64,8 @@ export function JevStageLab() {
 
   return (
     <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
-      <div className="relative flex min-h-0 flex-1">
+      {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
+      <div ref={lumenScope} className="organic-lumen-scope relative flex min-h-0 flex-1">
         <div
           className="jev-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
           data-adaptive-active={pendingApproval || stage.deciding ? "true" : undefined}
@@ -119,6 +125,7 @@ export function JevStageLab() {
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"
             }
             noticeClassName="organic-lumen-attention"
+            pieceClassName="organic-lumen-surface"
             extraTools={
               <div className="md:hidden">
                 <Dialog.Trigger
@@ -140,11 +147,11 @@ export function JevStageLab() {
                   />
                   {interruption ? (
                     <JevStageInterruptionNotice
-                      key={`${interruption.requestId}:${interruption.kind}`}
+                      key={interruption.requestId}
                       busy={stage.sending}
                       interruption={interruption}
                       onDismiss={stage.dismiss}
-                      onResend={() => void stage.resend()}
+                      onResend={stage.resend}
                     />
                   ) : null}
                 </>

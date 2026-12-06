@@ -3,6 +3,19 @@
   background: transparent;
 }
 
+/*
+ * Lumen carries hover in this lab (organic-lumen-scope), so Stage's hover fills step aside here.
+ * A pressed or open tool keeps its fill: that marks state, not hover. /stage keeps its own.
+ */
+.surface :global(.stage-tool:hover:not([aria-pressed="true"], [aria-expanded="true"])) {
+  background: transparent;
+  border-color: transparent;
+}
+.surface :global(.stage-icon-button:hover),
+.surface :global(.stage-subagent-stop:hover) {
+  background: transparent;
+}
+
 /* An error above the composer is something to act on: give it a surface for the attention Lumen. */
 .surface :global(.stage-error.organic-lumen-attention) {
   margin-bottom: var(--spacing-stack-sm);

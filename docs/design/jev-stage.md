@@ -157,6 +157,14 @@ The interrupted turn, error notices above the composer and the approval card sha
 **attention** Lumen ([Lumen variants](./lumen.md#variants)), so whatever is waiting on the
 person reads the same way.
 
+## Hover and press
+
+The lab is an `organic-lumen-scope`, so Lumen stands in for hover fills. Pieces are
+`organic-lumen-surface` and lift softly on hover; tools, buttons and links lift more, a press
+pulses the light, and Send again breathes while the resend is pending. StageView takes
+`noticeClassName` and `pieceClassName` for this, and the hover fills step aside in the lab's
+CSS module, so `/stage` is unchanged.
+
 ## Insight panel
 
 On desktop, Conversation opens in a recessed right column and Stage adjusts its width. The
