@@ -487,7 +487,10 @@ export function formatChord(step: SubmitStep, apple: boolean): string {
 }
 
 /** "Shift+Enter", or "Ctrl+X then Ctrl+S" for a sequence. */
-export function formatSubmitBinding(binding: Pick<SubmitBinding, "steps">, apple: boolean): string {
+export function formatSubmitBinding(
+  binding: { steps: readonly SubmitStep[] },
+  apple: boolean
+): string {
   return binding.steps.map((step) => formatChord(step, apple)).join(" then ");
 }
 
