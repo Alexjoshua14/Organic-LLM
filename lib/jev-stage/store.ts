@@ -83,7 +83,16 @@ export async function activeJevStageRequests(ownerId: string) {
   return redis.zrange<string[]>(jevStageKeys(ownerId).active, Date.now(), "+inf", { byScore: true });
 }
 
-/** Called inside the short state lease so reset and admissions cannot race. */
+/** `beginJevStageRequest` result: this request ID is already running. */
+export const JEV_STAGE_REQUEST_RUNNING = -1;
+/** `beginJevStageRequest` result: four requests are already running. */
+export const JEV_STAGE_REQUEST_FULL = -2;
+
+/**
+ * Called inside the short state lease so reset and admissions cannot race. Returns the
+ * admission's expiry, `JEV_STAGE_REQUEST_RUNNING`, `JEV_STAGE_REQUEST_FULL`, or 0 when the
+ * lease was lost.
+ */
 export async function beginJevStageRequest(ownerId: string, requestId: string, lease: string) {
   const { active, turnLease } = jevStageKeys(ownerId);
   const now = Date.now();
@@ -91,8 +100,8 @@ export async function beginJevStageRequest(ownerId: string, requestId: string, l
   return redis.eval<unknown[], number>(
     `if redis.call('GET', KEYS[2]) ~= ARGV[5] then return 0 end
      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-     if redis.call('ZSCORE', KEYS[1], ARGV[3]) then return 0 end
-     if redis.call('ZCARD', KEYS[1]) >= 4 then return 0 end
+     if redis.call('ZSCORE', KEYS[1], ARGV[3]) then return ${JEV_STAGE_REQUEST_RUNNING} end
+     if redis.call('ZCARD', KEYS[1]) >= 4 then return ${JEV_STAGE_REQUEST_FULL} end
      redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
      redis.call('PEXPIRE', KEYS[1], ARGV[4])
      return tonumber(ARGV[2])`,

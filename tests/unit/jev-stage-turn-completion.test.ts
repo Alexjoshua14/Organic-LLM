@@ -17,6 +17,7 @@ const limiter = { ...(await import("@/lib/rate-limit/llm")) };
 
 let bundle: JevStageBundle;
 let action: JevStageActionKind;
+let admission: number;
 const call = {
   id: "model-call",
   operation: "respond",
@@ -52,7 +53,7 @@ const streamOrchestrate = mock(orchestrate.streamJevOrchestrate);
 
 mock.module("@/lib/jev-stage/store", () => ({
   ...store,
-  beginJevStageRequest: async () => 1,
+  beginJevStageRequest: async () => admission,
   endJevStageRequest: async () => undefined,
   finishJevStageRequest: async (
     _owner: string,
@@ -107,7 +108,7 @@ mock.module("@/lib/rate-limit/llm", () => ({
   checkLlmMessageLimit: async () => ({ success: true }),
 }));
 
-const { runJevStageTurn } = await import("@/lib/jev-stage/turn");
+const { JevStageTurnError, runJevStageTurn } = await import("@/lib/jev-stage/turn");
 
 afterAll(() => {
   mock.module("@/lib/jev-stage/store", () => store);
@@ -121,6 +122,7 @@ afterAll(() => {
 beforeEach(() => {
   bundle = emptyJevStageBundle();
   action = "respond";
+  admission = 1;
   streamRespond.mockReset().mockResolvedValue(response);
   streamOrchestrate.mockReset().mockResolvedValue(orchestration);
 });
@@ -177,6 +179,21 @@ test("Orchestrate persists a confirmed dispatch without reprocessing the turn", 
   expect(result.stage.messages.map((message) => message.role)).toEqual(["user"]);
   expect(result.insights.at(-1)?.outcome).toBe("ok");
   expect(events.at(-1)?.type).toBe("done");
+});
+
+test("a resend of a request that is still running says so, apart from a full Stage", async () => {
+  admission = store.JEV_STAGE_REQUEST_RUNNING;
+  const running = await runTurn("Send again.").catch((error: unknown) => error);
+
+  expect(running).toBeInstanceOf(JevStageTurnError);
+  expect(running).toMatchObject({ status: 409, code: "turn_running" });
+
+  admission = store.JEV_STAGE_REQUEST_FULL;
+  const full = await runTurn("Send again.").catch((error: unknown) => error);
+
+  expect(full).toMatchObject({ status: 429, code: "stage_busy" });
+  expect((full as Error).message).toContain("four active requests");
+  expect(streamRespond).not.toHaveBeenCalled();
 });
 
 test("Orchestrate falls back and reports an error if both hops leave no outcome", async () => {

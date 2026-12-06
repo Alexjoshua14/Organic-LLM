@@ -307,6 +307,14 @@ export const JevStageAdmissionPhaseSchema = z.enum(["queued", "reserved", "accep
 
 export type JevStageAdmissionPhase = z.infer<typeof JevStageAdmissionPhaseSchema>;
 
+/**
+ * `turn_running`: this request ID is already running, so a resend should keep checking.
+ * `stage_busy`: the turn didn't start because Stage was full or busy; sending again is safe.
+ */
+export const JevStageTurnErrorCodeSchema = z.enum(["turn_running", "stage_busy"]);
+
+export type JevStageTurnErrorCode = z.infer<typeof JevStageTurnErrorCodeSchema>;
+
 /** Stream / NDJSON event envelope for the prototype client. */
 export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("heartbeat") }),
@@ -348,6 +356,8 @@ export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("error"),
     message: z.string(),
+    /** Set when the client can act on the failure without parsing `message`. */
+    code: JevStageTurnErrorCodeSchema.optional(),
   }),
   z.object({
     type: z.literal("done"),

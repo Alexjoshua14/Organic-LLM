@@ -22,11 +22,14 @@ import type {
   JevStageCorrection,
   JevStageStepBoundary,
   JevStageStreamEvent,
+  JevStageTurnErrorCode,
   JevStageTurnInsight,
 } from "./schema";
 import {
   activeJevStageRequests,
   beginJevStageRequest,
+  JEV_STAGE_REQUEST_FULL,
+  JEV_STAGE_REQUEST_RUNNING,
   endJevStageRequest,
   finishJevStageRequest,
   hasJevStageRequest,
@@ -61,7 +64,8 @@ const CORRECTION_SAVE_WINDOW_MS = 15_000;
 export class JevStageTurnError extends Error {
   constructor(
     message: string,
-    public status: number
+    public status: number,
+    public code?: JevStageTurnErrorCode
   ) {
     super(message);
   }
@@ -220,10 +224,16 @@ export async function runJevStageTurn(args: {
       return emitDuplicateDone(args.ownerId, args.requestId, args.emit);
     }
     admittedUntil = await beginJevStageRequest(args.ownerId, args.requestId, admission);
-    if (!admittedUntil) {
+    if (admittedUntil === JEV_STAGE_REQUEST_RUNNING) {
+      throw new JevStageTurnError("Jev is still working on this message.", 409, "turn_running");
+    }
+    if (admittedUntil <= 0) {
       throw new JevStageTurnError(
-        "This message is already running or Stage has four active requests.",
-        409
+        admittedUntil === JEV_STAGE_REQUEST_FULL
+          ? "Stage has four active requests. Send again when one finishes."
+          : "Stage is busy. Send again in a moment.",
+        429,
+        "stage_busy"
       );
     }
   } finally {

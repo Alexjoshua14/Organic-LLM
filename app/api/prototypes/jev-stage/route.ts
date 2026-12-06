@@ -53,7 +53,11 @@ function ndjsonStream(run: (emit: (event: JevStageStreamEvent) => void) => Promi
                 ? error.message
                 : "Jev Stage turn failed";
 
-          emit({ type: "error", message });
+          emit({
+            type: "error",
+            message,
+            ...(error instanceof JevStageTurnError && error.code ? { code: error.code } : {}),
+          });
         } finally {
           clearInterval(heartbeat);
           if (!disconnected) controller.close();
