@@ -19,6 +19,7 @@ export type StageFrameOptions = {
   author?: string;
   pieceId?: string | null;
   reading?: boolean;
+  showOverviewReply?: boolean;
   home?: boolean;
   view?: StageView;
 };
@@ -65,10 +66,10 @@ export function resolveStageFrame(state: StageState, options: StageFrameOptions)
   const available = height - headerPixels - composerPixels - gap * gapRows;
   const mobile = width < 700;
   const readingWork = reading || (!home && !candidates.length && author !== "organic");
-  // Organic's words sit under it on the home view, or take the body while reading. Every other
-  // view gives those rows to the pieces, so the composer is the only thing below them. Saved
-  // piece coordinates stay intact; only the response/content track sizes change.
-  const showReply = home || readingWork;
+  // Organic's words sit under it on the home view, or take the body while reading. Overview can
+  // reserve the same reply rows without changing saved piece coordinates.
+  const showReply =
+    home || readingWork || (view.kind === "overview" && options.showOverviewReply === true);
   const replyPixels = showReply
     ? Math.max(36, Math.min(144, height * 0.18, available - Math.min(320, height * 0.5)))
     : 0;

@@ -135,6 +135,12 @@ leave it running to completion. Reduced motion and forced colors skip the ripple
 fallback, model, and tool updates come from the turn stream. Once the reply is saved, the full
 message is available in Conversation. A failed turn leaves the echo visible until retry or reset.
 
+The reply reads in the response pane as it streams (COA-869). In Overview, a follow-up opens
+that pane alongside the pieces. The saved reply takes over in the same reading region, so it
+keeps its scroll position and enters only once. A dropped stream returns to the last saved
+reply on the Organic view. The top bar announces streamed text to screen readers. Stage
+surfaces opt in through `liveReply`.
+
 ## Dropped turns
 
 The client records whether the route answered before the connection dropped
@@ -177,9 +183,10 @@ Those timings apply to hover alone. Press and pending feedback keep their own rh
 
 ## Text ripple
 
-The [text ripple timings](./motion-and-text-timing.md#text-ripple) apply to live reply text, new
-progress lines, approval titles, and recent Insight events. A settled response enters as formatted
-Markdown. Saved replies and existing rows are ready to read as soon as their pane opens.
+The [text ripple timings](./motion-and-text-timing.md#text-ripple) apply to new progress lines,
+approval titles, and recent Insight events. A reply enters once, as formatted Markdown, when its
+first words stream in, then grows in place. Saved replies and existing rows are ready to read as
+soon as their pane opens.
 
 ## Insight panel
 

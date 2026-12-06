@@ -13,13 +13,14 @@ import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
-import { RippleText, RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
+import { RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
 import { seeRippleText } from "@/components/design-system/ripple-text-gate";
 import { JevStageApprovalCard } from "@/components/jev-stage/approval-card";
 import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { StageView } from "@/components/stage/stage";
+import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
 import { triggerInsetX } from "@/lib/layout/nav-chrome";
@@ -60,8 +61,14 @@ export function JevStageLab() {
 
   useEffect(() => {
     // Replies that land behind pieces should already be settled when the home view opens.
-    for (const reply of stage.state?.messages ?? []) {
-      if (reply.role === "assistant") seeRippleText(ripple, `reply:${reply.id}`);
+    if (!stage.state) return;
+    for (const reply of stage.state.messages) {
+      if (reply.role === "assistant") {
+        seeRippleText(
+          ripple,
+          `reply:${reply.author ? reply.id : stageReplyTurn(stage.state, reply)}`
+        );
+      }
     }
   }, [ripple, stage.state?.messages]);
 
@@ -117,19 +124,10 @@ export function JevStageLab() {
             <span className="hidden truncate text-2xs uppercase tracking-widest text-muted-foreground/80 md:block">
               Jev Stage · prototype
             </span>
-            {stage.streamingText ? (
-              <span
-                aria-live="polite"
-                className="sr-only md:not-sr-only md:min-w-0 md:flex-1 md:truncate md:text-2xs md:text-muted-foreground"
-                title={stage.streamingText}
-              >
-                <RippleText
-                  pace="chat"
-                  rippleKey={stage.submittedMessage ? `stream:${stage.submittedMessage.id}` : undefined}
-                  text={stage.streamingText}
-                />
-              </span>
-            ) : null}
+            {/* The reply reads in the response pane; this only announces it as it streams. */}
+            <span aria-live="polite" className="sr-only">
+              {stage.streamingText}
+            </span>
           </nav>
           <StageView
             scripted
@@ -150,6 +148,12 @@ export function JevStageLab() {
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}
+            // The reply reads in the response pane as it streams; the saved reply takes over in place.
+            liveReply={
+              stage.submittedMessage && stage.streamingText
+                ? { turnId: stage.submittedMessage.id, text: stage.streamingText }
+                : null
+            }
             agentState={agentState}
             conversationRail={conversationRail}
             composerPlaceholder={

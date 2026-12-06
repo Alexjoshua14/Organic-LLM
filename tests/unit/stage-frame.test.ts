@@ -119,6 +119,11 @@ test("the reply owns rows only on the home view and while reading, and phones gi
     stageRectPixels(home, home.body).h
   );
   expect(resolveStageFrame(state, { ...options, reading: true }).showReply).toBe(true);
+  const overviewReply = resolveStageFrame(state, { ...options, showOverviewReply: true });
+
+  expect(overviewReply.showReply).toBe(true);
+  expect(overviewReply.pieces.map((piece) => piece.rect)).toEqual(pieces.pieces.map((piece) => piece.rect));
+  expect(resolveStageFrame(state, { ...options, showOverviewReply: true, pieceId: state.widgets[0].id }).showReply).toBe(false);
   for (const width of [320, 375, 430]) {
     const phone = resolveStageFrame(emptyStageState(), {
       width,

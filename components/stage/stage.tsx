@@ -34,7 +34,7 @@ import { useStage } from "./use-stage";
 import { StagePieces } from "./stage-pieces";
 import { StageInspector } from "./stage-inspector";
 import { StageAgent } from "./stage-agent";
-import { StageResponse } from "./stage-response";
+import { StageResponse, stageReplyTurn, type StageLiveReply } from "./stage-response";
 import { StageSubagents } from "./stage-subagents";
 import { StageHistory } from "./stage-history";
 import { useStageMeasurements } from "./use-stage-frame";
@@ -104,6 +104,7 @@ export function StageView({
   approval,
   approvalBusy = false,
   agentMessage,
+  liveReply,
   agentState,
   renderAgentStatus,
   conversationRail,
@@ -125,6 +126,8 @@ export function StageView({
     decide: (approved: boolean, note: string) => Promise<boolean>;
   };
   agentMessage?: ReactNode;
+  /** Organic's reply as it streams in (null between turns), for a surface that streams replies. */
+  liveReply?: StageLiveReply | null;
   agentState?: AgentDotState;
   renderAgentStatus?: (status: string) => ReactNode;
   conversationRail?: HTMLElement | null;
@@ -206,6 +209,20 @@ export function StageView({
   const pieceId = view.kind === "piece" ? view.id : null;
   const appliedCommands = useRef(new Set<string>());
   const [reading, setReading] = useState(false);
+  const [overviewReplyTurn, setOverviewReplyTurn] = useState<string>();
+  const streamingInOverview = view.kind === "overview" && !!liveReply?.text;
+
+  if (streamingInOverview && overviewReplyTurn !== liveReply.turnId) {
+    setOverviewReplyTurn(liveReply.turnId);
+  }
+  const latestOrganicReply = overviewReplyTurn
+    ? state?.messages.findLast((message) => message.role === "assistant" && !message.author)
+    : undefined;
+  const showOverviewReply =
+    streamingInOverview ||
+    Boolean(
+      state && latestOrganicReply && stageReplyTurn(state, latestOrganicReply) === overviewReplyTurn
+    );
 
   const [preview, setPreview] = useState<{ id: string; rect: StageRect } | null>(null);
   const arrangePiece = useCallback((id: string) => {
@@ -242,12 +259,14 @@ export function StageView({
       home: view.kind === "organic",
       author,
       reading,
+      showOverviewReply,
       pieceId,
     });
-  }, [state, size, view, author, reading, pieceId, preview]);
+  }, [state, size, view, author, reading, showOverviewReply, pieceId, preview]);
 
   const selectView = useCallback((next: StageView) => {
     setView(next);
+    setOverviewReplyTurn(undefined);
     setReading(false);
     setSelectedId(null);
     setPreview(null);
@@ -610,16 +629,16 @@ export function StageView({
         ))}
 
       <footer className="stage-footer">
-        {/* Organic's words belong to the home view (and to reading). With pieces showing, the
-            pieces are the reply; the full exchange stays one tap away in Conversation. */}
+        {/* Overview can keep a live reply beside the pieces, including when it finishes saving. */}
         {frame.showReply && (
           <div className="stage-reply" style={stageCellStyle(frame.reply)}>
-            {latestReply ? (
+            {latestReply || (liveReply?.text && author === "organic") ? (
               <StageResponse
                 state={state!}
                 selectedAuthor={author}
                 expanded={frame.reading}
                 ripple={jevStage}
+                live={liveReply}
                 onToggleExpanded={() => setReading((v) => !v)}
               />
             ) : (
