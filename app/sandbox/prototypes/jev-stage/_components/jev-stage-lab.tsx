@@ -4,7 +4,7 @@ import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useLumenPress } from "@coalescence-labs/design/lumen";
+import { useLumenActivity, useLumenPress } from "@coalescence-labs/design/lumen";
 import { ArrowLeft, ListTree } from "lucide-react";
 import { Dialog } from "radix-ui";
 
@@ -39,11 +39,12 @@ export function JevStageLab() {
   const completedTurnId = outcome === "ok" ? latestTurn?.turnId : undefined;
   const [settledTurnId, setSettledTurnId] = useState<string>();
   const interruption = stage.interruption;
+  const needsAction = !!interruption && interruptionNeedsAction(interruption);
   const agentState: AgentDotState =
     working || voiceWorking || stage.sending || stage.designerStatus
       ? "working"
       : stage.error ||
-          (interruption && interruptionNeedsAction(interruption)) ||
+          needsAction ||
           activeDesign?.status === "failed" ||
           (outcome && outcome !== "ok")
         ? "blocked"
@@ -54,6 +55,21 @@ export function JevStageLab() {
   const lumenScope = useRef<HTMLDivElement>(null);
 
   useLumenPress(lumenScope);
+
+  // Organic's button carries the Lumen for typed and voice turns and approval decisions, since the
+  // control that started them may be gone. Only a turn that finished during this activity counts
+  // toward its outcome; an error, a dropped send or a failed turn is never reported as success.
+  const activityPending = working || !!voiceWorking || stage.sending || stage.deciding;
+  const [activity, setActivity] = useState({ pending: false, turnAtStart: latestTurn?.turnId });
+
+  if (activity.pending !== activityPending) {
+    setActivity({
+      pending: activityPending,
+      turnAtStart: activityPending ? latestTurn?.turnId : activity.turnAtStart,
+    });
+  }
+  const turnFailed = !!latestTurn && latestTurn.turnId !== activity.turnAtStart && outcome !== "ok";
+  const orbLumen = useLumenActivity(activityPending, !!stage.error || needsAction || turnFailed);
 
   useEffect(() => {
     if (agentState !== "complete" || !completedTurnId) return;
@@ -126,6 +142,7 @@ export function JevStageLab() {
             }
             noticeClassName="organic-lumen-attention"
             pieceClassName="organic-lumen-surface"
+            agentButtonProps={orbLumen.props}
             extraTools={
               <div className="md:hidden">
                 <Dialog.Trigger

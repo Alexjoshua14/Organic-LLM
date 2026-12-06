@@ -1,9 +1,12 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 import {
+  LUMEN_PRESS_CLEAR_MS,
   LUMEN_RESULT_AFTER_MS,
   lumenPressTarget,
+  useLumenActivity,
+  useLumenPress,
   useLumenRequest,
 } from "@coalescence-labs/design/lumen";
 
@@ -39,6 +42,70 @@ test("a press lights the control it landed on, not its icon or a control the sco
   expect(target("prose")).toBeNull();
   expect(target("plain")).toBeNull();
   root.remove();
+});
+
+test("repeated presses keep one mark that always clears, and reduced motion marks nothing", async () => {
+  const root = scope(`<button id="tool">Grid</button>`);
+  const tool = root.querySelector<HTMLButtonElement>("#tool")!;
+  const matchMedia = window.matchMedia;
+  let reduced = false;
+
+  // A live list, like the browser's: `matches` follows the setting.
+  window.matchMedia = ((query: string) =>
+    ({
+      media: query,
+      get matches() {
+        return reduced;
+      },
+    }) as unknown as MediaQueryList) as typeof matchMedia;
+  const { unmount } = renderHook(() => useLumenPress({ current: root }));
+
+  tool.click();
+  tool.click();
+  expect(tool.hasAttribute("data-lumen-press")).toBe(true);
+  // No animation runs in the test DOM, so the bound clears it.
+  await new Promise((resolve) => setTimeout(resolve, LUMEN_PRESS_CLEAR_MS + 50));
+  expect(tool.hasAttribute("data-lumen-press")).toBe(false);
+
+  reduced = true;
+  tool.click();
+  expect(tool.hasAttribute("data-lumen-press")).toBe(false);
+  unmount();
+  window.matchMedia = matchMedia;
+  root.remove();
+});
+
+test("activity a control stands for pulses success or failure only when it was slow", async () => {
+  // A short threshold stands in for the 2 second default.
+  const afterMs = 20;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const { result, rerender } = renderHook(
+    ({ pending, failed }) => useLumenActivity(pending, failed, afterMs),
+    { initialProps: { pending: true, failed: false } }
+  );
+  const settle = (failed: boolean) => act(() => rerender({ pending: false, failed }));
+
+  expect(result.current.props["data-lumen-pending"]).toBe("");
+  await wait(afterMs * 2);
+  settle(true);
+  await waitFor(() => expect(result.current.props["data-lumen-result"]).toBe("failure"));
+
+  rerender({ pending: true, failed: false });
+  expect(result.current.props["data-lumen-result"]).toBeUndefined();
+  await wait(afterMs * 2);
+  settle(false);
+  await waitFor(() => expect(result.current.props["data-lumen-result"]).toBe("success"));
+
+  // A quick settle reports nothing new.
+  const { result: quick, rerender: rerenderQuick } = renderHook(
+    ({ pending }) => useLumenActivity(pending, false, afterMs),
+    { initialProps: { pending: true } }
+  );
+
+  act(() => rerenderQuick({ pending: false }));
+  await act(() => wait(afterMs * 2));
+  expect(quick.current.props["data-lumen-result"]).toBeUndefined();
+  expect(LUMEN_RESULT_AFTER_MS).toBe(2_000);
 });
 
 test("a request breathes while pending and pulses its result only when it was slow", async () => {

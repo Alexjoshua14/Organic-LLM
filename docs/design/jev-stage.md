@@ -161,9 +161,12 @@ person reads the same way.
 
 The lab is an `organic-lumen-scope`, so Lumen stands in for hover fills. Pieces are
 `organic-lumen-surface` and lift softly on hover; tools, buttons and links lift more, a press
-pulses the light, and Send again breathes while the resend is pending. StageView takes
-`noticeClassName` and `pieceClassName` for this, and the hover fills step aside in the lab's
-CSS module, so `/stage` is unchanged.
+pulses the light, and Send again breathes while the resend is pending. Organic's button carries
+the Lumen for typed and voice turns and approval decisions, because the control that started
+them may be gone. It breathes while one runs. When the work took longer than 2 seconds, it pulses
+once on success, or twice on an error, a dropped send or a failed turn. StageView takes
+`noticeClassName`, `pieceClassName` and `agentButtonProps` for this, and the hover fills step
+aside in the lab's CSS module, so `/stage` is unchanged.
 
 The pointer keeps the arrow over static content and takes the text cursor only over fields. Enabled
 controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.

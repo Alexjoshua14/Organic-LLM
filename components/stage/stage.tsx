@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -112,6 +113,7 @@ export function StageView({
   composerPlaceholder = "What’s on your mind?",
   noticeClassName,
   pieceClassName,
+  agentButtonProps,
 }: {
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
@@ -134,6 +136,8 @@ export function StageView({
   noticeClassName?: string;
   /** Extra classes for each piece, such as a lab's Lumen surface. */
   pieceClassName?: string;
+  /** Extra attributes for Organic's button, such as a lab's Lumen activity. */
+  agentButtonProps?: ComponentProps<typeof StageAgent>["buttonProps"];
 }) {
   const liveVoice = useVoiceSessionOptional();
   const voice = scripted && !jevStage ? null : liveVoice;
@@ -522,6 +526,7 @@ export function StageView({
       <section aria-label="Your 32 by 32 stage" className="stage-surface">
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
+            buttonProps={agentButtonProps}
             message={agentMessage}
             renderStatus={renderAgentStatus}
             status={

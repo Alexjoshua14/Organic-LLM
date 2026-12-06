@@ -74,11 +74,14 @@ Every Lumen surface is one of these. Use one before inventing another; add a new
 | **Panel focus** | `.core-input-options-panel:focus-visible`                                                     | A panel that takes focus: a faint glow in dark, the hover shadow in light, never a ring                                                                                          |
 | **Attention**   | `organic-lumen-attention` on an opaque surface                                                | A surface waiting on the person: an approval, a message to send again, an error to act on. Dark: the rim behind the surface at 0.36, breathing 0.26–0.36 on the chip rhythm. Light: the hover shadow, still. The surface must not start a stacking context, or the rim lands on its fill |
 | **Surface**     | `organic-lumen-surface`                                                                       | A surface that isn't pressable, such as a Stage piece: hover lifts it softly. Dark: the rim at `--cl-lumen-surface-hover` (0.18). Light: the resting shadow. Same stacking rule as Attention |
-| **Scope**       | `organic-lumen-scope` on an owned region; `useLumenPress`, `useLumenRequest`                  | Lumen in place of hover fills, as `organic-focus-scope` does for focus. Controls (the roles that take a pointer) lift at `--cl-lumen-control-hover` (0.36) in dark and the hover shadow in light. A press fades the light to the surface level and back over `--cl-lumen-pulse-duration` (twice the Lumen fade). A pending request breathes like an engaged chip; one that took longer than 2 seconds (the owner's threshold, `LUMEN_RESULT_AFTER_MS`) pulses to the engaged level once for success, twice for failure. Composer chips, prompt-shell controls, `organic-lumen-interactive` and links in running text keep their own treatment |
+| **Scope**       | `organic-lumen-scope` on an owned region; `useLumenPress`, `useLumenRequest`, `useLumenActivity` | Lumen in place of hover fills, as `organic-focus-scope` does for focus. Controls (the roles that take a pointer) lift at `--cl-lumen-control-hover` (0.36) in dark and the hover shadow in light. A press fades the light to the surface level and back over `--cl-lumen-pulse-duration` (twice the Lumen fade). A pending request breathes like an engaged chip; one that took longer than 2 seconds (the owner's threshold, `LUMEN_RESULT_AFTER_MS`) pulses to the engaged level once for success, twice for failure. Composer chips, prompt-shell controls, `organic-lumen-interactive` and links in running text keep their own treatment |
 
 Within a scope, hover changes light, not fill: a tool loses its hover background, and a pressed
 or open tool keeps the fill that marks its state. Reduced motion keeps the levels and drops the
-pulses, breathing and fades.
+pulses, breathing and fades; `useLumenPress` then marks nothing, and its mark always clears
+within `LUMEN_PRESS_CLEAR_MS`. `useLumenRequest` follows one control's own request.
+`useLumenActivity` follows work a control stands for but didn't start, such as an agent's turn,
+and reports success only when the caller passes no error.
 
 ## Rules for a new lumen surface
 
