@@ -1,3 +1,21 @@
+/*
+ * Static Stage content keeps the arrow rather than the text cursor; text stays selectable.
+ * Fields take the text cursor here, and enabled controls take the pointer from globals.css.
+ */
+.surface {
+  cursor: default;
+}
+.surface
+  :global(
+    :is(
+        input:not([type="button"], [type="checkbox"], [type="radio"], [type="range"], [type="submit"]),
+        textarea,
+        [contenteditable]:not([contenteditable="false"])
+      )
+  ) {
+  cursor: text;
+}
+
 /* Stage ordinarily paints paper. Let this lab's glass show through its grid. */
 .surface :global(.organic-stage) {
   background: transparent;

@@ -165,6 +165,10 @@ pulses the light, and Send again breathes while the resend is pending. StageView
 `noticeClassName` and `pieceClassName` for this, and the hover fills step aside in the lab's
 CSS module, so `/stage` is unchanged.
 
+The pointer keeps the arrow over static content and takes the text cursor only over fields. Enabled
+controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.
+Text stays selectable.
+
 ## Insight panel
 
 On desktop, Conversation opens in a recessed right column and Stage adjusts its width. The
