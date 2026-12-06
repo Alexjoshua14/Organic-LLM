@@ -73,6 +73,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
   - [Motion & character text timing](./design/motion-and-text-timing.md) — status labels, loading burns, stagger budgets
   - [CoreInput compact reflow](./design/core-input-compact-reflow.md) — one-line composer that stacks as text grows, 150–260ms glide
   - [CoreInput snapshot morph](./design/core-input-morph.md) — per-scope composer settings, 400ms morph, touch to fast-forward
+  - [CoreInput send key](./design/core-input-submit-key.md) — send-key preference (Arcadia: Shift+Enter), safety rules, 1500ms sequence timeout
 - [Adaptive background](./adaptive-background.md)
 - [Organic presence](./organic-presence.md)
 - [Mermaid diagrams](./mermaid-diagram-design.md) — density tiers, inline well, expanded takeover, node linking
