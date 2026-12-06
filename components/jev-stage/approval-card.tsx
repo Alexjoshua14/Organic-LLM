@@ -3,7 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import type { JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 
 function approvalFields(detail: string): [string, string][] {
-  const data: unknown = JSON.parse(detail);
+  const data: unknown = JSON.parse(detail || "{}");
 
   if (!data || typeof data !== "object") return [["Action", String(data)]];
 
@@ -55,13 +55,16 @@ export function JevStageApprovalCard({
         the change.
       </p>
       <div className="flex shrink-0 flex-wrap justify-end gap-inline-sm">
-        <button type="button" className="stage-tool min-h-11" onClick={() => onDecide(false)}>
+        <button
+          type="button"
+          className="organic-focus inline-flex min-h-11 items-center rounded-lg px-inset-sm text-sm text-muted-foreground"
+          onClick={() => onDecide(false)}
+        >
           Decline
         </button>
         <button
           type="button"
-          className="stage-tool min-h-11"
-          data-active=""
+          className="organic-focus inline-flex min-h-11 items-center rounded-lg bg-primary px-inset-sm text-sm font-medium text-primary-foreground"
           onClick={() => onDecide(true)}
         >
           Approve
