@@ -172,6 +172,15 @@ The pointer keeps the arrow over static content and takes the text cursor only o
 controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.
 Text stays selectable.
 
+Jev’s hover reaches its glow or shadow in 100ms and releases in 140ms with the shared ease-out.
+Those timings apply to hover alone. Press and pending feedback keep their own rhythm.
+
+## Text ripple
+
+The [text ripple timings](./motion-and-text-timing.md#text-ripple) apply to live reply text, new
+progress lines, approval titles, and recent Insight events. A settled response enters as formatted
+Markdown. Saved replies and existing rows are ready to read as soon as their pane opens.
+
 ## Insight panel
 
 On desktop, Conversation opens in a recessed right column and Stage adjusts its width. The

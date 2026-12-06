@@ -2,6 +2,8 @@ import { ShieldCheck } from "lucide-react";
 
 import type { JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 
+import { RippleText } from "@/components/design-system/ripple-text";
+
 function approvalFields(detail: string): [string, string][] {
   const data: unknown = JSON.parse(detail || "{}");
 
@@ -32,7 +34,7 @@ export function JevStageApprovalCard({
       <div className="flex items-center gap-inline-sm">
         <ShieldCheck aria-hidden className="size-4 shrink-0" />
         <h2 id={titleId} className="font-medium">
-          {approval.title}
+          <RippleText rippleKey={`approval:${approval.id}`} text={approval.title} />
         </h2>
         {remaining > 0 ? (
           <span className="ml-auto text-xs text-muted-foreground">{remaining} more</span>

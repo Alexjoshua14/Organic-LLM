@@ -1,59 +1,29 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { RippleText } from "@/components/design-system/ripple-text";
 
-import { ChatThinking } from "@/components/chat/chat-loading";
-
-// A one-shot text sweep near the upper end of the functional motion budget.
-const STATUS_PULSE_MS = 480;
-const rippleMask = {
-  maskImage:
-    "linear-gradient(110deg, black 42%, color-mix(in srgb, black 78%, transparent) 50%, black 58%)",
-  maskSize: "250% 100%",
-  maskRepeat: "no-repeat",
-};
-
+/**
+ * Organic's progress line. Each new step ripples in and settles to plain text; a line without a
+ * `rippleKey` (Stage's own label) stays still. See docs/design/jev-stage.md (Text ripple).
+ */
 export function JevStageStatus({
   text,
-  pulse,
+  rippleKey,
   working,
   className,
 }: {
   text: string;
-  pulse: number;
+  rippleKey?: string;
   working: boolean;
   className: string;
 }) {
-  const label = useRef<HTMLSpanElement>(null);
-  const animation = useRef<Animation | null>(null);
-
-  useEffect(() => {
-    const element = label.current;
-
-    if (
-      !pulse ||
-      !element?.animate ||
-      animation.current?.playState === "running" ||
-      !window.CSS?.supports("mask-image", rippleMask.maskImage) ||
-      window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches
-    ) {
-      return;
-    }
-
-    animation.current = element.animate(
-      [
-        { ...rippleMask, maskPosition: "100% 0" },
-        { ...rippleMask, maskPosition: "0% 0" },
-      ],
-      STATUS_PULSE_MS
-    );
-  }, [pulse]);
-
   return (
     <p aria-live={working ? undefined : "polite"} className={className} title={text}>
-      <span ref={label} className="inline-block max-w-full">
-        {working ? <ChatThinking as="span" text={text} /> : text}
-      </span>
+      {rippleKey ? (
+        <RippleText className="inline-block max-w-full" rippleKey={rippleKey} text={text} />
+      ) : (
+        <span className="inline-block max-w-full">{text}</span>
+      )}
     </p>
   );
 }

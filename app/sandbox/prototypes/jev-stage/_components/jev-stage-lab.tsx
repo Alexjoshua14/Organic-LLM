@@ -13,6 +13,8 @@ import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
+import { RippleText, RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
+import { seeRippleText } from "@/components/design-system/ripple-text-gate";
 import { JevStageApprovalCard } from "@/components/jev-stage/approval-card";
 import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
@@ -53,6 +55,15 @@ export function JevStageLab() {
           : "idle";
 
   const lumenScope = useRef<HTMLDivElement>(null);
+  // Text that arrives while the person watches ripples; the first load stays still.
+  const ripple = useRippleTextGate(!stage.loading);
+
+  useEffect(() => {
+    // Replies that land behind pieces should already be settled when the home view opens.
+    for (const reply of stage.state?.messages ?? []) {
+      if (reply.role === "assistant") seeRippleText(ripple, `reply:${reply.id}`);
+    }
+  }, [ripple, stage.state?.messages]);
 
   useLumenPress(lumenScope);
 
@@ -78,7 +89,7 @@ export function JevStageLab() {
     return () => window.clearTimeout(timer);
   }, [agentState, completedTurnId]);
 
-  return (
+  const lab = (
     <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
       <div ref={lumenScope} className="organic-lumen-scope relative flex min-h-0 flex-1">
@@ -112,7 +123,11 @@ export function JevStageLab() {
                 className="sr-only md:not-sr-only md:min-w-0 md:flex-1 md:truncate md:text-2xs md:text-muted-foreground"
                 title={stage.streamingText}
               >
-                {stage.streamingText}
+                <RippleText
+                  pace="chat"
+                  rippleKey={stage.submittedMessage ? `stream:${stage.submittedMessage.id}` : undefined}
+                  text={stage.streamingText}
+                />
               </span>
             ) : null}
           </nav>
@@ -174,24 +189,31 @@ export function JevStageLab() {
                 </>
               ) : null
             }
-            renderAgentStatus={(status) => interruption ? null : (
-              <JevStageStatus
-                className={
-                  stage.submittedMessage || stage.designerStatus
-                    ? cn(
-                        "w-full shrink-0 break-words text-xs font-medium",
-                        stage.submittedMessage ? "mt-1" : "mt-2",
-                        stage.submittedMessage && !working ? "text-destructive" : "text-foreground"
-                      )
-                    : "stage-agent-status"
-                }
-                pulse={stage.statusPulse}
-                text={stage.submittedMessage
-                  ? stage.turnStatus
-                  : (stage.correctionStatus ?? stage.designerStatus ?? (working ? "Working on earlier requests" : status))}
-                working={stage.submittedMessage ? working : !!stage.designerStatus}
-              />
-            )}
+            renderAgentStatus={(status) => {
+              if (interruption) return null;
+              const text = stage.submittedMessage
+                ? stage.turnStatus
+                : (stage.correctionStatus ?? stage.designerStatus ?? (working ? "Working on earlier requests" : status));
+              // A turn's steps and the designer's progress ripple once each; Stage's label stays still.
+              const owner = stage.submittedMessage?.id ?? (stage.designerStatus ? activeDesign?.id : undefined);
+
+              return (
+                <JevStageStatus
+                  className={
+                    stage.submittedMessage || stage.designerStatus
+                      ? cn(
+                          "w-full shrink-0 break-words text-xs font-medium",
+                          stage.submittedMessage ? "mt-1" : "mt-2",
+                          stage.submittedMessage && !working ? "text-destructive" : "text-foreground"
+                        )
+                      : "stage-agent-status"
+                  }
+                  rippleKey={owner && `${owner}:${text}`}
+                  text={text}
+                  working={stage.submittedMessage ? working : !!stage.designerStatus}
+                />
+              );
+            }}
           />
           <div
             data-dim-background
@@ -208,6 +230,7 @@ export function JevStageLab() {
                 stage.submittedMessage &&
                 !stage.insights.some((insight) => insight.turnId === stage.submittedMessage?.id)
                   ? {
+                      id: stage.submittedMessage.id,
                       text: stage.submittedMessage.text,
                       status:
                         working
@@ -230,4 +253,6 @@ export function JevStageLab() {
       </div>
     </Dialog.Root>
   );
+
+  return <RippleTextScope gate={ripple}>{lab}</RippleTextScope>;
 }

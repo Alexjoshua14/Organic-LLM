@@ -19,6 +19,11 @@ import { Dialog, Popover, Tabs } from "radix-ui";
 import { InsightContext } from "./insight-context";
 import { useInsightPosition } from "./use-insight-position";
 
+import {
+  RippleText,
+  RippleTextEntrance,
+  useRippleTextQuiet,
+} from "@/components/design-system/ripple-text";
 import { DialogOverlay } from "@/components/third-party/ui/dialog";
 import { copyTextToClipboard } from "@/lib/clipboard/copy";
 import { JEV_GATEWAY_TRACE_MODEL } from "@/lib/jev-stage/constants";
@@ -137,6 +142,8 @@ export function JevStageInsightPanel({
 }: {
   insights: JevStageTurnInsight[];
   live?: {
+    /** The turn's request id; it becomes the finished insight's `turnId`. */
+    id?: string;
     text: string;
     status: string;
     events: JevStageTraceEvent[];
@@ -163,6 +170,13 @@ export function JevStageInsightPanel({
   const insight = insights[safeIndex] ?? null;
   const note = insight ? (noteDrafts[insight.turnId] ?? "") : "";
   const livePage = !insight && live;
+  // Lines ripple once per turn as they arrive; changing tab or page shows them still.
+  const turnKey = insight?.turnId ?? live?.id ?? "live";
+  const quiet = useRippleTextQuiet();
+  const turnPage = (action: Parameters<typeof page>[0]) => {
+    quiet();
+    page(action);
+  };
   const trace = useMemo(
     () => buildJevTraceView(insight ? traceForInsight(insight) : (live?.events ?? [])),
     [insight, live?.events]
@@ -202,7 +216,7 @@ export function JevStageInsightPanel({
         pager.follow ? "text-foreground" : "text-muted-foreground"
       )}
       type="button"
-      onClick={() => page({ type: "toggle", count })}
+      onClick={() => turnPage({ type: "toggle", count })}
     >
       Follow latest
     </button>
@@ -216,7 +230,14 @@ export function JevStageInsightPanel({
         <p className="line-clamp-2 shrink-0 text-2xs leading-snug text-muted-foreground">
           {insight?.userMessage ?? live?.text}
         </p>
-        <Tabs.Root value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+        <Tabs.Root
+          value={tab}
+          onValueChange={(value) => {
+            quiet();
+            setTab(value);
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <Tabs.List
             aria-label="Turn details"
             className="flex shrink-0 gap-2 border-b border-border/50"
@@ -237,12 +258,12 @@ export function JevStageInsightPanel({
           >
             {design && insight?.turnId === design.turnId && (
               <p role="status" className="text-2xs font-medium">
-                {design.status}
+                <RippleText rippleKey={`${design.turnId}:design:${design.status}`} text={design.status} />
               </p>
             )}
             {livePage && (
               <p role="status" className="text-2xs text-muted-foreground">
-                {live.status}
+                <RippleText rippleKey={`${turnKey}:status:${live.status}`} text={live.status} />
               </p>
             )}
             <ol aria-label="Route" className="flex flex-wrap gap-x-2 gap-y-1 text-2xs">
@@ -275,43 +296,63 @@ export function JevStageInsightPanel({
               </div>
             )}
             {insight?.correction && (
-              <p className="text-2xs font-medium">
-                {insight.correction.status === "delivered"
-                  ? "Correction delivered to the active worker"
-                  : insight.correction.status === "unconfirmed"
-                    ? "Correction delivery couldn’t be confirmed"
-                    : "Correction wasn’t delivered to the active worker"}
-              </p>
+              <RippleText
+                as="p"
+                className="text-2xs font-medium"
+                rippleKey={`${turnKey}:correction:${insight.correction.status}`}
+                text={
+                  insight.correction.status === "delivered"
+                    ? "Correction delivered to the active worker"
+                    : insight.correction.status === "unconfirmed"
+                      ? "Correction delivery couldn’t be confirmed"
+                      : "Correction wasn’t delivered to the active worker"
+                }
+              />
             )}
             {insight?.outcomeDetail && (
-              <p className="text-2xs text-destructive">{insight.outcomeDetail}</p>
+              <RippleText
+                as="p"
+                className="text-2xs text-destructive"
+                rippleKey={`${turnKey}:outcome:${insight.outcomeDetail}`}
+                text={insight.outcomeDetail}
+              />
             )}
             {insight?.fallbackReason && (
               <p className="text-2xs text-muted-foreground">{insight.fallbackReason}</p>
             )}
             <ol aria-label="Timeline" className="space-y-2 border-t border-border/50 pt-2 text-2xs">
               {rows.map((row) => (
-                <li
-                  key={row.id}
+                // A row enters and its lines ripple as it arrives. After that only a changed
+                // description ripples: the title keeps its key, and timings never ripple.
+                <RippleTextEntrance
+                  key={`${turnKey}:${row.id}`}
+                  as="li"
                   className={cn(row.depth === 1 && "ml-2", row.depth === 2 && "ml-4")}
+                  entranceKey={`${turnKey}:${row.id}`}
                 >
-                  <p
+                  <RippleText
+                    as="p"
                     className={cn(
                       "text-2xs font-medium wrap-anywhere",
                       row.status === "failed" && "text-destructive"
                     )}
-                  >
-                    {row.title}
-                  </p>
+                    rippleKey={`${turnKey}:${row.id}:title`}
+                    text={row.title}
+                  />
                   {row.detail && (
-                    <p className="text-2xs wrap-anywhere text-muted-foreground">{row.detail}</p>
+                    <RippleText
+                      as="p"
+                      className="text-2xs wrap-anywhere text-muted-foreground"
+                      rippleKey={`${turnKey}:${row.id}:detail:${row.detail}`}
+                      text={row.detail}
+                    />
                   )}
                   <p className="text-2xs tabular-nums text-muted-foreground">
                     {row.ms != null && formatTraceMs(row.ms)}
                     {row.ms != null && row.costUsd != null && " · "}
                     {row.costUsd != null && formatTraceUsd(row.costUsd)}
                   </p>
-                </li>
+                </RippleTextEntrance>
               ))}
             </ol>
           </Tabs.Content>
@@ -419,7 +460,7 @@ export function JevStageInsightPanel({
               className="rounded-lg p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
               disabled={safeIndex <= 0}
               type="button"
-              onClick={() => page({ type: "prev", count })}
+              onClick={() => turnPage({ type: "prev", count })}
             >
               <ChevronLeft className="size-4" />
             </button>
@@ -431,7 +472,7 @@ export function JevStageInsightPanel({
               className="rounded-lg p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
               disabled={safeIndex >= count - 1}
               type="button"
-              onClick={() => page({ type: "next", count })}
+              onClick={() => turnPage({ type: "next", count })}
             >
               <ChevronRight className="size-4" />
             </button>

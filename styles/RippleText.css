@@ -1,40 +1,49 @@
-/* RippleText CSS Animations - GPU-accelerated character reveal */
+/*
+ * Text ripple: docs/design/motion-and-text-timing.md (Text ripple). `RippleText` sets the
+ * --ripple-* timing from components/design-system/ripple-text-timing.ts.
+ *
+ * Text is visible by default. Only a running animation's backwards fill hides a glyph before its
+ * turn, so with reduced motion, forced colours or no animation at all every glyph shows at once.
+ */
 
-@keyframes ripple-reveal {
+.ripple-text-glyph {
+  --ripple-ink: var(--color-foreground);
+}
+
+/* Lumen is light in dark only; nothing in light mode is tinted warm (docs/design/lumen.md). */
+.dark .ripple-text-glyph {
+  --ripple-ink: var(--color-lumen);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ripple-text-glyph {
+    animation:
+      ripple-text-reveal var(--ripple-reveal) linear var(--ripple-delay) backwards,
+      ripple-text-cool var(--ripple-cooling) ease-out
+        calc(var(--ripple-delay) + var(--ripple-reveal)) backwards;
+  }
+
+  [data-ripple-entrance] {
+    animation: ripple-text-enter var(--ripple-entrance) ease-out backwards;
+  }
+}
+
+@keyframes ripple-text-reveal {
   from {
     opacity: 0;
   }
-  to {
-    opacity: 1;
+}
+
+/* No end keyframe: each glyph cools to the colour the line already has. */
+@keyframes ripple-text-cool {
+  from {
+    color: var(--ripple-ink);
   }
 }
 
-@keyframes ripple-highlight {
-  0% {
-    color: var(--ripple-highlight-color, var(--destructive));
+@keyframes ripple-text-enter {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--spacing) * 1);
   }
-  100% {
-    color: inherit;
-  }
-}
-
-.ripple-character {
-  opacity: 0;
-  /* Reserve space even when hidden to prevent layout shift */
-  visibility: hidden;
-}
-
-.ripple-character.revealed {
-  visibility: visible;
-  animation: ripple-reveal 0.05s forwards;
-  animation-delay: calc(var(--ripple-char-index, 0) * var(--ripple-speed, 5ms));
-}
-
-.ripple-character.highlighted {
-  color: var(--ripple-highlight-color, var(--destructive));
-  animation:
-    ripple-reveal 0.05s forwards,
-    ripple-highlight var(--ripple-transition-duration, 150ms) ease-out
-      var(--ripple-transition-delay, 0ms) forwards;
-  animation-delay: calc(var(--ripple-char-index, 0) * var(--ripple-speed, 5ms));
 }

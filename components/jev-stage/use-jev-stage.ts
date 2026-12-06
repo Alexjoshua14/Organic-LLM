@@ -116,7 +116,6 @@ export function useJevStage(): StageController & {
   resend: () => Promise<boolean>;
   dismiss: () => void;
   turnStatus: string;
-  statusPulse: number;
   liveTrace: JevStageTraceEvent[];
   admissionTiming: JevStageAdmissionTiming | null;
   recovering: boolean;
@@ -138,7 +137,6 @@ export function useJevStage(): StageController & {
     null
   );
   const [turnStatus, setTurnStatus] = useState("");
-  const [statusPulse, setStatusPulse] = useState(0);
   const [liveTrace, setLiveTrace] = useState<JevStageTraceEvent[]>([]);
   const [admissionTiming, setAdmissionTiming] = useState<JevStageAdmissionTiming | null>(null);
   const [quietTurn, setQuietTurn] = useState(false);
@@ -497,8 +495,6 @@ export function useJevStage(): StageController & {
                   ? `Falling back to ${action}`
                   : `Jev chose ${action} · ${event.selected.confidence.toFixed(2)}`
               );
-            } else if (event.type === "step_boundary" && event.turnId === requestId) {
-              setStatusPulse((pulse) => pulse + 1);
             } else if (event.type === "trace") {
               const trace = event.event;
 
@@ -790,7 +786,6 @@ export function useJevStage(): StageController & {
         : quietTurn && active > 0
           ? `Still working · ${turnStatus}`
           : turnStatus,
-      statusPulse,
       liveTrace,
       admissionTiming,
       recovering,
@@ -816,7 +811,6 @@ export function useJevStage(): StageController & {
       streamingText,
       submittedMessage,
       turnStatus,
-      statusPulse,
       liveTrace,
       admissionTiming,
       shownInterruption,

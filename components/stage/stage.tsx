@@ -619,6 +619,7 @@ export function StageView({
                 state={state!}
                 selectedAuthor={author}
                 expanded={frame.reading}
+                ripple={jevStage}
                 onToggleExpanded={() => setReading((v) => !v)}
               />
             ) : (

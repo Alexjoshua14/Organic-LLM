@@ -5,6 +5,7 @@ import type { StageState } from "@/lib/stage/schema";
 import { Maximize2, Minimize2 } from "lucide-react";
 
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
+import { RippleTextEntrance } from "@/components/design-system/ripple-text";
 import { stageCaptionText, stageDiagramSources } from "@/lib/stage/artifacts";
 
 type Reply = { name: string; message: StageState["messages"][number] };
@@ -45,11 +46,13 @@ export function StageResponse({
   state,
   selectedAuthor = "organic",
   expanded = false,
+  ripple = false,
   onToggleExpanded,
 }: {
   state: StageState;
   selectedAuthor?: string;
   expanded?: boolean;
+  ripple?: boolean;
   onToggleExpanded?: () => void;
 }) {
   const active = stageReply(state, selectedAuthor);
@@ -61,6 +64,12 @@ export function StageResponse({
     sources.every((source) =>
       state.widgets.some((widget) => widget.kind === "mermaid" && widget.code === source)
     );
+  const body = (
+    <ChatMessageMarkdown
+      content={stageCaptionText(active.message.text, diagramAvailable)}
+      id={active.message.id}
+    />
+  );
 
   return (
     <div className="stage-response">
@@ -83,10 +92,9 @@ export function StageResponse({
         role="region"
         tabIndex={0}
       >
-        <ChatMessageMarkdown
-          content={stageCaptionText(active.message.text, diagramAvailable)}
-          id={active.message.id}
-        />
+        {ripple ? (
+          <RippleTextEntrance entranceKey={`reply:${active.message.id}`}>{body}</RippleTextEntrance>
+        ) : body}
       </div>
       {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
     </div>
