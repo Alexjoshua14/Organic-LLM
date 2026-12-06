@@ -334,7 +334,7 @@ export function StageView({
     if (voiceActive && (voice.connected || voice.connecting)) voice.disconnect();
     else if (voiceActive && voice.paused && voice.stage) voice.resume();
     else {
-      if (voice.connected) await voice.disconnect();
+      if (voice.connected) await voice.disconnect(true);
       voice.connect({
         stage: true,
         stageSettings: { ...settings(), continuity: undefined, jevStage: jevStage ? true : undefined },

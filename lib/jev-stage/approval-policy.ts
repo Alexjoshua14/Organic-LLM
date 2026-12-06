@@ -42,10 +42,16 @@ function mentioned(message: string, value: unknown): boolean {
   return typeof value === "string" && value.length > 0 && message.includes(value.toLowerCase());
 }
 
+function namesErgonIssue(message: string, id: unknown) {
+  const issues = new Set(message.match(/\b[a-z][a-z0-9]*-\d+\b/g));
+
+  return typeof id === "string" && issues.size === 1 && issues.has(id.toLowerCase());
+}
+
 function includesRequest(message: string, words: RegExp) {
   return (
     words.test(message) &&
-    !/\b(?:don't|do not|never|without)\b|\b(?:what if|should (?:i|we)|how (?:do|would|can))\b/.test(
+    !/\b(?:don't|do not|never|without)\b|\b(?:if|unless|should (?:i|we)|how (?:do|would|can))\b/.test(
       message
     )
   );
@@ -66,7 +72,7 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
       return input.id
         ? changed.length > 0 &&
             namedChanges &&
-            mentioned(message, input.id) &&
+            namesErgonIssue(message, input.id) &&
             includesRequest(
               message,
               /\b(?:update|move|set|mark|rename|assign|close|reopen|change|label|put)\b/
@@ -81,7 +87,7 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
     }
     case "ergon_save_comment":
       return (
-        mentioned(message, input.issueId) &&
+        namesErgonIssue(message, input.issueId) &&
         mentioned(message, input.body) &&
         includesRequest(message, /\b(?:comment|post)\b/)
       );
@@ -106,12 +112,6 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
         mentioned(message, input.pageId) &&
         mentioned(message, input.title) &&
         includesRequest(message, /\brename\b/)
-      );
-    case "prep_plan":
-      return (
-        input.command === "UPSERT_RECIPE" &&
-        /\b(?:remy|recipe library)\b/.test(message) &&
-        includesRequest(message, /\b(?:save|add|import)\b/)
       );
     case "mise_plan":
       return (
@@ -155,7 +155,7 @@ function estimateReadCost(model: string, toolName: string, input: Record<string,
 export function createJevApprovalPolicy(model: string, userRequest: string) {
   let estimatedReadSpend = 0;
   let routineWriteReserved = false;
-  const message = userRequest.toLowerCase();
+  const message = userRequest.toLowerCase().replaceAll("’", "'");
 
   return (toolName: string, rawInput: unknown, appTool: boolean) => {
     const input = fields(rawInput);

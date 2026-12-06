@@ -410,7 +410,11 @@ export function useRealtimeVoice({
   }, [flushTurns]);
 
   const teardown = useCallback(
-    async (opts?: { notifyServer?: boolean; connectFailure?: ConnectFailure }) => {
+    async (opts?: {
+      notifyServer?: boolean;
+      connectFailure?: ConnectFailure;
+      waitForServer?: boolean;
+    }) => {
       connectionGenerationRef.current++;
       connectingRef.current = false;
       stopHeartbeat();
@@ -426,14 +430,17 @@ export function useRealtimeVoice({
         void flushTurns({ final: true });
       }
 
+      let settlement: Promise<Response | undefined> | undefined;
+
       if (opts?.notifyServer !== false && sid) {
         const usage = pendingUsageRef.current ?? emptyRealtimeUsage();
 
         pendingUsageRef.current = null;
-        void fetch("/api/ai/speak/realtime/end", {
+        settlement = fetch("/api/ai/speak/realtime/end", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionId: sid, usage, connectFailure: opts?.connectFailure }),
+          signal: opts?.waitForServer ? AbortSignal.timeout(5000) : undefined,
         }).catch(() => undefined);
       }
 
@@ -457,6 +464,7 @@ export function useRealtimeVoice({
       assistantStartedAtRef.current = null;
       screenDelivery.reset();
       setPhaseSafe("idle");
+      if (opts?.waitForServer) await settlement;
     },
     [flushTurns, idleTimer, personaTurns, screenDelivery, setPhaseSafe, stopHeartbeat]
   );
@@ -538,6 +546,8 @@ export function useRealtimeVoice({
         });
         const data = (await res.json()) as ToolResponse;
 
+        if (sid !== sessionIdRef.current) return;
+
         if (data.clientEffects?.length) {
           onClientEffects?.(data.clientEffects);
         }
@@ -563,7 +573,7 @@ export function useRealtimeVoice({
           transport.send({ type: "response.create" });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Tool call failed");
+        if (sid === sessionIdRef.current) setError(err instanceof Error ? err.message : "Tool call failed");
       } finally {
         idleTimer.end(activity);
       }
@@ -1100,9 +1110,9 @@ export function useRealtimeVoice({
     return () => window.removeEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
   }, []);
 
-  const disconnect = useCallback(async () => {
+  const disconnect = useCallback(async (waitForServer = false) => {
     setPaused(false);
-    await teardown({ notifyServer: true });
+    await teardown({ notifyServer: true, waitForServer });
     onCaptionChange?.({ role: "system", text: "Session ended." });
   }, [onCaptionChange, teardown]);
 

@@ -90,7 +90,7 @@ export type VoiceSessionValue = {
    * (fresh thread, seeded goal/progress, distinct voice id).
    */
   speakToSubagent: (seed: SpeakSubagentSeed) => Promise<void>;
-  disconnect: () => void;
+  disconnect: (waitForServer?: true) => void | Promise<void>;
   resetSession: () => void;
   sendSubagentProgress: ReturnType<typeof useRealtimeVoice>["sendSubagentProgress"];
   sendSubagentMilestone: ReturnType<typeof useRealtimeVoice>["sendSubagentMilestone"];
@@ -216,7 +216,13 @@ export function VoiceSessionProvider({
     [voice]
   );
   const resume = useCallback(() => void voice.resume(), [voice]);
-  const disconnect = useCallback(() => void voice.disconnect(), [voice]);
+  const disconnect = useCallback(
+    (waitForServer?: true) => {
+      if (waitForServer === true) return voice.disconnect(true);
+      void voice.disconnect();
+    },
+    [voice]
+  );
 
   const speakToSubagent = useCallback(
     async (seed: SpeakSubagentSeed) => {

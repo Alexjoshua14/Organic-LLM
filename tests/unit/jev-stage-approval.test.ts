@@ -32,6 +32,38 @@ describe("Jev Stage approval policy", () => {
     expect(explicit("mise_plan", { command: { type: "REMOVE_RECIPE" } }, true)).not.toBeNull();
   });
 
+  test("requires the exact issue ID and checks conditional or negated intent", () => {
+    const wrongIssue = createJevApprovalPolicy("openai/gpt-5-mini", "Move COA-123 to In Review.");
+    const negative = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Don’t move COA-123 to In Review."
+    );
+    const conditional = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Move COA-123 to In Review if the build passed."
+    );
+    const ambiguous = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Move COA-123 to In Review and check COA-12."
+    );
+    const recipe = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Save Mushroom Tart to my recipe library."
+    );
+    const update = { id: "COA-123", state: "In Review" };
+
+    expect(wrongIssue("ergon_save_issue", { ...update, id: "COA-12" }, true)).not.toBeNull();
+    expect(
+      wrongIssue("ergon_save_comment", { issueId: "COA-12", body: "In Review" }, true)
+    ).not.toBeNull();
+    expect(negative("ergon_save_issue", update, true)).not.toBeNull();
+    expect(conditional("ergon_save_issue", update, true)).not.toBeNull();
+    expect(ambiguous("ergon_save_issue", update, true)).not.toBeNull();
+    expect(
+      recipe("prep_plan", { command: "UPSERT_RECIPE", recipe: { title: "Mushroom Tart" } }, true)
+    ).not.toBeNull();
+  });
+
   test("allows an explicit create and accumulates estimated reads within one request", () => {
     const policy = createJevApprovalPolicy(
       "anthropic/claude-opus-5.5",
