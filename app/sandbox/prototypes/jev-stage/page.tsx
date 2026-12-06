@@ -31,7 +31,7 @@ export default function JevStagePrototypePage() {
       </div>
       <div
         aria-hidden
-        className={cn(glassFrost({ depth: "flat" }), "pointer-events-none absolute inset-0")}
+        className={cn(glassFrost({ depth: "floating" }), "pointer-events-none absolute inset-0")}
       />
       <div className={cn(styles.surface, "relative z-10 flex min-h-0 flex-1")}>
         <JevStageLab />
