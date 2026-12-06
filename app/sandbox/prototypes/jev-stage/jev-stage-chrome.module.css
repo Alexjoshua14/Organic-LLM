@@ -1,0 +1,10 @@
+/* Stage ordinarily paints paper. Let this lab's glass show through its grid. */
+.surface :global(.organic-stage) {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .background > div {
+    transition: none !important;
+  }
+}
