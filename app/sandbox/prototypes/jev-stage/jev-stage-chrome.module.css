@@ -34,6 +34,52 @@
   background: transparent;
 }
 
+/* Give frequent pointer passes a quick rise and softer release. Pulses keep Lumen's own timing. */
+.surface
+  :global(
+    :is(
+      .organic-lumen-surface,
+      .organic-lumen-interactive,
+      .organic-lumen-scope :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"])
+    ):not(
+      .organic-lumen-attention,
+      .composer-tool-chip,
+      .home-composer-lumen-host *,
+      :is(p, li, dd, td) a
+    )
+  ) {
+  --jev-hover-duration: calc(var(--cl-lumen-duration) * 0.7);
+
+  &:hover {
+    --jev-hover-duration: calc(var(--cl-lumen-duration) / 2);
+  }
+
+  &::before {
+    transition-duration: var(--jev-hover-duration);
+    transition-timing-function: var(--ease-out);
+  }
+
+  /* Match Lumen's layer so the tools tray keeps its own opacity and transform transitions. */
+  @layer components {
+    &:not(:focus-visible) {
+      transition-duration: var(--jev-hover-duration);
+      transition-timing-function: var(--ease-out);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      transition: none;
+    }
+
+    @layer components {
+      &:not(:focus-visible) {
+        transition: none;
+      }
+    }
+  }
+}
+
 /* An error above the composer is something to act on: give it a surface for the attention Lumen. */
 .surface :global(.stage-error.organic-lumen-attention) {
   margin-bottom: var(--spacing-stack-sm);
