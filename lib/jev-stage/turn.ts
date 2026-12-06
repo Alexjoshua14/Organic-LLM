@@ -13,6 +13,7 @@ import { executeJevDirectTool, isDirectJevAction } from "./direct-tools";
 import { streamJevOrchestrate } from "./orchestrate";
 import type { JevPhraseOmitTool } from "./phrase";
 import { preferStagePresentation } from "./stage-presentation";
+import { listJevApprovals } from "./approvals";
 import { applyJevRespondEffects, streamJevRespond } from "./respond";
 import { routeJevStage } from "./router";
 import type {
@@ -176,6 +177,7 @@ export async function runJevStageTurn(args: {
   message: string;
   requestId: string;
   settings?: StageTurnSettings;
+  userRequest?: string;
   emit: (event: JevStageStreamEvent) => void;
   /** Observe each completed step without blocking or changing turn execution. */
   onStepBoundary?: (boundary: JevStageStepBoundary) => void | Promise<void>;
@@ -265,6 +267,14 @@ export async function runJevStageTurn(args: {
     trace.record(decision);
 
     let selected = routed.selected;
+    let approvalCount = 0;
+    const priorToolResults = bundle.insights.slice(-3).flatMap((insight) =>
+      (insight.trace ?? []).flatMap((event) =>
+        event.kind === "hop.tool" && event.tool.ok && event.tool.output
+          ? [{ tool: event.tool.name, result: event.tool.output.slice(0, 600) }]
+          : []
+      )
+    ).slice(-8);
     let fellBack = routed.fellBack || routed.source === "fallback";
     let fallbackReason =
       routed.fallbackReason ?? (routed.source === "fallback" ? "Jev call failed" : null);
@@ -378,7 +388,7 @@ export async function runJevStageTurn(args: {
           ownerId: args.ownerId,
           state: stage,
           selected: action,
-          message: args.message,
+          message: action.kind === "clear_pieces" ? (args.userRequest ?? args.message) : args.message,
           requestId: args.requestId,
           settings: args.settings,
         });
@@ -526,6 +536,10 @@ export async function runJevStageTurn(args: {
       const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
         streamJevRespond({
           steering,
+          userRequest: args.userRequest,
+          priorToolContext: priorToolResults.length
+            ? JSON.stringify(priorToolResults).slice(0, 2400)
+            : undefined,
           ownerId: args.ownerId,
           clerkUserId: args.clerkUserId,
           state: stage,
@@ -542,6 +556,8 @@ export async function runJevStageTurn(args: {
       calls.push(streamed.call);
       const noOutput = "I couldn’t produce a reply or update the Stage. Please try again.";
       const text = streamed.text.trim();
+      approvalCount = streamed.approvalCount;
+      if (approvalCount > 0) args.emit({ type: "delta", text: `\n${text}` });
       const rawReply = text || streamed.limitError?.message || "";
       const previousStage = stage;
       // Prefer Stage pieces over a rigid long reply box under Organic.
@@ -685,7 +701,10 @@ export async function runJevStageTurn(args: {
 
       signal.throwIfAborted();
       await finishJevStageRequest(args.ownerId, turnId, saveLease, admittedUntil, next);
-      args.emit({ type: "done", insight, stage: next.stage });
+      args.emit({
+        type: "done", insight, stage: next.stage,
+        approvals: approvalCount > 0 ? await listJevApprovals(args.ownerId) : undefined,
+      });
       return next;
     } finally {
       await releaseJevStageLease(args.ownerId, saveLease);

@@ -11,8 +11,10 @@ import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
+import { JevStageApprovalCard } from "@/components/jev-stage/approval-card";
 import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
+import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { StageView } from "@/components/stage/stage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { triggerInsetX } from "@/lib/layout/nav-chrome";
@@ -20,6 +22,9 @@ import { cn } from "@/lib/utils";
 
 export function JevStageLab() {
   const stage = useJevStage();
+  const voice = useVoiceSessionOptional();
+  const voiceWorking = voice?.jevStage && voice.phase === "thinking";
+  const pendingApproval = stage.approvals[0];
   const isMobile = useIsMobile();
   const [insightOpen, setInsightOpen] = useState(false);
   const [conversationRail, setConversationRail] = useState<HTMLDivElement | null>(null);
@@ -31,7 +36,7 @@ export function JevStageLab() {
   const completedTurnId = outcome === "ok" ? latestTurn?.turnId : undefined;
   const [settledTurnId, setSettledTurnId] = useState<string>();
   const agentState: AgentDotState =
-    working || stage.sending || stage.designerStatus
+    working || voiceWorking || stage.sending || stage.designerStatus
       ? "working"
       : stage.error || activeDesign?.status === "failed" || (outcome && outcome !== "ok")
         ? "blocked"
@@ -81,6 +86,18 @@ export function JevStageLab() {
           </nav>
           <StageView
             scripted
+            jevStage
+            approvalBusy={stage.deciding}
+            approval={pendingApproval && !stage.deciding ? {
+              decide: (approved, note) => stage.decideApproval(pendingApproval.id, approved, note),
+              render: (onDecide) => (
+                <JevStageApprovalCard
+                  approval={pendingApproval}
+                  remaining={stage.approvals.length - 1}
+                  onDecide={onDecide}
+                />
+              ),
+            } : undefined}
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}

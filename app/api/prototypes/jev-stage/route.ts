@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { after, NextResponse } from "next/server";
 
+import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
+import { requestsApprovalRevision } from "@/lib/jev-stage/approval-policy";
+import { JevApprovalDecisionSchema } from "@/lib/jev-stage/approval-schema";
+import { clearJevApprovals, listJevApprovals, resolveJevApproval } from "@/lib/jev-stage/approvals";
 import { requireLabAccess } from "@/lib/admin/lab-access";
 import { JEV_STAGE_HEARTBEAT_MS } from "@/lib/jev-stage/constants";
 import {
@@ -84,7 +88,10 @@ export async function GET() {
     scheduleJevStageDesign(identity, stage);
     scheduleJevStageSpecialists(identity, stage);
 
-    return json(stage === bundle.stage ? bundle : await readJevStage(lab.sbUserId));
+    return json({
+      ...(stage === bundle.stage ? bundle : await readJevStage(lab.sbUserId)),
+      approvals: await listJevApprovals(lab.sbUserId),
+    });
   } catch {
     return json({ error: "Could not load Jev Stage" }, 500);
   }
@@ -105,6 +112,23 @@ export async function POST(req: Request) {
       return json({ error: "Invalid JSON" }, 400);
     }
     const identity = { ownerId: lab.sbUserId, clerkUserId: lab.clerkUserId };
+    const approval = JevApprovalDecisionSchema.safeParse(raw);
+
+    if (approval.success) {
+      if (approval.data.approved) {
+        if (requestsApprovalRevision(approval.data.note)) {
+          return json({ error: "This note looks like a change. Decline this proposal and describe the revision." }, 422);
+        }
+        const gate = await requirePlanBudget(lab);
+
+        if (gate) return gate;
+      }
+      const result = await resolveJevApproval({ ...identity, decision: approval.data });
+
+      if (!result) return json({ error: "That decision has already been recorded or expired." }, 409);
+
+      return json({ ...result, approvals: await listJevApprovals(identity.ownerId) });
+    }
     const design = z
       .discriminatedUnion("action", [
         z.object({ action: z.literal("retry-design") }).strict(),
@@ -134,7 +158,12 @@ export async function POST(req: Request) {
       .strict()
       .safeParse(raw);
 
-    if (reset.success) return json(await resetJevStage(lab.sbUserId));
+    if (reset.success) {
+      const bundle = await resetJevStage(lab.sbUserId);
+
+      await clearJevApprovals(lab.sbUserId);
+      return json({ ...bundle, approvals: [] });
+    }
 
     const parsed = JevStageTurnRequestSchema.safeParse(raw);
 

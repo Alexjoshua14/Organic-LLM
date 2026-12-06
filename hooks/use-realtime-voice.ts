@@ -1,6 +1,7 @@
 "use client";
 
 import type { StageTurnSettings } from "@/lib/stage/schema";
+import { JEV_STAGE_REPLY_EVENT } from "@/lib/jev-stage/approval-schema";
 import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 import type { SpeakRealtimeVoice } from "@/lib/schemas/speak-realtime-voice";
 import type { SpeakSubagentSeed } from "@/lib/schemas/speak-subagent-context";
@@ -192,6 +193,8 @@ export function useRealtimeVoice({
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState(false);
   const stageRef = useRef(false);
+  const [jevStage, setJevStage] = useState(false);
+  const jevUtterance = useRef<{ text: string; id: string } | null>(null);
   const stageSettingsRef = useRef<StageTurnSettings | undefined>(undefined);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -513,6 +516,15 @@ export function useRealtimeVoice({
       idleTimer.begin(activity);
 
       try {
+        const jevTurn = stageSettingsRef.current?.jevStage && call.name === "stage_turn";
+
+        if (jevTurn && !jevUtterance.current) {
+          // The function call can arrive just before the input transcript.
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        const utterance = jevTurn ? jevUtterance.current : null;
+
+        if (sid !== sessionIdRef.current) return;
         const res = await fetch("/api/ai/speak/realtime/tool", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -521,6 +533,7 @@ export function useRealtimeVoice({
             callId: call.call_id,
             name: call.name,
             arguments: call.arguments ?? "{}",
+            utterance,
           }),
         });
         const data = (await res.json()) as ToolResponse;
@@ -580,6 +593,7 @@ export function useRealtimeVoice({
           userSpeakingRef.current = true;
           assistantSpeakingRef.current = false;
           userSpeechStartedAtRef.current = Date.now();
+          jevUtterance.current = null;
           syncPhase();
           onCaptionChange?.({ role: "system", text: "Listening…", interim: true });
 
@@ -631,6 +645,7 @@ export function useRealtimeVoice({
 
           const id = crypto.randomUUID();
           const at = userSpeechStartedAtRef.current ?? Date.now();
+          jevUtterance.current = { id, text: ev.text.slice(0, 8000) };
 
           setTranscript((prev) => [...prev, { id, role: "user", text: ev.text }]);
           turnBufferRef.current.push({ id, role: "user", text: ev.text, at });
@@ -804,6 +819,8 @@ export function useRealtimeVoice({
           stageRef.current = mint.stage === true;
           stageSettingsRef.current = mint.stageSettings ?? options?.stageSettings;
           setStage(stageRef.current);
+          setJevStage(stageSettingsRef.current?.jevStage === true);
+          jevUtterance.current = null;
           setSessionId(mint.sessionId);
           threadIdRef.current = mint.threadId;
           setThreadId(mint.threadId);
@@ -1057,6 +1074,32 @@ export function useRealtimeVoice({
     []
   );
 
+  useEffect(() => {
+    function readJevReply(event: Event) {
+      const text = (event as CustomEvent<unknown>).detail;
+      const transport = transportRef.current;
+
+      if (!stageSettingsRef.current?.jevStage || !connectedRef.current || !transport || typeof text !== "string") return;
+      const announce = !userSpeakingRef.current && !assistantSpeakingRef.current;
+      const created = transport.send({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "system",
+          content: [{
+            type: "input_text",
+            text: `[Jev reply] ${announce ? "Speak this reply now." : "Retain this reply as context only."} ${JSON.stringify(text.slice(0, 3500))}`,
+          }],
+        },
+      });
+
+      if (created && announce) transport.send({ type: "response.create" });
+    }
+
+    window.addEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
+    return () => window.removeEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
+  }, []);
+
   const disconnect = useCallback(async () => {
     setPaused(false);
     await teardown({ notifyServer: true });
@@ -1177,6 +1220,7 @@ export function useRealtimeVoice({
 
   return {
     stage,
+    jevStage,
     phase,
     /** Persona calls only: what happened to the latest utterance. */
     personaTurn,

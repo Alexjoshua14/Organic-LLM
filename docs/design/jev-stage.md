@@ -204,3 +204,11 @@ compact worker results. Test both paths on the same correction, independent-requ
 multi-worker examples. Compare admission latency, quality, total billed spend, cache reads and
 whether the handler needs to ask for missing context. Model IDs, result handoff shape and
 escalation thresholds remain open.
+
+## Speak and tool decisions
+
+Live voice in the Jev lab uses Speak Realtime for audio. Requests call the same Jev turn runner as CoreInput. An available speech transcript provides the user's wording for write authorization. A typed reply or approval result joins the same stage conversation and can be read aloud while Speak is connected.
+
+Respond exposes the app's existing Ergon connector, rabbit-hole, Strata, personal task, Remy, memory and web tools, with wine-list extraction and pairing guidance. Tool outputs enter subsequent AI SDK steps as data. Recent settled tool results and the live canvas go at the end of the prompt to preserve a reusable prefix of instructions, tool definitions and settled conversation.
+
+The turn's preflight accumulates estimated token cost for reads. A projected total above $0.50, or a consequential write, returns an AI SDK approval request. The Stage card shows the exact proposal. Use CoreInput for an optional note, then choose Approve or Decline. The server claims each decision once and resumes the captured SDK call with its original arguments. To revise those arguments, decline and send a new request. The card leaves the grid as the decision is submitted.

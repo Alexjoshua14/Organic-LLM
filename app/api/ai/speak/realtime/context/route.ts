@@ -55,6 +55,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No active session" }, { status: 404 });
   }
 
+  if (parsed.data.surface.kind === "stage" && parsed.data.surface.jevStage && !(session.stage && session.stageSettings?.jevStage)) {
+    return NextResponse.json({ error: "Jev Stage context is unavailable in this session" }, { status: 403 });
+  }
+
   const context = await buildAmbientContext({ ownerId: sbUserId, surface: parsed.data.surface });
   const surfaceKey = screenSurfaceKey(parsed.data.surface);
 

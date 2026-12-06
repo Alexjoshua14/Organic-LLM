@@ -12,6 +12,7 @@ import type {
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
 import { emptyStageState } from "@/lib/stage/schema";
@@ -95,6 +96,9 @@ async function readNdjson(
 
 export function useJevStage(): StageController & {
   insights: JevStageTurnInsight[];
+  approvals: JevApprovalCard[];
+  deciding: boolean;
+  decideApproval: (id: string, approved: boolean, note: string) => Promise<boolean>;
   streamingText: string;
   working: boolean;
   correctionStatus: string | null;
@@ -108,6 +112,9 @@ export function useJevStage(): StageController & {
   setEval: (turnId: string, signal: "up" | "down", note?: string | null) => Promise<void>;
 } {
   const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
+  const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
+  const [deciding, setDeciding] = useState(false);
+  const decisionLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -161,10 +168,13 @@ export function useJevStage(): StageController & {
 
   const load = useCallback(async () => {
     try {
-      const data = await stageRequest<JevStageBundle>("/api/prototypes/jev-stage");
+      const data = await stageRequest<JevStageBundle & { approvals: JevApprovalCard[] }>("/api/prototypes/jev-stage");
 
       accept(data);
-      if (mounted.current) setError(null);
+      if (mounted.current) {
+        setApprovals(data.approvals);
+        setError(null);
+      }
     } catch (cause) {
       if (mounted.current) {
         setError(
@@ -183,8 +193,11 @@ export function useJevStage(): StageController & {
   useEffect(() => {
     mounted.current = true;
     void load();
+    const reload = () => void load();
 
+    window.addEventListener(JEV_STAGE_CHANGED_EVENT, reload);
     return () => {
+      window.removeEventListener(JEV_STAGE_CHANGED_EVENT, reload);
       mounted.current = false;
     };
   }, [load]);
@@ -378,6 +391,13 @@ export function useJevStage(): StageController & {
               return;
             }
             if (event.type === "done") {
+              if (event.approvals) setApprovals(event.approvals);
+              const userIndex = event.stage.messages.findIndex((entry) => entry.id === requestId);
+              const reply = userIndex < 0 ? null : event.stage.messages[userIndex + 1];
+
+              if (reply?.role === "assistant" && !reply.author) {
+                window.dispatchEvent(new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: reply.text }));
+              }
               sawDone = true;
               liveBatch.flush();
               releaseComposer(true);
@@ -534,6 +554,36 @@ export function useJevStage(): StageController & {
     [accept]
   );
 
+  const decideApproval = useCallback(async (id: string, approved: boolean, note: string) => {
+    if (decisionLock.current) return false;
+    decisionLock.current = true;
+    setDeciding(true);
+    setError(null);
+    try {
+      const result = await stageRequest<{ bundle: JevStageBundle | null; approvals: JevApprovalCard[]; reply: string }>(
+        "/api/prototypes/jev-stage",
+        {
+          method: "POST",
+          body: JSON.stringify({ action: "decide-approval", id, approved, note }),
+        }
+      );
+
+      if (result.bundle) accept(result.bundle);
+      setApprovals(result.approvals);
+      window.dispatchEvent(new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: result.reply }));
+
+      return true;
+    } catch (cause) {
+      await load();
+      setError(cause instanceof Error ? cause.message : "Couldn’t record your decision.");
+
+      return false;
+    } finally {
+      decisionLock.current = false;
+      setDeciding(false);
+    }
+  }, [accept, load]);
+
   const reset = useCallback(async () => {
     try {
       const data = await stageRequest<JevStageBundle>("/api/prototypes/jev-stage", {
@@ -544,6 +594,7 @@ export function useJevStage(): StageController & {
       resetRevision.current = data.stage.revision;
       latestRequest.current = null;
       accept(data);
+      setApprovals([]);
       setError(null);
       setSubmittedMessage(null);
       setRecovery({});
@@ -614,6 +665,9 @@ export function useJevStage(): StageController & {
       cancelSubagent,
       reset,
       insights: bundle.insights,
+      approvals,
+      deciding,
+      decideApproval,
       streamingText,
       submittedMessage,
       turnStatus: submittedMessage && recovery[submittedMessage.id]
@@ -631,6 +685,9 @@ export function useJevStage(): StageController & {
     [
       bundle.stage,
       bundle.insights,
+      approvals,
+      deciding,
+      decideApproval,
       error,
       loading,
       sending,

@@ -212,6 +212,7 @@ export const StageTurnSettingsSchema = z
     webSearch: z.boolean().optional(),
     memory: z.boolean().optional(),
     speechFriendly: z.boolean().optional(),
+    jevStage: z.literal(true).optional(),
     presentation: StagePresentationSchema.optional(),
   })
   .strict();

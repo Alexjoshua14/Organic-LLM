@@ -1,3 +1,4 @@
+import type { JevApprovalCard } from "./approval-schema";
 import { z } from "zod";
 
 import { StageTurnSettingsSchema, emptyStageState, type StageState } from "@/lib/stage/schema";
@@ -351,6 +352,7 @@ export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("done"),
     insight: JevStageTurnInsightSchema,
+    approvals: z.custom<JevApprovalCard[]>().optional(),
     stage: z.custom<StageState>((value) => !!value && typeof value === "object"),
   }),
 ]);

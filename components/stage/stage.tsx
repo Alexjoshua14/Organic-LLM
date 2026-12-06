@@ -99,6 +99,9 @@ export function Stage() {
 export function StageView({
   stage,
   scripted = false,
+  jevStage = false,
+  approval,
+  approvalBusy = false,
   agentMessage,
   agentState,
   renderAgentStatus,
@@ -111,6 +114,12 @@ export function StageView({
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
   scripted?: boolean;
+  jevStage?: boolean;
+  approvalBusy?: boolean;
+  approval?: {
+    render: (decide: (approved: boolean) => void) => ReactNode;
+    decide: (approved: boolean, note: string) => Promise<boolean>;
+  };
   agentMessage?: ReactNode;
   agentState?: AgentDotState;
   renderAgentStatus?: (status: string) => ReactNode;
@@ -121,8 +130,8 @@ export function StageView({
   composerPlaceholder?: string;
 }) {
   const liveVoice = useVoiceSessionOptional();
-  const voice = scripted ? null : liveVoice;
-  const voiceActive = !!voice && (voice.connected || voice.connecting || voice.paused);
+  const voice = scripted && !jevStage ? null : liveVoice;
+  const voiceActive = !!voice && (voice.connecting || ((voice.jevStage === true) === jevStage && (voice.connected || voice.paused)));
   const {
     state,
     error,
@@ -268,9 +277,10 @@ export function StageView({
     return () => window.removeEventListener(STAGE_VIEW_EVENT, receiveView);
   }, [state, selectView, refresh]);
   useVoiceScreenContext(
-    state && !scripted
+    state && (!scripted || (jevStage && voice?.jevStage))
       ? {
           kind: "stage",
+          jevStage: jevStage ? true : undefined,
           revision: String(state.revision),
           presentation: { view, ...size, reading: frame.reading },
         }
@@ -319,11 +329,26 @@ export function StageView({
     return () => window.removeEventListener("keydown", keydown);
   }, []);
 
-  function toggleVoice() {
+  async function toggleVoice() {
     if (!voice) return;
-    if (voice.connected || voice.connecting) voice.disconnect();
-    else if (voice.paused && voice.stage) voice.resume();
-    else voice.connect({ stage: true, stageSettings: { ...settings(), continuity: undefined } });
+    if (voiceActive && (voice.connected || voice.connecting)) voice.disconnect();
+    else if (voiceActive && voice.paused && voice.stage) voice.resume();
+    else {
+      if (voice.connected) await voice.disconnect();
+      voice.connect({
+        stage: true,
+        stageSettings: { ...settings(), continuity: undefined, jevStage: jevStage ? true : undefined },
+      });
+    }
+  }
+
+  async function decideApproval(approved: boolean) {
+    const textarea = composer.current?.querySelector("textarea");
+    const note = textarea?.value.trim() ?? "";
+
+    if (!(await approval?.decide(approved, note))) return;
+    if (textarea?.value.trim() === note) setComposerInject({ id: Date.now(), text: "" });
+    textarea?.focus();
   }
 
   function togglePanel(next: "conversation" | "activity") {
@@ -539,6 +564,14 @@ export function StageView({
         ) : (
           pieces
         )}
+        {approval ? (
+          <div
+            className="pointer-events-none z-20 flex min-h-0 items-center justify-center p-inset-md"
+            style={stageCellStyle({ ...frame.body, x: 0, w: frame.header.w })}
+          >
+            {approval.render((approved) => void decideApproval(approved))}
+          </div>
+        ) : null}
       </section>
 
       {selected && (
@@ -600,6 +633,9 @@ export function StageView({
         <div className="stage-composer-slot" style={stageCellStyle(frame.composer)}>
           {/* Notices sit inside the measured block, so the grid makes room only while one shows. */}
           <div ref={composer} className="stage-composer-measure">
+            {approvalBusy ? (
+              <p role="status" className="text-xs text-muted-foreground">Recording your decision…</p>
+            ) : null}
             {error || voice?.error ? (
               <div className="stage-error">
                 <p role="alert">{error || voice?.error}</p>
@@ -648,12 +684,16 @@ export function StageView({
                 showContextBudget={false}
                 featureHints={false}
                 composerInject={composerInject}
-                placeholder={loading ? "Opening your space…" : composerPlaceholder}
+                placeholder={loading ? "Opening your space…" : approval ? "Add an optional decision note…" : composerPlaceholder}
                 sendMessage={async (message) => {
                   const text =
                     "text" in (message ?? {}) ? String((message as { text: string }).text) : "";
 
                   setComposerError(null);
+                  if (approval || approvalBusy) {
+                    setComposerInject({ id: Date.now(), text });
+                    return;
+                  }
                   if (!(await send(text, settings()))) {
                     const failure = new Error("Your message couldn’t be sent. Please try again.");
 
@@ -665,9 +705,9 @@ export function StageView({
                   voice ? (
                     <ComposerActionButton
                       aria-label={
-                        voice.connected || voice.connecting
+                        voiceActive && (voice.connected || voice.connecting)
                           ? "End voice session"
-                          : voice.paused && voice.stage
+                          : voiceActive && voice.paused && voice.stage
                             ? "Resume voice session"
                             : "Start voice session"
                       }
@@ -675,7 +715,7 @@ export function StageView({
                       engaged={voiceActive}
                       disabled={!state || (sending && !voiceActive)}
                       title={
-                        voice.connected || voice.connecting
+                        voiceActive && (voice.connected || voice.connecting)
                           ? "End voice session"
                           : "Talk with Organic"
                       }
