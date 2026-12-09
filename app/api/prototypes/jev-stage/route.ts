@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { after, NextResponse } from "next/server";
 
+import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { requestsApprovalRevision } from "@/lib/jev-stage/approval-policy";
 import { JevApprovalDecisionSchema } from "@/lib/jev-stage/approval-schema";
@@ -171,7 +172,7 @@ export async function POST(req: Request) {
 
     const parsed = JevStageTurnRequestSchema.safeParse(raw);
 
-    if (!parsed.success) return json({ error: "Invalid message" }, 400);
+    if (!parsed.success) return json(invalidRequestBody("Invalid message", parsed.error), 400);
 
     const openedAt = performance.now();
 

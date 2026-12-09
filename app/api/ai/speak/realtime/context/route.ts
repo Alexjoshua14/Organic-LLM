@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
 import { getSupabaseUserId } from "@/data/supabase/profiles";
+import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { createLogger } from "@/lib/logger";
 import { getSpeakRealtimeSession } from "@/lib/rate-limit/speak-realtime";
 import { SpeakScreenContextBodySchema, screenSurfaceKey } from "@/lib/schemas/speak-screen-context";
@@ -46,7 +47,9 @@ export async function POST(req: Request) {
   const parsed = SpeakScreenContextBodySchema.safeParse(json);
 
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json(invalidRequestBody("Invalid request body", parsed.error), {
+      status: 400,
+    });
   }
 
   const session = await getSpeakRealtimeSession(parsed.data.sessionId);

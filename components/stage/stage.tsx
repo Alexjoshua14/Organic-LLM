@@ -47,6 +47,7 @@ import {
   ORGANIC_STAGE_VIEW,
   STAGE_VIEW_EVENT,
   StageViewCommandSchema,
+  stagePresentation,
   type StageView,
 } from "@/lib/stage/view-schema";
 import { stageAgentReservations } from "@/lib/stage/layout";
@@ -187,7 +188,7 @@ export function StageView({
     webSearch: searchRef.current,
     memory: memoryRef.current,
     speechFriendly: speechRef.current,
-    presentation: { view, ...size, reading: frame.reading },
+    presentation: stagePresentation(view, size, frame.reading),
   });
 
   const [showGrid, setShowGrid] = useState(false);
@@ -322,7 +323,7 @@ export function StageView({
           kind: "stage",
           jevStage: jevStage ? true : undefined,
           revision: String(state.revision),
-          presentation: { view, ...size, reading: frame.reading },
+          presentation: stagePresentation(view, size, frame.reading),
         }
       : null
   );

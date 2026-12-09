@@ -4,17 +4,23 @@ import { useEffect, useRef, useState } from "react";
 
 import { STAGE_HEADER_HEIGHT } from "@/lib/stage/frame";
 
+/**
+ * Sizes for layout before the first measurement. Layout reads all of them; requests take only
+ * what `stagePresentation` picks.
+ */
+export const INITIAL_STAGE_SIZE = {
+  width: 1100,
+  height: 620,
+  composerHeight: 80,
+  headerHeight: STAGE_HEADER_HEIGHT,
+};
+
 export function useStageMeasurements() {
   const root = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   const wordmark = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
-  const [size, setSize] = useState({
-    width: 1100,
-    height: 620,
-    composerHeight: 80,
-    headerHeight: STAGE_HEADER_HEIGHT,
-  });
+  const [size, setSize] = useState(INITIAL_STAGE_SIZE);
 
   useEffect(() => {
     const observer = new ResizeObserver((entries) => {
