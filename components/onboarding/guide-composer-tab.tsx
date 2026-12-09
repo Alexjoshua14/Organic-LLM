@@ -83,7 +83,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
                 data-composer-lesson-row={id}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-                  <p className="text-2xs font-medium uppercase tracking-[0.16em] text-muted-foreground/80">
+                  <p className="text-2xs font-medium text-muted-foreground/80">
                     {whereLabel(lesson.surfaces)}
                     {signedIn ? ` · ${STATUS_LABEL[lessonStatus(state, id)]}` : null}
                   </p>
@@ -121,7 +121,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
               key={trick.id}
               className="flex flex-col gap-stack-xs py-stack-md first:pt-stack-xs last:pb-0"
             >
-              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-muted-foreground/80">
+              <p className="text-2xs font-medium text-muted-foreground/80">
                 {whereLabel(trick.surfaces)}
               </p>
               <p className="text-sm font-medium text-foreground">{trick.title}</p>
