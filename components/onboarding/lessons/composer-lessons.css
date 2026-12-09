@@ -1,0 +1,163 @@
+/*
+ * Composer lessons. Timing comes from `lib/onboarding/lesson-motion.ts` through the
+ * `--lesson-*` custom properties (`lessonMotionStyle`); approved values and ranges are in
+ * `docs/design/composer-onboarding.md`.
+ */
+
+/*
+ * The lesson tab: a strip tab (`.core-input-tab`, `glassPreview` floating) at the shell's
+ * leading edge. It sits one level below the options panel and the slash menu (9) and above the
+ * strip (0), so either panel covers it and the shell (10) covers its tucked lower edge.
+ */
+.core-input-tab.composer-lesson-tab {
+  z-index: 8;
+  position: relative;
+  overflow: hidden;
+  margin-left: 0;
+  margin-inline-start: var(--spacing-inset-sm);
+  max-width: calc(var(--radix-popper-anchor-width) - 2 * var(--spacing-inset-sm));
+  color: var(--foreground);
+}
+.composer-lesson-tab[data-state="open"] {
+  --tw-animation-duration: var(--lesson-enter-ms);
+}
+.composer-lesson-tab[data-state="closed"] {
+  --tw-animation-duration: var(--lesson-exit-ms);
+}
+/* Inline, not flex: the copy's own spaces set the rhythm around keycaps and icons. */
+.composer-lesson-line {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+.composer-lesson-fact {
+  color: var(--muted-foreground);
+}
+.composer-lesson-line code {
+  font-family: var(--font-mono);
+  color: var(--foreground);
+}
+.composer-lesson-icon {
+  display: inline-block;
+  width: calc(var(--spacing) * 3.5);
+  height: calc(var(--spacing) * 3.5);
+  vertical-align: middle;
+  color: var(--muted-foreground);
+}
+.composer-lesson-dismiss {
+  flex-shrink: 0;
+}
+
+/* A keycap. The echo: it lights a beat after the real key goes down, and lets go at once. */
+.composer-lesson-keys {
+  display: inline-flex;
+  gap: var(--spacing-inline-xs);
+  vertical-align: middle;
+}
+.composer-lesson-keycap {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--spacing) * 4.5);
+  padding-inline: calc(var(--spacing) * 1.5);
+  border: 1px solid color-mix(in oklab, var(--foreground) 16%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--foreground);
+  transition:
+    background-color var(--lesson-exit-ms) ease-out,
+    border-color var(--lesson-exit-ms) ease-out,
+    box-shadow var(--lesson-exit-ms) ease-out;
+}
+.composer-lesson-keycap[data-pressed] {
+  transition-delay: var(--lesson-echo-ms);
+  box-shadow: var(--cl-lumen-shadow-hover);
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.dark .composer-lesson-keycap[data-pressed] {
+  box-shadow: none;
+  border-color: rgb(var(--cl-lumen) / 0.5);
+  background: rgb(var(--cl-lumen) / 0.2);
+}
+
+/* Completion: one band of light crosses the tab, transform only. */
+.composer-lesson-tab[data-phase="done"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(var(--cl-lumen) / 0.22) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: composer-lesson-sweep var(--lesson-sweep-ms) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes composer-lesson-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/*
+ * The cue on a real control: its Lumen rim lifts above the control's own rest level, breathes
+ * twice, then holds until the lesson ends. Set by the lesson layer with `data-lesson-cue` on the
+ * control's `.composer-tool-chip-host`.
+ */
+.dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight {
+  --lesson-cue-base: 0;
+  opacity: calc(var(--lesson-cue-base) + var(--lesson-cue-hold));
+  animation: composer-lesson-cue var(--lesson-cue-ms) cubic-bezier(0.25, 0.46, 0.45, 0.94) 1;
+}
+.dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight--on {
+  /* The engaged rim's rest level in `lumen.css`. */
+  --lesson-cue-base: 0.36;
+}
+@keyframes composer-lesson-cue {
+  0% {
+    opacity: var(--lesson-cue-base);
+  }
+  25%,
+  75% {
+    opacity: calc(var(--lesson-cue-base) + var(--lesson-cue-lift));
+  }
+  50%,
+  100% {
+    opacity: calc(var(--lesson-cue-base) + var(--lesson-cue-hold));
+  }
+}
+/*
+ * Light mode has no rim: an idle control takes its hover lift for as long as the cue lasts (an
+ * engaged one already rests lifted). Static, per `lumen.md`.
+ */
+:root:not(.dark)
+  .composer-tool-chip-host[data-lesson-cue]
+  .composer-tool-chip:not(.composer-tool-chip-active):not(:disabled) {
+  box-shadow: var(--cl-lumen-shadow-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-lesson-tab[data-phase="done"]::before {
+    display: none;
+  }
+  .dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .composer-tool-chip-host[data-lesson-cue] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .composer-lesson-keycap[data-pressed] {
+    outline: 1px solid Highlight;
+  }
+}

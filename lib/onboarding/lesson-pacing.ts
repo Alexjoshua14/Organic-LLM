@@ -1,6 +1,6 @@
 import { COMPOSER_LESSONS, type ComposerLessonId, type ComposerLessonSurface } from "./lessons";
 import { lessonMayPush, recordLessonShown } from "./lesson-state";
-import { type OnboardingState } from "./onboarding-state";
+import { isTipSeen, type OnboardingState } from "./onboarding-state";
 import { tipLogBlock } from "./tip-pacing";
 import { TIP_TIMING, type TipTiming } from "./tip-timing";
 
@@ -51,8 +51,13 @@ export function lessonPushAllowed(
   id: ComposerLessonId,
   autoEligible: boolean
 ): boolean {
+  const lesson = COMPOSER_LESSONS[id];
+
   if (!state.tipsEnabled) return false;
-  if (COMPOSER_LESSONS[id].audience === "new" && !autoEligible) return false;
+  if (lesson.audience === "new" && !autoEligible) return false;
+  if (lesson.replacesTip && isTipSeen(state, lesson.replacesTip.id, lesson.replacesTip.version)) {
+    return false;
+  }
 
   return lessonMayPush(state, id);
 }

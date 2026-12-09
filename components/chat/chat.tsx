@@ -1257,6 +1257,15 @@ export const Chat: React.FC<ChatProps> = ({
                   submitBinding={
                     requestedExperience === "arcadia" ? arcadiaSubmitBinding : undefined
                   }
+                  lessons={
+                    onboardingSurface != null
+                      ? {
+                          surface: onboardingSurface,
+                          hasReply: messages.some((message) => message.role === "assistant"),
+                          paused: btw.isOpen || tuningOpen,
+                        }
+                      : undefined
+                  }
                   placeholder={
                     tuningOpen
                       ? tuningMode === "persona"

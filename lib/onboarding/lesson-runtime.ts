@@ -7,6 +7,12 @@ import type { LessonUnavailableReason } from "./lesson-pacing";
  * show the lesson wins, which is the composer the person is looking at.
  */
 
+/**
+ * An asked-for lesson waits this long for what is in the way to close (the Guide that asked for
+ * it, closing) before it gives up.
+ */
+export const LESSON_PULL_WAIT_MS = 3000;
+
 /** Where an asked-for lesson came from. Pushed lessons never go through here. */
 export type LessonPullSource = "guide" | "aion";
 

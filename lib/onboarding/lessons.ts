@@ -67,6 +67,8 @@ export type ComposerLessonDefinition = {
   after?: readonly ComposerLessonId[];
   /** Arcadia needs an assistant message in the thread first. */
   needsReply?: boolean;
+  /** The feature tip this lesson replaces: someone who already closed that tip is not pushed. */
+  replacesTip?: { id: string; version: number };
   mastery: LessonMastery;
 };
 
@@ -90,6 +92,7 @@ export const COMPOSER_LESSONS: Record<ComposerLessonId, ComposerLessonDefinition
     surfaces: ["chat", "arcadia"],
     push: "after-reply",
     audience: "new",
+    replacesTip: { id: "composer-search-memory", version: 2 },
     mastery: { uses: 2, days: 2 },
   },
   btw: {
@@ -154,6 +157,24 @@ export function stepKeycaps(step: SubmitStep, apple: boolean): string[] {
   const key = chordTokens(step, apple).at(-1) ?? step.key;
 
   caps.push(key === "Enter" ? "↵ Enter" : key);
+
+  return caps;
+}
+
+/** Keycap labels a key event is holding down, in the same words as `stepKeycaps`. */
+export function pressedKeycaps(
+  event: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey">,
+  apple: boolean
+): Set<string> {
+  const names = apple ? MODIFIER_CAPS.apple : MODIFIER_CAPS.other;
+  const caps = new Set<string>();
+
+  if (event.shiftKey) caps.add(names.shift);
+  if (event.ctrlKey) caps.add(names.ctrl);
+  if (event.altKey) caps.add(names.alt);
+  if (event.metaKey) caps.add(names.meta);
+  if (event.key === "Enter") caps.add("↵ Enter");
+  else if (event.key.length === 1) caps.add(event.key.toUpperCase());
 
   return caps;
 }
