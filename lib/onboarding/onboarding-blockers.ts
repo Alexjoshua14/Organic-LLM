@@ -29,8 +29,11 @@ export function holdOnboarding(id: string): () => void {
   };
 }
 
-export function isOnboardingHeld(): boolean {
-  return blocked;
+/** True while any notice holds onboarding; `except` ignores that one holder (its own hold). */
+export function isOnboardingHeld(except?: string): boolean {
+  if (except == null || !active.has(except)) return blocked;
+
+  return active.size > 1;
 }
 
 export function subscribeOnboardingHold(listener: Listener): () => void {

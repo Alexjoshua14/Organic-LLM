@@ -1,9 +1,19 @@
+import { claimLesson, lessonSessionKey } from "./lesson-pacing";
+import {
+  completeLesson,
+  declineLesson,
+  recordLessonImplicitClose,
+  recordLessonSlip,
+  recordLessonUse,
+  recordLessonViewed,
+} from "./lesson-state";
 import {
   clearSessionHiddenTips,
   getOnboardingSnapshot,
   hideTipForSession,
   updateOnboardingState,
 } from "./onboarding-store";
+import { type ComposerLessonId } from "./lessons";
 import {
   completeChecklistStep,
   dismissWelcome,
@@ -62,6 +72,50 @@ export const onboardingActions = {
 
   setChecklistHidden(hidden: boolean) {
     return updateOnboardingState((state) => setChecklistHidden(state, hidden, Date.now()));
+  },
+
+  /**
+   * Claims a pushed lesson under the write lock (see `claimLesson`). `stillValid` re-checks
+   * the page (the composer is still idle, nothing opened) at the moment of the claim.
+   */
+  claimLesson(
+    userId: string,
+    id: ComposerLessonId,
+    autoEligible: boolean,
+    stillValid: () => boolean
+  ) {
+    return updateOnboardingState((state) => {
+      if (!stillValid()) return state;
+
+      return claimLesson(state, id, Date.now(), autoEligible);
+    }, userId);
+  },
+
+  lessonViewed(id: ComposerLessonId, userId?: string) {
+    return updateOnboardingState((state) => recordLessonViewed(state, id, Date.now()), userId);
+  },
+
+  lessonCompleted(id: ComposerLessonId, userId?: string) {
+    return updateOnboardingState((state) => completeLesson(state, id, Date.now()), userId);
+  },
+
+  lessonDeclined(id: ComposerLessonId, userId?: string) {
+    return updateOnboardingState((state) => declineLesson(state, id, Date.now()), userId);
+  },
+
+  /** Hides the lesson for this tab session; the second implicit close declines it. */
+  lessonClosedImplicitly(id: ComposerLessonId, userId = getOnboardingSnapshot().userId) {
+    if (!userId || getOnboardingSnapshot().userId !== userId) return;
+    hideTipForSession(lessonSessionKey(id));
+    void updateOnboardingState((state) => recordLessonImplicitClose(state, id, Date.now()), userId);
+  },
+
+  lessonUsed(id: ComposerLessonId, userId?: string) {
+    return updateOnboardingState((state) => recordLessonUse(state, id, Date.now()), userId);
+  },
+
+  lessonSlipped(id: ComposerLessonId, userId?: string) {
+    return updateOnboardingState((state) => recordLessonSlip(state, id, Date.now()), userId);
   },
 
   replay() {

@@ -1,0 +1,300 @@
+import {
+  chordTokens,
+  formatSubmitBinding,
+  type SubmitBinding,
+  type SubmitStep,
+} from "@/lib/core-input/submit-binding";
+
+/**
+ * Composer lessons: one-line lessons that teach CoreInput in place, in a small tab on the
+ * composer's own edge. A lesson finishes when the person does the thing, not when they read it,
+ * and retires once the skill shows up on its own. Progress lives in `lesson-state.ts`; when a
+ * lesson may appear lives in `lesson-pacing.ts`. Interaction and motion rules:
+ * `docs/design/composer-onboarding.md`.
+ *
+ * `version`: bump only when the lesson teaches something new and people who finished or declined
+ * it should see it again. Copy polish keeps the version.
+ */
+
+export const COMPOSER_LESSON_IDS = [
+  "send-key",
+  "search-memory",
+  "btw",
+  "thread-reference",
+] as const;
+
+export type ComposerLessonId = (typeof COMPOSER_LESSON_IDS)[number];
+
+export type ComposerLessonSurface = "chat" | "arcadia";
+
+/** When a lesson may appear on its own. Every lesson can also be asked for (Guide, Aion). */
+export type ComposerLessonPush =
+  /** Enter added a line where the person probably meant to send, and they paused or undid it. */
+  | "slip"
+  /** A reply landed and the composer is idle and empty. */
+  | "after-reply"
+  /** A message starting "btw" went out as a normal message, and its reply landed. */
+  | "after-btw-text"
+  /** Never on its own. */
+  | "pull";
+
+export type LessonMastery = {
+  /** Unprompted uses needed before the lesson counts as Learned. */
+  uses: number;
+  /** …on at least this many local calendar days. */
+  days: number;
+  /** …with at least this many uses since the last slip (lessons that track slips). */
+  streak?: number;
+};
+
+export type ComposerLessonDefinition = {
+  id: ComposerLessonId;
+  version: number;
+  /** Guide row title and Aion card title. */
+  title: string;
+  /** One line for the Guide row and Aion's card. */
+  summary: string;
+  surfaces: readonly ComposerLessonSurface[];
+  push: ComposerLessonPush;
+  /**
+   * `everyone` may push outside the new-account window: it teaches a change to how existing
+   * people already work. `new` follows the window like feature tips.
+   */
+  audience: "everyone" | "new";
+  /** Teaches a key, so it needs a fine pointer (a keyboard is likely). */
+  keyboard?: boolean;
+  /** These must be finished or declined before this one may push. */
+  after?: readonly ComposerLessonId[];
+  /** Arcadia needs an assistant message in the thread first. */
+  needsReply?: boolean;
+  mastery: LessonMastery;
+};
+
+export const COMPOSER_LESSONS: Record<ComposerLessonId, ComposerLessonDefinition> = {
+  "send-key": {
+    id: "send-key",
+    version: 1,
+    title: "Send with your send key",
+    summary: "Enter adds a line. Your send key sends.",
+    surfaces: ["arcadia"],
+    push: "slip",
+    audience: "everyone",
+    keyboard: true,
+    mastery: { uses: 5, days: 2, streak: 5 },
+  },
+  "search-memory": {
+    id: "search-memory",
+    version: 1,
+    title: "Search and memory",
+    summary: "The globe searches the web. The brain saves and recalls.",
+    surfaces: ["chat", "arcadia"],
+    push: "after-reply",
+    audience: "new",
+    mastery: { uses: 2, days: 2 },
+  },
+  btw: {
+    id: "btw",
+    version: 1,
+    title: "Ask on the side with /btw",
+    summary: "/btw asks about this thread without adding to it.",
+    surfaces: ["arcadia"],
+    push: "after-btw-text",
+    audience: "new",
+    after: ["send-key", "search-memory"],
+    needsReply: true,
+    mastery: { uses: 2, days: 2 },
+  },
+  "thread-reference": {
+    id: "thread-reference",
+    version: 1,
+    title: "Bring in another thread",
+    summary: "Attach a thread so its context goes with your message.",
+    surfaces: ["chat", "arcadia"],
+    push: "pull",
+    audience: "new",
+    mastery: { uses: 2, days: 2 },
+  },
+};
+
+export function isComposerLessonId(id: string): id is ComposerLessonId {
+  return (COMPOSER_LESSON_IDS as readonly string[]).includes(id);
+}
+
+export function getComposerLesson(id: ComposerLessonId): ComposerLessonDefinition {
+  return COMPOSER_LESSONS[id];
+}
+
+// --- Copy ----------------------------------------------------------------------------------
+
+/** A run of lesson text. Keys render as keycaps, icons as the composer's own chip icons. */
+export type LessonPart =
+  | { text: string }
+  /** One chord, modifiers first: each entry is one keycap. */
+  | { keys: readonly string[] }
+  | { icon: "search" | "memory" }
+  | { code: string };
+
+const MODIFIER_CAPS = {
+  apple: { ctrl: "⌃ Control", alt: "⌥ Option", shift: "⇧ Shift", meta: "⌘ Cmd" },
+  other: { ctrl: "Ctrl", alt: "Alt", shift: "⇧ Shift", meta: "Meta" },
+} as const;
+
+/** One step as keycaps: `["⇧ Shift", "↵ Enter"]`. */
+export function stepKeycaps(step: SubmitStep, apple: boolean): string[] {
+  const names = apple ? MODIFIER_CAPS.apple : MODIFIER_CAPS.other;
+  const caps: string[] = [];
+
+  if (step.mod) caps.push(apple ? names.meta : names.ctrl);
+  else {
+    if (step.ctrl) caps.push(names.ctrl);
+    if (step.alt) caps.push(names.alt);
+    if (step.shift) caps.push(names.shift);
+    if (step.meta) caps.push(names.meta);
+  }
+  const key = chordTokens(step, apple).at(-1) ?? step.key;
+
+  caps.push(key === "Enter" ? "↵ Enter" : key);
+
+  return caps;
+}
+
+/**
+ * The send-key lesson, built from the person's own binding. `pulled` is the asked-for wording:
+ * no slip happened, so it does not open by correcting one.
+ */
+export function sendKeyInstruction(
+  binding: SubmitBinding,
+  apple: boolean,
+  pulled = false
+): LessonPart[] {
+  const lead = pulled ? "Write a line, then " : "Enter adds a line. To send, ";
+  const [first, second] = binding.steps;
+  const caps = stepKeycaps(first, apple);
+
+  if (second) {
+    return [
+      { text: `${lead}press ` },
+      { keys: caps },
+      { text: ", then " },
+      { keys: stepKeycaps(second, apple) },
+      { text: "." },
+    ];
+  }
+
+  const modifiers = caps.slice(0, -1);
+  const key = caps.slice(-1);
+
+  if (modifiers.length === 0) return [{ text: `${lead}press ` }, { keys: key }, { text: "." }];
+
+  return [
+    { text: `${lead}hold ` },
+    { keys: modifiers },
+    { text: " and press " },
+    { keys: key },
+    { text: "." },
+  ];
+}
+
+/** What changed, stated plainly once a lesson is done. Never praise. */
+export function sendKeyFact(binding: SubmitBinding, apple: boolean): string {
+  return `${formatSubmitBinding(binding, apple)} sends. Enter adds a line.`;
+}
+
+export const STATIC_LESSON_INSTRUCTIONS: Record<
+  Exclude<ComposerLessonId, "send-key">,
+  readonly LessonPart[]
+> = {
+  "search-memory": [
+    { icon: "search" },
+    { text: " searches the web · " },
+    { icon: "memory" },
+    { text: " saves and recalls · try one" },
+  ],
+  btw: [{ code: "/btw" }, { text: " asks on the side · it stays out of this thread" }],
+  "thread-reference": [
+    { text: "Copy a thread from its menu, then paste it here or pick it under +." },
+  ],
+};
+
+/** The compact layout's first step: the chips are inside Options. */
+export const SEARCH_MEMORY_OPTIONS_STEP: readonly LessonPart[] = [
+  { text: "Open Options to find " },
+  { icon: "search" },
+  { text: " search and " },
+  { icon: "memory" },
+  { text: " memory" },
+];
+
+export function toggleFact(field: "webSearch" | "memories", on: boolean): string {
+  if (field === "webSearch") {
+    return on
+      ? "Search on. Replies can look things up."
+      : "Search off. Replies won’t search the web.";
+  }
+
+  return on
+    ? "Memory on. The glow means memory is on."
+    : "Memory off. No glow: nothing is saved or recalled.";
+}
+
+export const BTW_FACT = "Asked on the side. This thread is unchanged.";
+export const THREAD_REFERENCE_FACT = "Thread attached. Its context goes with your next message.";
+
+/** Plain text of a lesson line, for live-region announcements. */
+export function lessonPartsText(parts: readonly LessonPart[]): string {
+  const text = parts
+    .map((part) => {
+      if ("text" in part) return part.text;
+      if ("keys" in part) return part.keys.map((cap) => cap.replace(/^\W+\s/, "")).join("+");
+      if ("code" in part) return part.code;
+
+      return part.icon === "search" ? "the globe" : "the brain";
+    })
+    .join("")
+    .replaceAll(" · ", "; ");
+
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// --- Tricks (Guide only) -------------------------------------------------------------------
+
+export type ComposerTrick = {
+  id: string;
+  title: string;
+  body: string;
+  surfaces: readonly ComposerLessonSurface[];
+};
+
+/** Read-on-demand composer tricks for Guide → Composer. Never shown on their own. */
+export const COMPOSER_TRICKS: readonly ComposerTrick[] = [
+  {
+    id: "own-send-key",
+    title: "Pick your own send key",
+    body: "Settings → Chats sets Arcadia’s send key: Enter, Shift+Enter, ⌘Enter (Ctrl+Enter), any chord, or two steps like Ctrl+X then Ctrl+S.",
+    surfaces: ["arcadia"],
+  },
+  {
+    id: "slash-commands",
+    title: "Type / for commands",
+    body: "A / at the start of the draft lists what the composer can do here, like /btw.",
+    surfaces: ["arcadia"],
+  },
+  {
+    id: "backspace-attachment",
+    title: "Backspace removes an attachment",
+    body: "With the draft empty, Backspace removes the last file you attached.",
+    surfaces: ["chat", "arcadia"],
+  },
+  {
+    id: "paste-thread",
+    title: "Paste a thread",
+    body: "Copy a thread from its menu and paste it into the draft. It attaches instead of pasting text.",
+    surfaces: ["chat", "arcadia"],
+  },
+  {
+    id: "thread-settings",
+    title: "Thread settings",
+    body: "⌘. (Ctrl+.) opens this thread’s settings in Arcadia.",
+    surfaces: ["arcadia"],
+  },
+];

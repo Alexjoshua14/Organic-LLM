@@ -1,0 +1,116 @@
+import type { ComposerLessonId, ComposerLessonSurface } from "./lessons";
+import type { LessonUnavailableReason } from "./lesson-pacing";
+
+/**
+ * Lets something outside a composer (Guide → Composer, Aion's lesson card) start a lesson in it.
+ * Each CoreInput that runs lessons registers a host while mounted; the most recent one that can
+ * show the lesson wins, which is the composer the person is looking at.
+ */
+
+/** Where an asked-for lesson came from. Pushed lessons never go through here. */
+export type LessonPullSource = "guide" | "aion";
+
+export type LessonStartResult = { ok: true } | { ok: false; reason: LessonUnavailableReason };
+
+export type LessonHost = {
+  surface: ComposerLessonSurface;
+  /** Why this composer can't show the lesson now, or null when it can. */
+  supports: (id: ComposerLessonId) => LessonUnavailableReason | null;
+  start: (id: ComposerLessonId, source: LessonPullSource) => LessonStartResult;
+};
+
+type Listener = () => void;
+
+const hosts: LessonHost[] = [];
+const listeners = new Set<Listener>();
+let version = 0;
+
+function publish() {
+  version += 1;
+  for (const listener of [...listeners]) listener();
+}
+
+/** Registers a composer; returns the cleanup. */
+export function registerLessonHost(host: LessonHost): () => void {
+  hosts.push(host);
+  publish();
+
+  return () => {
+    const index = hosts.indexOf(host);
+
+    if (index >= 0) hosts.splice(index, 1);
+    publish();
+  };
+}
+
+/** The host that would run the lesson, newest first, and why not when none can. */
+function pick(
+  id: ComposerLessonId
+): { host: LessonHost; reason: null } | { host: null; reason: LessonUnavailableReason } {
+  let reason: LessonUnavailableReason | null = null;
+
+  for (let index = hosts.length - 1; index >= 0; index -= 1) {
+    const host = hosts[index]!;
+    const block = host.supports(id);
+
+    if (!block) return { host, reason: null };
+    reason ??= block;
+  }
+
+  return { host: null, reason: reason ?? "no-composer" };
+}
+
+/** Why the lesson can't be shown here right now, or null when it can. */
+export function lessonAvailability(id: ComposerLessonId): LessonUnavailableReason | null {
+  return pick(id).reason;
+}
+
+export function startLesson(id: ComposerLessonId, source: LessonPullSource): LessonStartResult {
+  const choice = pick(id);
+
+  return choice.host ? choice.host.start(id, source) : { ok: false, reason: choice.reason };
+}
+
+export function subscribeLessonHosts(listener: Listener): () => void {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Changes whenever a host registers or leaves; a `useSyncExternalStore` snapshot. */
+export function getLessonHostsVersion(): number {
+  return version;
+}
+
+/** What to tell someone who asked for a lesson that can't run here. */
+export function lessonUnavailableCopy(
+  reason: LessonUnavailableReason,
+  id: ComposerLessonId
+): string {
+  switch (reason) {
+    case "no-composer":
+      return "Open a chat to try this one.";
+    case "surface":
+      return "This one is for Arcadia. Open Arcadia to try it.";
+    case "keyboard":
+      return "On this device, tap Send. Return always adds a line.";
+    case "enter-sends":
+      return "Enter sends here. Choose another send key in Settings → Chats.";
+    case "no-reply":
+      return id === "btw"
+        ? "/btw asks about this thread, so it needs a reply first."
+        : "Try this once the thread has a reply.";
+    case "busy":
+      return "Try again once the reply finishes.";
+    case "blocked":
+      return "Close what’s open first, then try again.";
+  }
+}
+
+/** Test helper. */
+export function resetLessonHostsForTests(): void {
+  hosts.splice(0, hosts.length);
+  publish();
+}
