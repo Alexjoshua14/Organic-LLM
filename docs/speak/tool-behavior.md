@@ -27,10 +27,12 @@ on a 300ms memory hit makes the agent feel slower than it is.
 Realtime's conversation style lives once in
 [`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts) and is composed by
 [`speak-realtime.ts`](../../lib/system-prompt/speak-realtime.ts) (Speak) and
-[`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts) (Jev Stage). Default: one short sentence
-and stop. No padding, process narration, or fill-silence follow-ups. Greetings and brevity
-requests stay minimal. Pacing changes are silent. A second sentence is only for task-needed
-detail.
+[`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts) (Jev Stage). Length follows the ask: a
+quick exchange gets one or two short sentences and stops; "walk me through", "explain" and "tell
+me about" get a spoken explanation, usually four to eight sentences. No padding, process
+narration, or fill-silence follow-ups; a few words before a slow tool are an acknowledgment, not
+narration. Greetings stay minimal, and a brevity request keeps every later answer short. Pacing
+changes are silent. See [Adaptive spoken length](./decisions/20261209-adaptive-spoken-length.md).
 
 Connected Ergon requests use `read_ergon`: projects/tickets need Organic `read` (or `write`);
 docs (`list_documents`, `get_document`, `get_clause`) need `agents`. Vague "check Ergon" calls
@@ -48,10 +50,10 @@ Refine per tool with the user. These are defaults, not contracts.
 | Web search | "I'll look that up" / "Give me a second" | Citation strip or compact source card; full web preview only if the user asks to see the page |
 | Restaurant gather | "Let me find some options" | `RestaurantCard` in the side panel — `components/chat/gen-ui/blocks/restaurant-card/` |
 | Task capture (Ergon) | "Got it — I'll add that" | Small confirmation card |
-| Gen UI (plans, lists, cards) | Speak the gist in 1–2 sentences | Full card in the panel. **Do not narrate the UI** |
+| Gen UI (plans, lists, cards) | Speak the substance at the length the ask calls for | Full card in the panel. **Do not describe the UI** |
 | Thread / history recall | "Pulling up what we talked about last time" | Optional condensed caption on resume |
 | Mermaid / diagrams | "I'll sketch that out" | Diagram in the panel |
-| Errors / timeouts | "That didn't work — want me to try again?" | Subtle error state on the orb or panel |
+| Errors / timeouts | "That didn't work." (no offer; the user asks to retry) | Subtle error state on the orb or panel |
 
 ## Notes
 

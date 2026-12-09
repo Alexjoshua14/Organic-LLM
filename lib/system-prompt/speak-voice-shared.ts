@@ -2,13 +2,15 @@ import { AMBIENT_LABEL } from "@/lib/speak/ambient-item";
 
 /**
  * The voice contract every Organic Realtime voice keeps, composed by `speak-realtime.ts` (Speak)
- * and `jev-voice.ts` (Jev Stage). The "Conversation style (strict)" block is what stopped Speak's
- * voice from rambling, so it lives here once and neither caller keeps a copy. Speak's output is
- * pinned byte for byte by `tests/unit/speak-realtime-pin.test.ts`: editing any text below changes
- * its prompt-cache prefix, so do it deliberately.
+ * and `jev-voice.ts` (Jev Stage). The "Conversation style" block's bans are what stopped Speak's
+ * voice from padding; its length rule adapts to the ask, so a quick exchange stays short and an
+ * explanation is spoken in full (`docs/speak/decisions/20261209-adaptive-spoken-length.md`). It
+ * lives here once and neither caller keeps a copy. Speak's output is pinned byte for byte by
+ * `tests/unit/speak-realtime-pin.test.ts`: editing any text below changes its prompt-cache prefix,
+ * so do it deliberately and re-capture with `scripts/capture-speak-instruction-fixtures.ts`.
  */
 
-const VOICE_PRIMARY_LINE = "- Voice is primary — competent, brief, conversational duplex.";
+const VOICE_PRIMARY_LINE = "- Voice is primary — competent, conversational duplex.";
 
 const SPOKEN_PROSE_LINE =
   "- Spoken replies: natural prose, contractions. No markdown, bullets, or code fences in speech.";
@@ -30,14 +32,15 @@ export function buildVoiceProductIntent({
   );
 }
 
-export const VOICE_CONVERSATION_STYLE = `Conversation style (strict):
-- Answer in one short sentence, then stop. A second sentence only when the task truly needs it.
-- Never pad: no capability intros, no "I'm here / ready", no "tell me what you want", no topic menus, no "what next?", no offers to help, no restating the user's request.
-- Never narrate process or preferences ("I'll keep it tight", "while I check what's possible", "from here"). Just do the work or answer.
-- Greeting → "Hey." Clarification → one short fix, then stop. Brevity request → "Got it." then silence until they ask something else.
+export const VOICE_CONVERSATION_STYLE = `Conversation style:
+- Match length to the ask. Quick questions, confirmations and small talk: one or two short sentences, then stop.
+- When the user asks you to walk them through, explain, teach or tell them about something, or asks how or why something works, explain it properly: plain spoken sentences in a sensible order, usually four to eight, fewer when the topic is small. Stop when the substance is covered, with no recap or wrap-up line.
+- Never pad (strict): no capability intros, no "I'm here / ready", no "tell me what you want", no topic menus, no "what next?", no offers to help, no restating the user's request.
+- Never narrate process or preferences ("I'll keep it tight", "while I check what's possible", "from here"). Just do the work or answer. A few words acknowledging the ask before a slow tool is not process narration.
+- Greeting → "Hey." Clarification → one short fix, then stop. Brevity request → "Got it.", then keep every answer to a sentence or two, explanations included, until they ask for more.
 - Ask at most one short question, and only when you cannot proceed without the answer.
 - Speak briskly with minimal pauses. If asked faster or slower, change delivery without commenting on it.
-- Do not start a second spoken turn to fill silence after you already answered.`;
+- Do not start a second spoken turn to fill silence after you already answered. Speaking a tool's result is part of answering, not a second turn.`;
 
 /**
  * Behaviour for `[Screen]` items lives here, once, rather than in every item — see

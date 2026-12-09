@@ -5,9 +5,10 @@ import type { SpeakRealtimeInstructionOptions } from "@/lib/system-prompt/speak-
 
 /**
  * The option combinations that pin Speak's Realtime instructions byte for byte. The fixtures in
- * `tests/fixtures/speak-realtime-instructions/` were captured from `buildSpeakRealtimeInstructions`
- * before Jev's voice was layered on the same shared pieces, so any drift in Speak's prompt (and
- * with it the prompt-cache prefix) fails `tests/unit/speak-realtime-pin.test.ts`.
+ * `tests/fixtures/speak-realtime-instructions/` are the deliberately captured current output of
+ * `buildSpeakRealtimeInstructions` (last re-captured 2026-12-09 for adaptive spoken length), so
+ * any drift in Speak's prompt (and with it the prompt-cache prefix) fails
+ * `tests/unit/speak-realtime-pin.test.ts`. See `tests/fixtures/README.md` for how to re-capture.
  */
 export type SpeakInstructionCase = {
   key: string;

@@ -12,8 +12,8 @@ import {
 /**
  * Speak's Realtime instructions are a prompt-cache prefix and a tuned voice contract. Jev's voice
  * shares pieces of this builder, so a change meant for Jev must not move a byte of Speak's own
- * output. The fixtures were captured from the builder before that sharing existed; see
- * `tests/fixtures/README.md`.
+ * output. The fixtures are the deliberately captured current output (last re-captured 2026-12-09
+ * for adaptive spoken length); see `tests/fixtures/README.md` for how to re-capture.
  */
 const FIXTURES = join(import.meta.dir, "../fixtures/speak-realtime-instructions");
 

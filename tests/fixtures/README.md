@@ -47,9 +47,13 @@ prompt-cache prefix) cannot move while Jev's voice reuses pieces of it. Checked 
 - `default.txt`, `voice-only.txt` and `full.txt` hold the full text of three combinations, so a
   failure shows a readable diff and not just a changed hash.
 
-Captured from the builder as it stood before the Jev voice layering. Do not regenerate to make a
-failing test pass. A change to Speak's prompt is a product decision; make it deliberately, then
-re-capture and say so in the PR.
+The pins were first captured before the Jev voice layering, and re-captured on 2026-12-09 when
+Speak's conversation style became adaptive (see
+[`docs/speak/decisions/20261209-adaptive-spoken-length.md`](../../docs/speak/decisions/20261209-adaptive-spoken-length.md)).
+A change to Speak's prompt is a product decision — make it deliberately, then re-capture with
+`bun scripts/capture-speak-instruction-fixtures.ts --check <substitutions.json> --write`, where
+the JSON lists the `[before, after]` edits. The check fails if anything else moved. Never
+regenerate just to make a failing test pass; say so in the PR.
 
 ### `generate-speech-response.json`
 
