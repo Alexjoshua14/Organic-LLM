@@ -105,11 +105,17 @@ environment getters live in the [Realtime limiter](../../lib/rate-limit/speak-re
 | Session maximum | `SPEAK_SESSION_MAX_MINUTES`, default `8` minutes |
 | Concurrent sessions | `SPEAK_CONCURRENT_SESSIONS`, default `1` per user |
 
-[`buildSpeakRealtimeInstructions`](../../lib/system-prompt/speak-realtime.ts) is the entire
-session instruction source. It asks for warm, concise, voice-first replies, short natural
-prose without spoken markdown, and optional visuals according to the toggles. It describes
-the available tools. It does not invoke chat's context builder or inject memory, profile
-context, previous messages, or a thread summary.
+[`buildSpeakRealtimeInstructions`](../../lib/system-prompt/speak-realtime.ts) is the Speak
+session instruction source. Shared voice pieces (product intent, the strict conversation
+style, screen awareness) live in
+[`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts). Speak composes those
+with its own tool, Ergon and memory sections. Jev Stage voice reuses the shared pieces plus a
+Jev-only addendum in [`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts) (`stage_turn` only;
+gist long replies). Speak's output is pinned byte-for-byte by
+`tests/unit/speak-realtime-pin.test.ts`. The Speak builder asks for warm, concise, voice-first
+replies, short natural prose without spoken markdown, and optional visuals according to the
+toggles. It describes the available tools. It does not invoke chat's context builder or inject
+memory, profile context, previous messages, or a thread summary.
 
 Live requires `OPENAI_API_KEY`, Clerk/Supabase configuration, and Upstash Redis
 (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`). Usage-ledger access uses the Supabase

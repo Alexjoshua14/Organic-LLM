@@ -282,7 +282,16 @@ escalation thresholds remain open.
 
 ## Speak and tool decisions
 
-Live voice in the Jev lab uses Speak Realtime for audio. Requests call the same Jev turn runner as CoreInput. An available speech transcript provides the user's wording for write authorization. A typed reply or approval result joins the same stage conversation and can be read aloud while Speak is connected.
+Live voice in the Jev lab uses Speak Realtime for audio. The voice prompt is Speak's shared
+contract ([`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts): product
+intent, the strict conversation style, screen awareness) plus a Jev addendum in
+[`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts). The addendum keeps `stage_turn` as the
+only tool and tells voice to speak a one- or two-sentence gist of a long reply — the full text
+is already on the Stage grid. Speak's own prompt stays unchanged and is pinned by
+`tests/unit/speak-realtime-pin.test.ts`. Requests call the same Jev turn runner as CoreInput.
+An available speech transcript provides the user's wording for write authorization. A typed
+reply or approval result joins the same stage conversation and can be read aloud while Speak
+is connected.
 
 Respond exposes the app's existing Ergon connector, rabbit-hole, Strata, personal task, Remy, memory and web tools, with wine-list extraction and pairing guidance. Tool outputs enter subsequent AI SDK steps as data. Recent settled tool results and the live canvas go at the end of the prompt to preserve a reusable prefix of instructions, tool definitions and settled conversation.
 
