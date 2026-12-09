@@ -31,9 +31,29 @@ describe("buildJevVoiceInstructions", () => {
     }
   });
 
-  test("gists long replies instead of speaking them faithfully in full", () => {
-    expect(text).toContain("one- or two-sentence gist");
-    expect(text).not.toContain("faithfully");
+  test("narrates voice results at the shared length instead of gisting them", () => {
+    expect(text).not.toContain("Answer in one short sentence, then stop");
+    expect(text).not.toContain("Speech carries the conversation, not the document");
+    expect(text).toContain("After stage_turn returns, always speak. A Stage change never replaces the answer.");
+    expect(text).toContain("retell the substance from answer, stageDetail and reply");
+    expect(text).toContain("Anything else: a sentence or two, from answer when present, else reply.");
+    expect(text).toContain("never a fact, result, offer or next step the result does not contain");
+    // A gist remains only for typed turns, which the user is already reading.
+    expect(text.match(/gist/g)).toHaveLength(1);
+    expect(text).toContain("speak a one- or two-sentence gist now");
+  });
+
+  test("acknowledges before the slow tool, in the same response as the call", () => {
+    expect(text).toContain("Before calling it, say a few words that acknowledge the ask");
+    expect(text).toContain(
+      "Call stage_turn in that same response; never end your turn on the acknowledgment alone."
+    );
+    expect(text).toContain("Never predict the result.");
+  });
+
+  test("speaks this request's design status once, without claiming pieces are there", () => {
+    expect(text).toContain("say once that it's coming up on the Stage; never say it's already there");
+    expect(text).toContain("failed: say the Stage couldn't draw it, and still speak the substance");
   });
 
   test("is static so the session route can append Stage and persona after a stable prefix", () => {

@@ -284,14 +284,21 @@ escalation thresholds remain open.
 
 Live voice in the Jev lab uses Speak Realtime for audio. The voice prompt is Speak's shared
 contract ([`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts): product
-intent, the strict conversation style, screen awareness) plus a Jev addendum in
+intent, the adaptive conversation style, screen awareness) plus a Jev addendum in
 [`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts). The addendum keeps `stage_turn` as the
-only tool and tells voice to speak a one- or two-sentence gist of a long reply — the full text
-is already on the Stage grid. Speak's own prompt stays unchanged and is pinned by
-`tests/unit/speak-realtime-pin.test.ts`. Requests call the same Jev turn runner as CoreInput.
-An available speech transcript provides the user's wording for write authorization. A typed
-reply or approval result joins the same stage conversation and can be read aloud while Speak
-is connected.
+only tool. Voice says a few words before the call, in the same response, then always speaks the
+result: a sentence or two for a quick ask, and a spoken explanation for "walk me through",
+"explain" or "tell me about", narrated alongside the pieces as they appear. Speak's prompt shares
+that length rule and is pinned by `tests/unit/speak-realtime-pin.test.ts`; see
+[Adaptive spoken length](../speak/decisions/20261209-adaptive-spoken-length.md).
+
+Requests call the same Jev turn runner as CoreInput, marked as a voice turn. A voice turn asks
+Respond for the explanation itself. The line under Organic is still clipped to its lead once
+substance goes to Stage, so the unclipped answer and the model's own design brief are kept on the
+turn's insight (`voiceSource`). `stage_turn` returns them as `answer` and `stageDetail`, together
+with this request's design status and the names of any specialists it asked. An available speech
+transcript provides the user's wording for write authorization. A typed reply or approval result
+joins the same stage conversation; while Speak is connected, voice speaks a short gist of it.
 
 Respond exposes the app's existing Ergon connector, rabbit-hole, Strata, personal task, Remy, memory and web tools, with wine-list extraction and pairing guidance. Tool outputs enter subsequent AI SDK steps as data. Recent settled tool results and the live canvas go at the end of the prompt to preserve a reusable prefix of instructions, tool definitions and settled conversation.
 
