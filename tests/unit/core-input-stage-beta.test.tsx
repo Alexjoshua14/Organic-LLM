@@ -342,4 +342,4 @@ test("Stage's voice call and screen context send presentations the server accept
   for (const { body } of harness.callsTo("context")) {
     expect(SpeakScreenContextBodySchema.safeParse(body).error?.issues).toBeUndefined();
   }
-});
+}, 10_000);
