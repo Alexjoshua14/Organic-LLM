@@ -24,6 +24,13 @@ export const JEV_GATEWAY_TRACE_MODEL = "typesafe-ai/jev";
 export const JEV_STAGE_REPLY_CHAR_CAP = 8000;
 
 /**
+ * Unclipped answer a voice turn keeps for the spoken interface to narrate from. About 400 words:
+ * more than eight spoken sentences, so the voice chooses what to say, and small enough to sit in
+ * the Realtime history and on each stored insight.
+ */
+export const JEV_VOICE_ANSWER_CHAR_CAP = 2_400;
+
+/**
  * AI SDK tool-loop limit for Respond and Orchestrate. The last step can still perform a
  * Stage action or specialist handoff when that completes the request.
  */

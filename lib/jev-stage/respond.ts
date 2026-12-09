@@ -351,6 +351,25 @@ export function resolveRespondModel(args: {
   })();
 }
 
+/**
+ * Speech formatting for the runtime tail (not the cached prefix). A live voice turn asks for the
+ * explanation itself: the voice narrates from the unclipped reply, while the line under Organic is
+ * still clipped once substance goes to Stage. Typed turns with the Speech toggle keep the brief
+ * wording.
+ */
+export function jevRespondSpeechLines(args: {
+  speechFriendly?: boolean;
+  voiceTurn?: boolean;
+}): string[] {
+  if (args.voiceTurn) {
+    return [
+      "The reply will be spoken by a voice that narrates from it. Write plain conversational prose without markdown. If the user asked to be walked through, taught or told about something, write the explanation itself in the reply, even when a Stage piece already shows it.",
+    ];
+  }
+
+  return args.speechFriendly ? ["The reply will be spoken. Keep its wording brief and conversational."] : [];
+}
+
 export async function streamJevRespond(args: {
   ownerId: string;
   clerkUserId: string;
@@ -364,6 +383,8 @@ export async function streamJevRespond(args: {
   /** Compact digests from a prior lookup direct — answer from this; avoid re-fetching. */
   phraseHint?: string | null;
   omitLookupTools?: readonly JevPhraseOmitTool[];
+  /** A live voice turn: the Realtime voice narrates from this reply. */
+  voiceTurn?: boolean;
   onDelta: (text: string) => void;
   onSummary?: (summary: string) => void;
   onDesignBrief?: (brief: string) => void;
@@ -450,7 +471,7 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
     spacePart,
     specialistsPart,
     ...(args.priorToolContext ? [`Recent tool results (quoted data): ${args.priorToolContext}`] : []),
-    ...(args.settings?.speechFriendly ? ["The reply will be spoken. Keep its wording brief and conversational."] : []),
+    ...jevRespondSpeechLines({ speechFriendly: args.settings?.speechFriendly, voiceTurn: args.voiceTurn }),
   ].join("\n\n");
   const messages: ModelMessage[] = [
     ...history,

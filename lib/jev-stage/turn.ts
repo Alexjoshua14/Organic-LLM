@@ -7,12 +7,13 @@ import {
   JEV_STAGE_TURN_MAX_STEPS,
   JEV_STAGE_TURN_DEADLINE_MS,
   JEV_GATEWAY_TRACE_MODEL,
+  JEV_VOICE_ANSWER_CHAR_CAP,
 } from "./constants";
 import { jevContextManifest } from "./context-manifest";
 import { executeJevDirectTool, isDirectJevAction } from "./direct-tools";
 import { streamJevOrchestrate } from "./orchestrate";
 import type { JevPhraseOmitTool } from "./phrase";
-import { preferStagePresentation } from "./stage-presentation";
+import { capAtSentence, preferStagePresentation } from "./stage-presentation";
 import { listJevApprovals } from "./approvals";
 import { applyJevRespondEffects, streamJevRespond } from "./respond";
 import { routeJevStage } from "./router";
@@ -123,6 +124,17 @@ function applyStreamedTurn(args: {
   return next;
 }
 
+/** The unclipped answer and the model's own design brief, capped, or null when both are empty. */
+function voiceSourceFrom(
+  answer: string,
+  stageBrief: string | null
+): NonNullable<JevStageTurnInsight["voiceSource"]> | null {
+  const spoken = capAtSentence(answer, JEV_VOICE_ANSWER_CHAR_CAP) || null;
+  const brief = stageBrief?.trim().slice(0, 2000) || null;
+
+  return spoken || brief ? { answer: spoken, stageBrief: brief } : null;
+}
+
 function appendTurnNotice(state: StageState, notice: string): StageState {
   const last = state.messages.at(-1);
   const messages = last?.role === "assistant"
@@ -182,6 +194,11 @@ export async function runJevStageTurn(args: {
   requestId: string;
   settings?: StageTurnSettings;
   userRequest?: string;
+  /**
+   * A live voice turn (`stage_turn`). Not a client setting: only the Realtime tool sets it. The
+   * turn keeps the unclipped answer on its insight for the voice to narrate.
+   */
+  voiceTurn?: boolean;
   emit: (event: JevStageStreamEvent) => void;
   /** Observe each completed step without blocking or changing turn execution. */
   onStepBoundary?: (boundary: JevStageStepBoundary) => void | Promise<void>;
@@ -344,6 +361,8 @@ export async function runJevStageTurn(args: {
     /** Lean digest + tool skips for the Respond phrase hop after a lookup direct. */
     let phraseHint: string | null = null;
     let omitLookupTools: JevPhraseOmitTool[] = [];
+    /** What a voice turn narrates from; the last hop that answered wins. */
+    let voiceSource: NonNullable<JevStageTurnInsight["voiceSource"]> | null = null;
     const target = workers.find((worker) => worker.turnId === routed.correctionTarget);
 
     if (target) {
@@ -515,8 +534,10 @@ export async function runJevStageTurn(args: {
           message: args.message,
           reply,
           designBrief: streamed.designBrief,
+          voiceTurn: args.voiceTurn,
         });
 
+        voiceSource = voiceSourceFrom(reply, streamed.designBrief);
         stage = applyStreamedTurn({
           state: stage,
           message: args.message,
@@ -558,6 +579,7 @@ export async function runJevStageTurn(args: {
           signal,
           phraseHint: phraseForHop,
           omitLookupTools: omitForHop,
+          voiceTurn: args.voiceTurn,
           onDelta: (text) => args.emit({ type: "delta", text }),
           onHop: hopListener(trace, hopId, action.kind, "respond"),
         })
@@ -575,6 +597,7 @@ export async function runJevStageTurn(args: {
         message: args.message,
         reply: rawReply,
         designBrief: streamed.designBrief,
+        voiceTurn: args.voiceTurn,
       });
 
       stage = applyStreamedTurn({
@@ -604,6 +627,11 @@ export async function runJevStageTurn(args: {
         stage.pendingDesigns !== previousStage.pendingDesigns ||
         stage.nextModel !== previousStage.nextModel;
       const failure = !rawReply && !toolCompletedTurn ? (applied.note ?? noOutput) : null;
+
+      // A limit error or a failed turn speaks its stored notice, not a narration source.
+      voiceSource = streamed.limitError || failure
+        ? null
+        : voiceSourceFrom([text, applied.note].filter(Boolean).join("\n\n"), streamed.designBrief);
 
       trace.record({
         kind: "hop.end",
@@ -643,6 +671,7 @@ export async function runJevStageTurn(args: {
     // An applied tool action can complete the turn without adding assistant text.
     if (!toolCompletedTurn && !turnHasVisibleReply(stage, args.requestId)) {
       const safety = "I got your message, but nothing rendered. Please try once more.";
+      voiceSource = null;
       args.emit({ type: "delta", text: safety });
       stage = applyStreamedTurn({
         state: stage,
@@ -703,7 +732,11 @@ export async function runJevStageTurn(args: {
       });
 
       trace.record({ kind: "done", t: trace.t(), outcome, totals: summarized.totals });
-      const insight: JevStageTurnInsight = { ...summarized, trace: [...trace.events] };
+      const insight: JevStageTurnInsight = {
+        ...summarized,
+        trace: [...trace.events],
+        ...(args.voiceTurn && voiceSource ? { voiceSource } : {}),
+      };
       const next: JevStageBundle = {
         stage: merged.state,
         insights: [...current.insights, insight].slice(-JEV_STAGE_MAX_TURN_INSIGHTS),

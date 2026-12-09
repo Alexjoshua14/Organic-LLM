@@ -11,6 +11,7 @@ import { scheduleJevStageDesign } from "./design";
 import { checkJevStageLimit } from "./limit";
 import { scheduleJevStageSpecialists } from "./specialists";
 import { JevStageTurnError, runJevStageTurn } from "./turn";
+import { jevVoiceToolResult } from "./voice-result";
 
 export async function runJevSpeakTurn(args: {
   ownerId: string;
@@ -42,28 +43,20 @@ export async function runJevSpeakTurn(args: {
       // Model-generated paraphrases alone cannot authorize a routine write.
       userRequest: args.utterance?.text ?? "",
       settings: { ...args.settings, speechFriendly: true },
+      voiceTurn: true,
       emit: () => undefined,
     });
     scheduleJevStageDesign(identity, bundle.stage);
     scheduleJevStageSpecialists(identity, bundle.stage);
     const approvals = await listJevApprovals(args.ownerId);
-    const index = bundle.stage.messages.findIndex((message) => message.id === requestId);
-    const reply =
-      index < 0
-        ? undefined
-        : bundle.stage.messages
-            .slice(index + 1)
-            .find((message) => message.role === "assistant" && !message.author)?.text;
-    const view = bundle.stage.viewCommand?.id === requestId ? bundle.stage.viewCommand : null;
 
     return {
       ok: true,
-      modelResult: {
-        ok: true,
-        reply: reply ?? (view ? "I switched the Stage view." : "The Jev Stage is up to date."),
+      modelResult: jevVoiceToolResult({
+        bundle,
+        requestId,
         approvalPending: approvals.length > 0,
-        designStatus: bundle.stage.design?.status ?? null,
-      },
+      }),
       clientEffects: [{ type: "jev_stage_changed" }],
     };
   } catch (cause) {

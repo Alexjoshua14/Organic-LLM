@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { compileSpeakRealtimeTools } from "@/lib/llm/compile-speak-tools";
 import { buildJevVoiceInstructions, JEV_VOICE_ADDENDUM } from "@/lib/system-prompt/jev-voice";
 import { VOICE_CONVERSATION_STYLE } from "@/lib/system-prompt/speak-voice-shared";
 
@@ -37,5 +38,27 @@ describe("buildJevVoiceInstructions", () => {
 
   test("is static so the session route can append Stage and persona after a stable prefix", () => {
     expect(buildJevVoiceInstructions()).toBe(text);
+  });
+});
+
+describe("Jev Stage voice tools", () => {
+  const voiceOnly = { text: false, genUi: false, web: false };
+
+  test("compile stage_turn alone, described by the fields the voice narrates from", () => {
+    const tools = compileSpeakRealtimeTools(voiceOnly, { stage: true, jevStage: true });
+
+    expect(tools.map(({ name }) => name)).toEqual(["stage_turn"]);
+    for (const field of ["reply", "answer", "stageDetail", "designStatus", "specialists"]) {
+      expect(tools[0]?.description).toContain(field);
+    }
+  });
+
+  test("leave classic Stage's tools and descriptions alone", () => {
+    const classic = compileSpeakRealtimeTools(voiceOnly, { stage: true });
+
+    expect(classic.map(({ name }) => name)).toEqual(["stage_turn", "read_stage"]);
+    expect(classic[0]?.description).toBe(
+      "Send the user's request to the central Stage agent. It persists the exchange and asks the designer to create or update canvas widgets when useful. Returns the reply and design status."
+    );
   });
 });

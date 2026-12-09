@@ -127,18 +127,58 @@ beforeEach(() => {
   streamOrchestrate.mockReset().mockResolvedValue(orchestration);
 });
 
-async function runTurn(message: string) {
+async function runTurn(message: string, voiceTurn?: boolean) {
   const events: JevStageStreamEvent[] = [];
   const result = await runJevStageTurn({
     ownerId: "turn-owner",
     clerkUserId: "turn-clerk",
     requestId: crypto.randomUUID(),
     message,
+    voiceTurn,
     emit: (event) => events.push(event),
   });
 
   return { result, events };
 }
+
+const walkthrough = `The turn starts at the router. ${"Respond then streams the answer and the designer lays it out. ".repeat(6)}`;
+
+test("a voice turn keeps the unclipped answer and its brief for the voice to narrate", async () => {
+  streamRespond.mockResolvedValue({ ...response, text: walkthrough, designBrief: "Router → Respond" });
+  const { result } = await runTurn("Walk me through a turn.", true);
+
+  expect(streamRespond.mock.calls[0]?.[0]).toMatchObject({ voiceTurn: true });
+  expect(result.stage.messages.at(-1)?.text).toBe(
+    "The turn starts at the router. I’ve put the rest on Stage."
+  );
+  expect(result.insights.at(-1)?.voiceSource).toEqual({
+    answer: walkthrough.trim(),
+    stageBrief: "Router → Respond",
+  });
+});
+
+test("a typed turn stores no voice source and keeps its reply", async () => {
+  streamRespond.mockResolvedValue({ ...response, text: walkthrough, designBrief: "Router → Respond" });
+  const { result } = await runTurn("Walk me through a turn.");
+
+  expect(streamRespond.mock.calls[0]?.[0]).not.toMatchObject({ voiceTurn: true });
+  expect(result.stage.messages.at(-1)?.text).toBe(walkthrough.trim());
+  expect(result.insights.at(-1)?.voiceSource).toBeUndefined();
+});
+
+test("a voice turn promoted onto Stage keeps the full answer, not the designer wrapper", async () => {
+  streamRespond.mockResolvedValue({ ...response, text: walkthrough });
+  const { result } = await runTurn("Walk me through a turn.", true);
+
+  expect(result.insights.at(-1)?.voiceSource).toEqual({ answer: walkthrough.trim(), stageBrief: null });
+});
+
+test("a voice turn that failed speaks its notice, with no voice source", async () => {
+  action = "orchestrate";
+  const { result } = await runTurn("Find the answer.", true);
+
+  expect(result.insights.at(-1)?.voiceSource).toBeUndefined();
+});
 
 test("Respond persists an applied Stage action without an assistant message", async () => {
   streamRespond.mockResolvedValue({

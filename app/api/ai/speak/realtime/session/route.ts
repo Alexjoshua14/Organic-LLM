@@ -263,8 +263,12 @@ export async function POST(req: Request) {
     !stage &&
     ((await ergonToolsAvailable(sbUserId, "reads")) ||
       (await ergonToolsAvailable(sbUserId, "agents")));
-  const compiled = compileSpeakRealtimeTools(modalities, { memoryEnabled, stage, ergonEnabled });
-  const tools = jevStage ? compiled.filter(({ name }) => name === "stage_turn") : compiled;
+  const tools = compileSpeakRealtimeTools(modalities, {
+    memoryEnabled,
+    stage,
+    ergonEnabled,
+    jevStage,
+  });
   const stageState = stage
     ? jevStage ? (await readJevStage(sbUserId)).stage : (await readStage(sbUserId)).state
     : null;

@@ -1,4 +1,5 @@
 import type { JevApprovalCard } from "./approval-schema";
+import { JEV_VOICE_ANSWER_CHAR_CAP } from "./constants";
 import { z } from "zod";
 
 import { StageTurnSettingsSchema, emptyStageState, type StageState } from "@/lib/stage/schema";
@@ -265,6 +266,17 @@ export const JevStageTurnInsightSchema = z.object({
   eval: JevStageTurnEvalSchema.default({ signal: null, note: null }),
   /** Pipeline trace; absent on records from before COA-755 (the view synthesizes one). */
   trace: z.array(JevStageTraceEventSchema).optional(),
+  /**
+   * Voice turns only: what the spoken interface narrates from. The line under Organic is clipped
+   * once substance goes to the designer, so this keeps the unclipped answer and the model's own
+   * design brief. Stored so a repeated `stage_turn` for the same utterance gets it too.
+   */
+  voiceSource: z
+    .object({
+      answer: z.string().max(JEV_VOICE_ANSWER_CHAR_CAP).nullable(),
+      stageBrief: z.string().max(2000).nullable(),
+    })
+    .optional(),
 });
 
 export type JevStageTurnInsight = z.infer<typeof JevStageTurnInsightSchema>;
