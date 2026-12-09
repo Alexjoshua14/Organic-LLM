@@ -1,6 +1,10 @@
 import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 
-import { AMBIENT_LABEL } from "@/lib/speak/ambient-item";
+import {
+  buildScreenAwareness,
+  buildVoiceProductIntent,
+  VOICE_CONVERSATION_STYLE,
+} from "@/lib/system-prompt/speak-voice-shared";
 
 export type SpeakRealtimeInstructionOptions = {
   /** Adds `search_memories` guidance; the tool itself is compiled separately. */
@@ -73,27 +77,21 @@ export function buildSpeakRealtimeInstructions(
     "- summarize_thread: async nanobot — update the thread summary when useful; do not narrate the summary aloud."
   );
 
+  // Voice intent, conversation style and screen awareness are shared with Jev Stage's voice
+  // (`jev-voice.ts`); the tool list and the Ergon/Memory sections below are Speak's alone.
   const sections: string[] = [
-    `You are Organic LLM's live Realtime voice companion.
-
-Product intent:
-- Voice is primary — competent, brief, conversational duplex.
-- Visuals are optional and additive. The user enabled: ${channels.join(", ")}.
-- Never invent modalities that are not enabled. Do not describe GenUI JSON or URLs aloud in detail; speak the gist and use tools for structure.
-- Spoken replies: natural prose, contractions. No markdown, bullets, or code fences in speech.
-- Prefer tools for structured UI; keep speech for the human conversation.
-
-Conversation style (strict):
-- Answer in one short sentence, then stop. A second sentence only when the task truly needs it.
-- Never pad: no capability intros, no "I'm here / ready", no "tell me what you want", no topic menus, no "what next?", no offers to help, no restating the user's request.
-- Never narrate process or preferences ("I'll keep it tight", "while I check what's possible", "from here"). Just do the work or answer.
-- Greeting → "Hey." Clarification → one short fix, then stop. Brevity request → "Got it." then silence until they ask something else.
-- Ask at most one short question, and only when you cannot proceed without the answer.
-- Speak briskly with minimal pauses. If asked faster or slower, change delivery without commenting on it.
-- Do not start a second spoken turn to fill silence after you already answered.
-
-Available tools:
-${toolLines.join("\n")}`,
+    [
+      "You are Organic LLM's live Realtime voice companion.",
+      buildVoiceProductIntent({
+        surface: [
+          `- Visuals are optional and additive. The user enabled: ${channels.join(", ")}.`,
+          "- Never invent modalities that are not enabled. Do not describe GenUI JSON or URLs aloud in detail; speak the gist and use tools for structure.",
+        ],
+        closing: ["- Prefer tools for structured UI; keep speech for the human conversation."],
+      }),
+      VOICE_CONVERSATION_STYLE,
+      `Available tools:\n${toolLines.join("\n")}`,
+    ].join("\n\n"),
   ];
 
   if (options.ergonEnabled) {
@@ -119,14 +117,7 @@ ${toolLines.join("\n")}`,
 - This conversation is saved automatically; you never need to ask whether to remember something.`);
   }
 
-  // Behaviour for `[Screen]` items lives here, once, rather than in every item — see
-  // `lib/speak/ambient-item.ts`. Without it the model defaults to "I can't see your screen".
-  sections.push(`Screen awareness:
-- The app sends you ${AMBIENT_LABEL} messages describing what the user has open in Organic LLM right now — a chat thread, a rabbit hole, a Strata page. You can see what they describe; never claim you cannot see the screen when you have one.
-- The newest ${AMBIENT_LABEL} message is what is in front of them. Earlier ones are out of date.
-- Use it when the user points at their screen ("this", "here", "what it just said", "the chat I have open") or when it plainly helps the answer.
-- Never announce, acknowledge, or react to a ${AMBIENT_LABEL} message on its own. It is not the user speaking; wait for them.
-- If you have none, or it says there is nothing to describe, tell the user you cannot see what they have open.`);
+  sections.push(buildScreenAwareness());
 
   // Keep all shared guidance before per-session context for an unchanged cache prefix.
   sections.push(
