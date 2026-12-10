@@ -6,9 +6,24 @@ import type { RecipeCardBlock, RecipeIngredient } from "@/lib/schemas/gen-ui";
  * gen-ui contract does not carry today. Without it, the card falls back to each step's first
  * sentence, clamped to one line.
  */
-export type RecipeCardNextBlock = RecipeCardBlock & {
+export type RecipeCardNextBlock = Omit<RecipeCardBlock, "ingredients"> & {
+  ingredients: RecipeIngredientNext[];
   stepSummaries?: string[];
 };
+
+/**
+ * Prototype-only: an optional shelf group per ingredient ("Protein", "Pantry", …). Open schema
+ * question (COA-876): the model could tag it, or the card can infer it ({@link groupIngredients}).
+ */
+export type RecipeIngredientNext = RecipeIngredient & { group?: string };
+
+/**
+ * Ranges set with an en or em dash ("20–25") read heavy in the app's faces. Tighten them to a
+ * hyphen between the numbers.
+ */
+export function tightenRanges(text: string): string {
+  return text.replace(/(\d|[¼½¾⅓⅔⅛])\s*[–—]\s*(?=[\d¼½¾⅓⅔⅛])/g, "$1-");
+}
 
 /** "~1 hr 45 min incl. cooling" → { value: "~1 hr 45 min", qualifier: "incl. cooling" }. */
 export function splitTimeQualifier(raw: string): { value: string; qualifier?: string } {
@@ -80,4 +95,81 @@ export function parseTips(notes: string | undefined): RecipeTip[] {
   });
 
   return tips;
+}
+
+/* ─────────────────────────────────────────────────────────────────── Ingredient groups ── */
+
+export const INGREDIENT_GROUP_ORDER = [
+  "Protein",
+  "Produce",
+  "Dairy & eggs",
+  "Pantry",
+  "Spices & seasoning",
+] as const;
+
+const GROUP_RULES: { group: (typeof INGREDIENT_GROUP_ORDER)[number]; pattern: RegExp }[] = [
+  {
+    group: "Spices & seasoning",
+    pattern:
+      /\b(salt|black pepper|white pepper|peppercorns?|paprika|saffron|chili flakes|chilli flakes|cumin|coriander seed|cinnamon|nutmeg|oregano|thyme|bay lea(f|ves)|spice|seasoning|vanilla)\b/i,
+  },
+  {
+    group: "Protein",
+    pattern:
+      /\b(chicken|beef|pork|lamb|chorizo|bacon|sausage|ham|turkey|duck|fish|salmon|tuna|cod|shrimp|prawns?|mussels|clams|scallops|tofu|tempeh)\b/i,
+  },
+  {
+    group: "Dairy & eggs",
+    pattern: /\b(eggs?|butter|milk|cream|cheese|parmesan|mozzarella|ricotta|yogh?urt|feta)\b/i,
+  },
+  {
+    group: "Produce",
+    pattern:
+      /\b(onions?|shallots?|garlic|red pepper|bell pepper|green pepper|lemons?|limes?|tomato(es)?|herbs?|parsley|basil leaves|cilantro|green beans|peas|carrots?|celery|potato(es)?|spinach|kale|mushrooms?|zucchini|ginger|scallions?|apples?)\b/i,
+  },
+];
+
+export type IngredientGroup = {
+  label?: string;
+  items: { ing: RecipeIngredientNext; index: number }[];
+};
+
+/**
+ * Groups ingredients by shelf, in a fixed order. Uses the model's `group` when every ingredient
+ * has one, else keyword rules (anything unmatched is Pantry). Short lists stay flat: grouping
+ * only earns its labels once there is something to scan.
+ */
+export function groupIngredients(
+  ingredients: RecipeIngredientNext[],
+  minToGroup: number
+): IngredientGroup[] {
+  const indexed = ingredients.map((ing, index) => ({ ing, index }));
+
+  if (ingredients.length < minToGroup) return [{ items: indexed }];
+
+  const tagged = ingredients.every((ing) => ing.group?.trim());
+  const groupOf = (ing: RecipeIngredientNext): string =>
+    tagged
+      ? ing.group!.trim()
+      : (GROUP_RULES.find((r) => r.pattern.test(ing.name))?.group ?? "Pantry");
+
+  const byGroup = new Map<string, IngredientGroup["items"]>();
+
+  for (const item of indexed) {
+    const key = groupOf(item.ing);
+
+    byGroup.set(key, [...(byGroup.get(key) ?? []), item]);
+  }
+
+  if (byGroup.size < 2) return [{ items: indexed }];
+
+  const order = (label: string) => {
+    const i = INGREDIENT_GROUP_ORDER.indexOf(label as (typeof INGREDIENT_GROUP_ORDER)[number]);
+
+    return i === -1 ? INGREDIENT_GROUP_ORDER.length : i;
+  };
+
+  return [...byGroup.entries()]
+    .sort(([a], [b]) => order(a) - order(b))
+    .map(([label, items]) => ({ label, items }));
 }

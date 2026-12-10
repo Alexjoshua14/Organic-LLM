@@ -20,14 +20,17 @@ export const RECIPE_CARD_BODY_ENTER: Transition = { duration: 0.25, delay: 0.05,
 /** Outgoing body leaves faster than the new one arrives (exits are snappier than entrances). */
 export const RECIPE_CARD_BODY_EXIT: Transition = { duration: 0.15, ease: "easeIn" };
 
-/** Tab panels crossfade; the active-tab underline slides with the height spring. */
-export const RECIPE_CARD_TAB_FADE: Transition = { duration: 0.2, ease: "easeOut" };
+/**
+ * Glance view: ingredient rows shown before "All N ingredients". Caps the collapsed card at about
+ * half a screen whatever the recipe length.
+ */
+export const RECIPE_CARD_GLANCE_INGREDIENTS = 8;
 
-/** Glance view: ingredients shown before "+N more" in the narrow single-column layout. */
-export const RECIPE_CARD_GLANCE_INGREDIENTS = 6;
+/** Glance view: step headlines shown before "+N more steps". */
+export const RECIPE_CARD_GLANCE_STEPS = 5;
 
-/** Glance view: step headlines shown before "+N more" when the model sent no summaries. */
-export const RECIPE_CARD_GLANCE_STEPS = 4;
+/** Below this many ingredients the list stays flat; group labels would only add noise. */
+export const RECIPE_CARD_GROUP_MIN_INGREDIENTS = 7;
 
 /** Reduced motion: the height snaps instead of springing. */
 export const RECIPE_CARD_INSTANT: Transition = { duration: 0 };

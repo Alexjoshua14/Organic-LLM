@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode, RefObject } from "react";
-import type { RecipeComplexity, RecipeIngredient } from "@/lib/schemas/gen-ui";
+import type { RecipeComplexity } from "@/lib/schemas/gen-ui";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
@@ -12,24 +12,28 @@ import {
   MotionConfig,
   useReducedMotion,
 } from "framer-motion";
-import { Check, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, ExternalLink, X } from "lucide-react";
 
 import {
+  groupIngredients,
   ingredientMeasure,
   isMeasuredQuantity,
   parseTips,
   splitTimeQualifier,
   stepHeadline,
+  tightenRanges,
+  type IngredientGroup,
   type RecipeCardNextBlock,
+  type RecipeIngredientNext,
 } from "./recipe-card-format";
 import {
   RECIPE_CARD_BODY_ENTER,
   RECIPE_CARD_BODY_EXIT,
   RECIPE_CARD_GLANCE_INGREDIENTS,
   RECIPE_CARD_GLANCE_STEPS,
+  RECIPE_CARD_GROUP_MIN_INGREDIENTS,
   RECIPE_CARD_HEIGHT_SPRING,
   RECIPE_CARD_INSTANT,
-  RECIPE_CARD_TAB_FADE,
 } from "./recipe-card-timing";
 
 import { RECIPE_COMPLEXITIES, RECIPE_COMPLEXITY_LABEL } from "@/lib/schemas/gen-ui";
@@ -46,11 +50,12 @@ type RecipeCardNextProps = {
 /**
  * Recipe card (Next) — docs/design/recipe-card-lab.md.
  *
- * Collapsed, it is a glance card: title, the three times, a scannable ingredient list and a
- * one-line route through the steps. Opening it grows the same card in place into the full recipe:
- * details, tools, tabbed ingredients and steps, and muted tips. Layout follows the card's own
- * width (container queries), not the viewport, so it reads the same in a narrow chat column, a
- * phone and a wide canvas.
+ * Collapsed, it is a glance card of bounded height: title, times, grouped one-line ingredients
+ * and the first step headlines. Opening it grows the same card in place into the full recipe.
+ * The details (protein, base, tools) show on open and fold into the summary line once you start
+ * cooking. Narrow cards tab between ingredients and steps; wide cards pin ingredients beside the
+ * steps. Layout follows the card's own width (container queries), and the content width is
+ * capped so a wide screen adds margin, not gaps.
  */
 export function RecipeCardNext({ block, partial, defaultExpanded = false }: RecipeCardNextProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -72,21 +77,14 @@ export function RecipeCardNext({ block, partial, defaultExpanded = false }: Reci
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="@container">
+      <div className="@container w-full max-w-4xl">
         <LayoutGroup id={bodyId}>
+          {/* overflow-clip, not hidden: keeps the radius without breaking sticky ingredients. */}
           <article
             aria-label={`Recipe: ${block.title}`}
-            className="relative overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+            className="relative overflow-clip rounded-xl border border-border bg-card text-card-foreground"
           >
-            <RecipeHeader
-              block={block}
-              closeRef={closeRef}
-              bodyId={bodyId}
-              expanded={expanded}
-              onClose={() => toggle(false)}
-            />
-
-            <AutoHeight id={bodyId}>
+            <AutoHeight>
               <AnimatePresence initial={false} mode="popLayout">
                 {expanded ? (
                   <motion.div
@@ -95,7 +93,13 @@ export function RecipeCardNext({ block, partial, defaultExpanded = false }: Reci
                     exit={{ opacity: 0, transition: RECIPE_CARD_BODY_EXIT }}
                     initial={{ opacity: 0 }}
                   >
-                    <RecipeExpanded block={block} partial={partial} />
+                    <RecipeExpanded
+                      block={block}
+                      bodyId={bodyId}
+                      closeRef={closeRef}
+                      partial={partial}
+                      onClose={() => toggle(false)}
+                    />
                   </motion.div>
                 ) : (
                   <motion.div
@@ -104,46 +108,17 @@ export function RecipeCardNext({ block, partial, defaultExpanded = false }: Reci
                     exit={{ opacity: 0, transition: RECIPE_CARD_BODY_EXIT }}
                     initial={{ opacity: 0 }}
                   >
-                    <RecipeGlance block={block} partial={partial} />
+                    <RecipeGlance
+                      block={block}
+                      bodyId={bodyId}
+                      openRef={openRef}
+                      partial={partial}
+                      onOpen={() => toggle(true)}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
             </AutoHeight>
-
-            <footer className="flex min-h-11 items-center justify-between gap-inline-md border-t border-border px-inset-lg @xl:px-inset-xl">
-              <p className="text-xs tabular-nums text-muted-foreground">
-                {block.ingredients.length} ingredients · {block.steps.length} steps
-                {partial ? " · writing…" : null}
-              </p>
-              {expanded ? (
-                <button
-                  aria-controls={bodyId}
-                  aria-expanded
-                  className="organic-focus inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                  type="button"
-                  onClick={() => toggle(false)}
-                >
-                  Close recipe
-                  <ChevronUp aria-hidden className="size-3.5" />
-                </button>
-              ) : (
-                // Stretched over the whole card: the glance card is one large target.
-                <button
-                  ref={openRef}
-                  aria-controls={bodyId}
-                  aria-expanded={false}
-                  className="organic-focus group inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-xs font-medium text-foreground after:absolute after:inset-0"
-                  type="button"
-                  onClick={() => toggle(true)}
-                >
-                  Open recipe
-                  <ChevronDown
-                    aria-hidden
-                    className="size-3.5 text-muted-foreground transition-transform group-hover:translate-y-0.5"
-                  />
-                </button>
-              )}
-            </footer>
           </article>
         </LayoutGroup>
       </div>
@@ -152,7 +127,7 @@ export function RecipeCardNext({ block, partial, defaultExpanded = false }: Reci
 }
 
 /** Animates its height to fit its content. Width never changes, so nothing is scaled. */
-function AutoHeight({ id, children }: { id: string; children: ReactNode }) {
+function AutoHeight({ id, children }: { id?: string; children: ReactNode }) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | "auto">("auto");
   const reduceMotion = useReducedMotion();
@@ -171,7 +146,7 @@ function AutoHeight({ id, children }: { id: string; children: ReactNode }) {
   return (
     <motion.div
       animate={{ height }}
-      className="relative overflow-hidden"
+      className="relative overflow-clip"
       id={id}
       initial={false}
       transition={reduceMotion ? RECIPE_CARD_INSTANT : RECIPE_CARD_HEIGHT_SPRING}
@@ -183,55 +158,51 @@ function AutoHeight({ id, children }: { id: string; children: ReactNode }) {
 
 /* ──────────────────────────────────────────────────────────────────────────── Header ── */
 
-function RecipeHeader({
-  block,
-  expanded,
-  bodyId,
-  closeRef,
-  onClose,
-}: {
-  block: RecipeCardNextBlock;
-  expanded: boolean;
-  bodyId: string;
-  closeRef: RefObject<HTMLButtonElement | null>;
-  onClose: () => void;
-}) {
-  const eyebrow = [
-    block.cuisine,
-    block.complexity ? RECIPE_COMPLEXITY_LABEL[block.complexity] : null,
-    block.servings ? `Serves ${block.servings}` : null,
-  ].filter(Boolean);
+/** Cuisine · difficulty · servings. In the open card it doubles as the details toggle. */
+function SummaryLine({ block }: { block: RecipeCardNextBlock }) {
+  const parts: ReactNode[] = [];
+
+  if (block.cuisine) parts.push(block.cuisine);
+  if (block.complexity) parts.push(<Difficulty key="difficulty" level={block.complexity} />);
+  if (block.servings) parts.push(`Serves ${tightenRanges(block.servings)}`);
 
   return (
-    <header className="flex flex-col gap-stack-lg p-inset-lg @xl:p-inset-xl @3xl:flex-row @3xl:items-end @3xl:justify-between">
-      <div className="min-w-0 space-y-stack-xs">
-        <div className="flex items-start justify-between gap-inline-md">
-          {eyebrow.length > 0 ? (
-            <p className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
-              {eyebrow.join(" · ")}
-            </p>
-          ) : (
-            <span />
-          )}
-          {expanded ? (
-            <button
-              ref={closeRef}
-              aria-controls={bodyId}
-              aria-expanded
-              aria-label="Close recipe"
-              className="organic-focus relative z-10 -m-inset-sm inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
-              type="button"
-              onClick={onClose}
-            >
-              <ChevronUp aria-hidden className="size-4" />
-            </button>
-          ) : null}
+    <span className="inline-flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs">
+      {parts.map((part, i) => (
+        <span key={i} className="inline-flex items-center gap-x-inline-sm">
+          {i > 0 ? <span aria-hidden>·</span> : null}
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function RecipeTitleBlock({
+  block,
+  summary,
+  trailing,
+}: {
+  block: RecipeCardNextBlock;
+  /** Replaces the plain summary line (the open card makes it a toggle). */
+  summary?: ReactNode;
+  /** Top-right control (the open card's close button). */
+  trailing?: ReactNode;
+}) {
+  return (
+    <header className="flex items-start gap-inline-md p-inset-lg @xl:p-inset-xl">
+      <div className="flex min-w-0 flex-1 flex-col gap-stack-lg @3xl:flex-row @3xl:items-end @3xl:justify-between">
+        <div className="min-w-0 space-y-stack-xs">
+          <div className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
+            {summary ?? <SummaryLine block={block} />}
+          </div>
+          <h3 className="text-balance text-xl font-light leading-tight tracking-tight @xl:text-2xl @3xl:text-3xl">
+            {block.title}
+          </h3>
         </div>
-        <h3 className="text-balance text-xl font-light leading-tight tracking-tight @xl:text-2xl @3xl:text-3xl">
-          {block.title}
-        </h3>
+        <RecipeTimes block={block} />
       </div>
-      <RecipeTimes block={block} />
+      {trailing}
     </header>
   );
 }
@@ -255,7 +226,7 @@ function RecipeTimes({ block }: { block: RecipeCardNextBlock }) {
             <dt className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
               {label}
             </dt>
-            <dd className="text-sm tabular-nums text-foreground @xl:text-base">{value}</dd>
+            <dd className="text-sm text-foreground @xl:text-base">{tightenRanges(value)}</dd>
             {qualifier ? <dd className="text-2xs text-muted-foreground">{qualifier}</dd> : null}
           </div>
         );
@@ -266,259 +237,425 @@ function RecipeTimes({ block }: { block: RecipeCardNextBlock }) {
 
 /* ───────────────────────────────────────────────────────────────────────────── Glance ── */
 
-function RecipeGlance({ block, partial }: { block: RecipeCardNextBlock; partial?: boolean }) {
-  const hiddenIngredients = Math.max(0, block.ingredients.length - RECIPE_CARD_GLANCE_INGREDIENTS);
-
-  return (
-    <div className="grid gap-stack-2xl px-inset-lg pb-inset-lg @xl:px-inset-xl @xl:pb-inset-xl @2xl:grid-cols-2 @2xl:gap-inline-lg">
-      <section aria-label="Ingredients" className="min-w-0">
-        <SectionLabel>Ingredients</SectionLabel>
-        <ul className="divide-y divide-border/60">
-          {block.ingredients.map((ing, i) => (
-            <li
-              key={i}
-              className={cn(
-                // Narrow cards show the first few; two-column cards have room for the full list.
-                i >= RECIPE_CARD_GLANCE_INGREDIENTS && "hidden @2xl:block"
-              )}
-            >
-              <IngredientLine ing={ing} />
-            </li>
-          ))}
-          {partial ? <SkeletonRow /> : null}
-        </ul>
-        {hiddenIngredients > 0 ? (
-          <p className="pt-stack-sm text-xs text-muted-foreground @2xl:hidden">
-            +{hiddenIngredients} more
-          </p>
-        ) : null}
-      </section>
-
-      <section
-        aria-label="Method at a glance"
-        className="min-w-0 @2xl:border-l @2xl:border-border @2xl:pl-inset-lg"
-      >
-        <SectionLabel>Method</SectionLabel>
-        {block.stepSummaries?.length ? (
-          <StepRoute block={block} partial={partial} />
-        ) : (
-          <StepHeadlines block={block} partial={partial} />
-        )}
-      </section>
-    </div>
-  );
-}
-
-/** Steps as a numbered route: short headlines that wrap like a sentence. */
-function StepRoute({ block, partial }: { block: RecipeCardNextBlock; partial?: boolean }) {
-  return (
-    <ol className="flex flex-wrap items-baseline gap-x-inline-md gap-y-stack-sm pt-stack-sm">
-      {block.steps.map((_, i) => (
-        <li key={i} className="inline-flex items-baseline gap-inline-xs text-sm text-foreground">
-          <span className="text-2xs tabular-nums text-muted-foreground">{i + 1}</span>
-          <span>{stepHeadline(block, i)}</span>
-          {i < block.steps.length - 1 ? (
-            <span aria-hidden className="pl-inline-xs text-muted-foreground/50">
-              →
-            </span>
-          ) : null}
-        </li>
-      ))}
-      {partial ? (
-        <li aria-hidden className="h-3 w-16 animate-pulse self-center rounded bg-muted/50" />
-      ) : null}
-    </ol>
-  );
-}
-
-/** Fallback when the model sent no summaries: first sentence of each step, one line each. */
-function StepHeadlines({ block, partial }: { block: RecipeCardNextBlock; partial?: boolean }) {
-  const hidden = Math.max(0, block.steps.length - RECIPE_CARD_GLANCE_STEPS);
+function RecipeGlance({
+  block,
+  partial,
+  bodyId,
+  openRef,
+  onOpen,
+}: {
+  block: RecipeCardNextBlock;
+  partial?: boolean;
+  bodyId: string;
+  openRef: RefObject<HTMLButtonElement | null>;
+  onOpen: () => void;
+}) {
+  const groups = groupIngredients(block.ingredients, RECIPE_CARD_GROUP_MIN_INGREDIENTS);
+  const shownGroups = takeRows(groups, RECIPE_CARD_GLANCE_INGREDIENTS);
+  const hiddenIngredients = block.ingredients.length - RECIPE_CARD_GLANCE_INGREDIENTS;
+  const hiddenSteps = block.steps.length - RECIPE_CARD_GLANCE_STEPS;
 
   return (
     <>
-      <ol className="divide-y divide-border/60">
-        {block.steps.slice(0, RECIPE_CARD_GLANCE_STEPS).map((_, i) => (
-          <li key={i} className="flex items-baseline gap-inline-md py-stack-sm">
-            <span className="w-4 shrink-0 text-2xs tabular-nums text-muted-foreground">
-              {i + 1}
-            </span>
-            <span className="line-clamp-1 text-sm text-foreground">{stepHeadline(block, i)}</span>
-          </li>
-        ))}
-        {partial ? <SkeletonRow /> : null}
-      </ol>
-      {hidden > 0 ? (
-        <p className="pt-stack-sm text-xs text-muted-foreground">+{hidden} more</p>
-      ) : null}
+      <RecipeTitleBlock block={block} />
+
+      <div
+        className="grid gap-stack-2xl px-inset-lg pb-inset-lg @xl:px-inset-xl @xl:pb-inset-xl @3xl:grid-cols-2 @3xl:gap-inline-lg"
+        id={bodyId}
+      >
+        <section aria-label="Ingredients" className="min-w-0">
+          <SectionLabel>Ingredients</SectionLabel>
+          <IngredientGroups groups={shownGroups} partial={partial} />
+          {hiddenIngredients > 0 ? (
+            <p className="pt-stack-sm text-xs text-muted-foreground">
+              All {block.ingredients.length} ingredients →
+            </p>
+          ) : null}
+        </section>
+
+        <section
+          aria-label="Method at a glance"
+          className="min-w-0 @3xl:border-l @3xl:border-border @3xl:pl-inset-xl"
+        >
+          <SectionLabel>Method</SectionLabel>
+          <ol className="pt-stack-sm">
+            {block.steps.slice(0, RECIPE_CARD_GLANCE_STEPS).map((_, i) => (
+              <li key={i} className="flex items-baseline gap-inline-sm py-stack-xs">
+                <span className="w-5 shrink-0 text-xs text-muted-foreground">{i + 1}</span>
+                <span className="line-clamp-1 text-sm text-foreground">
+                  {tightenRanges(stepHeadline(block, i))}
+                </span>
+              </li>
+            ))}
+            {partial ? <SkeletonRow /> : null}
+          </ol>
+          {hiddenSteps > 0 ? (
+            <p className="pt-stack-sm text-xs text-muted-foreground">+{hiddenSteps} more steps</p>
+          ) : null}
+        </section>
+      </div>
+
+      <footer className="flex min-h-11 items-center justify-between gap-inline-md border-t border-border px-inset-lg @xl:px-inset-xl">
+        <p className="text-xs text-muted-foreground">
+          {block.ingredients.length} ingredients · {block.steps.length} steps
+          {partial ? " · writing…" : null}
+        </p>
+        {/* Stretched over the whole card: the glance card is one large target. */}
+        <button
+          ref={openRef}
+          aria-controls={bodyId}
+          aria-expanded={false}
+          className="organic-focus group inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-xs font-medium text-foreground after:absolute after:inset-0"
+          type="button"
+          onClick={onOpen}
+        >
+          Open recipe
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 text-muted-foreground transition-transform group-hover:translate-y-0.5"
+          />
+        </button>
+      </footer>
     </>
   );
 }
 
+/** Keeps whole groups in order until `limit` ingredient rows are shown. */
+function takeRows(groups: IngredientGroup[], limit: number): IngredientGroup[] {
+  const out: IngredientGroup[] = [];
+  let left = limit;
+
+  for (const group of groups) {
+    if (left <= 0) break;
+    out.push({ ...group, items: group.items.slice(0, left) });
+    left -= group.items.length;
+  }
+
+  return out;
+}
+
+function IngredientGroups({
+  groups,
+  partial,
+  checked,
+  onToggle,
+  className,
+}: {
+  groups: IngredientGroup[];
+  partial?: boolean;
+  /** Present in the open card: rows become check-off buttons. */
+  checked?: ReadonlySet<number>;
+  onToggle?: (index: number) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("space-y-stack-md pt-stack-sm", className)}>
+      {groups.map((group, g) => (
+        <div key={group.label ?? g} className="break-inside-avoid">
+          {group.label ? (
+            <p className="pb-stack-xs text-2xs font-medium text-muted-foreground">{group.label}</p>
+          ) : null}
+          <ul>
+            {group.items.map(({ ing, index }) => (
+              <li key={index}>
+                {onToggle ? (
+                  <button
+                    aria-pressed={checked?.has(index) ?? false}
+                    className="organic-focus flex min-h-11 w-full items-baseline gap-inline-sm rounded-md text-left"
+                    type="button"
+                    onClick={() => onToggle(index)}
+                  >
+                    <CheckMark checked={checked?.has(index) ?? false} />
+                    <IngredientLine checked={checked?.has(index)} ing={ing} />
+                  </button>
+                ) : (
+                  <div className="py-stack-xs">
+                    <IngredientLine ing={ing} />
+                  </div>
+                )}
+              </li>
+            ))}
+            {partial && g === groups.length - 1 ? <SkeletonRow /> : null}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
- * One ingredient: the name is the scan line (left, strongest), the measure sits right in a
- * tabular column, and the prep note is a quiet second line. Unmeasured amounts ("to taste",
- * "a pinch") are set in italic so they never read as numbers.
+ * One line per ingredient, amount first: the amount sits in a narrow column right against the
+ * name so the two read as one unit and can't be matched to the wrong row mid-cook. Unmeasured
+ * amounts ("to taste", "a pinch") follow the name instead. The prep note trails in muted text and
+ * wraps under the name, not under the amount.
  */
-function IngredientLine({ ing }: { ing: RecipeIngredient }) {
+function IngredientLine({ ing, checked }: { ing: RecipeIngredientNext; checked?: boolean }) {
   const measure = ingredientMeasure(ing);
   const measured = isMeasuredQuantity(ing);
 
   return (
-    <div className="flex items-baseline justify-between gap-inline-md py-stack-sm">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-foreground">{ing.name}</p>
-        {ing.note ? <p className="text-xs text-muted-foreground">{ing.note}</p> : null}
-      </div>
-      {measure ? (
-        <p
-          className={cn(
-            "shrink-0 text-right text-sm text-muted-foreground",
-            measured ? "tabular-nums" : "text-xs italic"
-          )}
-        >
-          {measure}
-        </p>
-      ) : null}
-    </div>
+    <span
+      className={cn(
+        "flex min-w-0 flex-1 items-baseline gap-inline-sm text-sm",
+        checked && "opacity-50"
+      )}
+    >
+      <span className="w-16 shrink-0 text-foreground">
+        {measured && measure ? tightenRanges(measure) : null}
+      </span>
+      <span className="min-w-0">
+        <span className={cn("font-medium text-foreground", checked && "line-through")}>
+          {ing.name}
+        </span>
+        {!measured && measure ? <span className="text-muted-foreground">, {measure}</span> : null}
+        {ing.note ? (
+          <span className="text-xs text-muted-foreground"> · {tightenRanges(ing.note)}</span>
+        ) : null}
+      </span>
+    </span>
   );
 }
 
 /* ─────────────────────────────────────────────────────────────────────────── Expanded ── */
 
-function RecipeExpanded({ block, partial }: { block: RecipeCardNextBlock; partial?: boolean }) {
+function RecipeExpanded({
+  block,
+  partial,
+  bodyId,
+  closeRef,
+  onClose,
+}: {
+  block: RecipeCardNextBlock;
+  partial?: boolean;
+  bodyId: string;
+  closeRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}) {
   const [tab, setTab] = useState<"ingredients" | "steps">("ingredients");
   const [checkedIngredients, setCheckedIngredients] = useState<ReadonlySet<number>>(new Set());
   const [doneSteps, setDoneSteps] = useState<ReadonlySet<number>>(new Set());
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  const autoFoldedRef = useRef(false);
+  const detailsId = useId();
+  const groups = groupIngredients(block.ingredients, RECIPE_CARD_GROUP_MIN_INGREDIENTS);
   const tips = parseTips(block.notes);
+  const hasDetails = Boolean(block.mainProtein || block.mainCarbs || block.equipment?.length);
+
+  // Once you start cooking, the details fold away into the summary line, once. Opening them
+  // again by hand keeps them open.
+  const startedCooking = () => {
+    if (autoFoldedRef.current) return;
+    autoFoldedRef.current = true;
+    setDetailsOpen(false);
+  };
+
+  const summary = hasDetails ? (
+    <button
+      aria-controls={detailsId}
+      aria-expanded={detailsOpen}
+      className="organic-focus group -mx-inset-sm inline-flex min-h-11 items-center gap-inline-sm rounded-md px-inset-sm uppercase transition-colors hover:text-foreground"
+      type="button"
+      onClick={() => {
+        autoFoldedRef.current = true;
+        setDetailsOpen((o) => !o);
+      }}
+    >
+      <SummaryLine block={block} />
+      <span aria-hidden>·</span>
+      <span className="inline-flex items-center gap-inline-xs normal-case tracking-normal">
+        {detailsOpen ? "Hide details" : detailsLabel(block)}
+        <ChevronDown
+          aria-hidden
+          className={cn("size-3 transition-transform", detailsOpen && "rotate-180")}
+        />
+      </span>
+    </button>
+  ) : undefined;
 
   return (
-    <div className="space-y-stack-2xl px-inset-lg pb-inset-lg @xl:px-inset-xl @xl:pb-inset-xl">
-      <RecipeDetails block={block} />
+    <div id={bodyId}>
+      <RecipeTitleBlock
+        block={block}
+        summary={summary}
+        trailing={
+          <button
+            ref={closeRef}
+            aria-controls={bodyId}
+            aria-expanded
+            aria-label="Close recipe"
+            className="organic-focus -m-inset-sm inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+            type="button"
+            onClick={onClose}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        }
+      />
 
-      <TabsPrimitive.Root value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <TabsPrimitive.List
-          aria-label="Recipe sections"
-          className="flex gap-inline-lg border-b border-border"
+      <div className="space-y-stack-2xl px-inset-lg pb-inset-lg @xl:px-inset-xl @xl:pb-inset-xl">
+        {hasDetails ? (
+          <AutoHeight id={detailsId}>
+            <AnimatePresence initial={false}>
+              {detailsOpen ? (
+                <motion.div
+                  key="details"
+                  animate={{ opacity: 1, transition: RECIPE_CARD_BODY_ENTER }}
+                  exit={{ opacity: 0, transition: RECIPE_CARD_BODY_EXIT }}
+                  initial={{ opacity: 0 }}
+                >
+                  <RecipeDetails block={block} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </AutoHeight>
+        ) : null}
+
+        {/* Narrow: tabs. Wide (@3xl): ingredients pinned beside the steps, no switching. */}
+        <TabsPrimitive.Root
+          className="@3xl:grid @3xl:grid-cols-5 @3xl:gap-inline-lg"
+          value={tab}
+          onValueChange={(v) => {
+            setTab(v as typeof tab);
+            startedCooking();
+          }}
         >
-          <RecipeTab
-            active={tab === "ingredients"}
-            count={block.ingredients.length}
+          <TabsPrimitive.List
+            aria-label="Recipe sections"
+            className="flex gap-inline-lg border-b border-border @3xl:hidden"
+          >
+            <RecipeTab
+              active={tab === "ingredients"}
+              count={block.ingredients.length}
+              value="ingredients"
+            >
+              Ingredients
+            </RecipeTab>
+            <RecipeTab active={tab === "steps"} count={block.steps.length} value="steps">
+              Steps
+            </RecipeTab>
+          </TabsPrimitive.List>
+
+          <TabsPrimitive.Content
+            forceMount
+            className={cn(
+              "organic-focus rounded-md @3xl:col-span-2 @3xl:block @3xl:self-start @3xl:sticky @3xl:top-0 @3xl:pt-stack-sm",
+              tab !== "ingredients" && "hidden"
+            )}
             value="ingredients"
           >
-            Ingredients
-          </RecipeTab>
-          <RecipeTab active={tab === "steps"} count={block.steps.length} value="steps">
-            Steps
-          </RecipeTab>
-        </TabsPrimitive.List>
+            <WideLabel>Ingredients</WideLabel>
+            <IngredientGroups
+              checked={checkedIngredients}
+              className="@xl:columns-2 @xl:gap-inline-lg @3xl:columns-1"
+              groups={groups}
+              partial={partial}
+              onToggle={(i) => {
+                setCheckedIngredients((s) => toggleIn(s, i));
+                startedCooking();
+              }}
+            />
+          </TabsPrimitive.Content>
 
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.div
-            key={tab}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            initial={{ opacity: 0 }}
-            transition={RECIPE_CARD_TAB_FADE}
-          >
-            {tab === "ingredients" ? (
-              <TabsPrimitive.Content
-                forceMount
-                className="organic-focus rounded-md"
-                value="ingredients"
-              >
-                <ul className="grid gap-x-inline-lg pt-stack-sm @3xl:grid-cols-2">
-                  {block.ingredients.map((ing, i) => (
-                    <li key={i} className="border-b border-border/60">
-                      <CheckableIngredient
-                        checked={checkedIngredients.has(i)}
-                        ing={ing}
-                        onToggle={() => setCheckedIngredients((s) => toggleIn(s, i))}
-                      />
-                    </li>
-                  ))}
-                  {partial ? <SkeletonRow /> : null}
-                </ul>
-                <p className="pt-stack-sm text-2xs text-muted-foreground">
-                  Tap an ingredient to check it off as you gather.
-                </p>
-              </TabsPrimitive.Content>
-            ) : (
-              <TabsPrimitive.Content forceMount className="organic-focus rounded-md" value="steps">
-                <ol className="space-y-stack-xs pt-stack-sm">
-                  {block.steps.map((step, i) => (
-                    <li key={i}>
-                      <StepItem
-                        done={doneSteps.has(i)}
-                        headline={block.stepSummaries?.[i]}
-                        index={i}
-                        step={step}
-                        onToggle={() => setDoneSteps((s) => toggleIn(s, i))}
-                      />
-                    </li>
-                  ))}
-                  {partial ? <SkeletonRow /> : null}
-                </ol>
-              </TabsPrimitive.Content>
+          <TabsPrimitive.Content
+            forceMount
+            className={cn(
+              "organic-focus rounded-md @3xl:col-span-3 @3xl:block @3xl:border-l @3xl:border-border @3xl:pl-inset-xl @3xl:pt-stack-sm",
+              tab !== "steps" && "hidden"
             )}
-          </motion.div>
-        </AnimatePresence>
-      </TabsPrimitive.Root>
+            value="steps"
+          >
+            <WideLabel>Steps</WideLabel>
+            <ol className="pt-stack-sm">
+              {block.steps.map((step, i) => (
+                <li key={i}>
+                  <StepItem
+                    done={doneSteps.has(i)}
+                    headline={block.stepSummaries?.[i]}
+                    index={i}
+                    step={step}
+                    onToggle={() => {
+                      setDoneSteps((s) => toggleIn(s, i));
+                      startedCooking();
+                    }}
+                  />
+                </li>
+              ))}
+              {partial ? <SkeletonRow /> : null}
+            </ol>
+          </TabsPrimitive.Content>
+        </TabsPrimitive.Root>
 
-      {tips.length > 0 ? (
-        <section aria-label="Tips" className="rounded-lg bg-muted/40 p-inset-lg">
-          <SectionLabel>Tips</SectionLabel>
-          <dl className="grid gap-stack-md pt-stack-sm @3xl:grid-cols-3 @3xl:gap-inline-lg">
-            {tips.map((tip, i) => (
-              <div key={i} className="space-y-stack-xs">
-                {tip.label ? (
-                  <dt className="text-xs font-medium text-muted-foreground">{tip.label}</dt>
-                ) : null}
-                <dd className="text-xs leading-relaxed text-muted-foreground">
-                  <GenUIMarkdown inline>{tip.text}</GenUIMarkdown>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ) : null}
+        {tips.length > 0 ? (
+          <section aria-label="Tips" className="rounded-lg bg-muted/40 p-inset-lg">
+            <SectionLabel>Tips</SectionLabel>
+            <dl className="grid gap-stack-md pt-stack-sm @3xl:grid-cols-3 @3xl:gap-inline-lg">
+              {tips.map((tip, i) => (
+                <div key={i} className="space-y-stack-xs">
+                  {tip.label ? (
+                    <dt className="text-xs font-medium text-muted-foreground">{tip.label}</dt>
+                  ) : null}
+                  <dd className="text-xs leading-relaxed text-muted-foreground">
+                    <GenUIMarkdown inline>{tightenRanges(tip.text)}</GenUIMarkdown>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ) : null}
 
-      {block.sourceUrl ? (
-        <a
-          className="organic-focus relative z-10 inline-flex min-h-11 items-center gap-inline-xs text-xs text-muted-foreground transition-colors hover:text-foreground"
-          href={block.sourceUrl}
-          rel="noopener noreferrer nofollow"
-          target="_blank"
+        {block.sourceUrl ? (
+          <a
+            className="organic-focus inline-flex min-h-11 items-center gap-inline-xs text-xs text-muted-foreground transition-colors hover:text-foreground"
+            href={block.sourceUrl}
+            rel="noopener noreferrer nofollow"
+            target="_blank"
+          >
+            <ExternalLink aria-hidden className="size-3" />
+            Source
+          </a>
+        ) : null}
+      </div>
+
+      <footer className="flex min-h-11 items-center justify-between gap-inline-md border-t border-border px-inset-lg @xl:px-inset-xl">
+        <p className="text-xs text-muted-foreground">
+          {block.ingredients.length} ingredients · {block.steps.length} steps
+          {partial ? " · writing…" : null}
+        </p>
+        <button
+          aria-controls={bodyId}
+          aria-expanded
+          className="organic-focus inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          type="button"
+          onClick={onClose}
         >
-          <ExternalLink aria-hidden className="size-3" />
-          Source
-        </a>
-      ) : null}
+          Close recipe
+          <ChevronUp aria-hidden className="size-3.5" />
+        </button>
+      </footer>
     </div>
   );
 }
 
+/** Toggle label while the details are folded: "8 tools", or "Details" when there are none. */
+function detailsLabel(block: RecipeCardNextBlock): string {
+  const tools = block.equipment?.length;
+
+  return tools ? `${tools} tools` : "Details";
+}
+
+/** Protein, base and tools. Serves, cuisine and difficulty live in the summary line. */
 function RecipeDetails({ block }: { block: RecipeCardNextBlock }) {
-  type Detail = { label: string; value: ReactNode };
-  const candidates: (Detail | null)[] = [
-    block.servings ? { label: "Serves", value: block.servings } : null,
-    block.complexity
-      ? { label: "Difficulty", value: <Difficulty level={block.complexity} /> }
-      : null,
-    block.cuisine ? { label: "Cuisine", value: block.cuisine } : null,
+  const facts = [
     block.mainProtein ? { label: "Protein", value: block.mainProtein } : null,
     block.mainCarbs ? { label: "Base", value: block.mainCarbs } : null,
-  ];
-  const details = candidates.filter((d): d is Detail => d !== null);
-
-  if (details.length === 0 && !block.equipment?.length) return null;
+  ].filter((d): d is { label: string; value: string } => d !== null);
 
   return (
     <div className="space-y-stack-lg">
-      {details.length > 0 ? (
-        <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-md @md:grid-cols-3 @3xl:grid-cols-5">
-          {details.map(({ label, value }) => (
-            <div key={label} className="min-w-0 space-y-stack-xs">
+      {facts.length > 0 ? (
+        <dl className="flex flex-wrap divide-x divide-border">
+          {facts.map(({ label, value }) => (
+            <div key={label} className="min-w-0 space-y-stack-xs px-inset-md first:pl-0 last:pr-0">
               <dt className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
                 {label}
               </dt>
@@ -551,12 +688,12 @@ function Difficulty({ level }: { level: RecipeComplexity }) {
   const rank = RECIPE_COMPLEXITIES.indexOf(level);
 
   return (
-    <span className="inline-flex items-center gap-inline-sm">
-      <span aria-hidden className="inline-flex gap-inline-xs">
+    <span className="inline-flex items-center gap-inline-xs">
+      <span aria-hidden className="inline-flex gap-px">
         {RECIPE_COMPLEXITIES.map((c, i) => (
           <span
             key={c}
-            className={cn("h-1.5 w-3 rounded-full", i <= rank ? "bg-foreground" : "bg-border")}
+            className={cn("h-1.5 w-2 rounded-full", i <= rank ? "bg-foreground" : "bg-border")}
           />
         ))}
       </span>
@@ -585,7 +722,7 @@ function RecipeTab({
       value={value}
     >
       {children}
-      <span className="text-2xs tabular-nums text-muted-foreground">{count}</span>
+      <span className="text-2xs text-muted-foreground">{count}</span>
       {active ? (
         <motion.span
           aria-hidden
@@ -595,51 +732,6 @@ function RecipeTab({
         />
       ) : null}
     </TabsPrimitive.Trigger>
-  );
-}
-
-function CheckableIngredient({
-  ing,
-  checked,
-  onToggle,
-}: {
-  ing: RecipeIngredient;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  const measure = ingredientMeasure(ing);
-  const measured = isMeasuredQuantity(ing);
-
-  return (
-    <button
-      aria-pressed={checked}
-      className="organic-focus flex min-h-11 w-full items-baseline gap-inline-md py-stack-sm text-left"
-      type="button"
-      onClick={onToggle}
-    >
-      <CheckMark checked={checked} />
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            "block text-sm font-medium transition-colors",
-            checked ? "text-muted-foreground line-through" : "text-foreground"
-          )}
-        >
-          {ing.name}
-        </span>
-        {ing.note ? <span className="block text-xs text-muted-foreground">{ing.note}</span> : null}
-      </span>
-      {measure ? (
-        <span
-          className={cn(
-            "shrink-0 text-right text-sm text-muted-foreground",
-            measured ? "tabular-nums" : "text-xs italic"
-          )}
-        >
-          {measure}
-        </span>
-      ) : null}
-    </button>
   );
 }
 
@@ -659,14 +751,14 @@ function StepItem({
   return (
     <button
       aria-pressed={done}
-      className="organic-focus flex w-full gap-inline-lg rounded-md py-stack-md text-left"
+      className="organic-focus flex w-full gap-inline-md rounded-md py-stack-sm text-left"
       type="button"
       onClick={onToggle}
     >
       <span
         aria-hidden
         className={cn(
-          "w-8 shrink-0 text-2xl font-light leading-none tabular-nums transition-colors",
+          "w-8 shrink-0 text-2xl font-light leading-none transition-colors",
           done ? "text-muted-foreground/50" : "text-muted-foreground"
         )}
       >
@@ -678,7 +770,7 @@ function StepItem({
           <span className="block text-sm font-medium text-foreground">{headline}</span>
         ) : null}
         <span className="block max-w-prose text-sm leading-relaxed text-foreground">
-          <GenUIMarkdown inline>{step}</GenUIMarkdown>
+          <GenUIMarkdown inline>{tightenRanges(step)}</GenUIMarkdown>
         </span>
       </span>
     </button>
@@ -695,12 +787,21 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
+/** Column heading shown only in the wide cook view, where the tabs are hidden. */
+function WideLabel({ children }: { children: ReactNode }) {
+  return (
+    <h4 className="hidden text-2xs font-medium uppercase tracking-widest text-muted-foreground @3xl:block">
+      {children}
+    </h4>
+  );
+}
+
 function CheckMark({ checked }: { checked: boolean }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-4 shrink-0 translate-y-0.5 items-center justify-center rounded-full border transition-colors",
+        "inline-flex size-4 shrink-0 translate-y-0.5 items-center justify-center self-center rounded-full border transition-colors",
         checked ? "border-foreground bg-foreground text-background" : "border-border"
       )}
     >
