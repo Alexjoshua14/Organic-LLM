@@ -22,6 +22,11 @@ import {
   sumRealtimeUsage,
   type RealtimeUsage,
 } from "@/lib/speak/realtime-events";
+import {
+  ACTIVE_RESPONSE_ERROR_CODE,
+  createResponseGate,
+  TOOL_CALL_FAILED_RESULT,
+} from "@/lib/speak/response-gate";
 import { buildSubagentMilestoneItem } from "@/lib/speak/subagent-milestone-item";
 import { buildSubagentProgressItem } from "@/lib/speak/subagent-progress-item";
 import {
@@ -260,6 +265,10 @@ export function useRealtimeVoice({
       onSnapshot: setScreenContext,
     })
   );
+  /** Every `response.create` goes through this; see `lib/speak/response-gate.ts`. */
+  const [responseGate] = useState(() =>
+    createResponseGate({ current: () => (connectedRef.current ? transportRef.current : null) })
+  );
   /** See `lib/speak/voice-idle.ts` for what counts as quiet. */
   const [idleTimer] = useState(() =>
     createVoiceIdleTimer({
@@ -301,12 +310,13 @@ export function useRealtimeVoice({
           label: typeof data.label === "string" ? data.label : "Heard",
         };
       },
-      respond: () =>
-        Boolean(
-          connectedRef.current &&
-            callPersonaRef.current &&
-            transportRef.current?.send({ type: "response.create" })
-        ),
+      respond: () => {
+        const transport = transportRef.current;
+
+        return Boolean(
+          connectedRef.current && callPersonaRef.current && transport && responseGate.request(transport)
+        );
+      },
       onDecision: (decision) =>
         setPersonaTurn({
           state: decision.respond ? "responding" : "held",
@@ -419,6 +429,7 @@ export function useRealtimeVoice({
       connectingRef.current = false;
       stopHeartbeat();
       personaTurns.reset();
+      responseGate.reset();
       callPersonaRef.current = null;
       setPersonaTurn(null);
       idleTimer.stop();
@@ -466,7 +477,7 @@ export function useRealtimeVoice({
       setPhaseSafe("idle");
       if (opts?.waitForServer) await settlement;
     },
-    [flushTurns, idleTimer, personaTurns, screenDelivery, setPhaseSafe, stopHeartbeat]
+    [flushTurns, idleTimer, personaTurns, responseGate, screenDelivery, setPhaseSafe, stopHeartbeat]
   );
 
   const sendHeartbeat = useCallback(async () => {
@@ -520,11 +531,23 @@ export function useRealtimeVoice({
 
       // A slow tool is the model working, not silence; see `lib/speak/voice-idle.ts`.
       const activity = `tool:${call.call_id}` as const;
+      const callTransport = transportRef.current;
+      const jevTurn = stageSettingsRef.current?.jevStage && call.name === "stage_turn";
+      /** Answer the call on the transport it came from, then ask for the spoken reply. */
+      const answer = (output: unknown) => {
+        if (sid !== sessionIdRef.current || !callTransport || transportRef.current !== callTransport) {
+          return;
+        }
+        callTransport.send({
+          type: "conversation.item.create",
+          item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(output) },
+        });
+        responseGate.request(callTransport);
+      };
 
       idleTimer.begin(activity);
 
       try {
-        const jevTurn = stageSettingsRef.current?.jevStage && call.name === "stage_turn";
 
         if (jevTurn && !jevUtterance.current) {
           // The function call can arrive just before the input transcript.
@@ -559,26 +582,19 @@ export function useRealtimeVoice({
           return;
         }
 
-        const transport = transportRef.current;
-
-        if (transport) {
-          transport.send({
-            type: "conversation.item.create",
-            item: {
-              type: "function_call_output",
-              call_id: call.call_id,
-              output: JSON.stringify(data.modelResult ?? { ok: data.ok }),
-            },
-          });
-          transport.send({ type: "response.create" });
-        }
+        // A refused request (4xx with only `{ error }`) still gets an answer, or the voice goes silent.
+        answer(data.modelResult ?? (res.ok ? { ok: data.ok } : TOOL_CALL_FAILED_RESULT));
       } catch (err) {
-        if (sid === sessionIdRef.current) setError(err instanceof Error ? err.message : "Tool call failed");
+        if (sid !== sessionIdRef.current) return;
+        setError(err instanceof Error ? err.message : "Tool call failed");
+        // The server may have finished the turn before the connection dropped: refetch the Stage.
+        if (jevTurn) onClientEffects?.([{ type: "jev_stage_changed" }]);
+        answer(TOOL_CALL_FAILED_RESULT);
       } finally {
         idleTimer.end(activity);
       }
     },
-    [idleTimer, onClientEffects, teardown]
+    [idleTimer, onClientEffects, responseGate, teardown]
   );
 
   const handleDataEvent = useCallback(
@@ -620,6 +636,7 @@ export function useRealtimeVoice({
 
           return;
         case "assistant_started":
+          responseGate.started();
           personaTurns.responseStarted();
           idleTimer.begin("response");
           assistantSpeakingRef.current = true;
@@ -628,6 +645,7 @@ export function useRealtimeVoice({
 
           return;
         case "assistant_finished":
+          responseGate.finished();
           personaTurns.responseFinished();
           idleTimer.end("response");
           assistantSpeakingRef.current = false;
@@ -713,6 +731,12 @@ export function useRealtimeVoice({
           // Deleting a screen item that `retention_ratio` truncation already evicted, say. The
           // call is fine; the user should never see it.
           if (isAmbientClientEvent(ev.clientEventId)) return;
+          // A create that landed while a response was still active: re-queue, don't surface.
+          if (ev.code === ACTIVE_RESPONSE_ERROR_CODE) {
+            responseGate.rejected();
+
+            return;
+          }
 
           setError(ev.message);
 
@@ -727,6 +751,7 @@ export function useRealtimeVoice({
       markPersonaTurn,
       onCaptionChange,
       personaTurns,
+      responseGate,
       scheduleFlush,
       syncPhase,
     ]
@@ -1071,7 +1096,7 @@ export function useRealtimeVoice({
 
         if (item && transportRef.current === transport && connectedRef.current) {
           transport.send(item);
-          transport.send({ type: "response.create" });
+          responseGate.request(transport);
 
           return true;
         }
@@ -1081,7 +1106,7 @@ export function useRealtimeVoice({
 
       return false;
     },
-    []
+    [responseGate]
   );
 
   useEffect(() => {
@@ -1103,12 +1128,12 @@ export function useRealtimeVoice({
         },
       });
 
-      if (created && announce) transport.send({ type: "response.create" });
+      if (created && announce) responseGate.request(transport);
     }
 
     window.addEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
     return () => window.removeEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
-  }, []);
+  }, [responseGate]);
 
   const disconnect = useCallback(async (waitForServer = false) => {
     setPaused(false);
@@ -1158,9 +1183,9 @@ export function useRealtimeVoice({
         return true;
       }
 
-      return transport.send({ type: "response.create" });
+      return responseGate.request(transport);
     },
-    [markPersonaTurn, personaTurns]
+    [markPersonaTurn, personaTurns, responseGate]
   );
 
   /**

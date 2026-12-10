@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 
 import { useRealtimeVoice } from "@/hooks/use-realtime-voice";
+import { RESPONSE_GATE_FALLBACK_MS, TOOL_CALL_FAILED_RESULT } from "@/lib/speak/response-gate";
 import { createVoiceIdleTimer, SPEAK_IDLE_PAUSE_MS } from "@/lib/speak/voice-idle";
 import {
   createRealtimeVoiceHarness,
@@ -479,6 +480,210 @@ describe("idle pause: ending and resuming", () => {
 
     expect(result.current.paused).toBe(false);
     expect(harness.callsTo("end")).toHaveLength(1);
+    unmount();
+  });
+});
+
+function functionOutputs(transport: { sent: Array<Record<string, unknown>> }) {
+  return transport.sent
+    .filter((e) => e.type === "conversation.item.create")
+    .map((e) => (e.item as { type?: string; output?: string } | undefined))
+    .filter((item) => item?.type === "function_call_output");
+}
+
+function responseCreates(transport: { sent: Array<Record<string, unknown>> }) {
+  return transport.sent.filter((e) => e.type === "response.create");
+}
+
+describe("response gate and failed tool results", () => {
+  test("a rejected tool fetch still answers the model and asks for a spoken reply", async () => {
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: () => {
+        throw new Error("network down");
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { result, unmount } = await liveCall();
+
+    emit("response.function_call_arguments.done", {
+      call_id: "call-fail",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {});
+
+    const outputs = functionOutputs(harness.transport);
+
+    expect(outputs).toHaveLength(1);
+    expect(JSON.parse(outputs[0]!.output!)).toEqual(TOOL_CALL_FAILED_RESULT);
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    expect(result.current.error).toBe("network down");
+    unmount();
+  });
+
+  test("a non-OK tool response without modelResult still gets an error output", async () => {
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: () => speakReply(500, { error: "upstream" }),
+    });
+    restoreFetch = harness.install();
+
+    const { unmount } = await liveCall();
+
+    emit("response.function_call_arguments.done", {
+      call_id: "call-500",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {});
+
+    const outputs = functionOutputs(harness.transport);
+
+    expect(JSON.parse(outputs[0]!.output!)).toEqual(TOOL_CALL_FAILED_RESULT);
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    unmount();
+  });
+
+  test("a tool result while a response is active defers response.create until it finishes", async () => {
+    const tool = deferred();
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: async () => {
+        await tool.promise;
+
+        return { ok: true, modelResult: { ok: true } };
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { unmount } = await liveCall();
+
+    emit("response.created");
+    emit("response.function_call_arguments.done", {
+      call_id: "call-defer",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {
+      tool.resolve();
+    });
+
+    expect(functionOutputs(harness.transport)).toHaveLength(1);
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+
+    emit("response.done");
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    unmount();
+  });
+
+  test("two tool results while active share one deferred create", async () => {
+    const first = deferred();
+    const second = deferred();
+    let n = 0;
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: async () => {
+        n += 1;
+        await (n === 1 ? first : second).promise;
+
+        return { ok: true, modelResult: { ok: true, n } };
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { unmount } = await liveCall();
+
+    emit("response.created");
+    emit("response.function_call_arguments.done", {
+      call_id: "call-a",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    emit("response.function_call_arguments.done", {
+      call_id: "call-b",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {
+      first.resolve();
+      second.resolve();
+    });
+
+    expect(functionOutputs(harness.transport)).toHaveLength(2);
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+
+    emit("response.done");
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    unmount();
+  });
+
+  test("a deferred create falls back after the safety timeout", async () => {
+    const tool = deferred();
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: async () => {
+        await tool.promise;
+
+        return { ok: true, modelResult: { ok: true } };
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { unmount } = await liveCall();
+
+    emit("response.created");
+    emit("response.function_call_arguments.done", {
+      call_id: "call-timeout",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {
+      tool.resolve();
+    });
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+
+    await advance(RESPONSE_GATE_FALLBACK_MS);
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    unmount();
+  });
+
+  test("teardown while a create is pending sends nothing", async () => {
+    const tool = deferred();
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: async () => {
+        await tool.promise;
+
+        return { ok: true, modelResult: { ok: true } };
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { result, unmount } = await liveCall();
+
+    emit("response.created");
+    emit("response.function_call_arguments.done", {
+      call_id: "call-teardown",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {
+      tool.resolve();
+    });
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.disconnect();
+    });
+    await advance(RESPONSE_GATE_FALLBACK_MS);
+
+    expect(responseCreates(harness.transport)).toHaveLength(0);
     unmount();
   });
 });

@@ -37,7 +37,7 @@ export type SpeakRealtimeEvent =
    * `clientEventId` is the `event_id` of the client event that caused it, when the server says —
    * how errors from our own housekeeping (ambient screen items) are kept away from the user.
    */
-  | { kind: "error"; message: string; clientEventId: string | null }
+  | { kind: "error"; message: string; clientEventId: string | null; code: string | null }
   | { kind: "ignore"; type: string };
 
 const EMPTY_USAGE: RealtimeUsage = {
@@ -178,6 +178,7 @@ export function classifyRealtimeEvent(event: Record<string, unknown>): SpeakReal
         kind: "error",
         message: str(err.message) ?? "Realtime error",
         clientEventId: str(err.event_id),
+        code: str(err.code),
       };
     }
     default:

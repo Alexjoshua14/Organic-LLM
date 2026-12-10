@@ -34,6 +34,7 @@ import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
 import { DEFAULT_SPEAK_REALTIME_VOICE } from "@/lib/schemas/speak-realtime-voice";
 import { SpeakRealtimeSessionBodySchema } from "@/lib/schemas/speak-realtime-session";
 import { DEFAULT_SPEAK_THREAD_POLICY } from "@/lib/schemas/speak-thread";
+import { SPEAK_REALTIME_MAX_OUTPUT_TOKENS } from "@/lib/speak/realtime-session-config";
 import { resolveSpeakThread } from "@/lib/speak/resolve-speak-thread";
 import {
   formatSpeakSessionContext,
@@ -299,8 +300,8 @@ export async function POST(req: Request) {
         instructions: selectedContext ? `${instructions}\n\n${selectedContext}` : instructions,
         tools,
         tool_choice: tools.length > 0 ? "auto" : "none",
-        // Keep spoken turns short; the model still gets tool room via multiple steps.
-        max_output_tokens: 400,
+        // Ceiling only — prompts still own length. See `lib/speak/realtime-session-config.ts`.
+        max_output_tokens: SPEAK_REALTIME_MAX_OUTPUT_TOKENS,
         // The resumed-thread preamble lives in `instructions`. Retention-ratio truncation drops
         // old conversation items when the context fills but never the instructions themselves.
         truncation: {

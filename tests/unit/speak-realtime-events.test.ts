@@ -93,6 +93,7 @@ describe("classifyRealtimeEvent tool calls and errors", () => {
       kind: "error",
       message: "bad",
       clientEventId: null,
+      code: null,
     });
   });
 
@@ -106,6 +107,24 @@ describe("classifyRealtimeEvent tool calls and errors", () => {
       kind: "error",
       message: "Item not found",
       clientEventId: "ambient_del_3",
+      code: null,
+    });
+  });
+
+  test("an error carries its Realtime code when present", () => {
+    expect(
+      classifyRealtimeEvent({
+        type: "error",
+        error: {
+          message: "Conversation already has an active response",
+          code: "conversation_already_has_active_response",
+        },
+      })
+    ).toEqual({
+      kind: "error",
+      message: "Conversation already has an active response",
+      clientEventId: null,
+      code: "conversation_already_has_active_response",
     });
   });
 
