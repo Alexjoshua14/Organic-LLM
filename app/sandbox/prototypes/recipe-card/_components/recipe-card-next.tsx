@@ -370,7 +370,7 @@ function IngredientGroups({
                   </button>
                 ) : (
                   <div className="py-stack-xs">
-                    <IngredientLine ing={ing} />
+                    <IngredientLine compact ing={ing} />
                   </div>
                 )}
               </li>
@@ -384,12 +384,21 @@ function IngredientGroups({
 }
 
 /**
- * One line per ingredient, amount first: the amount sits in a narrow column right against the
- * name so the two read as one unit and can't be matched to the wrong row mid-cook. Unmeasured
- * amounts ("to taste", "a pinch") follow the name instead. The prep note trails in muted text and
- * wraps under the name, not under the amount.
+ * One line per ingredient. The amount is right-aligned in a narrow column so it always ends
+ * against the name ("30-40 g Parmesan", "1 Egg") and the names share one left edge. Unmeasured
+ * amounts ("to taste", "a pinch") sit in the same column, muted, so no row has a hole. The prep
+ * note follows the name at the same size, muted, like a cookbook line. In the glance card the
+ * line never wraps; the open card shows it in full.
  */
-function IngredientLine({ ing, checked }: { ing: RecipeIngredientNext; checked?: boolean }) {
+function IngredientLine({
+  ing,
+  checked,
+  compact,
+}: {
+  ing: RecipeIngredientNext;
+  checked?: boolean;
+  compact?: boolean;
+}) {
   const measure = ingredientMeasure(ing);
   const measured = isMeasuredQuantity(ing);
 
@@ -400,16 +409,20 @@ function IngredientLine({ ing, checked }: { ing: RecipeIngredientNext; checked?:
         checked && "opacity-50"
       )}
     >
-      <span className="w-16 shrink-0 text-foreground">
-        {measured && measure ? tightenRanges(measure) : null}
+      <span
+        className={cn(
+          "w-16 shrink-0 whitespace-nowrap text-right",
+          measured ? "text-foreground" : "text-xs text-muted-foreground"
+        )}
+      >
+        {measure ? (measured ? tightenRanges(measure) : measure) : null}
       </span>
-      <span className="min-w-0">
+      <span className={cn("min-w-0", compact && "truncate")}>
         <span className={cn("font-medium text-foreground", checked && "line-through")}>
           {ing.name}
         </span>
-        {!measured && measure ? <span className="text-muted-foreground">, {measure}</span> : null}
         {ing.note ? (
-          <span className="text-xs text-muted-foreground"> · {tightenRanges(ing.note)}</span>
+          <span className="text-muted-foreground">, {tightenRanges(ing.note)}</span>
         ) : null}
       </span>
     </span>

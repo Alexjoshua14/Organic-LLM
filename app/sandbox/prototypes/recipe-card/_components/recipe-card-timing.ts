@@ -29,8 +29,11 @@ export const RECIPE_CARD_GLANCE_INGREDIENTS = 8;
 /** Glance view: step headlines shown before "+N more steps". */
 export const RECIPE_CARD_GLANCE_STEPS = 5;
 
-/** Below this many ingredients the list stays flat; group labels would only add noise. */
-export const RECIPE_CARD_GROUP_MIN_INGREDIENTS = 7;
+/**
+ * Below this many ingredients the list stays flat, in recipe order. A short list read top to
+ * bottom is easier than one split into groups of two; labels only pay off on long lists.
+ */
+export const RECIPE_CARD_GROUP_MIN_INGREDIENTS = 12;
 
 /** Reduced motion: the height snaps instead of springing. */
 export const RECIPE_CARD_INSTANT: Transition = { duration: 0 };
