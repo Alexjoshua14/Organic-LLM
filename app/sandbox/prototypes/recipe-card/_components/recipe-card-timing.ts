@@ -1,0 +1,33 @@
+import type { Transition } from "framer-motion";
+
+/**
+ * Recipe card (Next) motion — docs/design/recipe-card-lab.md.
+ *
+ * The card grows and shrinks in place when it opens, so the conversation below it moves with it.
+ * Near-critical damping (critical ≈ 2·√(k·m) ≈ 39) settles in about 250ms with no visible bounce,
+ * inside the motion doc's 250–400ms enter band. Same feel as the composer shift spring.
+ */
+export const RECIPE_CARD_HEIGHT_SPRING: Transition = {
+  type: "spring",
+  stiffness: 380,
+  damping: 36,
+  mass: 1,
+};
+
+/** Incoming body fades in after the height starts moving, so text never pops in clipped. */
+export const RECIPE_CARD_BODY_ENTER: Transition = { duration: 0.25, delay: 0.05, ease: "easeOut" };
+
+/** Outgoing body leaves faster than the new one arrives (exits are snappier than entrances). */
+export const RECIPE_CARD_BODY_EXIT: Transition = { duration: 0.15, ease: "easeIn" };
+
+/** Tab panels crossfade; the active-tab underline slides with the height spring. */
+export const RECIPE_CARD_TAB_FADE: Transition = { duration: 0.2, ease: "easeOut" };
+
+/** Glance view: ingredients shown before "+N more" in the narrow single-column layout. */
+export const RECIPE_CARD_GLANCE_INGREDIENTS = 6;
+
+/** Glance view: step headlines shown before "+N more" when the model sent no summaries. */
+export const RECIPE_CARD_GLANCE_STEPS = 4;
+
+/** Reduced motion: the height snaps instead of springing. */
+export const RECIPE_CARD_INSTANT: Transition = { duration: 0 };
