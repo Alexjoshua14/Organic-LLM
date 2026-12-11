@@ -9,6 +9,7 @@ import { isStepCount } from "../../node_modules/ai/src/generate-text/stop-condit
 import {
   FINAL_STEP_NOTICE,
   PENULTIMATE_STEP_NOTICE,
+  THREE_STEPS_NOTICE,
   prepareChatCompletionStep,
 } from "@/lib/api/chat-step-completion";
 
@@ -61,7 +62,7 @@ test("actual SDK keeps the prompt prefix stable while reserving the final step",
   // Tool definitions are sent on every step, including the final one.
   for (const call of calls) expect(call.tools).toHaveLength(1);
 
-  expect(JSON.stringify(calls[0].prompt)).not.toContain("runtime_notice");
+  expect(JSON.stringify(calls[0].prompt.at(-1))).toContain(THREE_STEPS_NOTICE);
   expect(JSON.stringify(calls[1].prompt.at(-1))).toContain(PENULTIMATE_STEP_NOTICE);
 
   const finalCall = calls[2];

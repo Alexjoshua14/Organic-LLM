@@ -8,6 +8,7 @@ import { getChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import {
   FINAL_STEP_NOTICE,
   PENULTIMATE_STEP_NOTICE,
+  THREE_STEPS_NOTICE,
   prepareChatCompletionStep,
   withTurnContext,
 } from "@/lib/api/chat-step-completion";
@@ -30,8 +31,16 @@ function lastText(result: ReturnType<typeof prepareChatCompletionStep>): string 
 
 describe("chat completion steps", () => {
   test("ordinary steps and tool-free turns remain unchanged", () => {
-    expect(prepareChatCompletionStep({ ...base, stepNumber: 13 })).toEqual({});
+    expect(prepareChatCompletionStep({ ...base, stepNumber: 12 })).toEqual({});
     expect(prepareChatCompletionStep({ ...base, stepNumber: 15, hasTools: false })).toEqual({});
+  });
+
+  test.each([16, 32])("warns with three of %i steps left and keeps tools available", (maxSteps) => {
+    const result = prepareChatCompletionStep({ ...base, maxSteps, stepNumber: maxSteps - 3 });
+
+    expect(lastText(result)).toContain(THREE_STEPS_NOTICE);
+    expect(result?.toolChoice).toBeUndefined();
+    expect(result?.activeTools).toBeUndefined();
   });
 
   test("penultimate step appends a notice without touching instructions or tools", () => {
