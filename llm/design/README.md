@@ -46,7 +46,8 @@ Every variable starts with `--cl-`.
 
 Read-only tokens: `--cl-lumen`, `--cl-lumen-rim`, `--cl-lumen-deep` (RGB channels, for
 `rgb(var(--cl-lumen) / 0.2)`), their `-oklch` forms for solid fills, `--cl-lumen-shadow-rest`,
-`--cl-lumen-shadow-hover`, `--cl-lumen-duration` and `--cl-lumen-ease`.
+`--cl-lumen-shadow-hover`, `--cl-lumen-duration`, `--cl-lumen-ease`, and the scope's
+`--cl-lumen-surface-hover`, `--cl-lumen-control-hover` and `--cl-lumen-pulse-duration`.
 
 The rim hooks write `--cl-lumen-inset`, `-outset`, `-band`, `-blur`, `-bleed`,
 `--cl-lumen-chip-radius` and `--cl-lumen-shell-radius` on the host element.
@@ -60,6 +61,9 @@ The rim hooks write `--cl-lumen-inset`, `-outset`, `-band`, `-blur`, `-bleed`,
 | Card rim | `.chat-style-card-host` › `.chat-style-card-stage` › `.chat-style-lumen-rim` + `.chat-style-card` | A selected card |
 | Orb | `.lumen-orb` | Lumen on its own, such as a Kelvin swatch. Dark surfaces only. |
 | Interactive | `.organic-lumen-interactive` | Shared buttons, selectors and menu rows |
+| Attention | `.organic-lumen-attention` on an opaque surface that starts no stacking context | A surface waiting on the person, such as an approval or an error to act on |
+| Surface | `.organic-lumen-surface` | A surface that isn't pressable: hover lifts it softly |
+| Scope | `.organic-lumen-scope` on a region, with `useLumenPress(ref)` and `useLumenRequest()` | Lumen instead of hover fills for every control in the region, with a press pulse, a pending breathe and a result pulse for slow requests |
 
 The class names come from Organic LLM, where Lumen started. They are part of this package's API.
 

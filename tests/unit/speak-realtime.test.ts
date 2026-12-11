@@ -146,13 +146,21 @@ describe("buildSpeakRealtimeInstructions continuity", () => {
     expect(on).toContain("Use search_memories silently");
   });
 
-  test("brevity rules ban padding and process narration", () => {
+  test("length adapts to the ask while padding and process narration stay banned", () => {
     const text = buildSpeakRealtimeInstructions(DEFAULT_SPEAK_MODALITIES);
 
-    expect(text).toContain("Answer in one short sentence, then stop");
-    expect(text).toContain('Brevity request → "Got it."');
+    expect(text).toContain("Match length to the ask");
+    expect(text).toContain("one or two short sentences, then stop");
+    expect(text).toContain("walk them through, explain, teach or tell them about something");
+    expect(text).toContain("usually four to eight");
+    expect(text).not.toContain("Answer in one short sentence, then stop");
+    expect(text).not.toContain("Conversation style (strict)");
+    expect(text).toContain("Never pad (strict)");
+    expect(text).toContain('Brevity request → "Got it.", then keep every answer to a sentence or two');
     expect(text).toContain("Never narrate process or preferences");
+    expect(text).toContain("A few words acknowledging the ask before a slow tool is not process narration");
     expect(text).toContain("Do not start a second spoken turn to fill silence");
+    expect(text).toContain("Speaking a tool's result is part of answering, not a second turn");
   });
 
   test("Ergon guidance forces an immediate tool call and bans preview deflection", () => {

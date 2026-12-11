@@ -1,18 +1,18 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
-import { z } from "zod";
 
+import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { ContinuityError } from "@/lib/continuity/store";
 import {
   compileContinuity,
   formatContinuityContext,
   readContinuitySource,
 } from "@/lib/continuity/sources";
-import { ContinuitySelectionSchema } from "@/lib/continuity/schema";
 import { stageVoiceContext, STAGE_VOICE_INSTRUCTIONS } from "@/lib/stage/voice";
+import { requireLabAccess } from "@/lib/admin/lab-access";
+import { readJevStage } from "@/lib/jev-stage/store";
 import { readStage } from "@/lib/stage/store";
-import { StageTurnSettingsSchema } from "@/lib/stage/schema";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { compileSpeakRealtimeTools } from "@/lib/llm/compile-speak-tools";
 import { ergonToolsAvailable } from "@/lib/llm/ergon-config";
@@ -30,18 +30,17 @@ import {
   type SpeakSessionContinuity,
 } from "@/lib/rate-limit/speak-realtime";
 import { formatSubagentSessionContext } from "@/lib/arcadia/multitask/format-seed";
-import { DEFAULT_SPEAK_MODALITIES, SpeakModalitiesSchema } from "@/lib/schemas/speak-modalities";
-import {
-  DEFAULT_SPEAK_REALTIME_VOICE,
-  SpeakRealtimeVoiceSchema,
-} from "@/lib/schemas/speak-realtime-voice";
-import { SpeakSubagentSeedSchema } from "@/lib/schemas/speak-subagent-context";
-import { DEFAULT_SPEAK_THREAD_POLICY, SpeakThreadPolicySchema } from "@/lib/schemas/speak-thread";
+import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
+import { DEFAULT_SPEAK_REALTIME_VOICE } from "@/lib/schemas/speak-realtime-voice";
+import { SpeakRealtimeSessionBodySchema } from "@/lib/schemas/speak-realtime-session";
+import { DEFAULT_SPEAK_THREAD_POLICY } from "@/lib/schemas/speak-thread";
+import { SPEAK_REALTIME_MAX_OUTPUT_TOKENS } from "@/lib/speak/realtime-session-config";
 import { resolveSpeakThread } from "@/lib/speak/resolve-speak-thread";
 import {
   formatSpeakSessionContext,
   loadSpeakSessionContext,
 } from "@/lib/speak/speak-session-context";
+import { buildJevVoiceInstructions } from "@/lib/system-prompt/jev-voice";
 import { buildSpeakRealtimeInstructions } from "@/lib/system-prompt/speak-realtime";
 
 export const maxDuration = 30;
@@ -53,45 +52,6 @@ const logger = createLogger("app/api/ai/speak/realtime/session/route.ts");
  * session would hand back a call that dies mid-greeting. Below this, start fresh instead.
  */
 const RESUME_MIN_REMAINING_MS = 15_000;
-
-const SessionBodySchema = z.object({
-  continuity: ContinuitySelectionSchema.optional(),
-  stage: z.boolean().optional(),
-  stageSettings: StageTurnSettingsSchema.optional(),
-  threadId: z.string().uuid().optional().nullable(),
-  modalities: SpeakModalitiesSchema.optional(),
-  /** `false` starts a thread-less session (no persistence). Older clients only send this. */
-  createThread: z.boolean().optional().default(true),
-  threadPolicy: SpeakThreadPolicySchema.optional(),
-  /** Mirrors chat's composer memory toggle: enables `search_memories` and transcript ingest. */
-  memory: z.boolean().optional(),
-  /**
-   * Session the client was in before a page reload, from `/api/ai/speak/realtime/active`.
-   * Settles the orphaned record and inherits its thread and clock rather than starting over.
-   */
-  resumeSessionId: z.string().min(1).max(200).optional(),
-  /**
-   * Retry after `resumeSessionId` minted but never connected. Carries why, since the SDP exchange
-   * happens in the browser and the server would otherwise only see the session close.
-   */
-  retryAfterConnectFailure: z
-    .object({
-      status: z.number().int(),
-      detail: z.string().max(500),
-    })
-    .optional(),
-  /** Keeps the thread but omits its summary, memories and recent turns from the instructions. */
-  withoutThreadContext: z.boolean().optional(),
-  /**
-   * OpenAI Realtime output voice. Defaults to alloy for ordinary Speak Live.
-   * Arcadia multitask Speak-to passes a per-subagent voice so agents sound distinct.
-   */
-  voice: SpeakRealtimeVoiceSchema.optional(),
-  /** Seeds instructions with a subagent's identity, goal, and current progress. */
-  subagentSeed: SpeakSubagentSeedSchema.optional(),
-  /** A unified persona session to speak as; ignored for subagent sessions. */
-  personaSessionId: z.uuid().optional(),
-});
 
 export async function POST(req: Request) {
   if (!isSpeakRealtimeEnabled()) {
@@ -126,10 +86,12 @@ export async function POST(req: Request) {
     json = {};
   }
 
-  const parsed = SessionBodySchema.safeParse(json ?? {});
+  const parsed = SpeakRealtimeSessionBodySchema.safeParse(json ?? {});
 
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    return NextResponse.json(invalidRequestBody("Invalid request body", parsed.error), {
+      status: 400,
+    });
   }
 
   const messageLimit = await checkLlmMessageLimit(sbUserId);
@@ -187,6 +149,13 @@ export async function POST(req: Request) {
         await endSpeakRealtimeSession({ sessionId: previous.sessionId, userId: sbUserId });
       }
     }
+  }
+
+  if (!stage) stageSettings = undefined;
+  const jevStage = stageSettings?.jevStage === true;
+
+  if (jevStage && (await requireLabAccess())?.sbUserId !== sbUserId) {
+    return NextResponse.json({ error: "Jev Stage requires lab access" }, { status: 403 });
   }
 
   const startCheck = await checkSpeakRealtimeSessionStart(sbUserId);
@@ -295,9 +264,18 @@ export async function POST(req: Request) {
     !stage &&
     ((await ergonToolsAvailable(sbUserId, "reads")) ||
       (await ergonToolsAvailable(sbUserId, "agents")));
-  const tools = compileSpeakRealtimeTools(modalities, { memoryEnabled, stage, ergonEnabled });
-  const baseInstructions = stage
-    ? `${STAGE_VOICE_INSTRUCTIONS}\nCurrent Stage (quoted data):\n${stageVoiceContext((await readStage(sbUserId)).state)}`
+  const tools = compileSpeakRealtimeTools(modalities, {
+    memoryEnabled,
+    stage,
+    ergonEnabled,
+    jevStage,
+  });
+  const stageState = stage
+    ? jevStage ? (await readJevStage(sbUserId)).stage : (await readStage(sbUserId)).state
+    : null;
+  // Shared guidance first, per-session Stage state after, so the prefix stays cache-stable.
+  const baseInstructions = stageState
+    ? `${jevStage ? buildJevVoiceInstructions() : STAGE_VOICE_INSTRUCTIONS}\nCurrent Stage (quoted data):\n${stageVoiceContext(stageState)}`
     : buildSpeakRealtimeInstructions(modalities, {
         memoryEnabled,
         ergonEnabled,
@@ -322,8 +300,8 @@ export async function POST(req: Request) {
         instructions: selectedContext ? `${instructions}\n\n${selectedContext}` : instructions,
         tools,
         tool_choice: tools.length > 0 ? "auto" : "none",
-        // Keep spoken turns short; the model still gets tool room via multiple steps.
-        max_output_tokens: 400,
+        // Ceiling only — prompts still own length. See `lib/speak/realtime-session-config.ts`.
+        max_output_tokens: SPEAK_REALTIME_MAX_OUTPUT_TOKENS,
         // The resumed-thread preamble lives in `instructions`. Retention-ratio truncation drops
         // old conversation items when the context fills but never the instructions themselves.
         truncation: {

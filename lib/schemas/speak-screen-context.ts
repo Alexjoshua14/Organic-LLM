@@ -46,6 +46,7 @@ export const SpeakScreenSurfaceSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("stage"),
+    jevStage: z.literal(true).optional(),
     revision: z.string().max(128).optional(),
     presentation: StagePresentationSchema.optional(),
   }),
@@ -77,7 +78,7 @@ export function screenSurfaceKey(surface: SpeakScreenSurface): string {
         surface.activeNodePending ? ":pending" : ""
       }`;
     case "stage":
-      return `stage:${surface.revision ?? "current"}${surface.presentation ? `:${JSON.stringify(surface.presentation)}` : ""}`;
+      return `${surface.jevStage ? "jev-stage" : "stage"}:${surface.revision ?? "current"}${surface.presentation ? `:${JSON.stringify(surface.presentation)}` : ""}`;
     case "none":
       return "none";
   }

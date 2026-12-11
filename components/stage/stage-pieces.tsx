@@ -13,12 +13,14 @@ export function StagePieces({
   selectedId,
   onArrange,
   onChange,
+  pieceClassName,
 }: {
   widgets: Widget[];
   visible: { widget: Widget; rect: StageRect }[];
   selectedId: string | null;
   onArrange: (id: string) => void;
   onChange?: (operations: StageOperation[]) => Promise<boolean>;
+  pieceClassName?: string;
 }) {
   const [visited, setVisited] = useState<string[]>([]);
 
@@ -48,6 +50,7 @@ export function StagePieces({
           selected={widget.id === selectedId}
           onSelect={onArrange}
           onChange={onChange}
+          className={pieceClassName}
         />
       );
     });

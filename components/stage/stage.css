@@ -9,6 +9,7 @@
   --stage-feedback: 140ms;
   --stage-grid-enter: 220ms;
   --stage-grid-exit: 140ms;
+  --stage-agent-size: calc(var(--spacing) * 19);
   --stage-inset: clamp(16px, 2.6vw, 40px);
   /* The wordmark's width, measured in use-stage-frame.ts (this is the value before the first
      measure). Docked, Organic and its specialists center on this same rail. */
@@ -52,7 +53,10 @@
   cursor: default;
   opacity: 0.4;
 }
-.organic-stage :is(button, a, input, textarea):focus-visible:not(:where(.stage-core-input *)) {
+.organic-stage
+  :is(button, a, input, textarea):focus-visible:not(
+    :where(.stage-core-input *, [data-stage-page-nav] .organic-focus, [data-stage-page-nav] .organic-focus-scope *)
+  ) {
   outline: 2px solid var(--stage-focus);
   outline-offset: 3px;
 }
@@ -103,6 +107,24 @@
   gap: 12px;
   min-width: 0;
   z-index: 1;
+}
+.organic-stage[data-stage-page-nav] {
+  padding-block-start: var(--workspace-chrome-clearance);
+}
+.organic-stage[data-stage-page-nav] .stage-grid-guide {
+  inset-block-start: var(--workspace-chrome-clearance);
+}
+.stage-page-nav {
+  align-self: start;
+  z-index: 1;
+  /* The lab's containing width includes the conversation rail. */
+  inline-size: 100cqi;
+  margin-inline-start: calc(-1 * var(--stage-inset));
+}
+.stage-page-nav .stage-tool {
+  min-block-size: var(--page-nav-height);
+  min-inline-size: var(--page-nav-height);
+  justify-content: center;
 }
 .stage-wordmark {
   display: flex;
@@ -243,8 +265,8 @@
   border-radius: 20px;
 }
 .stage-agent-mark {
-  width: 76px;
-  height: 76px;
+  width: var(--stage-agent-size);
+  height: var(--stage-agent-size);
 }
 /* The wordmark already names Organic once; the mark's own name is for assistive tech. */
 .stage-agent h1 {
@@ -352,6 +374,21 @@
   .organic-stage[data-docked="true"] .stage-agent {
     justify-self: start;
     width: var(--stage-rail);
+  }
+  .jev-stage .organic-stage[data-docked="true"]:not([data-tiny="true"]) .stage-agent {
+    justify-self: stretch;
+    width: auto;
+    container-type: size;
+  }
+  .jev-stage .organic-stage[data-docked="true"]:not([data-tiny="true"]) .stage-agent-mark {
+    /* Fit the mark inside its grid cells with room below for the status text. */
+    --stage-jev-agent-size: min(
+      calc(var(--stage-agent-size) * 4),
+      calc(100cqi - var(--spacing-inline-sm) * 2),
+      calc(100cqb - var(--spacing-stack-4xl))
+    );
+    width: var(--stage-jev-agent-size);
+    height: var(--stage-jev-agent-size);
   }
   /* Slid together, the two cells overlap: only their contents take the pointer, and a name
      wraps inside its own half. */

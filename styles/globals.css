@@ -417,8 +417,42 @@ body.font-theme-commissioner {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Full-bleed pages (e.g. welcome) skip the inset card; keep the control cluster flush with the top edge. */
+:root {
+  --workspace-chrome-height: calc(var(--spacing) * 14);
+  --page-nav-height: calc(var(--spacing) * 11);
+  --page-nav-leading-inset: calc(var(--spacing) * 4);
+  --page-nav-trailing-inset: var(--spacing-inset-sm);
+  --workspace-chrome-top: env(safe-area-inset-top, 0px);
+  --workspace-chrome-clearance: calc(var(--workspace-chrome-height) + var(--workspace-chrome-top));
+  --page-nav-clearance: calc(var(--workspace-chrome-clearance) + var(--page-nav-height));
+}
+
+.page-nav-row {
+  min-block-size: var(--page-nav-height);
+  padding-inline: var(--page-nav-leading-inset) var(--page-nav-trailing-inset);
+}
+
+/* Full-bleed pages skip the inset card. Pages with a navigation row also align the sidebar
+   trigger to the cluster's existing desktop band. */
 @media (min-width: 768px) {
+  :root {
+    --workspace-chrome-top: 0px;
+  }
+
+  main.app-shell:has([data-page-nav-row]) {
+    position: relative;
+  }
+
+  body:has([data-page-nav-row]) .desktop-sidebar-trigger {
+    inset-block-start: 0;
+    block-size: var(--workspace-chrome-height);
+    padding-inline-start: var(--page-nav-leading-inset);
+  }
+
+  body:has([data-page-nav-row]) .control-cluster {
+    translate: none;
+  }
+
   body:has([data-page-chrome="full-bleed"]) .control-cluster {
     transform: translateY(0) !important;
   }
