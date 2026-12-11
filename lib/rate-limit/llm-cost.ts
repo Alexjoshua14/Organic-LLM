@@ -45,6 +45,11 @@ const DEFAULT_COST: ModelCost = {
  */
 const MODEL_COSTS: Record<string, ModelCost> = {
   "typesafe-ai/jev": { inputPerMillion: 0.04, outputPerMillion: 0 },
+  "openai/gpt-6.3-astra": {
+    inputPerMillion: 8.0,
+    outputPerMillion: 40.0,
+    cachedInputPerMillion: 0.4,
+  },
   "openai/gpt-6.2-astra": {
     inputPerMillion: 8.0,
     outputPerMillion: 40.0,

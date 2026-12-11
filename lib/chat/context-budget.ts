@@ -39,6 +39,7 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 
 /** Known gateway model input windows (tokens). */
 const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
+  "openai/gpt-6.3-astra": 1_050_000,
   "openai/gpt-6.2-astra": 1_050_000,
   "openai/gpt-6.2-sol": 1_050_000,
   "openai/gpt-6.1-sol": 1_050_000,
