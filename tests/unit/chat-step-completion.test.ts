@@ -2,6 +2,9 @@ import type { ModelMessage } from "ai";
 
 import { describe, expect, test } from "bun:test";
 
+import { computeMainChatMaxSteps } from "@/lib/api/chat-max-steps";
+import { getChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
+
 import {
   FINAL_STEP_NOTICE,
   PENULTIMATE_STEP_NOTICE,
@@ -42,7 +45,7 @@ describe("chat completion steps", () => {
     expect(result?.toolChoice).toBeUndefined();
   });
 
-  test.each([1, 2, 8, 16])("last of %i steps is reserved for a final reply", (maxSteps) => {
+  test.each([1, 2, 8, 16, 32])("last of %i steps is reserved for a final reply", (maxSteps) => {
     const result = prepareChatCompletionStep({ ...base, maxSteps, stepNumber: maxSteps - 1 });
 
     expect(result?.toolChoice).toBe("none");
@@ -74,5 +77,43 @@ describe("turn context", () => {
 
   test("no fragments, no extra message", () => {
     expect(withTurnContext(messages, [])).toBe(messages);
+  });
+});
+
+describe("Arcadia turn limits and recovery", () => {
+  test("Arcadia gets more tool steps without changing the ordinary chat limit", () => {
+    expect(computeMainChatMaxSteps({ experience: "arcadia", hasTools: true })).toBe(32);
+    expect(computeMainChatMaxSteps({ experience: "arcadia", hasTools: false })).toBe(8);
+    expect(computeMainChatMaxSteps({ experience: undefined, hasTools: true })).toBe(16);
+  });
+
+  const ended = {
+    finishReason: "stop",
+    isAborted: false,
+    stoppedForBudget: false,
+    awaitingChoice: false,
+    incompleteToolCalls: false,
+    reachedStepLimit: false,
+    finalStepHadText: true,
+  } as const;
+
+  test("a real final reply at the cap needs no recovery prompt", () => {
+    expect(getChatTurnStopReason({ ...ended, reachedStepLimit: true })).toBeUndefined();
+    expect(
+      getChatTurnStopReason({ ...ended, reachedStepLimit: true, finalStepHadText: false })
+    ).toBe("step-limit");
+  });
+
+  test("distinguishes interruptions, hard limits, and intentional choice pauses", () => {
+    expect(getChatTurnStopReason({ ...ended, finishReason: "length" })).toBe("output-limit");
+    expect(getChatTurnStopReason({ ...ended, finishReason: "content-filter" })).toBe(
+      "content-filter"
+    );
+    expect(getChatTurnStopReason({ ...ended, stoppedForBudget: true })).toBe("plan-limit");
+    expect(getChatTurnStopReason({ ...ended, finishReason: "interrupted" })).toBe("interrupted");
+    expect(getChatTurnStopReason({ ...ended, incompleteToolCalls: true })).toBe("interrupted");
+    expect(
+      getChatTurnStopReason({ ...ended, finishReason: "tool-calls", awaitingChoice: true })
+    ).toBeUndefined();
   });
 });

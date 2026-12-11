@@ -135,6 +135,9 @@ export const ChatThread: FC<ChatThreadProps> = ({
   );
   const lastMessageIndex = messages.length - 1;
   const lastMessage = messages[lastMessageIndex];
+  const lastAssistantIndex = messages.findLastIndex(
+    (message) => message.role === "assistant" && hasRowContent(message.parts)
+  );
   const liveAiAction = resolveThreadLiveAiAction({
     lastMessageRole: lastMessage?.role,
     lastMessageHasContent: lastMessage
@@ -220,9 +223,17 @@ export const ChatThread: FC<ChatThreadProps> = ({
                           ? liveAiAction.payload
                           : undefined
                       }
+                      canRecover={
+                        index === lastAssistantIndex && (status === "ready" || status === "error")
+                      }
                       chatId={chatId}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined
+                      }
+                      isStreaming={
+                        status == null
+                          ? undefined
+                          : status === "streaming" && index === lastMessageIndex
                       }
                       message={rowMessage(message, rowParts)}
                       showActions={showActions}

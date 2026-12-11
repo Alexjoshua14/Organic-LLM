@@ -81,6 +81,10 @@ export function getChatErrorMessage(error: unknown, now: Date = new Date()): str
     }
   }
 
+  if (/^Tool results? (?:is|are) missing for tool calls?\b/.test(msg)) {
+    return "The previous reply ended before a tool confirmed its result. You can try continuing in this thread.";
+  }
+
   // Never surface a raw response body: an unmapped JSON error gets generic copy.
   if (parsedBody || /^[[{]/.test(msg)) {
     return status !== undefined && status >= 500 ? CHAT_ERROR_MESSAGES[503]! : FALLBACK_MESSAGE;

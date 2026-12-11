@@ -2,6 +2,7 @@ import type { ChatExperience } from "@/lib/chat/chat-experience";
 
 /** Maximum model steps for main-chat turns with tools. */
 export const MAX_TOOL_STEPS = 16;
+export const ARCADIA_MAX_TOOL_STEPS = 32;
 
 export type ComputeMainChatMaxStepsParams = {
   experience: ChatExperience | undefined;
@@ -11,11 +12,7 @@ export type ComputeMainChatMaxStepsParams = {
 export function computeMainChatMaxSteps(params: ComputeMainChatMaxStepsParams): number {
   const { experience, hasTools } = params;
 
-  let maxSteps = hasTools ? MAX_TOOL_STEPS : 8;
+  if (!hasTools || experience === "strata_hub") return 8;
 
-  if (experience === "strata_hub") {
-    maxSteps = Math.min(maxSteps, 8);
-  }
-
-  return maxSteps;
+  return experience === "arcadia" ? ARCADIA_MAX_TOOL_STEPS : MAX_TOOL_STEPS;
 }

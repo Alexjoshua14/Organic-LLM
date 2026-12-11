@@ -6,7 +6,6 @@ import { randomUUID } from "crypto";
 import { after } from "next/server";
 import {
   UIMessage,
-  convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
 } from "ai";
@@ -36,6 +35,7 @@ import {
   estimateLlmInputTokens,
 } from "@/lib/api/llm-input-token-guard";
 import { buildBudgetFromAssembledTurn } from "@/lib/api/main-chat-context-budget";
+import { convertChatModelMessages } from "@/lib/api/chat-model-messages";
 import { computeMainChatMaxSteps } from "@/lib/api/chat-max-steps";
 import {
   appendMainChatPostToolSystemFragments,
@@ -571,7 +571,7 @@ export async function POST(req: Request) {
           transient: true,
         });
 
-        const messages = await convertToModelMessages(
+        const messages = await convertChatModelMessages(
           foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
         );
         const initialMessageCount = validatedMessages.length;
