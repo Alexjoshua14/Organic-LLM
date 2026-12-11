@@ -5,8 +5,8 @@ import type { MessageDissection } from "@/lib/dissection/model";
 import type { ToolOutputBreakdown, ToolOutputRow } from "@/lib/dissection/tool-breakdown";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Minimize2 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { useEffect, useRef, type ReactNode, type TouchEvent } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
@@ -27,6 +27,8 @@ import {
   DISSECTION_TITLE_SWAP_S,
 } from "@/lib/dissection/motion";
 import { cn } from "@/lib/utils";
+
+const DISSECTION_DISMISS_SWIPE_DISTANCE = 56;
 
 const TOOL_LABELS: Record<string, string> = {
   delegate_to_model: "Delegate",
@@ -204,6 +206,7 @@ export type MessageDissectionCardProps = {
 export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const swipeStart = useRef<Touch | null>(null);
   const { cost, context, tools, memories, model, usage, toolOutputs } = dissection;
   const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
   const memoryRefs = dissection.budget?.memoryContext
@@ -217,6 +220,23 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
     closeRef.current?.focus({ preventScroll: true });
   }, []);
 
+  function handleHeaderTouchStart(event: TouchEvent<HTMLElement>) {
+    swipeStart.current = event.touches.length === 1 ? event.touches[0] : null;
+  }
+
+  function handleHeaderTouchEnd(event: TouchEvent<HTMLElement>) {
+    const start = swipeStart.current;
+
+    const end = event.changedTouches[0];
+
+    swipeStart.current = null;
+    if (!start || !end || end.identifier !== start.identifier || event.touches.length) return;
+    const dx = end.clientX - start.clientX;
+    const dy = end.clientY - start.clientY;
+
+    if (dy >= DISSECTION_DISMISS_SWIPE_DISTANCE && dy > Math.abs(dx)) onClose();
+  }
+
   return (
     <article
       aria-label="Message dissection"
@@ -226,7 +246,23 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
       )}
       data-message-dissection={dissection.messageId}
     >
-      <header className="flex items-start gap-inline-md border-b border-border/40 px-4 py-3">
+      <header
+        className="flex touch-pan-x touch-pinch-zoom items-start gap-inline-md border-b border-border/40 px-4 py-3"
+        onTouchCancel={() => {
+          swipeStart.current = null;
+        }}
+        onTouchEnd={handleHeaderTouchEnd}
+        onTouchStart={handleHeaderTouchStart}
+      >
+        <ComposerActionButton
+          ref={closeRef}
+          aria-label="Close dissection (Esc)"
+          className="organic-focus size-11 min-w-11 p-0"
+          title="Back to the thread (Esc)"
+          onClick={onClose}
+        >
+          <X className="size-4" />
+        </ComposerActionButton>
         <div className="min-w-0 flex-1 space-y-stack-xs">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Dissection</p>
           <AnimatePresence initial={false} mode="wait">
@@ -258,15 +294,6 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             ) : null}
           </p>
         </div>
-        <ComposerActionButton
-          ref={closeRef}
-          aria-label="Close dissection (Esc)"
-          className="organic-focus size-8 min-w-8 p-0"
-          title="Back to the thread (Esc)"
-          onClick={onClose}
-        >
-          <Minimize2 className="size-4" />
-        </ComposerActionButton>
       </header>
 
       {/* Sections are divided and spaced apart; everything inside one sits close together. */}
