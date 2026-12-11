@@ -55,6 +55,7 @@ import { CoreInputSteerTab, CoreInputStrip } from "./steer-tab";
 import { ComposerAddFilesButton } from "./controls/add-files-button";
 import { ComposerEditor, focusDraftFromShell } from "./editor/composer-editor";
 import { LumenSubmit } from "./editor/lumen-submit";
+import { isComposerKeySubmit } from "./editor/submit-keys";
 import { useContainedScroll } from "./editor/contained-scroll";
 import { useComposerReflow } from "./editor/use-composer-reflow";
 import {
@@ -74,6 +75,11 @@ import { PersonaSpark } from "@/components/personas/persona-spark";
 import { usePersonaSessionOptional } from "@/components/personas/persona-session-provider";
 import { DiagramNodeChip } from "@/components/mermaid/diagram-node-chip";
 import { CoreInputVoiceDrawerSlot } from "@/components/voice/core-input-voice-drawer-slot";
+import {
+  ComposerLessonLayer,
+  type ComposerLessonsConfig,
+} from "@/components/onboarding/lessons/composer-lesson-layer";
+import { createComposerSignals } from "@/lib/onboarding/composer-signals";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_COMPOSER_EFFORT,
@@ -120,6 +126,7 @@ import { shouldEnqueueInsteadOfSend } from "@/lib/message-queue/dispatch-gates";
 import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
+
 import type { Editor } from "@tiptap/core";
 
 type CoreInputProps = {
@@ -223,9 +230,10 @@ type CoreInputProps = {
   contextEffortRef?: React.RefObject<ContextEffortLevel>;
   /**
    * `/name argument` commands run instead of sending. They pass the busy-stream gate, so a
-   * command still works while the thread is answering.
+   * command still works while the thread is answering. A command that can't run here returns
+   * `false` (after telling the person why), so it doesn't count as a use of it.
    */
-  slashCommands?: Partial<Record<string, (argument: string) => void>>;
+  slashCommands?: Partial<Record<string, (argument: string) => void | false>>;
   /**
    * Set while a side thread (e.g. `/btw`) owns the composer: drafts are not saved to
    * `chatId` and the context budget hides. Changing it clears the composer text.
@@ -237,6 +245,11 @@ type CoreInputProps = {
    * key beside the send button. Omit to keep Enter.
    */
   submitBinding?: SubmitBinding;
+  /**
+   * Composer lessons (Chat and Arcadia): short in-place lessons on this composer's edge. They
+   * replace the `featureHints` tip. Omit everywhere else.
+   */
+  lessons?: ComposerLessonsConfig;
   /**
    * Thread tuning (experimental, Arcadia): shows the edit control beside Auto, and while an
    * intent is pinned the Auto pill and context budget show the pinned model.
@@ -346,9 +359,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   sideThreadKey = null,
   placeholder,
   submitBinding,
+  lessons,
   threadTuning,
 }) => {
   const { refreshSidebarChats } = useSharedChatContext();
+  // What this composer just did, for its lessons. Free when nothing listens.
+  const [lessonSignals] = useState(createComposerSignals);
+  /** Set in the synchronous submit capture: the send key (not a click) sent this. */
+  const submitViaKeyRef = useRef(false);
   const persona = usePersonaSessionOptional();
   const personaActive = personaEnabled && Boolean(persona?.session);
   const diagramNodeLinks = useDiagramNodeLinksOptional();
@@ -402,11 +420,12 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [threadReferences, setThreadReferences] = useState<string[]>([]);
   const addThreadReference = (id: string) => {
     const pointer = parseThreadPointer(id);
+    const cap = variant === "stage-beta" ? 3 : 8;
 
-    if (pointer)
-      setThreadReferences((current) =>
-        [...new Set([...current, pointer])].slice(0, variant === "stage-beta" ? 3 : 8)
-      );
+    // Already attached, or no room: nothing changes, so it isn't a use of the feature either.
+    if (!pointer || threadReferences.includes(pointer) || threadReferences.length >= cap) return;
+    setThreadReferences((current) => [...new Set([...current, pointer])].slice(0, cap));
+    lessonSignals.emit({ type: "thread-reference" });
   };
 
   useEffect(() => {
@@ -678,9 +697,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const commitToggle = useCallback(
     (field: "webSearch" | "memories" | "speechFriendly", action: SetStateAction<boolean>) => {
       morphRef.current?.finish();
-      commitUserChange({ [field]: resolveAction(action, settingsRef.current[field]) });
+      const previous = settingsRef.current[field];
+      const next = resolveAction(action, previous);
+
+      commitUserChange({ [field]: next });
+      if (field !== "speechFriendly" && next !== previous) {
+        lessonSignals.emit({ type: "toggle", field, on: next });
+      }
     },
-    [commitUserChange]
+    [commitUserChange, lessonSignals]
   );
   const setUseWebSearchFromUser = useCallback(
     (action: SetStateAction<boolean>) => commitToggle("webSearch", action),
@@ -881,6 +906,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   };
 
   const handleSubmitCapture = (event: FormEvent<HTMLFormElement>) => {
+    // The send key dispatches synchronously; PromptInput calls `handleSubmit` after an await.
+    submitViaKeyRef.current = isComposerKeySubmit();
     // Commands never send to the thread, so a busy thread must not swallow them.
     if (matchSlashCommand(textareaRef.current?.value ?? text)) return;
     if (!isSubmitBlocked()) return;
@@ -896,6 +923,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     const textFromState = text.trim();
     const textToSend = textFromForm || textFromState || (textareaRef.current?.value ?? "").trim();
     const slashCommand = matchSlashCommand(textToSend);
+    const viaKey = submitViaKeyRef.current;
+
+    submitViaKeyRef.current = false;
 
     if (slashCommand) {
       flushSync(() => {
@@ -903,7 +933,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         onComposerTextChange?.("");
       });
       clearDraftOnSend();
-      slashCommand.run(slashCommand.argument);
+      if (slashCommand.run(slashCommand.argument) !== false) {
+        lessonSignals.emit({ type: "slash", name: parseSlashCommand(textToSend)?.name ?? "" });
+      }
 
       return;
     }
@@ -982,6 +1014,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
     diagramNodeLinks?.clearLinks();
     clearDraftOnSend();
+    lessonSignals.emit({ type: "sent", via: viaKey ? "key" : "button", text: textToSend });
   };
 
   // Restored prefs may hold an admin-only model; downgrade once admin status resolves.
@@ -1403,6 +1436,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}
+              onOpenChange={
+                lessons ? (open) => lessonSignals.emit({ type: "options", open }) : undefined
+              }
             />
           </div>
         ) : null}
@@ -1453,7 +1489,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           locked={Boolean(disabled) || showSentShimmer}
           placement={footerPlacement}
           settingsReady={settingsReady}
-          featureTip={featureHints && status === "ready" && text.trim().length === 0}
+          featureTip={featureHints && !lessons && status === "ready" && text.trim().length === 0}
           steer={steer}
           submit={
             submitBinding ? (
@@ -1522,6 +1558,17 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           {shell}
           {morphing ? <span aria-hidden className="core-input-morph-sheen" /> : null}
         </div>
+        {lessons && variant !== "stage-beta" ? (
+          <ComposerLessonLayer
+            {...lessons}
+            binding={submitBinding}
+            condensed={useCondensedLayout}
+            draftEmpty={text.trim().length === 0}
+            signals={lessonSignals}
+            status={status ?? "ready"}
+            threadKey={sideThreadKey ?? chatId ?? null}
+          />
+        ) : null}
       </div>
     </CoreInputControlsProvider>
   );

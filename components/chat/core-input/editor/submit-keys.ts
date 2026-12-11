@@ -18,11 +18,29 @@ export const SUBMIT_SEQUENCE_TIMEOUT_MS = 1500;
 
 export type SubmitKeyAction = "submit" | "hold" | "pass";
 
-/** Submit the form the way the send button would; a disabled send button means not now. */
+/** True only while `requestComposerSubmit` is dispatching its submit event. */
+let keySubmitting = false;
+
+/**
+ * Submit the form the way the send button would; a disabled send button means not now. Every
+ * caller is a send key, so the form's submit handlers can tell a key send from a click with
+ * `isComposerKeySubmit` (the submit event is dispatched synchronously inside this call).
+ */
 export function requestComposerSubmit(form: HTMLFormElement | null | undefined) {
   const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
 
-  if (form && submit && !submit.disabled) form.requestSubmit();
+  if (!form || !submit || submit.disabled) return;
+  keySubmitting = true;
+  try {
+    form.requestSubmit();
+  } finally {
+    keySubmitting = false;
+  }
+}
+
+/** Read from a synchronous submit handler: did the send key cause this submit? */
+export function isComposerKeySubmit(): boolean {
+  return keySubmitting;
 }
 
 /**

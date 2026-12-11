@@ -24,10 +24,13 @@ export function CoreInputOptions({
   placement,
   ready = true,
   contextBudget,
+  onOpenChange,
 }: {
   placement: FooterPlacementMap;
   ready?: boolean;
   contextBudget?: ReactNode;
+  /** Composer lessons follow the panel (its chips are inside it on compact layouts). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -55,6 +58,7 @@ export function CoreInputOptions({
       onOpenChange={(next) => {
         if (next) setAlign(panelAlign());
         setOpen(next);
+        onOpenChange?.(next);
       }}
     >
       <span ref={hostRef} className="contents" />

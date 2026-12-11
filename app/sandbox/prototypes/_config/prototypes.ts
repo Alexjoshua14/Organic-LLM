@@ -198,6 +198,19 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "composer-onboarding",
+    title: "Composer lessons",
+    description:
+      "The composer's in-place lessons (send key, search and memory, /btw, threads) on a stand-in composer.",
+    about: {
+      what: "The shipped lesson layer and chips on a stand-in composer, with buttons to land a reply, ask for any lesson and reset progress.",
+      howToUse:
+        "Land a reply to see search and memory; in Arcadia press Enter on a one-line draft, then Backspace, to see the send key. Show me runs any lesson. Check light and dark, and Reduce Motion.",
+      adminQuestion:
+        "Should a learned send key turn the hint beside Send into keycaps, or disappear?",
+    },
+  },
+  {
     slug: "llm-states",
     title: "LLM states",
     description:

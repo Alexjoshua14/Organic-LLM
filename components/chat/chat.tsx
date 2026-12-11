@@ -752,7 +752,7 @@ export const Chat: React.FC<ChatProps> = ({
               if (messageCountRef.current === 0) {
                 toast.info("/btw asks about this thread, so it needs a message first.");
 
-                return;
+                return false;
               }
               closeTuningPanel();
               openBtw(question);
@@ -1256,6 +1256,15 @@ export const Chat: React.FC<ChatProps> = ({
                   sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
                   submitBinding={
                     requestedExperience === "arcadia" ? arcadiaSubmitBinding : undefined
+                  }
+                  lessons={
+                    onboardingSurface != null
+                      ? {
+                          surface: onboardingSurface,
+                          hasReply: messages.some((message) => message.role === "assistant"),
+                          paused: btw.isOpen || tuningOpen,
+                        }
+                      : undefined
                   }
                   placeholder={
                     tuningOpen

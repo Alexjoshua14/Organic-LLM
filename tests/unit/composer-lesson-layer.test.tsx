@@ -1,0 +1,369 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+
+import { GuideComposerTab } from "@/components/onboarding/guide-composer-tab";
+import { ComposerLessonCard } from "@/components/onboarding/lessons/composer-lesson-card";
+import {
+  ComposerLessonLayer,
+  lessonBlockedOutside,
+} from "@/components/onboarding/lessons/composer-lesson-layer";
+import {
+  OnboardingContext,
+  type OnboardingContextValue,
+} from "@/components/onboarding/onboarding-context";
+import { resolveSubmitBinding } from "@/lib/core-input/submit-binding";
+import { createShowComposerLessonTool } from "@/lib/llm/composer-lesson-tool";
+import { createComposerSignals, type ComposerSignals } from "@/lib/onboarding/composer-signals";
+import { LESSON_MOTION, type LessonMotion } from "@/lib/onboarding/lesson-motion";
+import { resetLessonHostsForTests } from "@/lib/onboarding/lesson-runtime";
+import { getLessonRecord, lessonStatus } from "@/lib/onboarding/lesson-state";
+import {
+  connectOnboardingStore,
+  getOnboardingSnapshot,
+  resetOnboardingStoreForTests,
+} from "@/lib/onboarding/onboarding-store";
+import { TIP_TIMING, type TipTiming } from "@/lib/onboarding/tip-timing";
+
+import { render } from "../helpers/render";
+
+/** Production rules with the clocks shortened so tests do not sleep for seconds. */
+const FAST: TipTiming = {
+  ...TIP_TIMING,
+  settleMs: 0,
+  idleMs: 0,
+  cooldownMs: 0,
+  pollMs: 5,
+  recheckMs: 20,
+  enterMs: 0,
+  exitMs: 0,
+};
+const FAST_MOTION: LessonMotion = { ...LESSON_MOTION, factHoldMs: 40, slipPauseMs: 30 };
+
+const context: OnboardingContextValue = {
+  autoEligible: true,
+  signedIn: true,
+  guideOpen: false,
+  guideTab: "composer",
+  openGuide: () => {},
+  setGuideOpen: () => {},
+  setGuideTab: () => {},
+};
+
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    key: (index) => [...map.keys()][index] ?? null,
+    removeItem: (key) => void map.delete(key),
+    setItem: (key, value) => void map.set(key, value),
+  };
+}
+
+const SHIFT_ENTER = resolveSubmitBinding(undefined);
+
+function Chip({ chip, on }: { chip: string; on: boolean }) {
+  return (
+    <span className="composer-tool-chip-host">
+      <span className="composer-tool-chip-stage">
+        <span className={on ? "lumen-rim-backlight lumen-rim-backlight--on" : "lumen-rim-backlight"} />
+        <button data-chip={chip} type="button">
+          {chip}
+        </button>
+      </span>
+    </span>
+  );
+}
+
+let setStatus: (status: string) => void = () => {};
+
+function Composer({
+  signals,
+  surface = "arcadia",
+}: {
+  signals: ComposerSignals;
+  surface?: "chat" | "arcadia";
+}) {
+  const [status, update] = useState("ready");
+
+  setStatus = update;
+
+  return (
+    <div data-core-input-root="">
+      <div className="contents" data-core-input-panel-slot="" />
+      <form>
+        <div data-prompt-input-shell="">
+          <textarea aria-label="Message" defaultValue="hello" name="message" />
+          <Chip chip="search" on />
+          <Chip chip="memory" on={false} />
+        </div>
+      </form>
+      <ComposerLessonLayer
+        anchorProbe={() => true}
+        binding={surface === "arcadia" ? SHIFT_ENTER : undefined}
+        blockedProbe={() => false}
+        condensed={false}
+        draftEmpty
+        hasReply
+        motion={FAST_MOTION}
+        signals={signals}
+        status={status}
+        surface={surface}
+        threadKey="thread-1"
+        timing={FAST}
+      />
+    </div>
+  );
+}
+
+function renderComposer(surface: "chat" | "arcadia" = "arcadia") {
+  const signals = createComposerSignals();
+
+  render(
+    <OnboardingContext.Provider value={context}>
+      <Composer signals={signals} surface={surface} />
+    </OnboardingContext.Provider>
+  );
+
+  return signals;
+}
+
+const lessonTab = () => document.querySelector<HTMLElement>('[data-composer-lesson][data-state="open"]');
+const record = (id: Parameters<typeof getLessonRecord>[1]) =>
+  getLessonRecord(getOnboardingSnapshot().state, id);
+
+async function replyLands() {
+  act(() => setStatus("streaming"));
+  act(() => setStatus("ready"));
+  await waitFor(() => expect(lessonTab()).not.toBeNull());
+}
+
+beforeEach(() => {
+  window.requestAnimationFrame ??= globalThis.requestAnimationFrame;
+  window.cancelAnimationFrame ??= globalThis.cancelAnimationFrame;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  // A fine pointer: keyboard lessons apply.
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  connectOnboardingStore("user_lessons", {
+    local: memoryStorage(),
+    session: memoryStorage(),
+    target: null,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  resetLessonHostsForTests();
+  resetOnboardingStoreForTests();
+});
+
+describe("ComposerLessonLayer", () => {
+  test("after a reply, search-memory cues the chips and finishes on a toggle", async () => {
+    const signals = renderComposer();
+
+    await replyLands();
+    expect(lessonTab()?.dataset.composerLesson).toBe("search-memory");
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(2));
+    expect(record("search-memory").shows).toBe(1);
+    expect(getOnboardingSnapshot().state.tipLog.length).toBe(1);
+
+    act(() => signals.emit({ type: "toggle", field: "memories", on: true }));
+
+    await waitFor(() => expect(lessonTab()?.dataset.phase).toBe("done"));
+    expect(lessonTab()?.textContent).toContain("Memory on.");
+    expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(0);
+    expect(record("search-memory").via).toBe("lesson");
+    // The fact holds, then the tab leaves. Generous: the first render in a file is slow on CI,
+    // and the full suite starves timers on a busy machine.
+    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 8000 });
+  }, 20_000);
+
+  test("a slip (Enter, then Backspace) teaches the send key; a key send finishes it", async () => {
+    const signals = renderComposer();
+    const field = screen.getByLabelText("Message");
+
+    fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(field, { key: "Backspace", code: "Backspace" });
+
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("send-key"));
+    expect(lessonTab()?.textContent).toContain("Enter adds a line");
+    expect(record("send-key").slipAt).toBeNumber();
+
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    await waitFor(() => expect(document.querySelector("kbd[data-pressed]")?.textContent).toBe("⇧ Shift"));
+
+    act(() => signals.emit({ type: "sent", via: "key", text: "hello" }));
+    await waitFor(() =>
+      expect(lessonTab()?.textContent).toContain("Shift+Enter sends. Enter adds a line.")
+    );
+    expect(lessonStatus(getOnboardingSnapshot().state, "send-key")).toBe("practising");
+  });
+
+  test("Enter followed by more typing is a wanted new line, not a slip", async () => {
+    renderComposer();
+    const field = screen.getByLabelText("Message");
+
+    fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(field, { key: "a", code: "KeyA" });
+    await new Promise((resolve) => setTimeout(resolve, FAST_MOTION.slipPauseMs * 3));
+
+    expect(lessonTab()).toBeNull();
+    expect(record("send-key").slipAt).toBeUndefined();
+  });
+
+  test("Enter that starts a block (a code fence, a list) is the editor's, not a slip", async () => {
+    renderComposer();
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
+
+    for (const line of ["```ts", "- item", "1. first", "# Title"]) {
+      fireEvent.change(field, { target: { value: line } });
+      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+      fireEvent.keyDown(field, { key: "Backspace", code: "Backspace" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, FAST_MOTION.slipPauseMs * 3));
+
+    expect(lessonTab()).toBeNull();
+    expect(record("send-key").slipAt).toBeUndefined();
+  });
+
+  test("the Esc button declines a pushed lesson for good", async () => {
+    renderComposer();
+    await replyLands();
+
+    fireEvent.click(screen.getByRole("button", { name: "Esc, hide this lesson" }));
+
+    await waitFor(() => expect(lessonTab()).toBeNull());
+    expect(record("search-memory").declinedAt).toBeNumber();
+  });
+
+  test("Escape declines only from the composer; elsewhere it stays the page's", async () => {
+    renderComposer();
+    await replyLands();
+    const outside = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+    document.body.dispatchEvent(outside);
+    expect(outside.defaultPrevented).toBe(false);
+    expect(lessonTab()).not.toBeNull();
+
+    fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Escape", code: "Escape" });
+
+    await waitFor(() => expect(lessonTab()).toBeNull());
+    expect(record("search-memory").declinedAt).toBeNumber();
+  });
+
+  test("using a skill unprompted retires its lesson before it is ever shown", async () => {
+    const signals = renderComposer();
+
+    act(() => signals.emit({ type: "toggle", field: "webSearch", on: false }));
+    await waitFor(() => expect(record("search-memory").via).toBe("observed"));
+
+    act(() => setStatus("streaming"));
+    act(() => setStatus("ready"));
+    await new Promise((resolve) => setTimeout(resolve, FAST.pollMs * 10));
+    expect(lessonTab()).toBeNull();
+  });
+
+  test("Show me from the Guide runs the lesson without spending its push budget", async () => {
+    renderComposer();
+    render(
+      <OnboardingContext.Provider value={context}>
+        <GuideComposerTab onHandoff={() => {}} />
+      </OnboardingContext.Provider>
+    );
+
+    const row = document.querySelector('[data-composer-lesson-row="btw"]') as HTMLElement;
+
+    fireEvent.click(row.querySelector("button") as HTMLButtonElement);
+
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("btw"));
+    expect(record("btw").shows).toBe(0);
+    expect(getOnboardingSnapshot().state.tipLog).toEqual([]);
+  });
+
+  test("the Guide explains a lesson this composer can't run", async () => {
+    renderComposer("chat");
+    render(
+      <OnboardingContext.Provider value={context}>
+        <GuideComposerTab onHandoff={() => {}} />
+      </OnboardingContext.Provider>
+    );
+
+    const row = document.querySelector('[data-composer-lesson-row="send-key"]') as HTMLElement;
+
+    fireEvent.click(row.querySelector("button") as HTMLButtonElement);
+
+    expect(row.textContent).toContain("This one is for Arcadia.");
+    expect(lessonTab()).toBeNull();
+  });
+});
+
+describe("lessonBlockedOutside", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    document.body.removeAttribute("data-scroll-locked");
+  });
+
+  function page(menuTrigger: "composer" | "elsewhere") {
+    document.body.innerHTML = `
+      <div data-core-input-root="">
+        <button id="plus" aria-haspopup="menu" aria-expanded="${menuTrigger === "composer"}">+</button>
+      </div>
+      <button id="other" aria-haspopup="menu">More</button>
+      <div role="menu" data-state="open" aria-labelledby="${menuTrigger === "composer" ? "plus" : "other"}">
+        <div role="menuitem" id="sub-trigger">Reference a thread</div>
+      </div>
+      <div role="menu" data-state="open" aria-labelledby="sub-trigger"></div>`;
+    document.body.setAttribute("data-scroll-locked", "1");
+
+    return document.querySelector<HTMLElement>("[data-core-input-root]")!;
+  }
+
+  test("the composer's own + menu and its submenu don't block a lesson", () => {
+    expect(lessonBlockedOutside(page("composer"), "hold")).toBe(false);
+  });
+
+  test("a menu from elsewhere on the page does", () => {
+    expect(lessonBlockedOutside(page("elsewhere"), "hold")).toBe(true);
+  });
+});
+
+describe("Aion's composer lesson", () => {
+  test("the tool returns a card, not an action", async () => {
+    const tool = createShowComposerLessonTool();
+    const output = await tool.execute?.(
+      { lesson: "btw" },
+      { toolCallId: "call-1", messages: [] }
+    );
+
+    expect(output).toEqual({ kind: "composer-lesson", lessonId: "btw" });
+  });
+
+  test("the card starts the lesson only when Show me is pressed", async () => {
+    renderComposer();
+    render(<ComposerLessonCard output={{ kind: "composer-lesson", lessonId: "thread-reference" }} />);
+
+    await new Promise((resolve) => setTimeout(resolve, FAST.pollMs * 4));
+    expect(lessonTab()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show me" }));
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("thread-reference"));
+  });
+
+  test("the card says why where the lesson can't run", () => {
+    renderComposer("chat");
+    render(<ComposerLessonCard output={{ kind: "composer-lesson", lessonId: "btw" }} />);
+
+    expect(screen.queryByRole("button", { name: "Show me" })).toBeNull();
+    expect(document.body.textContent).toContain("This one is for Arcadia.");
+  });
+});
