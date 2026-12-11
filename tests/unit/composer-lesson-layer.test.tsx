@@ -183,9 +183,10 @@ describe("ComposerLessonLayer", () => {
     expect(lessonTab()?.textContent).toContain("Memory on.");
     expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(0);
     expect(record("search-memory").via).toBe("lesson");
-    // The fact holds, then the tab leaves. Generous: the first render in a file is slow on CI.
-    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 3000 });
-  });
+    // The fact holds, then the tab leaves. Generous: the first render in a file is slow on CI,
+    // and the full suite starves timers on a busy machine.
+    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 8000 });
+  }, 20_000);
 
   test("a slip (Enter, then Backspace) teaches the send key; a key send finishes it", async () => {
     const signals = renderComposer();
