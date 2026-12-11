@@ -535,7 +535,12 @@ export function useRealtimeVoice({
       const jevTurn = stageSettingsRef.current?.jevStage && call.name === "stage_turn";
       /** Answer the call on the transport it came from, then ask for the spoken reply. */
       const answer = (output: unknown) => {
-        if (sid !== sessionIdRef.current || !callTransport || transportRef.current !== callTransport) {
+        if (
+          sid !== sessionIdRef.current ||
+          !connectedRef.current ||
+          !callTransport ||
+          transportRef.current !== callTransport
+        ) {
           return;
         }
         callTransport.send({
@@ -582,6 +587,10 @@ export function useRealtimeVoice({
           return;
         }
 
+        // As in the throw path: the server may have changed the Stage before it failed.
+        if (jevTurn && !res.ok && !data.modelResult) {
+          onClientEffects?.([{ type: "jev_stage_changed" }]);
+        }
         // A refused request (4xx with only `{ error }`) still gets an answer, or the voice goes silent.
         answer(data.modelResult ?? (res.ok ? { ok: data.ok } : TOOL_CALL_FAILED_RESULT));
       } catch (err) {
@@ -611,7 +620,10 @@ export function useRealtimeVoice({
 
       switch (ev.kind) {
         case "user_speech_started":
+          responseGate.speechStarted();
           if (callPersonaRef.current) {
+            // A reply the persona asked for before this utterance waits on its next decision.
+            responseGate.cancelPending();
             personaTurns.speechStarted();
             markPersonaTurn("listening", "Listening");
           }
@@ -625,6 +637,8 @@ export function useRealtimeVoice({
 
           return;
         case "user_speech_stopped":
+          // Persona calls mint `create_response: false`; every other call answers on its own.
+          responseGate.speechStopped(!callPersonaRef.current);
           if (callPersonaRef.current) {
             // The instant receipt: the user hears nothing back for a held turn, so they see it.
             personaTurns.speechStopped();
@@ -737,7 +751,8 @@ export function useRealtimeVoice({
 
             return;
           }
-
+          // Any other refusal of our create: nothing is active, so don't hold the next one.
+          responseGate.failed(ev.clientEventId);
           setError(ev.message);
 
           return;

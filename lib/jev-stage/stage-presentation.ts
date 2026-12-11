@@ -1,6 +1,9 @@
 /** Long replies belong on Stage pieces, not as a rigid essay under Organic. */
 export const JEV_STAGE_SPOKEN_SUBSTANCE_CHARS = 240;
 
+/** What `spokenStageLead` appends when it clips. A voice result strips it: see `voice-result.ts`. */
+export const STAGE_REST_SUFFIX = " I’ve put the rest on Stage.";
+
 /** First sentence (or a short clip) for the spoken line when substance goes to the designer. */
 export function spokenStageLead(reply: string): string {
   const trimmed = reply.trim().replace(/\s+/g, " ");
@@ -11,7 +14,7 @@ export function spokenStageLead(reply: string): string {
 
   if (lead.length >= trimmed.length) return trimmed;
 
-  return /on stage/i.test(lead) ? lead : `${lead} I’ve put the rest on Stage.`;
+  return /on stage/i.test(lead) ? lead : `${lead}${STAGE_REST_SUFFIX}`;
 }
 
 /** Trim text to `max` characters, ending on the last full sentence when one fits. */

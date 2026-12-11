@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
+import { RespondOutputBudgetExceededError } from "@/lib/jev-stage/budget";
 import {
   emptyJevStageBundle,
   type JevStageActionKind,
@@ -49,6 +50,7 @@ const orchestration = {
   arcadiaThreadId: null,
 };
 const streamRespond = mock(respond.streamJevRespond);
+const applyEffects = mock(respond.applyJevRespondEffects);
 const streamOrchestrate = mock(orchestrate.streamJevOrchestrate);
 
 mock.module("@/lib/jev-stage/store", () => ({
@@ -94,7 +96,11 @@ mock.module("@/lib/jev-stage/router", () => ({
     };
   },
 }));
-mock.module("@/lib/jev-stage/respond", () => ({ ...respond, streamJevRespond: streamRespond }));
+mock.module("@/lib/jev-stage/respond", () => ({
+  ...respond,
+  streamJevRespond: streamRespond,
+  applyJevRespondEffects: applyEffects,
+}));
 mock.module("@/lib/jev-stage/orchestrate", () => ({
   ...orchestrate,
   streamJevOrchestrate: streamOrchestrate,
@@ -124,6 +130,7 @@ beforeEach(() => {
   action = "respond";
   admission = 1;
   streamRespond.mockReset().mockResolvedValue(response);
+  applyEffects.mockReset().mockImplementation(respond.applyJevRespondEffects);
   streamOrchestrate.mockReset().mockResolvedValue(orchestration);
 });
 
@@ -174,9 +181,23 @@ test("a voice turn promoted onto Stage keeps the full answer, not the designer w
 });
 
 test("a voice turn that failed speaks its notice, with no voice source", async () => {
-  action = "orchestrate";
-  const { result } = await runTurn("Find the answer.", true);
+  // A note that could otherwise be narrated: only the failure check keeps it out.
+  applyEffects.mockImplementation(({ state }) => ({ state, note: "There wasn’t room to file that." }));
+  const { result } = await runTurn("File that.", true);
 
+  expect(result.insights.at(-1)?.outcome).not.toBe("ok");
+  expect(result.insights.at(-1)?.voiceSource).toBeUndefined();
+});
+
+test("a voice turn that hit a limit speaks its notice, not the partial text", async () => {
+  streamRespond.mockResolvedValue({
+    ...response,
+    text: "The turn starts at the router.",
+    limitError: new RespondOutputBudgetExceededError("test", 10, 0.5, 0.25),
+  });
+  const { result } = await runTurn("Walk me through a turn.", true);
+
+  expect(result.insights.at(-1)?.outcome).toBe("limit_error");
   expect(result.insights.at(-1)?.voiceSource).toBeUndefined();
 });
 

@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 
 import { useRealtimeVoice } from "@/hooks/use-realtime-voice";
-import { RESPONSE_GATE_FALLBACK_MS, TOOL_CALL_FAILED_RESULT } from "@/lib/speak/response-gate";
+import {
+  ACTIVE_RESPONSE_ERROR_CODE,
+  RESPONSE_GATE_FALLBACK_MS,
+  TOOL_CALL_FAILED_RESULT,
+} from "@/lib/speak/response-gate";
+import type { StageTurnSettings } from "@/lib/stage/schema";
 import { createVoiceIdleTimer, SPEAK_IDLE_PAUSE_MS } from "@/lib/speak/voice-idle";
 import {
   createRealtimeVoiceHarness,
@@ -685,5 +690,123 @@ describe("response gate and failed tool results", () => {
 
     expect(responseCreates(harness.transport)).toHaveLength(0);
     unmount();
+  });
+
+  test("a stale active response never delays the first create after a reconnect", async () => {
+    const { result, unmount } = await liveCall();
+    const first = harness.transport;
+
+    emit("response.created");
+    await act(async () => {
+      await result.current.disconnect();
+    });
+    await act(async () => {
+      await result.current.connect();
+    });
+    expect(harness.transport).not.toBe(first);
+
+    emit("response.function_call_arguments.done", {
+      call_id: "call-reconnect",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {});
+
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+    unmount();
+  });
+
+  test("a create refused for an active response is re-queued without an error", async () => {
+    const { result, unmount } = await liveCall();
+
+    emit("response.function_call_arguments.done", {
+      call_id: "call-collide",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {});
+    const [create] = responseCreates(harness.transport);
+
+    emit("error", {
+      error: {
+        code: ACTIVE_RESPONSE_ERROR_CODE,
+        message: "Conversation already has an active response",
+        event_id: create!.event_id,
+      },
+    });
+    expect(result.current.error).toBeNull();
+    expect(responseCreates(harness.transport)).toHaveLength(1);
+
+    emit("response.done");
+    expect(responseCreates(harness.transport)).toHaveLength(2);
+    unmount();
+  });
+
+  test("a barge-in never flushes a deferred create over the user", async () => {
+    const tool = deferred();
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: async () => {
+        await tool.promise;
+
+        return { ok: true, modelResult: { ok: true } };
+      },
+    });
+    restoreFetch = harness.install();
+
+    const { unmount } = await liveCall();
+
+    emit("response.created");
+    emit("response.function_call_arguments.done", {
+      call_id: "call-barge",
+      name: "render_gen_ui",
+      arguments: "{}",
+    });
+    await act(async () => {
+      tool.resolve();
+    });
+    emit("input_audio_buffer.speech_started");
+    // The server cancels the interrupted response.
+    emit("response.done");
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+
+    // The session answers on its own, and that response sees the tool output.
+    emit("input_audio_buffer.speech_stopped");
+    await advance(RESPONSE_GATE_FALLBACK_MS);
+    expect(responseCreates(harness.transport)).toHaveLength(0);
+    unmount();
+  });
+
+  test("a failed Jev stage_turn without a model result still refetches the Stage", async () => {
+    const effects: string[] = [];
+
+    restoreFetch();
+    harness = createRealtimeVoiceHarness({
+      tool: () => speakReply(500, { error: "upstream" }),
+    });
+    restoreFetch = harness.install();
+
+    const hook = renderHook(() =>
+      useRealtimeVoice({
+        transportFactory: harness.transportFactory,
+        onClientEffects: (next) => effects.push(...next.map((effect) => effect.type)),
+      })
+    );
+
+    await act(async () => {
+      await hook.result.current.connect({ stageSettings: { jevStage: true } as StageTurnSettings });
+    });
+    emit("response.function_call_arguments.done", {
+      call_id: "call-jev",
+      name: "stage_turn",
+      arguments: "{}",
+    });
+    // The hook waits briefly for the utterance's transcript.
+    await advance(600);
+
+    expect(effects).toEqual(["jev_stage_changed"]);
+    expect(JSON.parse(functionOutputs(harness.transport)[0]!.output!)).toEqual(TOOL_CALL_FAILED_RESULT);
+    hook.unmount();
   });
 });

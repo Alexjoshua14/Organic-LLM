@@ -61,7 +61,9 @@ describe("jevVoiceToolResult", () => {
 
     expect(result(bundle)).toEqual({
       ok: true,
-      reply: "It starts at the router. I’ve put the rest on Stage.",
+      // The stored line claims the rest is on Stage; the design is only queued, so the voice
+      // never gets that claim.
+      reply: "It starts at the router.",
       answer: "It starts at the router. Then Respond streams. Then the designer lays it out.",
       stageDetail: "Router → Respond → designer",
       approvalPending: false,
@@ -92,6 +94,25 @@ describe("jevVoiceToolResult", () => {
     expect(result(bundleWith((b) => {
       b.stage.design = { id: OTHER, status: "failed", startedAt: AT, brief: "Old" };
     })).designStatus).toBeNull();
+  });
+
+  test("a design being canceled reports no status", () => {
+    const bundle = bundleWith((b) => {
+      b.stage.design = { id: REQUEST, status: "canceling", startedAt: AT, brief: "Router" };
+    });
+
+    expect(result(bundle).designStatus).toBeNull();
+  });
+
+  test("keeps the Stage line when there is no answer to narrate instead", () => {
+    const bundle = bundleWith((b) => {
+      b.stage.messages = [
+        { id: REQUEST, role: "user", text: "Walk me through it" },
+        { id: OTHER, role: "assistant", text: "It starts at the router. I’ve put the rest on Stage." },
+      ];
+    });
+
+    expect(result(bundle).reply).toBe("It starts at the router. I’ve put the rest on Stage.");
   });
 
   test("names a view switch without ids", () => {

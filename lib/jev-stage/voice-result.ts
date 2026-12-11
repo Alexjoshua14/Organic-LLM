@@ -1,7 +1,12 @@
 import type { JevStageBundle } from "./schema";
 
-/** Design progress for this request only: another turn's job never speaks for this one. */
-export type JevVoiceDesignStatus = "queued" | "working" | "canceling" | "failed" | null;
+import { STAGE_REST_SUFFIX } from "./stage-presentation";
+
+/**
+ * Design progress for this request only: another turn's job never speaks for this one. A design
+ * being canceled reads as none; the voice has nothing true to promise about it.
+ */
+export type JevVoiceDesignStatus = "queued" | "working" | "failed" | null;
 
 /** What `stage_turn` hands the Realtime voice. The voice prompt names these fields. */
 export type JevVoiceToolResult = {
@@ -25,6 +30,8 @@ const VIEW_LINES: Record<string, string> = {
 
 function designStatusFor(stage: JevStageBundle["stage"], requestId: string): JevVoiceDesignStatus {
   if (stage.design?.id === requestId) {
+    if (stage.design.status === "canceling") return null;
+
     return stage.design.phase === "queued" ? "queued" : stage.design.status;
   }
 
@@ -79,10 +86,17 @@ export function jevVoiceToolResult(args: {
           ? `I've asked ${specialists.join(" and ")} to work on it.`
           : "Jev finished without a reply.");
 
+  const withAnswer = Boolean(answer && answer !== reply.trim());
+
   return {
     ok: true,
-    reply,
-    ...(answer && answer !== reply.trim() ? { answer } : {}),
+    // The voice narrates `answer`; the clipped line's "put the rest on Stage" would claim a
+    // design that may still be queued.
+    reply:
+      withAnswer && reply.endsWith(STAGE_REST_SUFFIX)
+        ? reply.slice(0, -STAGE_REST_SUFFIX.length)
+        : reply,
+    ...(withAnswer ? { answer } : {}),
     ...(stageDetail ? { stageDetail } : {}),
     approvalPending: args.approvalPending,
     designStatus,

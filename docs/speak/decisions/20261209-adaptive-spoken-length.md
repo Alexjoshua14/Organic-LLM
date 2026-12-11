@@ -55,8 +55,10 @@ counts, so 400 tokens cut speech off at about 15 seconds. 2,000 tokens is a ceil
 seconds, not a target.
 
 The client now sends every `response.create` through one gate. While a response is active, the gate
-defers the create and sends a single one when the response finishes. Failed tool calls answer with
-an error result instead of leaving the voice silent.
+defers the create and sends a single one when the response finishes. While the user speaks it sends
+nothing, so a barge-in's cancelled response cannot flush a create over them; when they stop, the
+session's own response (or, on persona calls, the persona's decision) takes the deferred one along.
+Failed tool calls answer with an error result instead of leaving the voice silent.
 
 ## Tradeoffs and limits
 
