@@ -77,7 +77,7 @@ See [ownership.md](./ownership.md#the-sensitivity-test) for the full test.
 5. **Legacy docs stay flagged.** `docs/speak-page-architecture.md` and
    `docs/speak-page-workflow.md` describe the pre-Realtime pipeline. Do not treat them as
    current or quietly update them — they are superseded, not stale.
-6. **Commit only when asked.** Write files freely; leave `git commit` to the user.
+6. Follow the repository's commit and push rules in [AGENTS.md](../../AGENTS.md).
 7. **Never commit `.handover/`, `.context/`, `.private/`.** All three are gitignored and hold
    material that must not reach a public repo.
 
