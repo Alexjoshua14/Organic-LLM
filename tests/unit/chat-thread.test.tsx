@@ -250,11 +250,16 @@ test("a legacy interrupted Ergon turn offers approval in the same thread without
     role: "user",
     parts: [{ type: "text", text: "Continue." }],
   };
+  const failedReply: UIMessage = {
+    id: "failed-reply",
+    role: "assistant",
+    parts: [{ type: "data-context-budget", data: {} }],
+  };
   const view = renderThread(
     <GenUIChatActionsContext.Provider value={{ send }}>
       <Conversation>
         <ChatThread
-          messages={[userMessage, interrupted, failedFollowup]}
+          messages={[userMessage, interrupted, failedFollowup, failedReply]}
           status="error"
           showActions={false}
         />
