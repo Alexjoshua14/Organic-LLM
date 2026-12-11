@@ -9,6 +9,7 @@ import type {
   RefObject,
 } from "react";
 import type { AppCommand, EditorCommand, SlashMatch } from "./editor-model";
+import type { SubmitBinding } from "@/lib/core-input/submit-binding";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
@@ -25,6 +26,7 @@ import { EditableCodeDelimiters, EditorCodeHighlight } from "./code-editing";
 import { useContainedScroll } from "./contained-scroll";
 import { SLASH_HIGHLIGHT_REFRESH, SlashHighlight } from "./slash-highlight";
 import { PLACEHOLDER_CHANGED } from "./use-composer-reflow";
+import { requestComposerSubmit, useSubmitKeys } from "./submit-keys";
 import {
   findEditorSlash,
   handleEditorCodeFenceEnter,
@@ -40,6 +42,7 @@ import {
   usePromptInputController,
 } from "@/components/third-party/ai-elements/prompt-input";
 import { homeComposerGlassSurface } from "@/components/design-system/primitives";
+import { isImeComposing, plainEnterSends } from "@/lib/core-input/submit-binding";
 import { cn } from "@/lib/utils";
 
 export const COMPOSER_DEFAULT_PLACEHOLDER = "Drop a thought";
@@ -129,6 +132,13 @@ type ComposerEditorProps = {
   onPasteCapture?: ClipboardEventHandler<HTMLDivElement>;
   /** Cmd/Ctrl+Enter (steer); without it the shortcut does nothing. */
   onModEnter?: () => void;
+  /**
+   * The user's send key (Arcadia). When set it replaces "Enter sends": keys that aren't part of
+   * it edit as usual, so Enter adds a line unless the binding is plain Enter.
+   */
+  submitBinding?: SubmitBinding;
+  /** A send sequence is waiting for its second step. */
+  onSubmitPendingChange?: (pending: boolean) => void;
   onSelect?: () => void;
   /** The live editor, for layout measurement. */
   onEditor?: (editor: Editor | null) => void;
@@ -149,6 +159,8 @@ export function ComposerEditor({
   className,
   onPasteCapture,
   onModEnter,
+  submitBinding,
+  onSubmitPendingChange,
   onSelect,
   onEditor,
   commands: appCommands = NO_COMMANDS,
@@ -171,6 +183,9 @@ export function ComposerEditor({
   const controller = useOptionalController();
   const attachments = usePromptInputAttachments();
   const canSubmit = useSubmitOnEnter();
+  // Touch keyboards keep every key for editing; the send button sends.
+  const submitKeys = useSubmitKeys(canSubmit ? submitBinding : undefined, onSubmitPendingChange);
+  const enterSends = canSubmit && (!submitBinding || plainEnterSends(submitBinding));
   const [slash, setSlash] = useState<SlashMatch | null>(null);
   const [active, setActive] = useState(0);
   const emitted = useRef(value);
@@ -180,6 +195,8 @@ export function ComposerEditor({
     onModEnter,
     onSelect,
     canSubmit,
+    hasBinding: Boolean(submitBinding),
+    submitKey: submitKeys.handle,
     disabled,
     slash,
     active,
@@ -192,6 +209,8 @@ export function ComposerEditor({
     onModEnter,
     onSelect,
     canSubmit,
+    hasBinding: Boolean(submitBinding),
+    submitKey: submitKeys.handle,
     disabled,
     slash,
     active,
@@ -271,10 +290,10 @@ export function ComposerEditor({
         "aria-label": ariaLabel ?? placeholder,
         "aria-multiline": "true",
         spellcheck: "true",
-        enterkeyhint: canSubmit ? "send" : "enter",
+        enterkeyhint: enterSends ? "send" : "enter",
       },
       handleKeyDown: (view, event) => {
-        if (event.isComposing || view.composing) return false;
+        if (isImeComposing(event) || view.composing) return false;
         const current = latest.current;
         const target = editorRef.current;
 
@@ -301,6 +320,31 @@ export function ComposerEditor({
           if ((event.key === "Enter" || event.key === "Tab") && commands.length) {
             runEditorCommand(target, current.slash, commands[current.active % commands.length]);
             setSlash(null);
+
+            return true;
+          }
+        }
+        // The user's send key comes first; the Enter rules below see only keys it lets pass.
+        if (current.hasBinding) {
+          const plainEnter =
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.ctrlKey;
+
+          // A ``` line opens or closes a code block before Enter can send.
+          if (plainEnter && handleEditorCodeFenceEnter(target)) return true;
+          const action = current.submitKey(event, { inCode });
+
+          if (action === "submit") {
+            event.preventDefault();
+            requestComposerSubmit(view.dom.closest("form"));
+
+            return true;
+          }
+          if (action === "hold") {
+            event.preventDefault();
 
             return true;
           }
@@ -333,19 +377,18 @@ export function ComposerEditor({
         if (event.key === "Enter" && !event.shiftKey) {
           if (handleEditorCodeFenceEnter(target)) return true;
         }
-        // Enter sends on keyboards; touch keyboards and code blocks keep Enter for editing.
+        // Without a send key preference, Enter sends on keyboards; touch keyboards and code
+        // blocks keep Enter for editing.
         if (
           event.key === "Enter" &&
           !event.shiftKey &&
           !event.altKey &&
+          !current.hasBinding &&
           current.canSubmit &&
           !inCode
         ) {
           event.preventDefault();
-          const form = view.dom.closest("form");
-          const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
-
-          if (submit && !submit.disabled) form?.requestSubmit();
+          requestComposerSubmit(view.dom.closest("form"));
 
           return true;
         }
@@ -393,12 +436,24 @@ export function ComposerEditor({
     const dom = editor.view.dom;
 
     dom.setAttribute("aria-label", ariaLabel ?? placeholder);
-    dom.setAttribute("enterkeyhint", canSubmit ? "send" : "enter");
+    dom.setAttribute("enterkeyhint", enterSends ? "send" : "enter");
     // Redraw the placeholder decoration with the new text.
     editor.view.dispatch(
       editor.state.tr.setMeta("addToHistory", false).setMeta(PLACEHOLDER_CHANGED, true)
     );
-  }, [editor, ariaLabel, placeholder, canSubmit]);
+  }, [editor, ariaLabel, placeholder, enterSends]);
+
+  // Leaving the draft drops a half-typed send sequence.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const cancel = submitKeys.cancel;
+
+    editor.on("blur", cancel);
+
+    return () => {
+      editor.off("blur", cancel);
+    };
+  }, [editor, submitKeys.cancel]);
 
   // Leaving the app (switching apps on a phone) blurs the editor, but the OS can keep the keyboard
   // up on return, typing into nothing. If the draft had focus when the page went away, give it
@@ -608,15 +663,25 @@ export function ComposerEditor({
           pointerFocus.current = true;
         }}
         onKeyDown={(event) => {
-          // The field follows the editor's Enter rule, so the two can never disagree.
-          if (
-            event.key !== "Enter" ||
-            event.shiftKey ||
-            event.altKey ||
-            event.nativeEvent.isComposing ||
-            !canSubmit
-          )
+          // The field follows the editor's key rules, so the two can never disagree.
+          if (isImeComposing(event.nativeEvent)) return;
+          if (submitBinding) {
+            const action = submitKeys.handle(event.nativeEvent);
+            const steer =
+              action === "pass" &&
+              canSubmit &&
+              Boolean(onModEnter) &&
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey);
+
+            if (action === "pass" && !steer) return;
+            event.preventDefault();
+            if (action === "submit") requestComposerSubmit(event.currentTarget.form);
+            if (steer) onModEnter?.();
+
             return;
+          }
+          if (event.key !== "Enter" || event.shiftKey || event.altKey || !canSubmit) return;
           if (event.metaKey || event.ctrlKey) {
             if (onModEnter) {
               event.preventDefault();
@@ -626,10 +691,7 @@ export function ComposerEditor({
             return;
           }
           event.preventDefault();
-          const submit =
-            event.currentTarget.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
-
-          if (submit && !submit.disabled) event.currentTarget.form?.requestSubmit();
+          requestComposerSubmit(event.currentTarget.form);
         }}
       />
     </div>

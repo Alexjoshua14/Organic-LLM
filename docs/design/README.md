@@ -28,6 +28,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
+| [CoreInput send key](./core-input-submit-key.md) | The send-key preference, its safety rules, the sequence timeout and the hint beside Send |
 | [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |
 | [Message dissection](./message-dissection.md) | Reply → dissection card morph, hidden-but-mounted thread, title in under 125 ms |
 | [Motion & character text timing](./motion-and-text-timing.md) | Any char-by-char / stagger / status-label / loading-state animation |
