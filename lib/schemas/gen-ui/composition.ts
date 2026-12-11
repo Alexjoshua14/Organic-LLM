@@ -37,7 +37,7 @@ function primitive<Schema extends z.ZodType>(schema: Schema, usage: string) {
 const scaleRow = z.strictObject({
   label,
   value: scaleNumber.optional(),
-  range: z.tuple([scaleNumber, scaleNumber]).optional(),
+  range: z.array(scaleNumber).length(2).optional(),
   tone: MeasureToneSchema.optional(),
 });
 
