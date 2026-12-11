@@ -67,3 +67,47 @@ test("keeps one connector card and its open receipt across an Ergon read and wri
   expect(view.getByRole("status").textContent).toContain("Commented on ATLAS-4");
   expect(view.getByText("Ready to review.")).toBeTruthy();
 });
+
+test("shimmers only live Ergon rows and settles them when the reply ends", () => {
+  const viewMessage = (isStreaming: boolean) => (
+    <ChatMessage
+      embedded
+      isStreaming={isStreaming}
+      showActions={false}
+      message={{
+        id: "interrupted",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-ergon_list_issues",
+            toolCallId: "finished",
+            state: "output-available",
+            input: {},
+            output: { issues: [] },
+          },
+          {
+            type: "tool-ergon_save_issue",
+            toolCallId: "running",
+            state: "input-available",
+            input: { title: "Map the observatory" },
+          },
+          {
+            type: "tool-ergon_save_issue",
+            toolCallId: "preparing",
+            state: "input-streaming",
+          },
+        ],
+      }}
+    />
+  );
+
+  const view = render(viewMessage(true));
+  expect(view.getByRole("status").textContent).toContain("Running");
+  expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(2);
+  expect(view.container.querySelector("[data-action-status='done'] .shiny-text")).toBeNull();
+
+  view.rerender(viewMessage(false));
+  expect(view.getByRole("status").textContent).toContain("Not confirmed");
+  expect(view.container.querySelectorAll("[data-action-status='unconfirmed']")).toHaveLength(2);
+  expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(0);
+});
