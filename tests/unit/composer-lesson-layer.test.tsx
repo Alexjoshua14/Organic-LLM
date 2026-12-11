@@ -4,7 +4,10 @@ import { useState } from "react";
 
 import { GuideComposerTab } from "@/components/onboarding/guide-composer-tab";
 import { ComposerLessonCard } from "@/components/onboarding/lessons/composer-lesson-card";
-import { ComposerLessonLayer } from "@/components/onboarding/lessons/composer-lesson-layer";
+import {
+  ComposerLessonLayer,
+  lessonBlockedOutside,
+} from "@/components/onboarding/lessons/composer-lesson-layer";
 import {
   OnboardingContext,
   type OnboardingContextValue,
@@ -170,7 +173,7 @@ describe("ComposerLessonLayer", () => {
 
     await replyLands();
     expect(lessonTab()?.dataset.composerLesson).toBe("search-memory");
-    expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(2);
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(2));
     expect(record("search-memory").shows).toBe(1);
     expect(getOnboardingSnapshot().state.tipLog.length).toBe(1);
 
@@ -217,11 +220,41 @@ describe("ComposerLessonLayer", () => {
     expect(record("send-key").slipAt).toBeUndefined();
   });
 
-  test("Esc declines a pushed lesson for good", async () => {
+  test("Enter that starts a block (a code fence, a list) is the editor's, not a slip", async () => {
+    renderComposer();
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
+
+    for (const line of ["```ts", "- item", "1. first", "# Title"]) {
+      fireEvent.change(field, { target: { value: line } });
+      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+      fireEvent.keyDown(field, { key: "Backspace", code: "Backspace" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, FAST_MOTION.slipPauseMs * 3));
+
+    expect(lessonTab()).toBeNull();
+    expect(record("send-key").slipAt).toBeUndefined();
+  });
+
+  test("the Esc button declines a pushed lesson for good", async () => {
     renderComposer();
     await replyLands();
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide this lesson" }));
+    fireEvent.click(screen.getByRole("button", { name: "Esc, hide this lesson" }));
+
+    await waitFor(() => expect(lessonTab()).toBeNull());
+    expect(record("search-memory").declinedAt).toBeNumber();
+  });
+
+  test("Escape declines only from the composer; elsewhere it stays the page's", async () => {
+    renderComposer();
+    await replyLands();
+    const outside = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+    document.body.dispatchEvent(outside);
+    expect(outside.defaultPrevented).toBe(false);
+    expect(lessonTab()).not.toBeNull();
+
+    fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Escape", code: "Escape" });
 
     await waitFor(() => expect(lessonTab()).toBeNull());
     expect(record("search-memory").declinedAt).toBeNumber();
@@ -270,6 +303,36 @@ describe("ComposerLessonLayer", () => {
 
     expect(row.textContent).toContain("This one is for Arcadia.");
     expect(lessonTab()).toBeNull();
+  });
+});
+
+describe("lessonBlockedOutside", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    document.body.removeAttribute("data-scroll-locked");
+  });
+
+  function page(menuTrigger: "composer" | "elsewhere") {
+    document.body.innerHTML = `
+      <div data-core-input-root="">
+        <button id="plus" aria-haspopup="menu" aria-expanded="${menuTrigger === "composer"}">+</button>
+      </div>
+      <button id="other" aria-haspopup="menu">More</button>
+      <div role="menu" data-state="open" aria-labelledby="${menuTrigger === "composer" ? "plus" : "other"}">
+        <div role="menuitem" id="sub-trigger">Reference a thread</div>
+      </div>
+      <div role="menu" data-state="open" aria-labelledby="sub-trigger"></div>`;
+    document.body.setAttribute("data-scroll-locked", "1");
+
+    return document.querySelector<HTMLElement>("[data-core-input-root]")!;
+  }
+
+  test("the composer's own + menu and its submenu don't block a lesson", () => {
+    expect(lessonBlockedOutside(page("composer"), "hold")).toBe(false);
+  });
+
+  test("a menu from elsewhere on the page does", () => {
+    expect(lessonBlockedOutside(page("elsewhere"), "hold")).toBe(true);
   });
 });
 

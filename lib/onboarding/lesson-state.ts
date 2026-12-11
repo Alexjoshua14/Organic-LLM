@@ -27,8 +27,17 @@ const USE_DAYS_KEPT = 4;
 
 export type LessonStatus = "not-yet" | "practising" | "learned";
 
+/**
+ * The lesson's record for its current version. A record from an older version reads as fresh:
+ * a version bump means the lesson teaches something new, so shows, closes, completion and
+ * mastery all start over. Every reducer writes through this, so what it stores carries the
+ * current version.
+ */
 export function getLessonRecord(state: OnboardingState, id: ComposerLessonId): LessonRecord {
-  return state.lessons[id] ?? createLessonRecord();
+  const { version } = COMPOSER_LESSONS[id];
+  const record = state.lessons[id];
+
+  return record && record.version >= version ? record : { ...createLessonRecord(), version };
 }
 
 function withRecord(
@@ -57,8 +66,17 @@ export function lessonStatus(state: OnboardingState, id: ComposerLessonId): Less
   return record.completedAt != null ? "practising" : "not-yet";
 }
 
-/** Whether pacing still lets this lesson push. Context (surface, pointer, layout) is separate. */
-export function lessonMayPush(state: OnboardingState, id: ComposerLessonId): boolean {
+/**
+ * Whether pacing still lets this lesson push. Context (surface, pointer, layout) is separate,
+ * except for one question only the caller can answer: `cannotRunHere` names prerequisite lessons
+ * this composer could never show (send-key where Enter sends, or on touch). Those count as met,
+ * or a lesson that waits on them would never come.
+ */
+export function lessonMayPush(
+  state: OnboardingState,
+  id: ComposerLessonId,
+  cannotRunHere: (before: ComposerLessonId) => boolean = () => false
+): boolean {
   const lesson = COMPOSER_LESSONS[id];
 
   if (lesson.push === "pull") return false;
@@ -73,6 +91,7 @@ export function lessonMayPush(state: OnboardingState, id: ComposerLessonId): boo
     const definition = COMPOSER_LESSONS[before];
 
     return (
+      cannotRunHere(before) ||
       other.learnedAt != null ||
       isLessonCompleted(other, definition) ||
       isLessonDeclined(other, definition)

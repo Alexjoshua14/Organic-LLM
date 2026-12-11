@@ -46,8 +46,12 @@ export function ComposerLessonCard({ output }: { output: unknown }) {
       <GraduationCap aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
         <p className="text-sm font-medium text-foreground">{lesson.title}</p>
-        <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           {note ?? (unavailable && reason ? lessonUnavailableCopy(reason, id) : lesson.summary)}
+        </p>
+        {/* Only what Show me answers is announced; the card itself never speaks on its own. */}
+        <p aria-live="polite" className="sr-only">
+          {note ?? ""}
         </p>
       </div>
       {unavailable ? null : (

@@ -16,8 +16,8 @@ export function LessonKeycap({ label, pressed = false }: { label: string; presse
 
 /**
  * A lesson line: text, keycaps (lit while the matching key is held), and the composer's own
- * chip icons. Screen readers get the same words from the layer's live region, so the visual
- * line is hidden from them.
+ * chip icons. Screen readers get the same words in plain text (keys named, icons silent) from
+ * the tab and the layer's live region, so the visual line is hidden from them.
  */
 export function LessonLine({
   parts,

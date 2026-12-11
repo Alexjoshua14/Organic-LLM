@@ -110,6 +110,8 @@ export function lessonUnavailableCopy(
         : "Try this once the thread has a reply.";
     case "busy":
       return "Try again once the reply finishes.";
+    case "voice":
+      return "Try this once the voice session ends.";
     case "blocked":
       return "Close what’s open first, then try again.";
   }

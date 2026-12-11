@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useOnboarding } from "./onboarding-context";
 
 import { Button } from "@/components/third-party/ui/button";
-import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
+import { useIsApplePlatform, useOnboardingSnapshot } from "@/hooks/use-onboarding";
 import { lessonStatus, type LessonStatus } from "@/lib/onboarding/lesson-state";
 import {
   getLessonHostsVersion,
@@ -41,10 +41,13 @@ const serverVersion = () => 0;
 export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
   const { signedIn } = useOnboarding();
   const { state } = useOnboardingSnapshot();
+  const apple = useIsApplePlatform();
 
   // Re-render when a composer that can run lessons mounts or leaves.
   useSyncExternalStore(subscribeLessonHosts, getLessonHostsVersion, serverVersion);
   const [refused, setRefused] = useState<{ id: ComposerLessonId; text: string } | null>(null);
+  const noComposer =
+    signedIn && COMPOSER_LESSON_IDS.every((id) => lessonAvailability(id) === "no-composer");
 
   function showMe(id: ComposerLessonId) {
     const reason = lessonAvailability(id);
@@ -54,6 +57,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
 
       return;
     }
+    setRefused(null);
     onHandoff();
     // The lesson waits for the Guide to finish closing (see `LESSON_PULL_WAIT_MS`).
     const result = startLesson(id, "guide");
@@ -70,11 +74,15 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
         <p className="text-xs leading-relaxed text-muted-foreground">
           Each one appears on the composer’s edge and finishes when you do the thing. You can also
           ask Aion to show you one.
+          {noComposer ? " Open a chat to try them." : null}
+        </p>
+        {/* Why Show me could not run, said once for screen readers; the row shows it too. */}
+        <p aria-live="polite" className="sr-only">
+          {refused?.text ?? ""}
         </p>
         <ul className="divide-y divide-border/30">
           {COMPOSER_LESSON_IDS.map((id) => {
             const lesson = COMPOSER_LESSONS[id];
-            const reason = signedIn ? lessonAvailability(id) : "no-composer";
 
             return (
               <li
@@ -83,7 +91,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
                 data-composer-lesson-row={id}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-                  <p className="text-2xs font-medium text-muted-foreground/80">
+                  <p className="text-xs font-medium text-muted-foreground">
                     {whereLabel(lesson.surfaces)}
                     {signedIn ? ` · ${STATUS_LABEL[lessonStatus(state, id)]}` : null}
                   </p>
@@ -95,9 +103,8 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
                 {signedIn ? (
                   <Button
                     className="h-11 px-3 text-xs sm:h-8"
-                    disabled={reason === "no-composer"}
+                    disabled={noComposer}
                     size="sm"
-                    title={reason ? lessonUnavailableCopy(reason, id) : undefined}
                     type="button"
                     variant="secondary"
                     onClick={() => showMe(id)}
@@ -121,11 +128,13 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
               key={trick.id}
               className="flex flex-col gap-stack-xs py-stack-md first:pt-stack-xs last:pb-0"
             >
-              <p className="text-2xs font-medium text-muted-foreground/80">
+              <p className="text-xs font-medium text-muted-foreground">
                 {whereLabel(trick.surfaces)}
               </p>
               <p className="text-sm font-medium text-foreground">{trick.title}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">{trick.body}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {apple && trick.appleBody ? trick.appleBody : trick.body}
+              </p>
             </li>
           ))}
         </ul>

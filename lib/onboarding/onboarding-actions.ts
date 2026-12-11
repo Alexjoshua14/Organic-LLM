@@ -1,4 +1,4 @@
-import { claimLesson, lessonSessionKey } from "./lesson-pacing";
+import { claimLesson, lessonSessionKey, type LessonContext } from "./lesson-pacing";
 import {
   completeLesson,
   declineLesson,
@@ -76,18 +76,20 @@ export const onboardingActions = {
 
   /**
    * Claims a pushed lesson under the write lock (see `claimLesson`). `stillValid` re-checks
-   * the page (the composer is still idle, nothing opened) at the moment of the claim.
+   * the page (the composer is still idle, nothing opened) at the moment of the claim. `context`
+   * is the composer's, so prerequisites it can never show count as met.
    */
   claimLesson(
     userId: string,
     id: ComposerLessonId,
     autoEligible: boolean,
-    stillValid: () => boolean
+    stillValid: () => boolean,
+    context?: LessonContext
   ) {
     return updateOnboardingState((state) => {
       if (!stillValid()) return state;
 
-      return claimLesson(state, id, Date.now(), autoEligible);
+      return claimLesson(state, id, Date.now(), autoEligible, undefined, context);
     }, userId);
   },
 

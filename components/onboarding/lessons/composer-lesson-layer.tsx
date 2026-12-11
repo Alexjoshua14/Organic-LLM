@@ -2,7 +2,6 @@
 
 import "./composer-lessons.css";
 
-import { Popover } from "radix-ui";
 import {
   useCallback,
   useEffect,
@@ -12,6 +11,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { LessonKeycap, LessonLine } from "./lesson-line";
 
@@ -21,7 +21,13 @@ import { VOICE_BAR_HEIGHT_PX, VOICE_BAR_TUCK_PX } from "@/components/voice/voice
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { useSubmitOnEnter } from "@/hooks/use-mobile";
 import { useIsApplePlatform, useOnboardingSnapshot } from "@/hooks/use-onboarding";
-import { plainEnterSends, type SubmitBinding } from "@/lib/core-input/submit-binding";
+import {
+  chordFromEvent,
+  isImeComposing,
+  plainEnterSends,
+  stepMatches,
+  type SubmitBinding,
+} from "@/lib/core-input/submit-binding";
 import { startsWithBtw, type ComposerSignals } from "@/lib/onboarding/composer-signals";
 import {
   LESSON_MOTION,
@@ -78,6 +84,12 @@ const ACTIVITY_EVENTS = [
 /** Lessons that are done by typing: asking for one puts the caret in the composer. */
 const TYPING_LESSONS: ReadonlySet<ComposerLessonId> = new Set(["send-key", "btw"]);
 
+/** A line where Enter starts or continues a block (code fence, list, heading, quote). */
+const BLOCK_LINE = /^(```|~~~|[-*+] |\d+[.)] |#{1,6} |> )/;
+
+/** Blocks where Enter belongs to the editor (a new item, a line of code), not to sending. */
+const ENTER_OWNING_BLOCKS = "pre, li, blockquote, h1, h2, h3, h4, h5, h6";
+
 type LessonSource = "push" | LessonPullSource;
 
 type ActiveLesson = {
@@ -88,33 +100,52 @@ type ActiveLesson = {
   phase: "teach" | "done";
   fact: string | null;
   userId: string;
-  shell: HTMLElement;
   slot: HTMLElement | null;
 };
 
 type PendingPush = { id: ComposerLessonId; kind: "slip" | "after-reply"; armedAt: number };
 type PendingPull = { id: ComposerLessonId; source: LessonPullSource; at: number };
 
+/** A menu opened from a control inside the composer (the + menu, and its submenus). */
+function openedFromComposer(root: HTMLElement, layer: Element, depth = 0): boolean {
+  const triggerId = layer.getAttribute("aria-labelledby");
+  const trigger = triggerId ? root.ownerDocument.getElementById(triggerId) : null;
+
+  if (!trigger || depth > 3) return false;
+  if (root.contains(trigger)) return true;
+  const parent = trigger.closest('[role="menu"]');
+
+  return parent != null && openedFromComposer(root, parent, depth + 1);
+}
+
+/** One of the composer's own menus is open (it portals to the page, but it is the composer's). */
+export function composerMenuOpen(root: HTMLElement): boolean {
+  return root.querySelector('[aria-haspopup="menu"][aria-expanded="true"]') != null;
+}
+
 /**
  * True while something outside this composer is open (a dialog, menu, sheet, a feature tip) or
- * another notice holds onboarding. This composer's own panels (Options, the slash menu) and the
- * lesson's own hold do not count: they cover the tab, they don't end it.
+ * another notice holds onboarding. This composer's own panels (Options, the slash menu, the +
+ * menu) and the lesson's own hold do not count: they cover the tab, they don't end it.
  */
 export function lessonBlockedOutside(root: HTMLElement, holdId: string): boolean {
   if (isOnboardingHeld(holdId)) return true;
   const doc = root.ownerDocument;
 
-  if (doc.body?.hasAttribute("data-scroll-locked")) return true;
+  // A modal menu locks scrolling too; the composer's own doesn't count.
+  if (doc.body?.hasAttribute("data-scroll-locked") && !composerMenuOpen(root)) return true;
   if (doc.querySelector('[data-feature-tip][data-state="open"]')) return true;
 
   for (const element of doc.querySelectorAll(BLOCKING_SELECTORS)) {
-    if (!root.contains(element)) return true;
+    if (!root.contains(element) && !openedFromComposer(root, element)) return true;
   }
 
   return false;
 }
 
-function cueTargets(root: HTMLElement, lesson: ActiveLesson): HTMLElement[] {
+type LessonTarget = Pick<ActiveLesson, "id" | "step" | "phase">;
+
+function cueTargets(root: HTMLElement, lesson: LessonTarget): HTMLElement[] {
   if (lesson.id !== "search-memory" || lesson.phase !== "teach") return [];
   const controls =
     lesson.step === 0
@@ -124,6 +155,22 @@ function cueTargets(root: HTMLElement, lesson: ActiveLesson): HTMLElement[] {
   return controls
     .map((control) => control?.closest<HTMLElement>(".composer-tool-chip-host") ?? null)
     .filter((host): host is HTMLElement => host != null);
+}
+
+/** The step a lesson opens on: search-memory on a compact layout starts at Options. */
+function openingStep(root: HTMLElement, id: ComposerLessonId, condensed: boolean): 0 | 1 {
+  const optionsOpen = root.querySelector(".core-input-options-panel") != null;
+
+  return id === "search-memory" && condensed && !optionsOpen ? 0 : 1;
+}
+
+/** The controls a lesson points at are here (the search lesson needs its chips, or Options). */
+function lessonDoable(root: HTMLElement, id: ComposerLessonId, condensed: boolean): boolean {
+  if (id !== "search-memory") return true;
+
+  return (
+    cueTargets(root, { id, phase: "teach", step: openingStep(root, id, condensed) }).length > 0
+  );
 }
 
 function draftText(root: HTMLElement): string {
@@ -177,6 +224,9 @@ export type ComposerLessonLayerProps = ComposerLessonsConfig & {
  * one thing at a time and finishes when the person does it. Pushed lessons share the feature
  * tips' pacing and never appear while a reply streams; asked-for lessons (Guide, Aion) skip the
  * pacing but still wait for anything open to close. See `docs/design/composer-onboarding.md`.
+ *
+ * The tab is plain markup in the composer's panel slot, not a popover: it takes no focus, traps
+ * none, and leaves Escape to the rest of the page unless focus is in this composer.
  */
 export function ComposerLessonLayer({
   surface,
@@ -218,6 +268,7 @@ export function ComposerLessonLayer({
     rootRef.current = next;
     setRoot(next);
   }, []);
+  const tabRef = useRef<HTMLDivElement | null>(null);
 
   const [active, setActiveState] = useState<ActiveLesson | null>(null);
   /** What the tab shows; kept through the exit animation after `active` clears. */
@@ -231,6 +282,7 @@ export function ComposerLessonLayer({
   const slipRef = useRef<{ timer: number } | null>(null);
   const visitRef = useRef({ threadKey, shown: false });
   const lastActivityRef = useRef(0);
+  const announceFrameRef = useRef(0);
 
   const setActive = useCallback((next: ActiveLesson | null) => {
     activeRef.current = next;
@@ -241,6 +293,16 @@ export function ComposerLessonLayer({
   const setPending = useCallback((next: PendingPush | null) => {
     setPendingState((current) => (current?.id === next?.id && next ? current : next));
   }, []);
+
+  /** Says it in the live region. Cleared for a frame first, so the same words are said again. */
+  const announce = useCallback((text: string) => {
+    window.cancelAnimationFrame(announceFrameRef.current);
+    setAnnouncement("");
+    if (!text) return;
+    announceFrameRef.current = window.requestAnimationFrame(() => setAnnouncement(text));
+  }, []);
+
+  useEffect(() => () => window.cancelAnimationFrame(announceFrameRef.current), []);
 
   const presentable = useCallback(
     (element: HTMLElement) => {
@@ -265,7 +327,8 @@ export function ComposerLessonLayer({
 
   /**
    * Ends the lesson. Declining (Esc, Hide) is permanent and an implicit close counts toward it,
-   * but only for pushed lessons: an asked-for lesson just closes.
+   * but only for pushed lessons: an asked-for lesson just closes. Focus on the tab goes back to
+   * the composer, so nobody is left on a control that is gone.
    */
   const close = useCallback(
     (reason: "declined" | "implicit" | "silent") => {
@@ -278,11 +341,16 @@ export function ComposerLessonLayer({
         if (reason === "implicit")
           onboardingActions.lessonClosedImplicitly(current.id, current.userId);
       }
-      setAnnouncement("");
+      const element = rootRef.current;
+
+      if (element && tabRef.current?.contains(element.ownerDocument.activeElement)) {
+        focusComposer(element);
+      }
+      announce("");
       setPressed(new Set());
       setActive(null);
     },
-    [setActive]
+    [announce, setActive]
   );
 
   const complete = useCallback(
@@ -290,41 +358,36 @@ export function ComposerLessonLayer({
       void onboardingActions.lessonCompleted(current.id, current.userId);
       setPressed(new Set());
       setActive({ ...current, phase: "done", fact });
-      setAnnouncement(fact);
+      announce(fact);
     },
-    [setActive]
+    [announce, setActive]
   );
 
   const show = useCallback(
     (id: ComposerLessonId, source: LessonSource, userId: string): boolean => {
       const element = rootRef.current;
-      const shell = element?.querySelector<HTMLElement>("[data-prompt-input-shell]");
 
-      if (!element || !shell) return false;
-      const optionsOpen = element.querySelector(".core-input-options-panel") != null;
+      if (!element || !element.querySelector("[data-prompt-input-shell]")) return false;
+      if (!lessonDoable(element, id, latest.current.condensed)) return false;
       const lesson: ActiveLesson = {
         id,
         source,
-        step: id === "search-memory" && latest.current.condensed && !optionsOpen ? 0 : 1,
+        step: openingStep(element, id, latest.current.condensed),
         phase: "teach",
         fact: null,
         userId,
-        shell,
         slot: element.querySelector<HTMLElement>("[data-core-input-panel-slot]"),
       };
 
-      // The chips have to exist for the search lesson to be doable here.
-      if (id === "search-memory" && cueTargets(element, lesson).length === 0) return false;
-
       visitRef.current.shown = true;
       setActive(lesson);
-      setAnnouncement(
-        `${lessonPartsText(partsFor(lesson))}${keyboard ? " Press Escape to hide." : ""}`
+      announce(
+        `${lessonPartsText(partsFor(lesson))}${keyboard ? " Press Escape in the composer to dismiss it." : ""}`
       );
 
       return true;
     },
-    [keyboard, partsFor, setActive]
+    [announce, keyboard, partsFor, setActive]
   );
 
   // A different thread, or the layout switching, ends the lesson and starts a new visit.
@@ -421,39 +484,43 @@ export function ComposerLessonLayer({
               const next = { ...current, step } as ActiveLesson;
 
               setActive(next);
-              setAnnouncement(lessonPartsText(partsFor(next)));
+              announce(lessonPartsText(partsFor(next)));
             }
 
             return;
           }
         }
       }),
-    [apple, binding, close, complete, partsFor, setActive, setPending, signals]
+    [announce, apple, binding, close, complete, partsFor, setActive, setPending, signals]
   );
 
   // A reply landed: the moment for a reply-time lesson (after a pause, with the draft empty).
-  const previousStatus = useRef(status);
+  // Only within one thread: closing /btw mid-stream hands the composer back to a thread that was
+  // already idle, which is not a reply landing.
+  const previousStatus = useRef({ status, threadKey });
 
   useEffect(() => {
     const was = previousStatus.current;
 
-    previousStatus.current = status;
-    if ((was !== "submitted" && was !== "streaming") || status !== "ready") return;
+    previousStatus.current = { status, threadKey };
+    if (was.threadKey !== threadKey) return;
+    if ((was.status !== "submitted" && was.status !== "streaming") || status !== "ready") return;
     const snapshot = getOnboardingSnapshot();
     const wantsBtw = pendingBtwRef.current;
 
     pendingBtwRef.current = false;
     if (snapshot.status !== "ready" || latest.current.paused) return;
     const candidates: ComposerLessonId[] = wantsBtw ? ["btw", "search-memory"] : ["search-memory"];
+    const replied = { ...latest.current.context, hasReply: true };
     const id = candidates.find(
       (candidate) =>
-        lessonPushAllowed(snapshot.state, candidate, latest.current.autoEligible) &&
-        !lessonContextBlock(candidate, { ...latest.current.context, hasReply: true }) &&
+        lessonPushAllowed(snapshot.state, candidate, latest.current.autoEligible, replied) &&
+        !lessonContextBlock(candidate, replied) &&
         !snapshot.sessionHiddenTips.has(lessonSessionKey(candidate))
     );
 
     if (id) setPending({ id, kind: "after-reply", armedAt: Date.now() });
-  }, [setPending, status]);
+  }, [setPending, status, threadKey]);
 
   // A slip: plain Enter added a line to a one-line draft where the send key would have sent.
   // A pause or Backspace confirms it; any other key means the new line was wanted.
@@ -472,7 +539,12 @@ export function ComposerLessonLayer({
       void onboardingActions.lessonSlipped("send-key", snapshot.userId);
       if (
         !activeRef.current &&
-        lessonPushAllowed(snapshot.state, "send-key", latest.current.autoEligible) &&
+        lessonPushAllowed(
+          snapshot.state,
+          "send-key",
+          latest.current.autoEligible,
+          latest.current.context
+        ) &&
         !snapshot.sessionHiddenTips.has(lessonSessionKey("send-key"))
       ) {
         setPending({ id: "send-key", kind: "slip", armedAt: Date.now() });
@@ -485,25 +557,27 @@ export function ComposerLessonLayer({
 
         return;
       }
-      if (event.key !== "Enter" || event.repeat) return;
+      if (event.key !== "Enter" || event.repeat || isImeComposing(event)) return;
+      // A slip is plain Enter; any modifier is a deliberate chord.
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
-      if (event.isComposing || event.keyCode === 229) return;
-      if (latest.current.paused) return;
+      // While a reply streams the send key couldn't have sent either.
+      if (latest.current.paused || latest.current.busy) return;
       if (!binding || lessonContextBlock("send-key", latest.current.context)) return;
-      // A sequence that starts with plain Enter holds it instead of adding a line.
-      const [first] = binding.steps;
+      const chord = chordFromEvent(event);
 
-      if (first.code === "Enter" && !first.ctrl && !first.alt && !first.shift && !first.meta) {
-        return;
-      }
+      // Plain Enter is part of the send key (a sequence's second step): never a slip.
+      if (!chord || binding.steps.some((step) => stepMatches(step, chord))) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
 
       if (!target?.closest('[contenteditable="true"], textarea')) return;
       if (root.querySelector(".core-input-slash-menu")) return;
-      if (root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest("pre")) return;
-      const draft = draftText(root);
+      const anchor = root.ownerDocument.getSelection()?.anchorNode;
+      const block = anchor instanceof Element ? anchor : anchor?.parentElement;
 
-      if (!draft.trim() || draft.trim().includes("\n")) return;
+      if (block?.closest(ENTER_OWNING_BLOCKS)) return;
+      const draft = draftText(root).trim();
+
+      if (!draft || draft.includes("\n") || BLOCK_LINE.test(draft)) return;
       slipRef.current = { timer: window.setTimeout(confirm, motion.slipPauseMs) };
     };
 
@@ -547,33 +621,40 @@ export function ComposerLessonLayer({
         if (now - lastActivityRef.current < timing.idleMs || !ctx.draftEmpty) return false;
       }
 
-      return !blockedProbe(element, holdId) && presentable(element);
+      return (
+        !blockedProbe(element, holdId) &&
+        presentable(element) &&
+        lessonDoable(element, pending.id, ctx.condensed)
+      );
     };
 
     const tick = async () => {
       if (cancelled) return;
       const snapshot = getOnboardingSnapshot();
       const ctx = latest.current;
+      const now = Date.now();
 
       if (
         snapshot.userId !== userId ||
         visitRef.current.shown ||
-        !lessonPushAllowed(snapshot.state, pending.id, ctx.autoEligible) ||
+        !lessonPushAllowed(snapshot.state, pending.id, ctx.autoEligible, ctx.context) ||
         lessonContextBlock(pending.id, ctx.context) ||
-        snapshot.sessionHiddenTips.has(lessonSessionKey(pending.id))
+        snapshot.sessionHiddenTips.has(lessonSessionKey(pending.id)) ||
+        // Under the cooldown or the daily cap, this moment passes untaught.
+        tipLogBlock(snapshot.state.tipLog, now, timing)
       ) {
         setPending(null);
 
         return;
       }
-      const now = Date.now();
 
-      if (ready(now) && !tipLogBlock(snapshot.state.tipLog, now, timing)) {
+      if (ready(now)) {
         const claimed = await onboardingActions.claimLesson(
           userId,
           pending.id,
           ctx.autoEligible,
-          () => !cancelled && !activeRef.current && ready(Date.now())
+          () => !cancelled && !activeRef.current && ready(Date.now()),
+          ctx.context
         );
 
         if (cancelled) return;
@@ -629,7 +710,9 @@ export function ComposerLessonLayer({
 
         return;
       }
-      if (!latest.current.busy && !blockedProbe(element, holdId) && presentable(element)) {
+      const ctx = latest.current;
+
+      if (!ctx.busy && !ctx.voiceLive && !blockedProbe(element, holdId) && presentable(element)) {
         setPull(null);
         if (activeRef.current) close("silent");
         if (show(pull.id, pull.source, userId)) {
@@ -650,9 +733,14 @@ export function ComposerLessonLayer({
   // This composer can run lessons that are asked for.
   useEffect(() => {
     if (!root) return;
-    const why = (id: ComposerLessonId): LessonUnavailableReason | null =>
-      lessonContextBlock(id, latest.current.context) ??
-      (latest.current.paused ? "blocked" : latest.current.busy ? "busy" : null);
+    const why = (id: ComposerLessonId): LessonUnavailableReason | null => {
+      const ctx = latest.current;
+
+      return (
+        lessonContextBlock(id, ctx.context) ??
+        (ctx.paused ? "blocked" : ctx.voiceLive ? "voice" : ctx.busy ? "busy" : null)
+      );
+    };
 
     return registerLessonHost({
       surface,
@@ -686,14 +774,35 @@ export function ComposerLessonLayer({
       if (active.phase === "teach" && (ctx.busy || blockedProbe(root, holdId))) {
         return close("implicit");
       }
-      // Two failed checks in a row tolerate a layout animation in between.
-      failedChecks = presentable(root) ? 0 : failedChecks + 1;
+      // Two failed checks in a row tolerate a layout animation in between. The composer's own
+      // menu may cover the shell while it is open (that is part of the thread lesson).
+      failedChecks = presentable(root) || composerMenuOpen(root) ? 0 : failedChecks + 1;
       if (failedChecks >= 2) close("silent");
     };
     const interval = window.setInterval(check, timing.recheckMs);
 
     return () => window.clearInterval(interval);
   }, [active, blockedProbe, close, holdId, presentable, root, timing.recheckMs]);
+
+  // Escape dismisses the lesson only from this composer, and only once the composer's own
+  // panels (Options, the slash menu) have had it. Everywhere else, Escape is the page's.
+  useEffect(() => {
+    if (!root || !hasActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeComposing(event)) return;
+      const current = activeRef.current;
+
+      if (!current || root.querySelector(".core-input-options-panel, .core-input-slash-menu")) {
+        return;
+      }
+      event.preventDefault();
+      close(current.phase === "teach" ? "declined" : "silent");
+    };
+
+    root.addEventListener("keydown", onKeyDown);
+
+    return () => root.removeEventListener("keydown", onKeyDown);
+  }, [close, hasActive, root]);
 
   // A finished lesson states what changed, holds, then leaves.
   useEffect(() => {
@@ -702,6 +811,14 @@ export function ComposerLessonLayer({
 
     return () => window.clearTimeout(timer);
   }, [active, close, motion.factHoldMs]);
+
+  // The tab plays its exit, then unmounts.
+  useEffect(() => {
+    if (active || !view) return;
+    const timer = window.setTimeout(() => setView(null), motion.exitMs);
+
+    return () => window.clearTimeout(timer);
+  }, [active, motion.exitMs, view]);
 
   // The keycaps echo the real keys while the send-key lesson is up.
   useEffect(() => {
@@ -771,8 +888,57 @@ export function ComposerLessonLayer({
     };
   }, [active, motion, root]);
 
-  const anchorRef = useMemo(() => ({ current: view?.shell ?? null }), [view?.shell]);
   const parts = view ? partsFor(view) : [];
+  const open = active !== null;
+  const tab = view ? (
+    <div className="composer-lesson-anchor">
+      <div
+        ref={tabRef}
+        aria-hidden={open ? undefined : true}
+        aria-label="Composer lesson"
+        className={cn(
+          glassPreview({ depth: "floating", border: "all" }),
+          "core-input-tab composer-lesson-tab",
+          "data-[state=open]:animate-in data-[state=open]:fade-in-0",
+          "motion-safe:data-[state=open]:slide-in-from-bottom-1",
+          "data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
+        )}
+        data-composer-lesson={view.id}
+        data-phase={view.phase}
+        data-state={open ? "open" : "closed"}
+        inert={!open}
+        role="group"
+        style={
+          {
+            bottom: -VOICE_BAR_TUCK_PX,
+            minHeight: VOICE_BAR_HEIGHT_PX,
+            paddingBottom: VOICE_BAR_TUCK_PX,
+            ...lessonMotionStyle(motion),
+          } as CSSProperties
+        }
+      >
+        {view.phase === "teach" ? (
+          <>
+            <LessonLine parts={parts} pressed={pressed} />
+            <span className="sr-only">{lessonPartsText(parts)}</span>
+            <button
+              aria-label={keyboard ? "Esc, hide this lesson" : "Hide this lesson"}
+              className="composer-lesson-dismiss organic-focus"
+              type="button"
+              onClick={() => close("declined")}
+            >
+              {keyboard ? <LessonKeycap label="Esc" /> : <span className="text-2xs">Hide</span>}
+            </button>
+          </>
+        ) : (
+          <>
+            <span aria-hidden className="composer-lesson-sweep" />
+            <span className="composer-lesson-line">{view.fact}</span>
+          </>
+        )}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <>
@@ -780,76 +946,7 @@ export function ComposerLessonLayer({
       <span aria-atomic aria-live="polite" className="sr-only" role="status">
         {announcement}
       </span>
-      {view ? (
-        <Popover.Root modal={false} open={active !== null}>
-          <Popover.Anchor virtualRef={anchorRef} />
-          <Popover.Portal container={view.slot}>
-            <Popover.Content
-              aria-label="Composer lesson"
-              align="start"
-              avoidCollisions={false}
-              className={cn(
-                glassPreview({ depth: "floating", border: "all" }),
-                "core-input-tab composer-lesson-tab",
-                "data-[state=open]:animate-in data-[state=open]:fade-in-0",
-                "motion-safe:data-[state=open]:slide-in-from-bottom-1",
-                "data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
-              )}
-              data-composer-lesson={view.id}
-              data-phase={view.phase}
-              role="group"
-              side="top"
-              sideOffset={-VOICE_BAR_TUCK_PX}
-              style={
-                {
-                  minHeight: VOICE_BAR_HEIGHT_PX,
-                  paddingBottom: VOICE_BAR_TUCK_PX,
-                  ...lessonMotionStyle(motion),
-                } as CSSProperties
-              }
-              onCloseAutoFocus={(event) => event.preventDefault()}
-              onEscapeKeyDown={(event) => {
-                const current = activeRef.current;
-                const focus = root?.ownerDocument.activeElement;
-
-                // Escape declines only from the composer (or the tab), never from elsewhere.
-                if (!current || !root || !focus || !root.contains(focus)) {
-                  event.preventDefault();
-
-                  return;
-                }
-                close(current.phase === "teach" ? "declined" : "silent");
-              }}
-              onFocusOutside={(event) => event.preventDefault()}
-              onInteractOutside={(event) => event.preventDefault()}
-              onOpenAutoFocus={(event) => event.preventDefault()}
-              onPointerDownOutside={(event) => event.preventDefault()}
-            >
-              {view.phase === "teach" ? (
-                <>
-                  <LessonLine parts={parts} pressed={pressed} />
-                  <button
-                    aria-label="Hide this lesson"
-                    className="composer-lesson-dismiss organic-focus"
-                    type="button"
-                    onClick={() => close("declined")}
-                  >
-                    {keyboard ? (
-                      <LessonKeycap label="Esc" />
-                    ) : (
-                      <span className="text-2xs">Hide</span>
-                    )}
-                  </button>
-                </>
-              ) : (
-                <span aria-hidden className="composer-lesson-line composer-lesson-fact">
-                  {view.fact}
-                </span>
-              )}
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      ) : null}
+      {tab ? (view?.slot ? createPortal(tab, view.slot) : tab) : null}
     </>
   );
 }

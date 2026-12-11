@@ -6,23 +6,33 @@
 
 /*
  * The lesson tab: a strip tab (`.core-input-tab`, `glassPreview` floating) at the shell's
- * leading edge. It sits one level below the options panel and the slash menu (9) and above the
- * strip (0), so either panel covers it and the shell (10) covers its tucked lower edge.
+ * leading edge. It hangs from a zero-height anchor that sits in the panel slot, directly above
+ * the shell, so it never moves the page. It sits one level below the options panel and the slash
+ * menu (9) and above the strip (0), so either panel covers it and the shell (10) covers its
+ * tucked lower edge. The tuck itself is set inline from `VOICE_BAR_TUCK_PX`.
  */
+.composer-lesson-anchor {
+  position: relative;
+  height: 0;
+}
 .core-input-tab.composer-lesson-tab {
   z-index: 8;
-  position: relative;
-  overflow: hidden;
+  position: absolute;
+  inset-inline-start: var(--spacing-inset-sm);
+  max-width: calc(100% - 2 * var(--spacing-inset-sm));
   margin-left: 0;
-  margin-inline-start: var(--spacing-inset-sm);
-  max-width: calc(var(--radix-popper-anchor-width) - 2 * var(--spacing-inset-sm));
+  /* The dismiss button's hit area reaches above the tab (see `.core-input-tab button::after`). */
+  overflow: visible;
   color: var(--foreground);
 }
 .composer-lesson-tab[data-state="open"] {
   --tw-animation-duration: var(--lesson-enter-ms);
 }
+/* Closing: the exit plays and holds its last frame until the layer unmounts the tab. */
 .composer-lesson-tab[data-state="closed"] {
   --tw-animation-duration: var(--lesson-exit-ms);
+  animation-fill-mode: forwards;
+  pointer-events: none;
 }
 /* Inline, not flex: the copy's own spaces set the rhythm around keycaps and icons. */
 .composer-lesson-line {
@@ -31,9 +41,6 @@
   min-width: 0;
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
-}
-.composer-lesson-fact {
-  color: var(--muted-foreground);
 }
 .composer-lesson-line code {
   font-family: var(--font-mono);
@@ -44,13 +51,18 @@
   width: calc(var(--spacing) * 3.5);
   height: calc(var(--spacing) * 3.5);
   vertical-align: middle;
+  color: currentColor;
+}
+/* At rest the dismiss is quieter than the lesson, so hover and focus have somewhere to go. */
+.composer-lesson-tab .composer-lesson-dismiss {
+  flex-shrink: 0;
   color: var(--muted-foreground);
 }
-.composer-lesson-dismiss {
-  flex-shrink: 0;
+.composer-lesson-dismiss .composer-lesson-keycap {
+  color: inherit;
 }
 
-/* A keycap. The echo: it lights a beat after the real key goes down, and lets go at once. */
+/* A keycap. The echo: it lights a beat after the real key goes down, and fades as it's let go. */
 .composer-lesson-keys {
   display: inline-flex;
   gap: var(--spacing-inline-xs);
@@ -70,9 +82,9 @@
   white-space: nowrap;
   color: var(--foreground);
   transition:
-    background-color var(--lesson-exit-ms) ease-out,
-    border-color var(--lesson-exit-ms) ease-out,
-    box-shadow var(--lesson-exit-ms) ease-out;
+    background-color var(--lesson-exit-ms) var(--cl-lumen-ease),
+    border-color var(--lesson-exit-ms) var(--cl-lumen-ease),
+    box-shadow var(--lesson-exit-ms) var(--cl-lumen-ease);
 }
 .composer-lesson-keycap[data-pressed] {
   transition-delay: var(--lesson-echo-ms);
@@ -85,12 +97,21 @@
   background: rgb(var(--cl-lumen) / 0.2);
 }
 
-/* Completion: one band of light crosses the tab, transform only. */
-.composer-lesson-tab[data-phase="done"]::before {
+/*
+ * Completion: one band of light crosses the tab, transform only. The band lives in its own
+ * clipped layer because the tab itself doesn't clip (the dismiss hit area reaches past it).
+ */
+.composer-lesson-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.composer-lesson-sweep::before {
   content: "";
   position: absolute;
   inset: 0;
-  pointer-events: none;
   background: linear-gradient(
     100deg,
     transparent 30%,
@@ -144,7 +165,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-lesson-tab[data-phase="done"]::before {
+  .composer-lesson-sweep {
     display: none;
   }
   .dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight {

@@ -224,10 +224,11 @@
   color: inherit;
   transition: color 160ms ease-out;
 }
+/* No fill on hover or focus; `organic-focus`'s Lumen wash (a background image) still shows. */
 .core-input-tab button:not(:disabled):hover,
 .core-input-tab button:not(:disabled):focus-visible {
   color: var(--foreground);
-  background: transparent;
+  background-color: transparent;
 }
 .core-input-tab button::after {
   content: "";

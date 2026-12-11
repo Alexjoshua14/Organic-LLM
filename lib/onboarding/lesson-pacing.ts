@@ -28,6 +28,7 @@ export type LessonUnavailableReason =
   | "enter-sends"
   | "no-reply"
   | "busy"
+  | "voice"
   | "blocked";
 
 /** Why this composer cannot show the lesson at all, or null when it can. */
@@ -45,11 +46,15 @@ export function lessonContextBlock(
   return null;
 }
 
-/** Account-level permission for a lesson to push: tips on, and the audience window. */
+/**
+ * Account-level permission for a lesson to push: tips on, the audience window, and the lesson's
+ * history. With `context`, a prerequisite this composer can never show counts as met.
+ */
 export function lessonPushAllowed(
   state: OnboardingState,
   id: ComposerLessonId,
-  autoEligible: boolean
+  autoEligible: boolean,
+  context?: LessonContext
 ): boolean {
   const lesson = COMPOSER_LESSONS[id];
 
@@ -59,7 +64,11 @@ export function lessonPushAllowed(
     return false;
   }
 
-  return lessonMayPush(state, id);
+  return lessonMayPush(
+    state,
+    id,
+    (before) => context != null && lessonContextBlock(before, context) != null
+  );
 }
 
 /**
@@ -73,9 +82,10 @@ export function claimLesson(
   id: ComposerLessonId,
   now: number,
   autoEligible: boolean,
-  timing: Pick<TipTiming, "cooldownMs" | "maxPerWindow"> = TIP_TIMING
+  timing: Pick<TipTiming, "cooldownMs" | "maxPerWindow"> = TIP_TIMING,
+  context?: LessonContext
 ): OnboardingState {
-  if (!lessonPushAllowed(state, id, autoEligible)) return state;
+  if (!lessonPushAllowed(state, id, autoEligible, context)) return state;
   if (tipLogBlock(state.tipLog, now, timing)) return state;
 
   return recordLessonShown(state, id, now);

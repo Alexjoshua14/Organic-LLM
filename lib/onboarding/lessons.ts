@@ -1,9 +1,4 @@
-import {
-  chordTokens,
-  formatSubmitBinding,
-  type SubmitBinding,
-  type SubmitStep,
-} from "@/lib/core-input/submit-binding";
+import { chordTokens, type SubmitBinding, type SubmitStep } from "@/lib/core-input/submit-binding";
 
 /**
  * Composer lessons: one-line lessons that teach CoreInput in place, in a small tab on the
@@ -88,7 +83,7 @@ export const COMPOSER_LESSONS: Record<ComposerLessonId, ComposerLessonDefinition
     id: "search-memory",
     version: 1,
     title: "Search and memory",
-    summary: "The globe searches the web. The brain saves and recalls.",
+    summary: "Web search looks things up. Memory saves and recalls.",
     surfaces: ["chat", "arcadia"],
     push: "after-reply",
     audience: "new",
@@ -137,10 +132,23 @@ export type LessonPart =
   | { icon: "search" | "memory" }
   | { code: string };
 
+/** Keycap labels: the key's symbol (if it has one), then its name in words. */
 const MODIFIER_CAPS = {
-  apple: { ctrl: "⌃ Control", alt: "⌥ Option", shift: "⇧ Shift", meta: "⌘ Cmd" },
-  other: { ctrl: "Ctrl", alt: "Alt", shift: "⇧ Shift", meta: "Meta" },
+  apple: { ctrl: "⌃ Control", alt: "⌥ Option", shift: "⇧ Shift", meta: "⌘ Command" },
+  other: { ctrl: "Ctrl", alt: "Alt", shift: "⇧ Shift", meta: "⊞ Win" },
 } as const;
+
+/** A keycap's name in words, without its symbol: "⇧ Shift" → "Shift". */
+function capWords(cap: string): string {
+  return cap.replace(/^\W+\s/, "");
+}
+
+/** Keys in words, for facts and announcements: "Shift+Enter", "Ctrl+X then Ctrl+S". */
+export function bindingWords(binding: { steps: readonly SubmitStep[] }, apple: boolean): string {
+  return binding.steps
+    .map((step) => stepKeycaps(step, apple).map(capWords).join("+"))
+    .join(" then ");
+}
 
 /** One step as keycaps: `["⇧ Shift", "↵ Enter"]`. */
 export function stepKeycaps(step: SubmitStep, apple: boolean): string[] {
@@ -216,24 +224,32 @@ export function sendKeyInstruction(
   ];
 }
 
-/** What changed, stated plainly once a lesson is done. Never praise. */
+/** What changed, stated plainly once a lesson is done. Never praise. Keys in words. */
 export function sendKeyFact(binding: SubmitBinding, apple: boolean): string {
-  return `${formatSubmitBinding(binding, apple)} sends. Enter adds a line.`;
+  return `${bindingWords(binding, apple)} sends. Enter adds a line.`;
 }
 
+/**
+ * Icons sit beside the control's own name (the chips are "Web search" and "Memory"), so the
+ * spoken text needs no word for the icon itself.
+ */
 export const STATIC_LESSON_INSTRUCTIONS: Record<
   Exclude<ComposerLessonId, "send-key">,
   readonly LessonPart[]
 > = {
   "search-memory": [
     { icon: "search" },
-    { text: " searches the web · " },
+    { text: " Web search looks things up · " },
     { icon: "memory" },
-    { text: " saves and recalls · try one" },
+    { text: " Memory saves and recalls. Try one." },
   ],
-  btw: [{ code: "/btw" }, { text: " asks on the side · it stays out of this thread" }],
+  btw: [
+    { text: "Type " },
+    { code: "/btw" },
+    { text: " and a question to ask without adding to this thread." },
+  ],
   "thread-reference": [
-    { text: "Copy a thread from its menu, then paste it here or pick it under +." },
+    { text: "Copy a thread from its menu and paste it here, or open + → Reference a thread." },
   ],
 };
 
@@ -241,38 +257,40 @@ export const STATIC_LESSON_INSTRUCTIONS: Record<
 export const SEARCH_MEMORY_OPTIONS_STEP: readonly LessonPart[] = [
   { text: "Open Options to find " },
   { icon: "search" },
-  { text: " search and " },
+  { text: " Web search and " },
   { icon: "memory" },
-  { text: " memory" },
+  { text: " Memory." },
 ];
 
 export function toggleFact(field: "webSearch" | "memories", on: boolean): string {
   if (field === "webSearch") {
     return on
-      ? "Search on. Replies can look things up."
-      : "Search off. Replies won’t search the web.";
+      ? "Web search on. Replies can look things up."
+      : "Web search off. Replies won’t search the web.";
   }
 
   return on
-    ? "Memory on. The glow means memory is on."
-    : "Memory off. No glow: nothing is saved or recalled.";
+    ? "Memory on. Replies can recall and save."
+    : "Memory off. Nothing is saved or recalled.";
 }
 
 export const BTW_FACT = "Asked on the side. This thread is unchanged.";
 export const THREAD_REFERENCE_FACT = "Thread attached. Its context goes with your next message.";
 
-/** Plain text of a lesson line, for live-region announcements. */
+/** Plain text of a lesson line, for screen readers: keys in words, icons silent. */
 export function lessonPartsText(parts: readonly LessonPart[]): string {
   const text = parts
     .map((part) => {
       if ("text" in part) return part.text;
-      if ("keys" in part) return part.keys.map((cap) => cap.replace(/^\W+\s/, "")).join("+");
+      if ("keys" in part) return part.keys.map(capWords).join("+");
       if ("code" in part) return part.code;
 
-      return part.icon === "search" ? "the globe" : "the brain";
+      return "";
     })
     .join("")
-    .replaceAll(" · ", "; ");
+    .replaceAll(" · ", "; ")
+    .replace(/\s+/g, " ")
+    .trim();
 
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -283,6 +301,8 @@ export type ComposerTrick = {
   id: string;
   title: string;
   body: string;
+  /** The body on a Mac, when its keys differ. */
+  appleBody?: string;
   surfaces: readonly ComposerLessonSurface[];
 };
 
@@ -291,7 +311,9 @@ export const COMPOSER_TRICKS: readonly ComposerTrick[] = [
   {
     id: "own-send-key",
     title: "Pick your own send key",
-    body: "Settings → Chats sets Arcadia’s send key: Enter, Shift+Enter, ⌘Enter (Ctrl+Enter), any chord, or two steps like Ctrl+X then Ctrl+S.",
+    body: "Settings → Chats sets Arcadia’s send key: Enter, Shift+Enter, Ctrl+Enter, any shortcut, or two steps like Ctrl+X then Ctrl+S.",
+    appleBody:
+      "Settings → Chats sets Arcadia’s send key: Enter, ⇧Enter, ⌘Enter, any shortcut, or two steps like ⌃X then ⌃S.",
     surfaces: ["arcadia"],
   },
   {
@@ -315,7 +337,8 @@ export const COMPOSER_TRICKS: readonly ComposerTrick[] = [
   {
     id: "thread-settings",
     title: "Thread settings",
-    body: "⌘. (Ctrl+.) opens this thread’s settings in Arcadia.",
+    body: "Ctrl+. opens this thread’s settings in Arcadia.",
+    appleBody: "⌘. opens this thread’s settings in Arcadia.",
     surfaces: ["arcadia"],
   },
 ];

@@ -32,6 +32,8 @@ import {
 import {
   COMPOSER_LESSON_IDS,
   COMPOSER_LESSONS,
+  SEARCH_MEMORY_OPTIONS_STEP,
+  STATIC_LESSON_INSTRUCTIONS,
   lessonPartsText,
   sendKeyFact,
   sendKeyInstruction,
@@ -101,6 +103,51 @@ describe("lesson reducers", () => {
     };
 
     expect(lessonMayPush(outdated, "btw")).toBe(false); // `after` lessons still pending
+  });
+
+  test("a record from an older lesson version reads as fresh", () => {
+    let state = createOnboardingState();
+
+    state = recordLessonShown(state, "search-memory", NOW);
+    state = recordLessonImplicitClose(state, "search-memory", NOW);
+    state = completeLesson(state, "search-memory", NOW);
+    const outdated: OnboardingState = {
+      ...state,
+      lessons: { "search-memory": { ...getLessonRecord(state, "search-memory"), version: 0 } },
+    };
+    const record = getLessonRecord(outdated, "search-memory");
+
+    expect(record.version).toBe(COMPOSER_LESSONS["search-memory"].version);
+    expect(record.shows).toBe(0);
+    expect(record.implicitCloses).toBe(0);
+    expect(record.completedAt).toBeUndefined();
+    expect(lessonMayPush(outdated, "search-memory")).toBe(true);
+    // A write stores the current version, so the next read keeps what it wrote.
+    const shown = recordLessonShown(outdated, "search-memory", NOW + 1);
+
+    expect(getLessonRecord(shown, "search-memory").shows).toBe(1);
+  });
+
+  test("a prerequisite this composer can never show counts as met", () => {
+    const searched = completeLesson(createOnboardingState(), "search-memory", NOW);
+
+    // send-key is still pending, so btw waits for it…
+    expect(lessonMayPush(searched, "btw")).toBe(false);
+    // …unless send-key can't run here (Enter sends, or a touch device).
+    expect(lessonMayPush(searched, "btw", (before) => before === "send-key")).toBe(true);
+
+    const enterSends: LessonContext = {
+      surface: "arcadia",
+      keyboard: true,
+      enterSends: true,
+      hasReply: true,
+    };
+
+    expect(lessonPushAllowed(searched, "btw", true)).toBe(false);
+    expect(lessonPushAllowed(searched, "btw", true, enterSends)).toBe(true);
+    expect(lessonPushAllowed(searched, "btw", true, { ...enterSends, enterSends: false })).toBe(
+      false
+    );
   });
 
   test("the second implicit close declines the lesson", () => {
@@ -273,11 +320,25 @@ describe("lesson copy", () => {
       "Write a line, then hold Shift and press Enter."
     );
     expect(sendKeyFact(shiftEnter, false)).toBe("Shift+Enter sends. Enter adds a line.");
+    // Facts are read aloud too, so keys are words on a Mac as well.
+    expect(sendKeyFact(shiftEnter, true)).toBe("Shift+Enter sends. Enter adds a line.");
 
     const modEnter = resolveSubmitBinding({ kind: "preset", preset: "mod-enter" });
 
-    expect(sendKeyInstruction(modEnter, true)).toContainEqual({ keys: ["⌘ Cmd"] });
+    expect(sendKeyInstruction(modEnter, true)).toContainEqual({ keys: ["⌘ Command"] });
     expect(sendKeyInstruction(modEnter, false)).toContainEqual({ keys: ["Ctrl"] });
+  });
+
+  test("spoken lesson text uses the controls' own names and ends every sentence", () => {
+    expect(lessonPartsText(STATIC_LESSON_INSTRUCTIONS["search-memory"])).toBe(
+      "Web search looks things up; Memory saves and recalls. Try one."
+    );
+    expect(lessonPartsText(SEARCH_MEMORY_OPTIONS_STEP)).toBe(
+      "Open Options to find Web search and Memory."
+    );
+    expect(lessonPartsText(STATIC_LESSON_INSTRUCTIONS.btw)).toBe(
+      "Type /btw and a question to ask without adding to this thread."
+    );
   });
 
   test("a two-step send key is taught as a sequence", () => {

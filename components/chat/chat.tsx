@@ -752,7 +752,7 @@ export const Chat: React.FC<ChatProps> = ({
               if (messageCountRef.current === 0) {
                 toast.info("/btw asks about this thread, so it needs a message first.");
 
-                return;
+                return false;
               }
               closeTuningPanel();
               openBtw(question);

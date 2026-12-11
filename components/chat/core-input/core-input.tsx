@@ -230,9 +230,10 @@ type CoreInputProps = {
   contextEffortRef?: React.RefObject<ContextEffortLevel>;
   /**
    * `/name argument` commands run instead of sending. They pass the busy-stream gate, so a
-   * command still works while the thread is answering.
+   * command still works while the thread is answering. A command that can't run here returns
+   * `false` (after telling the person why), so it doesn't count as a use of it.
    */
-  slashCommands?: Partial<Record<string, (argument: string) => void>>;
+  slashCommands?: Partial<Record<string, (argument: string) => void | false>>;
   /**
    * Set while a side thread (e.g. `/btw`) owns the composer: drafts are not saved to
    * `chatId` and the context budget hides. Changing it clears the composer text.
@@ -419,11 +420,11 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [threadReferences, setThreadReferences] = useState<string[]>([]);
   const addThreadReference = (id: string) => {
     const pointer = parseThreadPointer(id);
+    const cap = variant === "stage-beta" ? 3 : 8;
 
-    if (!pointer) return;
-    setThreadReferences((current) =>
-      [...new Set([...current, pointer])].slice(0, variant === "stage-beta" ? 3 : 8)
-    );
+    // Already attached, or no room: nothing changes, so it isn't a use of the feature either.
+    if (!pointer || threadReferences.includes(pointer) || threadReferences.length >= cap) return;
+    setThreadReferences((current) => [...new Set([...current, pointer])].slice(0, cap));
     lessonSignals.emit({ type: "thread-reference" });
   };
 
@@ -932,8 +933,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         onComposerTextChange?.("");
       });
       clearDraftOnSend();
-      slashCommand.run(slashCommand.argument);
-      lessonSignals.emit({ type: "slash", name: parseSlashCommand(textToSend)?.name ?? "" });
+      if (slashCommand.run(slashCommand.argument) !== false) {
+        lessonSignals.emit({ type: "slash", name: parseSlashCommand(textToSend)?.name ?? "" });
+      }
 
       return;
     }
