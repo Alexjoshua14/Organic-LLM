@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 
-import { describe, expect, test } from "bun:test";
+import { fireEvent } from "@testing-library/react";
+import { describe, expect, mock, test } from "bun:test";
 
 import { MessageDissectionCard } from "@/components/chat/dissection/message-dissection-card";
 import { buildMessageDissection } from "@/lib/dissection/model";
@@ -49,6 +50,38 @@ const history: UIMessage = {
 const prompt: UIMessage = { id: "u2", role: "user", parts: [{ type: "text", text: "Go deeper" }] };
 
 describe("dissection card", () => {
+  test("closes on tap or a downward header swipe and keeps body gestures for scrolling", () => {
+    const onClose = mock(() => {});
+    const { getByRole, getByText } = render(
+      <MessageDissectionCard
+        dissection={buildMessageDissection({ message: reply, threadMessages: [reply] })}
+        title={{ title: "Deeper take", source: "verbatim" }}
+        onClose={onClose}
+      />
+    );
+    const header = getByRole("heading", { name: "Deeper take" });
+    const body = getByText("Messages in context");
+    const touch = { identifier: 1, clientX: 100, clientY: 100 };
+
+    function swipe(target: HTMLElement, clientX: number, clientY: number) {
+      fireEvent.touchStart(target, { touches: [touch] });
+      fireEvent.touchEnd(target, {
+        touches: [],
+        changedTouches: [{ ...touch, clientX, clientY }],
+      });
+    }
+
+    swipe(body, 100, 180);
+    swipe(header, 100, 20);
+    swipe(header, 190, 180);
+    swipe(header, 100, 125);
+    expect(onClose).not.toHaveBeenCalled();
+
+    swipe(header, 110, 180);
+    fireEvent.click(getByRole("button", { name: "Close dissection (Esc)" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   test("opens with every drill-down closed: summaries only, details one click away", () => {
     const dissection = buildMessageDissection({
       message: reply,
