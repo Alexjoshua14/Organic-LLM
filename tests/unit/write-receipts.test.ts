@@ -3,9 +3,8 @@ import type { ManageTasksDeps } from "@/lib/llm/ergon-tasks-execute";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 import type { TaskWithCategory } from "@/lib/ergon/types";
 
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { mockModulePreservingReal } from "../helpers/module-mock";
 import {
   ERGON_TEST_OWNER,
   installConnectedErgon,
@@ -13,7 +12,6 @@ import {
   uninstallConnectedErgon,
 } from "../helpers/ergon-connected";
 
-import * as operations from "@/lib/memory/operations";
 import { resolveConnectorActivity } from "@/lib/chat/connector-activity";
 import { createDelphiMemoryTools } from "@/lib/llm/delphi-memory-tools";
 import { executeManageTasks } from "@/lib/llm/ergon-tasks-execute";
@@ -40,12 +38,6 @@ const run = (tool: unknown, input: unknown) =>
 
 const mockAdd = mock(async (): Promise<any> => ({ data: null, error: "unset" }));
 const mockOwned = mock(async (): Promise<any> => ({ data: null, error: "unset" }));
-const restoreOperations = mockModulePreservingReal("@/lib/memory/operations", operations, {
-  addMemoryForUser: mockAdd,
-  getMemoriesOwnershipSnapshotForUser: mockOwned,
-});
-
-afterAll(restoreOperations);
 afterEach(() => {
   delete process.env.WRITE_RECEIPTS_DISABLED;
 });
@@ -316,11 +308,14 @@ describe("todo writes", () => {
 describe("memory writes", () => {
   const commit = (text: string) => {
     const writes: Array<{ type: string }> = [];
-    const { tools } = createDelphiMemoryTools({
-      sbUserId: "sb-user",
-      chatId: "chat",
-      writer: { write: (part) => writes.push(part) },
-    });
+    const { tools } = createDelphiMemoryTools(
+      {
+        sbUserId: "sb-user",
+        chatId: "chat",
+        writer: { write: (part) => writes.push(part) },
+      },
+      { memory: { add: mockAdd, read: mockOwned } }
+    );
 
     return { writes, result: run(tools.commit_memory, { text }) };
   };
@@ -358,6 +353,14 @@ describe("memory writes", () => {
 
     expect(body).toMatchObject({ status: "pending", receipt: { reason: "missing" } });
     expect(body).not.toHaveProperty("success");
+    expect(writes).toEqual([]);
+  });
+
+  test("an empty snapshot never verifies a memory or publishes a success chip", async () => {
+    mockOwned.mockResolvedValueOnce({ data: null, error: null });
+    const { result, writes } = commit("Prefers tea");
+
+    expect(await result).toMatchObject({ status: "pending", receipt: { reason: "unavailable" } });
     expect(writes).toEqual([]);
   });
 

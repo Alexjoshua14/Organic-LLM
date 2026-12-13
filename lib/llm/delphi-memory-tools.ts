@@ -58,6 +58,10 @@ export type DelphiMemoryToolsParams = {
 export type DelphiMemoryToolsOptions = {
   /** Wire deferred stubs (`link_memories`, `flag_*`) into the toolset. Off by default until persistence ships. */
   includeDeferredTools?: boolean;
+  memory?: {
+    add: typeof addMemoryForUser;
+    read: typeof getMemoriesOwnershipSnapshotForUser;
+  };
 };
 
 /**
@@ -70,7 +74,8 @@ export type DelphiMemoryToolsOptions = {
 async function confirmMemory(
   sbUserId: string,
   id: string | undefined,
-  text: string
+  text: string,
+  read = getMemoriesOwnershipSnapshotForUser
 ): Promise<WriteReceipt> {
   if (!id) return pendingReceipt("memory", null, "missing");
 
@@ -80,12 +85,14 @@ async function confirmMemory(
     store: "memory",
     id,
     read: async () => {
-      const owned = await getMemoriesOwnershipSnapshotForUser(sbUserId);
+      const owned = await read(sbUserId);
 
       if (owned.error != null) {
         if (/unauthor|forbidden|not signed in/i.test(owned.error)) throw new ReadBackDenied();
         throw new Error("Memory read-back failed");
       }
+
+      if (!owned.data) throw new Error("Memory read-back returned no data");
 
       return owned.data.results.find((memory) => memory.id === id);
     },
@@ -157,7 +164,7 @@ export function createDelphiMemoryTools(
       // With infer off, Mem0 stores every message as its own memory, so send only the text.
       const messages: Message[] = [{ role: "user", content: body }];
 
-      const result = await addMemoryForUser(sbUserId, {
+      const result = await (options?.memory?.add ?? addMemoryForUser)(sbUserId, {
         messages,
         metadata,
         infer: false,
@@ -188,7 +195,7 @@ export function createDelphiMemoryTools(
 
       const stored = result.data?.results ?? [];
       const receipt = writeReceiptsEnabled()
-        ? await confirmMemory(sbUserId, stored[0]?.id, body)
+        ? await confirmMemory(sbUserId, stored[0]?.id, body, options?.memory?.read)
         : null;
 
       // No `success` flag and no "Filed" chip: neither a save nor a failure was established.
