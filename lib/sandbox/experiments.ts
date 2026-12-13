@@ -15,4 +15,9 @@ export const sandboxExperiments: SandboxExperiment[] = [
     question: "Can Jev decide on a draft as fast as you type it, without a dropped frame?",
     href: "/sandbox/experiments/jev-typing",
   },
+  {
+    title: "Send readiness",
+    question: "Can the model, its cache cost and a compaction call be ready before you hit send?",
+    href: "/sandbox/experiments/send-readiness",
+  },
 ];

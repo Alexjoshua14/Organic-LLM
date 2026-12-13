@@ -2,11 +2,10 @@
 
 import type { SessionConfig } from "../_lib/use-jev-typing-session";
 import type { SendKey, ThreadLine, TipId } from "@/lib/experiments/jev-typing/tips/types";
-import type { TelemetrySnapshot } from "@/lib/experiments/jev-typing/telemetry";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
-import { DASHBOARD_TICK_MS } from "../_lib/dashboard";
+import { useDashboardTick } from "../_lib/use-dashboard-tick";
 import { useFrameMeter } from "../_lib/use-frame-meter";
 import { DEFAULT_SESSION_CONFIG, useJevTypingSession } from "../_lib/use-jev-typing-session";
 import { requestSend, useTipEngine } from "../_lib/use-tip-engine";
@@ -29,12 +28,11 @@ import {
 import Page from "@/components/layout/page";
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { LAB_THREAD } from "@/app/sandbox/prototypes/core-input/_lib/lab-messages";
-import { JEV_TYPING_PRESETS } from "@/lib/experiments/jev-typing/questions";
 import { TIP_IDS } from "@/lib/experiments/jev-typing/tips/types";
 
 const RATE_RANGE = { min: 1, max: 20, step: 1 } as const;
 const IN_FLIGHT_RANGE = { min: 1, max: 8, step: 1 } as const;
-const PRESET_OPTIONS = JEV_TYPING_PRESETS.map((value) => ({ value, label: value }));
+const PRESET_OPTIONS = (["compose", "ready"] as const).map((value) => ({ value, label: value }));
 const THRESHOLD_RANGE = { min: 0.5, max: 0.95, step: 0.05 } as const;
 const SEND_KEY_OPTIONS = [
   { value: "enter", label: "Enter" },
@@ -47,29 +45,6 @@ const THREAD: ThreadLine[] = LAB_THREAD.map(({ role, text }) => ({ role, text })
 const NAV_CLEARANCE_CLASS =
   // design-guard: allow-next-line prototype one-off (owner, 2026-11-18): lab header clearance under the fixed controls
   "pt-[calc(5rem+env(safe-area-inset-top,0px))] md:pt-[calc(5rem+env(safe-area-inset-top,0px))]";
-
-/** Re-reads telemetry and the frame meter on the dashboard tick; the composer is not involved. */
-function useDashboardTick(snapshot: (now: number) => TelemetrySnapshot | null) {
-  const [tick, setTick] = useState<{ now: number; snapshot: TelemetrySnapshot | null }>({
-    now: 0,
-    snapshot: null,
-  });
-
-  useEffect(() => {
-    const read = () => {
-      const now = performance.now();
-
-      setTick({ now, snapshot: snapshot(now) });
-    };
-
-    read();
-    const id = window.setInterval(read, DASHBOARD_TICK_MS);
-
-    return () => window.clearInterval(id);
-  }, [snapshot]);
-
-  return tick;
-}
 
 export function JevTypingExperiment() {
   const [config, setConfig] = useState<SessionConfig>(DEFAULT_SESSION_CONFIG);

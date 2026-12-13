@@ -4,7 +4,7 @@
  * so it imports nothing server-only.
  */
 
-export const JEV_TYPING_PRESETS = ["compose", "ready"] as const;
+export const JEV_TYPING_PRESETS = ["compose", "ready", "route", "route-history"] as const;
 export type JevTypingPreset = (typeof JEV_TYPING_PRESETS)[number];
 
 type BooleanQuestion = {
@@ -26,6 +26,25 @@ const READY: TypingQuestion = {
   criteria: {
     true: "A complete message",
     false: "Still mid-thought, cut off, or empty of meaning",
+  },
+};
+
+/**
+ * Auto's domain (`AutoModelDomainShift`), decided by Jev so `selectAutoRouteModelSync` can route
+ * without its own picker call. Keys must stay in step with `AUTO_MODEL_DOMAIN_VALUES`.
+ */
+const DOMAIN: TypingQuestion = {
+  label: "Domain",
+  type: "choice",
+  instructions: "Which kind of work is this draft asking for?",
+  criteria: {
+    none: "Not yet a meaningful request",
+    trivial: "A quick, casual or conversational turn",
+    coding: "Writing, reviewing or debugging code",
+    research: "Researching and synthesising sources",
+    math_science: "Formal mathematics, physics or multi-step derivation",
+    creative: "Creative writing or tone-sensitive prose",
+    architecture: "System design and architectural trade-offs",
   },
 };
 
@@ -64,6 +83,20 @@ export const JEV_TYPING_QUESTIONS: Record<JevTypingPreset, Record<string, Typing
     ready: READY,
   },
   ready: { ready: READY },
+  route: { domain: DOMAIN },
+  "route-history": {
+    domain: DOMAIN,
+    history: {
+      label: "History",
+      type: "boolean",
+      instructions:
+        'Does this draft depend on exact earlier details of the conversation (quoting, "line 3 above", "the second option you gave"), so that a summary of the history would not be enough?',
+      criteria: {
+        true: "Needs earlier details word for word",
+        false: "A summary of the history is enough",
+      },
+    },
+  },
 };
 
 /** One answer, normalised for display: the winner plus every option's probability. */

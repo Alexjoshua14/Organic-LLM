@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import type { ChatModel } from "@/lib/schemas/chat";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
-import { memo, useRef } from "react";
+import { memo, useCallback, useRef } from "react";
 
 import { LAB_COMPOSER_PREF_KEYS } from "@/app/sandbox/prototypes/core-input/_lib/lab-state";
 import { useSimulatedChat } from "@/app/sandbox/prototypes/core-input/_lib/use-simulated-chat";
@@ -19,10 +19,22 @@ type CoreInputProps = ComponentProps<typeof CoreInput>;
  */
 export const ComposerStage = memo(function ComposerStage({
   onTextChange,
+  onSend,
 }: {
   onTextChange: (text: string) => void;
+  /** Called with the sent text before the simulated round trip starts. Keep it stable. */
+  onSend?: (text: string) => void;
 }) {
   const chat = useSimulatedChat({ outcome: "complete" });
+  const { sendMessage } = chat;
+  const send = useCallback(
+    (message?: { text?: string; files?: unknown[] }) => {
+      onSend?.(message?.text ?? "");
+
+      return sendMessage(message);
+    },
+    [onSend, sendMessage]
+  );
   const modelRef = useRef<ChatModel>(DEFAULT_COMPOSER_MODEL);
   const effortRef = useRef<ChatEffortLevel>(DEFAULT_COMPOSER_EFFORT);
   const useWebSearchRef = useRef(false);
@@ -39,7 +51,7 @@ export const ComposerStage = memo(function ComposerStage({
       memoryLocalStorageKey={LAB_COMPOSER_PREF_KEYS.memories}
       modelLocalStorageKey={LAB_COMPOSER_PREF_KEYS.model}
       modelRef={modelRef}
-      sendMessage={chat.sendMessage as CoreInputProps["sendMessage"]}
+      sendMessage={send as CoreInputProps["sendMessage"]}
       status={chat.status}
       stop={chat.stop}
       useMemoriesRef={useMemoriesRef}
