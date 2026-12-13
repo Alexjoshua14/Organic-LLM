@@ -144,11 +144,36 @@ test("admins open the running preview brief from the version tag", async () => {
   expect(view.queryByRole("link", { name: /App version/ })).toBeNull();
   await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
   expect(fetchMock).toHaveBeenCalled();
+  expect(await view.findByRole("heading", { name: "v0.29.0" }, { timeout: 2000 })).toBeTruthy();
   expect(
-    await view.findByRole("heading", { name: "What this build is carrying" }, { timeout: 2000 })
+    await view.findByRole("heading", { name: "Rabbit Hole composer docking" }, { timeout: 2000 })
   ).toBeTruthy();
-  expect(view.getByRole("link", { name: /Try rabbitholes/i })).toBeTruthy();
+  expect(view.getByRole("link", { name: /Open rabbitholes/i })).toBeTruthy();
   expect(view.getByRole("link", { name: "Public release notes" }).getAttribute("href")).toBe(
     "/release-notes"
   );
+});
+
+test("admins see a graceful empty brief when the manifest is missing", async () => {
+  isAdmin = true;
+  fetchMock.mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          version: "0.29.0",
+          versionLabel: "v0.29.0",
+          sha: "abcdef12",
+          isPreview: true,
+          manifestAvailable: false,
+          deployedAt: null,
+          prs: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+  );
+
+  const view = await openSettings();
+  await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
+  expect(await view.findByText(/No preview inventory on this host/i, {}, { timeout: 2000 })).toBeTruthy();
+  expect(view.getByRole("link", { name: "Public release notes" })).toBeTruthy();
 });

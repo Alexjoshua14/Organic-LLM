@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 
@@ -11,25 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/third-party/ui/dialog";
+import { glass } from "@/components/design-system/primitives";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { APP_VERSION_LABEL } from "@/lib/app-version";
 import {
-  card,
-  layout,
-  sectionLabel,
-  takeaway,
-  title as titleToken,
-} from "@/lib/rabbit-holes/designTokens";
+  briefPathLabel,
+  curateBriefPrs,
+  humanBriefTitle,
+  type BriefPr,
+} from "@/lib/release-notes/preview-brief";
+import { card, sectionLabel, title as titleToken } from "@/lib/rabbit-holes/designTokens";
 import { cn } from "@/lib/utils";
-
-type AdminReleasePr = {
-  number: number;
-  title: string;
-  sha: string;
-  description: string | null;
-  path: string | null;
-  prUrl: string;
-};
 
 type AdminReleasePayload = {
   version: string;
@@ -38,13 +30,18 @@ type AdminReleasePayload = {
   isPreview: boolean;
   manifestAvailable: boolean;
   deployedAt: string | null;
-  prs: AdminReleasePr[];
+  prs: BriefPr[];
 };
 
 type ReleaseDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
+
+const linkQuiet =
+  "organic-focus organic-lumen-interactive inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-sm text-muted-foreground hover:text-foreground";
+const linkPrimary =
+  "organic-focus organic-lumen-interactive inline-flex min-h-11 items-center rounded-md px-inset-sm text-sm text-foreground";
 
 function formatDeployedAt(iso: string | null): string | null {
   if (!iso) return null;
@@ -59,12 +56,93 @@ function formatDeployedAt(iso: string | null): string | null {
   }
 }
 
-function tryPathLabel(path: string): string {
-  const bare = path.split("?")[0] ?? path;
-  const segments = bare.split("/").filter(Boolean);
-  const leaf = segments[segments.length - 1] ?? bare;
+function MetaChip({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex min-h-8 items-center rounded-md border border-border/60 bg-background/40 px-inset-sm font-mono text-xs text-muted-foreground">
+      {children}
+    </span>
+  );
+}
 
-  return leaf.replace(/[-_]/g, " ");
+function FeatureLead({
+  pr,
+  onNavigate,
+}: {
+  pr: BriefPr;
+  onNavigate: () => void;
+}) {
+  const headline = humanBriefTitle(pr.title);
+  const dek = pr.description?.trim() || null;
+
+  return (
+    <section
+      className={cn(glass({ opaque: true }), "rounded-lg border-border/60 p-inset-lg")}
+      aria-labelledby={`release-lead-${pr.number}`}
+    >
+      <p className={sectionLabel}>Try first</p>
+      <h3
+        id={`release-lead-${pr.number}`}
+        className={cn(titleToken.base, "mt-stack-sm text-2xl leading-snug sm:text-3xl")}
+      >
+        {headline}
+      </h3>
+      {dek ? (
+        <p className="mt-stack-sm max-w-prose text-base leading-relaxed text-muted-foreground">
+          {dek}
+        </p>
+      ) : null}
+      <div className="mt-stack-md flex flex-wrap items-center gap-inline-sm">
+        {pr.path ? (
+          <Link className={linkPrimary} href={pr.path} onClick={onNavigate}>
+            Open {briefPathLabel(pr.path)}
+          </Link>
+        ) : null}
+        <a className={linkQuiet} href={pr.prUrl} rel="noreferrer" target="_blank">
+          #{pr.number}
+          <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+        </a>
+        <span className="font-mono text-xs text-muted-foreground/80">{pr.sha}</span>
+      </div>
+    </section>
+  );
+}
+
+function ChangeRow({
+  pr,
+  onNavigate,
+}: {
+  pr: BriefPr;
+  onNavigate: () => void;
+}) {
+  const headline = humanBriefTitle(pr.title);
+
+  return (
+    <li className="border-t border-border/50 first:border-t-0">
+      <div className="flex flex-col gap-stack-xs py-inset-md sm:flex-row sm:items-baseline sm:justify-between sm:gap-inline-md">
+        <div className="min-w-0 space-y-stack-xs">
+          <h4 className="font-commissioner text-base font-light tracking-tight text-foreground">
+            {headline}
+          </h4>
+          {pr.description ? (
+            <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
+              {pr.description}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-inline-xs">
+          {pr.path ? (
+            <Link className={linkPrimary} href={pr.path} onClick={onNavigate}>
+              Open
+            </Link>
+          ) : null}
+          <a className={linkQuiet} href={pr.prUrl} rel="noreferrer" target="_blank">
+            #{pr.number}
+            <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+          </a>
+        </div>
+      </div>
+    </li>
+  );
 }
 
 export function ReleaseDialog({ open, onOpenChange }: ReleaseDialogProps) {
@@ -124,141 +202,114 @@ export function ReleaseDialog({ open, onOpenChange }: ReleaseDialogProps) {
 
   const versionLabel = payload?.versionLabel ?? APP_VERSION_LABEL;
   const deployedLabel = formatDeployedAt(payload?.deployedAt ?? null);
+  const curated = useMemo(
+    () => curateBriefPrs(payload?.prs ?? []),
+    [payload?.prs]
+  );
+  const close = () => onOpenChange(false);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "flex max-h-dvh w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl",
-          "organic-focus-scope"
+          "flex max-h-dvh w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl",
+          "organic-focus-scope border-border/60 bg-background/95 backdrop-blur-sm"
         )}
-        closeClassName="organic-focus organic-lumen-interactive right-inset-sm top-inset-sm opacity-80 hover:opacity-100"
+        closeClassName="right-inset-sm top-inset-sm opacity-80 hover:opacity-100"
       >
-        <DialogHeader className="shrink-0 space-y-stack-sm border-b border-border px-inset-lg py-inset-md pr-inset-2xl text-left">
+        <DialogHeader className="shrink-0 space-y-stack-sm border-b border-border/70 px-inset-lg py-inset-lg pr-inset-2xl text-left sm:px-inset-xl">
           <p className={sectionLabel}>Running preview</p>
-          <DialogTitle className={cn(titleToken.base, "text-2xl leading-snug")}>
-            What this build is carrying
+          <DialogTitle
+            className={cn(titleToken.base, "text-3xl leading-none tracking-tight sm:text-4xl")}
+          >
+            {versionLabel}
           </DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
-            A concise brief of the preview under your fingertips — shipped version{" "}
-            <span className="text-foreground">{versionLabel}</span>
-            {payload?.sha ? (
-              <>
-                {" "}
-                at <span className="font-mono text-xs text-foreground">{payload.sha}</span>
-              </>
-            ) : null}
-            {deployedLabel ? <> · deployed {deployedLabel}</> : null}.
+          <DialogDescription asChild>
+            <div className="flex min-h-11 flex-wrap items-center gap-inline-sm pt-stack-xs">
+              {loading && !payload ? (
+                <span className="text-sm text-muted-foreground">Reading live inventory…</span>
+              ) : (
+                <>
+                  {payload?.sha ? <MetaChip>{payload.sha}</MetaChip> : null}
+                  {deployedLabel ? (
+                    <span className="text-sm text-muted-foreground">{deployedLabel}</span>
+                  ) : null}
+                  {payload ? (
+                    <span className="text-sm text-muted-foreground">
+                      {payload.isPreview ? "Preview host" : "Deploy"}
+                      {!payload.manifestAvailable ? " · no inventory" : null}
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </div>
           </DialogDescription>
         </DialogHeader>
 
-        <div
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-inset-lg py-inset-md",
-            layout.articleMaxWidth.desktop,
-            "mx-auto w-full max-w-none"
-          )}
-        >
-          {loading ? (
-            <p className="text-sm leading-relaxed text-muted-foreground">Gathering the brief…</p>
+        <div className="min-h-64 flex-1 overflow-y-auto overflow-x-hidden px-inset-lg py-inset-lg sm:px-inset-xl">
+          {loading && !payload ? (
+            <div className="space-y-stack-md" aria-busy="true">
+              <div className={cn(card, "h-32 animate-pulse opacity-60")} />
+              <div className={cn(card, "h-24 animate-pulse opacity-40")} />
+            </div>
           ) : error ? (
             <p className="text-sm leading-relaxed text-destructive">{error}</p>
           ) : payload && !payload.manifestAvailable ? (
             <div className="space-y-stack-md text-base leading-relaxed text-muted-foreground">
               <p>
-                This host is not serving a preview inventory. You are looking at{" "}
+                No preview inventory on this host. You are on{" "}
                 <span className="text-foreground">{payload.versionLabel}</span>
                 {payload.sha ? (
                   <>
                     {" "}
-                    (<span className="font-mono text-xs">{payload.sha}</span>)
+                    (<span className="font-mono text-xs text-foreground">{payload.sha}</span>)
                   </>
                 ) : null}
-                {payload.isPreview
-                  ? ", on a preview deployment without a manifest."
-                  : ", on an ordinary deploy."}
+                {payload.isPreview ? " without a manifest." : "."}
               </p>
-              <p>
-                When{" "}
+              <p className="text-sm">
+                Set{" "}
                 <span className="font-mono text-xs text-foreground">ORGANIC_PREVIEW_MANIFEST</span>{" "}
-                is set on the server, this page lists the included pull requests with deep links to
-                try them.
+                on the server to list tryable changes here.
               </p>
             </div>
           ) : payload ? (
-            <article className="space-y-stack-lg">
-              <p className="text-base leading-relaxed text-foreground/90">
-                {payload.isPreview
-                  ? "This preview folds stable work into one running surface. Each entry below is a named path into what changed — open the deep link to try it, or the pull request for the trail."
-                  : "Inventory for the running build. Prefer the deep links when you want the feature under your hands."}
-              </p>
-
-              {payload.prs.length === 0 ? (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  The manifest is present but lists no pull requests yet.
-                </p>
+            <article className="space-y-stack-2xl">
+              {curated.lead ? (
+                <FeatureLead pr={curated.lead} onNavigate={close} />
               ) : (
-                <section className={cn(card, "overflow-hidden")}>
-                  <h3 className={cn(sectionLabel, takeaway.padding.compact, "pb-0")}>
-                    Included work
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Manifest present, but no pull requests listed yet.
+                </p>
+              )}
+
+              {curated.rest.length > 0 ? (
+                <section className="space-y-stack-sm" aria-labelledby="release-also">
+                  <h3 id="release-also" className={sectionLabel}>
+                    Also in this build
                   </h3>
-                  <ul className={cn(takeaway.listGap.compact, takeaway.innerPadding.compact)}>
-                    {payload.prs.map((pr) => (
-                      <li
-                        key={pr.number}
-                        className="space-y-stack-xs border-t border-border/60 pt-inset-sm first:border-t-0 first:pt-0"
-                      >
-                        <div className="flex flex-wrap items-baseline gap-inline-sm">
-                          <h4 className="font-commissioner text-base font-light tracking-tight text-foreground">
-                            {pr.title}
-                          </h4>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            #{pr.number} · {pr.sha}
-                          </span>
-                        </div>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {pr.description ??
-                            "A focused change on this preview — follow the link to see it in place."}
-                        </p>
-                        <div className="flex flex-wrap gap-inline-sm">
-                          {pr.path ? (
-                            <Link
-                              className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center rounded-md px-inset-sm text-sm text-foreground hover:text-foreground"
-                              href={pr.path}
-                              onClick={() => onOpenChange(false)}
-                            >
-                              Try {tryPathLabel(pr.path)}
-                            </Link>
-                          ) : null}
-                          <a
-                            className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center gap-inline-xs rounded-md px-inset-sm text-sm text-muted-foreground hover:text-foreground"
-                            href={pr.prUrl}
-                            rel="noreferrer"
-                            target="_blank"
-                          >
-                            Pull request
-                            <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                          </a>
-                        </div>
-                      </li>
+                  <ul className={cn(card, "overflow-hidden px-inset-md")}>
+                    {curated.rest.map((pr) => (
+                      <ChangeRow key={pr.number} pr={pr} onNavigate={close} />
                     ))}
                   </ul>
                 </section>
-              )}
+              ) : null}
             </article>
           ) : (
-            <p className="text-sm leading-relaxed text-muted-foreground">Gathering the brief…</p>
+            <p className="text-sm leading-relaxed text-muted-foreground">Reading live inventory…</p>
           )}
         </div>
 
-        <footer className="shrink-0 border-t border-border px-inset-lg py-inset-sm">
-          <Link
-            className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center rounded-md px-inset-sm text-sm text-muted-foreground hover:text-foreground"
-            href="/release-notes"
-            onClick={() => onOpenChange(false)}
-          >
-            Public release notes
-          </Link>
+        <footer className="shrink-0 border-t border-border/70 px-inset-lg py-inset-sm sm:px-inset-xl">
+          <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+            <Link className={linkQuiet} href="/release-notes" onClick={close}>
+              Public release notes
+            </Link>
+            {payload?.sha ? (
+              <span className="font-mono text-xs text-muted-foreground/70">rev {payload.sha}</span>
+            ) : null}
+          </div>
         </footer>
       </DialogContent>
     </Dialog>
