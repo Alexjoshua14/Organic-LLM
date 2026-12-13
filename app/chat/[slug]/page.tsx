@@ -61,6 +61,15 @@ export default async function ChatPage({
 
   const id = chatId;
 
+  // Cookie settings only need the route id — overlap them with the thread read.
+  const settingsPromise = timeServerPhase(getPhaseCollector(), PERF_DURATIONS.srvSettings, () =>
+    readCoreInputInitialSettings(coreInputScopes.thread("chat", id))
+  );
+
+  // Observe a rejection immediately, even if the thread fails first. A successful
+  // thread still awaits the original promise, preserving Next's request errors.
+  void settingsPromise.catch(() => undefined);
+
   let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
 
   try {
@@ -77,11 +86,7 @@ export default async function ChatPage({
     return <ChatLoadError />;
   }
 
-  const initialComposerSettings = await timeServerPhase(
-    getPhaseCollector(),
-    PERF_DURATIONS.srvSettings,
-    () => readCoreInputInitialSettings(coreInputScopes.thread("chat", id))
-  );
+  const initialComposerSettings = await settingsPromise;
 
   return (
     <>

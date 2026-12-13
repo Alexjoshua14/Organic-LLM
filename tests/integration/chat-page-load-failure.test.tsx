@@ -27,6 +27,13 @@ function registerChatStoreMockForLoadFailure(): void {
 
 registerChatStoreMockForLoadFailure();
 
+const mockSettings = mock(async (): Promise<null> => null);
+
+mock.module("@/lib/core-input/server-settings", () => ({
+  // ChatPage starts this alongside loadChat; keep cookies out of the failure path.
+  readCoreInputInitialSettings: mockSettings,
+}));
+
 mock.module("@/data/supabase/chat", () => ({
   getNMessages: mock(async () => ({ data: [], error: null })),
   // `Chat` → `CoreInput` imports this; partial mocks must satisfy the static graph.
@@ -46,6 +53,17 @@ describe("Chat page load failure", () => {
       data: null,
       error: new Error("Thread not found"),
     });
+  });
+
+  test("a concurrent settings failure does not escape a failed thread load", async () => {
+    mockSettings.mockRejectedValueOnce(new Error("Cookie unavailable"));
+    const ChatPage = (await import("@/app/chat/[slug]/page")).default;
+    const jsx = await ChatPage({
+      params: Promise.resolve({ slug: "both-reads-failed" }),
+      searchParams: Promise.resolve({}),
+    });
+    expect(jsx.type).toBe(ChatLoadError);
+    expect(mockSettings).toHaveBeenCalled();
   });
 
   test("when loadChat fails, page returns ChatLoadError (non-success state)", async () => {
