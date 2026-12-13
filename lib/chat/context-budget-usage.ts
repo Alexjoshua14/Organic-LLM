@@ -25,8 +25,10 @@ export function summarizeContextBudgetUsage(
 
   const inputTokens = sumReported((step) => step.usage.inputTokens);
   const cachedInputTokens = sumReported((step) => step.usage.inputTokenDetails.cacheReadTokens);
+  const cacheWriteTokens = sumReported((step) => step.usage.inputTokenDetails.cacheWriteTokens);
   const outputTokens = sumReported((step) => step.usage.outputTokens);
   const billedCost = sumReported((step) => readGatewayBilledCostUsd(step.providerMetadata));
+  // List-price estimates stay for guard / admission / HUD only — dissection never shows them as money.
   const estimatedCost =
     inputTokens != null && cachedInputTokens != null && outputTokens != null
       ? computeUsageCostUsd(modelId, { inputTokens, cachedInputTokens, outputTokens })
@@ -35,6 +37,7 @@ export function summarizeContextBudgetUsage(
   return {
     inputTokens,
     cachedInputTokens,
+    cacheWriteTokens,
     outputTokens,
     costUsd: billedCost ?? estimatedCost,
     costSource: billedCost != null ? "gateway" : estimatedCost != null ? "estimate" : undefined,

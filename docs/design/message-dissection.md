@@ -5,8 +5,9 @@ Code: `lib/dissection/`, `components/chat/dissection/`, `hooks/use-dissection-ti
 The microscope action on an assistant reply (beside read-aloud, pin and copy) turns the reply
 into a card showing what went into it. The card covers:
 
-- the context segments sent
-- fresh, cached and output tokens, with cost for each and in total
+- the tokenizer's estimated context breakdown from before the send
+- provider-reported fresh input, cache reads, cache writes and output (totals across model calls)
+- the complete Gateway-billed cost when the provider reported one — never a list-price split
 - the cache hit rate
 - the exact messages in the window
 - memories
@@ -20,9 +21,13 @@ into a card showing what went into it. The card covers:
 - The conversation stays mounted underneath with `opacity: 0`, `inert`, `aria-hidden`, no
   selection and no pointer events, so its scroll position survives. The card sits above it in
   its own layer.
-- Shell chrome (sidebar trigger, control cluster, composer) does not move.
+- Shell chrome (sidebar trigger, control cluster, composer) does not move. The column clears
+  that chrome with the shared nav insets (`triggerInsetY` from `lib/layout/nav-chrome.ts`) and
+  ends above the composer dock (`--arcadia-composer-height`, with `pb-12` when the dock still
+  overlaps the stage).
 - Closing restores the scroll position recorded when the card opened, before the card springs
-  back, so it lands on its reply. Sending a message also closes it.
+  back, so it lands on its reply. Sending a message also closes it. On touch, a downward swipe
+  on the header also dismisses (`DISSECTION_DISMISS_SWIPE_DISTANCE`).
 
 ## Motion
 
@@ -40,6 +45,7 @@ into a card showing what went into it. The card covers:
 | `DISSECTION_CHAT_FADE_MS` | 200ms | 160–240ms | The thread hands over under the card |
 | `DISSECTION_CLOSE_MS` | 320ms | 260–380ms | Spring back onto the reply, then unmount |
 | `DISSECTION_TITLE_SWAP_S` | 0.18s | 0.12–0.22s | Heuristic → written title, a quiet crossfade |
+| `DISSECTION_DISMISS_SWIPE_DISTANCE` | 56 | 48–64 | Header swipe that dismisses without fighting scroll |
 
 ## Title in under 125 ms
 
@@ -53,9 +59,10 @@ into a card showing what went into it. The card covers:
 
 ## Layout of the card
 
-- **Context sent** reuses the context-usage panel's own visuals, `ContextDonut` and
+- **Context estimate** reuses the context-usage panel's own visuals, `ContextDonut` and
   `ContextCompositionBar` from `components/chat/context-budget-indicator.tsx`, so the two read as
-  one system. Don't redraw them here.
+  one system. Don't redraw them here. Label it as the tokenizer estimate from before the send;
+  when the provider later reports a clearly different input total, say so.
 - **Two levels.** Opening the card shows summaries only. Every drill-down is one closed line
   (`Disclosure` in the card) that opens on demand. That covers the messages in the window and
   the per-tool breakdown. Nothing detailed is open when the card arrives.
@@ -66,8 +73,14 @@ into a card showing what went into it. The card covers:
 - **Pills and spacing.** Tools are `ContextPill`s, the context-usage panel's own pill. Sections are
   divided (`divide-y`) and spaced `py-stack-xl`. Within a section, blocks are `space-y-stack-lg`,
   and a label sits `stack-xs` from its content, so things that belong together read together.
-- **Tokens and cost** is one compact row: fresh input, cached input (with hit rate), output and the
-  total. Two columns on phones, four from `sm`.
+- **Measured tokens and cost.** Token cells show provider-reported fresh input, cache reads
+  (with hit rate), cache writes and output — no dollar splits beside them. Cost is the complete
+  Gateway-billed amount only (`formatGatewayUsd`), with the precision available; when the
+  Gateway did not report one, say it is unavailable and show no estimated dollars. Multi-call
+  replies say the total covers every model call in the reply. Guard and admission estimates stay
+  on their own path; dissection does not reuse them as money.
+- **Close control.** The close button sits on the left of the header at the 44px touch target
+  (`size-11`), clear of the preferences cluster.
 - **Bottom clearance.** In Arcadia, the card is measured in the stage above the composer dock.
   The transcript extends behind the dock using its measured height. The card's column keeps
   `pb-12` for layouts where the composer still overlaps the stage. Gutters match the composer's

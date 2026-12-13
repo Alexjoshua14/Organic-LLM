@@ -15,6 +15,8 @@ import { MessageDissectionCard } from "./message-dissection-card";
 import { useDissectionTitle } from "@/hooks/use-dissection-title";
 import { buildMessageDissection } from "@/lib/dissection/model";
 import { DISSECTION_CLOSE_MS } from "@/lib/dissection/motion";
+import { triggerInsetY } from "@/lib/layout/nav-chrome";
+import { cn } from "@/lib/utils";
 
 export type DissectionPhase = "open" | "closing";
 
@@ -104,7 +106,7 @@ export function MessageDissectionLayer({
     return () => window.clearTimeout(id);
   }, [phase, measure, morphTo, onClosed, reduceMotion]);
 
-  // Follow the column while open (window resize, sidebar toggle).
+  // Follow the column while open (window resize, sidebar toggle, composer height).
   useEffect(() => {
     const stage = stageRef.current;
 
@@ -116,6 +118,9 @@ export function MessageDissectionLayer({
     });
 
     observer.observe(stage);
+    const target = targetRef.current;
+
+    if (target) observer.observe(target);
 
     return () => observer.disconnect();
   }, [stageRef, phase, measure, morphTo]);
@@ -135,13 +140,18 @@ export function MessageDissectionLayer({
   return (
     <div className="pointer-events-none absolute inset-0 z-20" data-dissection-layer={phase}>
       {/*
-       * The column the card fills: the thread's width and the composer's gutters, measured, not
-       * hard-coded. The Arcadia stage ends above the composer dock. Other layouts can overlap
-       * the stage with the composer, so the column keeps bottom clearance.
+       * The column the card fills: thread width, composer gutters, and clearances for the
+       * app chrome (sidebar toggle + preferences cluster) and the composer dock. Measured,
+       * not hard-coded — Arcadia sets --arcadia-composer-height; other layouts keep pb-12.
        */}
       <div
         aria-hidden
-        className="invisible absolute inset-0 mx-auto w-full max-w-232 px-4 pb-12 pt-stack-md sm:px-7"
+        className={cn(
+          "invisible absolute inset-x-0 top-0 mx-auto w-full max-w-232 px-4 sm:px-7",
+          "-bottom-(--arcadia-composer-height)",
+          triggerInsetY,
+          "pb-12"
+        )}
       >
         <div ref={targetRef} className="h-full w-full" />
       </div>
