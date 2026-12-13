@@ -74,6 +74,11 @@ export function selectArcadiaContextMessages(
     idleCompact?: boolean;
     /** Last trusted activity before the idle gap; later messages stay in the window. */
     idlePreGapLastMs?: number | null;
+    /**
+     * When idle-compacting, keep a short pre-gap tail (default). Set false after `/compact` /
+     * summary boundaries so already-folded turns do not refill the window.
+     */
+    idleAllowPreGapTail?: boolean;
     /** Always keep these ids (current request). */
     keepMessageIds?: Iterable<string>;
   }
@@ -85,6 +90,7 @@ export function selectArcadiaContextMessages(
   const minRecentCount = options.minRecentCount ?? ARCADIA_MIN_RECENT_MESSAGES;
   const idleCompact = options.idleCompact === true;
   const idlePreGapLastMs = options.idlePreGapLastMs ?? null;
+  const idleAllowPreGapTail = options.idleAllowPreGapTail !== false;
   const extraKeepIds = new Set(options.keepMessageIds ?? []);
   const isPostIdleGap = (message: StampedUIMessage): boolean => {
     if (idlePreGapLastMs === null) return false;
@@ -176,6 +182,7 @@ export function selectArcadiaContextMessages(
     if (idleCompact) {
       if (recentTokens + tokens > remainingBudget) break;
       if (!isPostGap) {
+        if (!idleAllowPreGapTail) break;
         if (idleTailCount >= minRecentCount || idleTailTokens + tokens > idleTailBudget) break;
         idleTailCount++;
         idleTailTokens += tokens;

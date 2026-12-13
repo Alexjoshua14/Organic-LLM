@@ -38,6 +38,7 @@ import {
   type DissectionPhase,
 } from "./dissection/message-dissection-layer";
 
+import { boundArcadiaCompactGuidance } from "@/lib/chat/arcadia-manual-compaction";
 import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -741,6 +742,80 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [submitTuningText, bounceRejectedText]
   );
+  const sendStateRef = useRef({ id, status, isCheckingStream });
+
+  sendStateRef.current = { id, status, isCheckingStream };
+  const runArcadiaCompact = useCallback(
+    async (guidance: string) => {
+      if (!threadId) return;
+
+      const forThreadId = threadId;
+      const toastId = toast.loading("Compacting context…");
+
+      try {
+        const boundedGuidance = boundArcadiaCompactGuidance(guidance);
+        const response = await fetch(
+          `/api/chat/${encodeURIComponent(forThreadId)}/arcadia/compact`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(boundedGuidance ? { guidance: boundedGuidance } : {}),
+          }
+        );
+
+        // User switched threads while this request was in flight — ignore the result.
+        if (sendStateRef.current.id !== forThreadId) {
+          toast.dismiss(toastId);
+
+          return;
+        }
+
+        const payload = (await response.json().catch(() => null)) as {
+          status?: string;
+          reason?: string;
+          error?: string;
+          condensedMessageCount?: number;
+        } | null;
+
+        if (response.status === 409 || payload?.status === "busy") {
+          toast.info("Compaction already running for this thread", { id: toastId });
+
+          return;
+        }
+
+        if (!response.ok) {
+          toast.error(payload?.error ?? "Couldn’t compact this thread", { id: toastId });
+
+          return;
+        }
+
+        if (payload?.status === "noop") {
+          toast.info(
+            payload.reason === "already_up_to_date"
+              ? "Already compact — summary is up to date"
+              : "Nothing to compact yet",
+            { id: toastId }
+          );
+
+          return;
+        }
+
+        toast.success(
+          typeof payload?.condensedMessageCount === "number" && payload.condensedMessageCount > 0
+            ? `Compacted ${payload.condensedMessageCount} older turn${payload.condensedMessageCount === 1 ? "" : "s"}`
+            : "Context compacted",
+          { id: toastId }
+        );
+      } catch {
+        if (sendStateRef.current.id === forThreadId) {
+          toast.error("Couldn’t compact this thread", { id: toastId });
+        } else {
+          toast.dismiss(toastId);
+        }
+      }
+    },
+    [threadId]
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -753,6 +828,15 @@ export const Chat: React.FC<ChatProps> = ({
               }
               closeTuningPanel();
               openBtw(question);
+            },
+            compact: (argument: string) => {
+              if (messageCountRef.current === 0) {
+                toast.info("/compact needs a message in this thread first.");
+
+                return;
+              }
+              closeTuningPanel();
+              void runArcadiaCompact(argument);
             },
             ...(threadTuningEnabled
               ? {
@@ -768,11 +852,17 @@ export const Chat: React.FC<ChatProps> = ({
               : {}),
           }
         : undefined,
-    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
+    [
+      experience,
+      threadId,
+      openBtw,
+      closeTuningPanel,
+      threadTuningEnabled,
+      openTuning,
+      submitTuning,
+      runArcadiaCompact,
+    ]
   );
-  const sendStateRef = useRef({ id, status, isCheckingStream });
-
-  sendStateRef.current = { id, status, isCheckingStream };
   const sendMessageIfIdle = useCallback<typeof sendMessage>(
     async (...args) => {
       const current = sendStateRef.current;

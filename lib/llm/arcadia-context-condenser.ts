@@ -5,6 +5,7 @@ import type { Result } from "@/types";
 import { convertToModelMessages, generateText, type UIMessage } from "ai";
 
 import { getThreadOwnerContext } from "@/data/supabase/chat";
+import { appendCompactGuidanceToInstructions } from "@/lib/chat/arcadia-manual-compaction";
 import { decryptFromStorage, encryptForStorage } from "@/lib/crypto/message-encryption";
 import { convertToolCallsToTextForSummarizer } from "@/lib/llm/summarizer-message-format";
 import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
@@ -55,6 +56,11 @@ export type CondenseArcadiaContextParams = {
   modelId: string;
   messagesToCondense: UIMessage[];
   existingSummary?: string;
+  /**
+   * Optional one-off `/compact` guidance. Appended under the normal condenser instructions for
+   * this call only; never replaces system or security rules.
+   */
+  oneOffGuidance?: string;
 };
 
 /**
@@ -64,7 +70,7 @@ export type CondenseArcadiaContextParams = {
 export async function condenseArcadiaContext(
   params: CondenseArcadiaContextParams
 ): Promise<Result<string, string>> {
-  const { chatId, modelId, messagesToCondense, existingSummary } = params;
+  const { chatId, modelId, messagesToCondense, existingSummary, oneOffGuidance } = params;
 
   if (messagesToCondense.length === 0) {
     return { data: existingSummary ?? "", error: null };
@@ -83,9 +89,10 @@ export async function condenseArcadiaContext(
   const messagesForSummary = convertToolCallsToTextForSummarizer(messagesToCondense);
   const modelMessages = await convertToModelMessages(messagesForSummary);
 
-  const systemPrompt = existingSummary?.trim().length
+  const basePrompt = existingSummary?.trim().length
     ? UpdateCondenserSystemPrompt.replace("{{conversationSummary}}", existingSummary.trim())
     : InitialCondenserSystemPrompt;
+  const systemPrompt = appendCompactGuidanceToInstructions(basePrompt, oneOffGuidance ?? "");
 
   const condenseStart = performance.now();
 

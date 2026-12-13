@@ -33,7 +33,11 @@ SIDEBAR (Coalescence Mode)
   • On:  One list — main + Arcadia threads (Arcadia rows: forest-green hint, brown-glass on hover).
   • Off: Main chat only. Arcadia threads still exist; open via sandbox or direct link.
 
-Try: "Draw a flowchart for X" or "Summarize Y in three bullets."
+COMMANDS
+  /compact [focus]  Fold older turns into the thread summary (optional one-off focus).
+  /btw …            Ask aside without adding to the thread.
+
+Try: "Draw a flowchart for X", "Summarize Y in three bullets", or "/compact".
 \`\`\``;
 
 const HELP_PATTERNS = [

@@ -14,11 +14,17 @@ import {
   arcadiaIdleContextWindowLabel,
 } from "@/lib/chat/arcadia-idle-compaction";
 import {
+  arcadiaManualContextWindowLabel,
+  combineArcadiaCompactBoundaries,
+  summarizedCompactThroughMs,
+} from "@/lib/chat/arcadia-manual-compaction";
+import {
   ARCADIA_MESSAGE_TOKEN_BUDGET,
   selectArcadiaContextMessages,
 } from "@/lib/chat/arcadia-token-context";
 import { getContext } from "@/lib/chat/chat-store";
 import { messageTextTokenCountSync } from "@/lib/chat/token-count";
+import { getLastSummarizedMessageId } from "@/lib/llm/arcadia-context-condenser";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt/prompt-v0";
 
 export type LoadArcadiaChatTurnContextParams = {
@@ -72,9 +78,14 @@ export async function loadArcadiaChatTurnContext(
       nowMs: Date.now(),
       excludeIds: currentMessageId ? [currentMessageId] : [],
     });
+    const lastSummarizedMessageId = await getLastSummarizedMessageId(chatId);
+    const compactOptions = combineArcadiaCompactBoundaries({
+      ...idleCompactOptions,
+      summarizedThroughMs: summarizedCompactThroughMs(allMessages, lastSummarizedMessageId),
+    });
     const selection = selectArcadiaContextMessages(allMessages, {
       countTokens: messageTextTokenCountSync,
-      ...idleCompactOptions,
+      ...compactOptions,
       keepMessageIds: currentMessageId ? [currentMessageId] : [],
     });
 
@@ -88,6 +99,23 @@ export async function loadArcadiaChatTurnContext(
       });
     }
 
+    const omittedPointerIds = selection.messagesToCondense
+      .map((older) => older.id)
+      .filter((id): id is string => Boolean(id));
+    const windowLabel = idleCompactOptions.idleCompact
+      ? arcadiaIdleContextWindowLabel({
+          keptCount: selection.contextMessages.length,
+          omittedCount: selection.messagesToCondense.length,
+          olderPointerIds: omittedPointerIds,
+        })
+      : compactOptions.idleCompact
+        ? arcadiaManualContextWindowLabel({
+            keptCount: selection.contextMessages.length,
+            omittedCount: selection.messagesToCondense.length,
+            olderPointerIds: omittedPointerIds,
+          })
+        : `${ARCADIA_MESSAGE_TOKEN_BUDGET.toLocaleString()}-token window`;
+
     const chatContextResult = await getContext({
       chatId,
       message,
@@ -95,15 +123,7 @@ export async function loadArcadiaChatTurnContext(
       experience: "arcadia",
       messagesOverride: selection.contextMessages,
       totalThreadMessagesOverride: selection.totalThreadMessages,
-      contextWindowLabel: idleCompactOptions.idleCompact
-        ? arcadiaIdleContextWindowLabel({
-            keptCount: selection.contextMessages.length,
-            omittedCount: selection.messagesToCondense.length,
-            olderPointerIds: selection.messagesToCondense
-              .map((older) => older.id)
-              .filter((id): id is string => Boolean(id)),
-          })
-        : `${ARCADIA_MESSAGE_TOKEN_BUDGET.toLocaleString()}-token window`,
+      contextWindowLabel: windowLabel,
       contextEffort,
     });
 
