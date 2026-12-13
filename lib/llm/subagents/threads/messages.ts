@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import type { SubagentContext } from "./context-items";
 import type { SubagentModelTier } from "@/lib/llm/subagents/orchestrator/cost-policy";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
+import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
 import { randomUUID } from "crypto";
 
@@ -27,6 +28,8 @@ export type SubagentGoalMessageMetadata = {
    * context; cards, snapshots and the worker's reminder use the brief alone.
    */
   brief?: string;
+  /** Effort and tools chosen for this assignment (see `dispatch_subagent`). */
+  dispatch?: { effort: ChatEffortLevel; tools: string[] | null };
   /** Worktable bundles sent with this assignment. */
   bundles?: Array<{ id: string; name: string }>;
   /** Encrypted with the assignment; metadata is excluded from model conversion. */

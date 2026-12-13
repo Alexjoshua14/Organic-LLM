@@ -6,6 +6,7 @@ import type { SubagentThreadStatus } from "@/lib/llm/subagents/threads/status";
 import type { RunWorkerGoalResult } from "@/lib/llm/subagents/worker/run";
 import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
+import type { ChatEffortLevel, EffortProviderOptions } from "@/lib/schemas/chat-effort";
 
 import { randomUUID } from "crypto";
 
@@ -37,6 +38,7 @@ import {
   shortError,
   summarizeOutcome,
 } from "@/lib/llm/subagents/worker/run-with-model";
+import { buildEffortProviderOptions } from "@/lib/schemas/chat-effort";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 
@@ -62,7 +64,8 @@ export type SubagentTurnGenerate = (args: {
   system: string;
   messages: ModelMessage[];
   assignment?: UIMessage;
-  providerOptions: {
+  toolAllowlist?: ReadonlyArray<string>;
+  providerOptions: EffortProviderOptions & {
     gateway: Pick<GatewayProviderOptions, "zeroDataRetention" | "user" | "tags">;
   };
 }) => Promise<{
@@ -87,6 +90,10 @@ export type RunSubagentThreadTurnInput = {
   ownerId: string;
   /** The user's ZDR setting for this turn — worker calls honour it like the orchestrator's. */
   zeroDataRetention: boolean;
+  /** The dispatch's reasoning effort; `auto` or omitted keeps the provider default. */
+  effort?: ChatEffortLevel;
+  /** The dispatch's narrowing of the subagent's tools. */
+  toolAllowlist?: ReadonlyArray<string>;
   workerName?: string;
   workerRole?: string;
   /** A hard-set subagent locked into the roster: runs on its own instructions and tool policy. */
@@ -108,6 +115,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     sbUserId,
     assignment,
     tools: toolPolicy,
+    toolAllowlist,
     ...options
   } = args;
   const research = toolPolicy?.research === true;
@@ -121,6 +129,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     assignment,
     system,
     toolPolicy,
+    toolAllowlist,
     model: options.model,
     messages,
   });
@@ -149,6 +158,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
             assignment,
             system,
             toolPolicy,
+            toolAllowlist,
             model: options.model,
             messages,
           })
@@ -272,7 +282,9 @@ export async function runSubagentThreadTurn(
         : buildSubagentThreadSystem(input.workerName, input.workerRole),
       ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
       messages: await workerModelMessages(history, assignment),
+      ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
       providerOptions: {
+        ...buildEffortProviderOptions(input.modelId, input.effort),
         gateway: {
           zeroDataRetention: input.zeroDataRetention,
           ...gatewayAttribution({ userId: input.ownerId, operation: "subagent_worker" }),

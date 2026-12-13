@@ -16,7 +16,7 @@ import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 
 /** Queue stores only references; assignment text remains in the encrypted child thread. */
 export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: string) {
-  const run = item.payload.subagentRun!;
+  const { modelId, effort, tools, reservationId: _held, ...run } = item.payload.subagentRun!;
   const threadId = item.thread_id;
   const link = await getSubagentThreadLink(threadId, ownerId);
 
@@ -41,7 +41,9 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
     assignment,
     threadId,
     ownerId,
-    modelId: run.modelId,
+    modelId,
+    effort,
+    toolAllowlist: tools,
     zeroDataRetention: item.payload.zeroDataRetention === true,
     workerName: identity.name,
     workerRole: identity.role,
