@@ -21,6 +21,8 @@ export type PlatformOpenAction =
 export type PlatformTask = {
   id: string;
   title: string;
+  /** Short group label for the master list. */
+  category: string;
   summary: string;
   evidence: readonly string[];
   actions: readonly string[];
@@ -33,7 +35,11 @@ export type PlatformTask = {
 
 export type PlatformTool = {
   id: string;
+  /** Registry / function identity — keep exact. */
   name: string;
+  /** Short human label for list + detail hero. */
+  label: string;
+  category: string;
   purpose: string;
   availableWhen: string;
   evidence: readonly string[];
@@ -45,6 +51,7 @@ export type PlatformTool = {
 export type PlatformContextSource = {
   id: string;
   title: string;
+  category: string;
   summary: string;
   whatItCarries: readonly string[];
   howArmed: string;
@@ -54,6 +61,7 @@ export type PlatformContextSource = {
 export type PlatformSafetyFact = {
   id: string;
   title: string;
+  category: string;
   summary: string;
   appliesTo: readonly string[];
 };
@@ -114,6 +122,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "chat-memory-web",
     title: "Ask with memory and web evidence",
+    category: "Chat",
     summary:
       "Main chat can recall Mem0/Qdrant memories and pull Exa web highlights when those toggles are on.",
     evidence: ["Memory search hits", "Web highlight excerpts with citations"],
@@ -132,6 +141,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "arcadia-gen-ui",
     title: "Publish structured UI in Arcadia",
+    category: "Arcadia",
     summary:
       "Arcadia-style chat can emit validated gen-UI blocks and Mermaid diagrams instead of prose alone.",
     evidence: ["Gen-UI block props", "Validated Mermaid source"],
@@ -150,6 +160,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "rabbit-hole-explore",
     title: "Grow a Rabbit Hole session",
+    category: "Research",
     summary:
       "Start or extend a research graph with article nodes, takeaways, and branch suggestions.",
     evidence: ["Session graph", "Node takeaways", "Branch suggestions"],
@@ -168,6 +179,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "noesis-explore",
     title: "Steer a Noesis topic thread",
+    category: "Noesis",
     summary:
       "Topic-explore chat keeps memory read-only while sparks and steerable assist help the next line.",
     evidence: ["Read-only memory hits", "Spark suggestions"],
@@ -185,6 +197,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "ergon-todos",
     title: "Manage durable Ergon todos",
+    category: "Work",
     summary:
       "Main chat can create, update, complete, and list RLS-scoped todos that land on /ergon.",
     evidence: ["Task list payload", "Link to /ergon"],
@@ -203,6 +216,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "speak-brief",
     title: "Hear a spoken brief",
+    category: "Speak",
     summary: "Speak / TTS surfaces turn a reply into audio-friendly pacing for playback.",
     evidence: ["Spoken transcript structure", "Audio playback controls"],
     actions: ["Open Speak", "Generate TTS-tuned reply"],
@@ -219,6 +233,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "subagent-lab",
     title: "Probe a hard-set subagent",
+    category: "Agents",
     summary:
       "Admin Subagent lab opens a shell thread against one hard-set specialist to verify behavior.",
     evidence: ["Subagent thread replies", "Tool policy in force for that agent"],
@@ -236,6 +251,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "pipeline-lab",
     title: "Debug a Rabbit Hole pipeline",
+    category: "Lab",
     summary:
       "This page’s Lab runs real title, branch, and refinement scenarios against production components.",
     evidence: ["Center-stage artifact", "Debug trace (latency, model/function, errors)"],
@@ -256,6 +272,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "search_memories",
     name: "search_memories",
+    label: "Memory search",
+    category: "Memory",
     purpose: "Vector search over long-term memory with relevance tiers.",
     availableWhen: "Memory toggle on (experience-dependent defaults apply).",
     evidence: ["Ranked memory hits"],
@@ -266,6 +284,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "list_recent_memories",
     name: "list_recent_memories",
+    label: "Recent memories",
+    category: "Memory",
     purpose: "Wall-clock list of memories created or updated in the last hour or day.",
     availableWhen: "Memory on + Arcadia-style experience.",
     evidence: ["Recent memory rows"],
@@ -276,6 +296,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "web_search",
     name: "web_search",
+    label: "Web search",
+    category: "Web",
     purpose: "Exa natural-language search with highlight excerpts.",
     availableWhen: "Search toggle on.",
     evidence: ["Cited highlight excerpts"],
@@ -286,6 +308,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "history_tools",
     name: "get_more / full / from_date history",
+    label: "Thread history",
+    category: "Context",
     purpose: "Pull older thread turns when the last-N window is not enough.",
     availableWhen: "History tools armed with a chatId.",
     evidence: ["Earlier messages under a token cap"],
@@ -296,6 +320,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "render_gen_ui",
     name: "render_gen_ui",
+    label: "Gen UI",
+    category: "Interface",
     purpose: "Publish structured blocks (answer-card, matrices, timelines, reports, diffs).",
     availableWhen: "Arcadia-style or Delphi experience.",
     evidence: ["Validated block props rendered in-thread"],
@@ -306,6 +332,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "make_mermaid_diagram",
     name: "make_mermaid_diagram",
+    label: "Mermaid diagram",
+    category: "Interface",
     purpose: "Plan and emit Mermaid with validation and a bounded repair loop.",
     availableWhen: "Arcadia-style experience.",
     evidence: ["Mermaid source the UI can render"],
@@ -316,6 +344,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "github_read",
     name: "github_* read tools",
+    label: "GitHub read",
+    category: "Code",
     purpose: "Read allowlisted repository overview, commits, PRs, or a file.",
     availableWhen: "Arcadia experience only.",
     evidence: ["Repo summaries / excerpts / capped raw slices"],
@@ -326,6 +356,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "manage_tasks",
     name: "manage_tasks",
+    label: "Ergon tasks",
+    category: "Work",
     purpose: "Create and update durable Ergon todos.",
     availableWhen: "Main chat (always registered).",
     evidence: ["Task payloads + /ergon link"],
@@ -336,6 +368,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "kanban_board",
     name: "kanban_board",
+    label: "Kanban board",
+    category: "Work",
     purpose: "Drive a live in-thread kanban puppet over a transient stream channel.",
     availableWhen: "Arcadia-style + Ergon chat style.",
     evidence: ["Board view state"],
@@ -346,6 +380,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "mise_prep",
     name: "mise_plan / fetch_recipe / prep_plan",
+    label: "Meal prep",
+    category: "Remy",
     purpose: "Event meal planning and weekly prep write-through for Remy.",
     availableWhen: "Remy route or Remy chat style.",
     evidence: ["Persisted plans, recipes, shopping have/need"],
@@ -356,6 +392,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "rabbit_hole_toolset",
     name: "rabbit hole toolset",
+    label: "Rabbit Holes",
+    category: "Research",
     purpose: "Browse, search, read, and grow the user’s rabbit hole library.",
     availableWhen: "Arcadia or rabbit-hole drawer agent.",
     evidence: ["Session lists", "Node detail levels", "Create receipts with links"],
@@ -366,6 +404,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "research_lyra",
     name: "Lyra research toolbox",
+    label: "Lyra research",
+    category: "Research",
     purpose: "Server-selected research persona with evidence ledger and reports.",
     availableWhen: "Server sets useResearch — not a composer toggle.",
     evidence: ["Source synopses", "Claims", "research-report blocks"],
@@ -376,6 +416,8 @@ export const PLATFORM_TOOLS: readonly PlatformTool[] = [
   {
     id: "delphi_memory",
     name: "Delphi propose / commit memory",
+    label: "Delphi memory",
+    category: "Memory",
     purpose: "Intentional memory curation: propose candidates, commit only after confirmation.",
     availableWhen: "Delphi experience.",
     evidence: ["Proposed candidate", "Commit receipt"],
@@ -389,6 +431,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "last-n",
     title: "Last-N message window",
+    category: "Thread",
     summary: "Only the recent thread turns ride along by default.",
     whatItCarries: ["Recent user and assistant turns"],
     howArmed: "Always part of chat turn preparation.",
@@ -397,6 +440,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "memory-hits",
     title: "Memory hits",
+    category: "Memory",
     summary: "On-demand Mem0/Qdrant recall instead of dumping the full corpus.",
     whatItCarries: ["Ranked memories", "Optional recent-window list"],
     howArmed: "Memory toggle / experience defaults.",
@@ -405,6 +449,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "web-highlights",
     title: "Web search highlights",
+    category: "Web",
     summary: "Exa excerpts stream as cited sources while the model continues.",
     whatItCarries: ["Query-relevant highlights", "Source links"],
     howArmed: "Search toggle.",
@@ -413,6 +458,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "deep-history",
     title: "Deep history tools",
+    category: "Thread",
     summary: "Fetch more turns, a capped full thread, or messages from a date.",
     whatItCarries: ["Older thread text under a token budget"],
     howArmed: "History tools + chatId.",
@@ -421,6 +467,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "rabbit-path",
     title: "Rabbit Hole path context",
+    category: "Research",
     summary: "Active session/node graph context for drawer and generation flows.",
     whatItCarries: ["Session ids", "Node titles", "Path history when provided"],
     howArmed: "Rabbit Hole surfaces and tools.",
@@ -429,6 +476,7 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
   {
     id: "tool-results",
     title: "In-turn tool results",
+    category: "Tools",
     summary: "Structured tool outputs the UI already rendered for this turn.",
     whatItCarries: ["Search citations", "Gen-UI props", "Task/board payloads"],
     howArmed: "Whenever tools run during the turn.",
@@ -440,12 +488,14 @@ export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
   {
     id: "admin-route",
     title: "Admin-only platform route",
+    category: "Access",
     summary: "This explorer stays behind the existing admin-only sandbox layout.",
     appliesTo: ["/sandbox/platform", "Lab scenarios"],
   },
   {
     id: "zdr",
     title: "Zero-data-retention flags",
+    category: "Retention",
     summary:
       "Catalog rows expose supportsZeroDataRetention; some internal pins require ZDR and cannot turn it off.",
     appliesTo: ["Model picker", "Router / distillation paths"],
@@ -453,24 +503,28 @@ export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
   {
     id: "memory-write-skips",
     title: "Memory write skips",
+    category: "Memory",
     summary: "Delphi, Noesis (topic_explore), and Rabbit Hole skip auto Mem0 writes after turns.",
     appliesTo: ["delphi", "topic_explore", "rabbit_hole"],
   },
   {
     id: "github-allowlist",
     title: "GitHub allowlist",
+    category: "Code",
     summary: "Read tools only reach repositories on GITHUB_READ_ALLOWLIST.",
     appliesTo: ["github_* tools", "Arcadia"],
   },
   {
     id: "tool-details-dev",
     title: "Raw tool details are dev-only",
+    category: "Dev",
     summary: "Gen-UI raw payloads show only in local development, never in preview/production.",
     appliesTo: ["Gen-UI tool components"],
   },
   {
     id: "no-client-secrets",
     title: "No sensitive wiring on the client",
+    category: "Client",
     summary:
       "This explorer ships product metadata only — no prompts, schemas, tokens, or private URLs.",
     appliesTo: ["Platform Explorer catalog"],
@@ -526,4 +580,33 @@ export function findPlatformTool(id: string | null | undefined): PlatformTool | 
   if (!id) return undefined;
 
   return PLATFORM_TOOLS.find((tool) => tool.id === id);
+}
+
+/** Case-insensitive substring match across product-facing strings. */
+export function matchesPlatformQuery(query: string, ...parts: readonly (string | undefined)[]) {
+  const needle = query.trim().toLowerCase();
+
+  if (!needle) return true;
+
+  return parts.some((part) => part?.toLowerCase().includes(needle));
+}
+
+export function groupByCategory<T extends { category: string }>(
+  items: readonly T[]
+): { category: string; items: T[] }[] {
+  const order: string[] = [];
+  const buckets = new Map<string, T[]>();
+
+  for (const item of items) {
+    const existing = buckets.get(item.category);
+
+    if (existing) {
+      existing.push(item);
+      continue;
+    }
+    order.push(item.category);
+    buckets.set(item.category, [item]);
+  }
+
+  return order.map((category) => ({ category, items: buckets.get(category)! }));
 }

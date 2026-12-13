@@ -7,7 +7,9 @@ import {
   PLATFORM_TOOLS,
   PLATFORM_VIEWS,
   findPlatformTask,
+  groupByCategory,
   listPlatformModels,
+  matchesPlatformQuery,
   parsePlatformView,
   resolvePlatformOpenHref,
 } from "@/lib/sandbox/platform-catalog";
@@ -77,6 +79,31 @@ describe("platform explorer catalog", () => {
       const json = JSON.stringify(tool);
       expect(json.includes("z.object")).toBe(false);
       expect(json.toLowerCase().includes("api_key")).toBe(false);
+      expect(tool.label).toBeTruthy();
+      expect(tool.category).toBeTruthy();
+      expect(tool.label.includes("_")).toBe(false);
     }
+  });
+
+  test("tasks, context, and safety carry human categories", () => {
+    for (const task of PLATFORM_TASKS) {
+      expect(task.category).toBeTruthy();
+    }
+    for (const source of PLATFORM_CONTEXT_SOURCES) {
+      expect(source.category).toBeTruthy();
+    }
+    for (const fact of PLATFORM_SAFETY_FACTS) {
+      expect(fact.category).toBeTruthy();
+    }
+  });
+
+  test("matchesPlatformQuery and groupByCategory support the explorer UI", () => {
+    expect(matchesPlatformQuery("", "Anything")).toBe(true);
+    expect(matchesPlatformQuery("mem", "Memory search", "search_memories")).toBe(true);
+    expect(matchesPlatformQuery("zzz", "Memory search")).toBe(false);
+
+    const grouped = groupByCategory(PLATFORM_TOOLS);
+    expect(grouped.length).toBeGreaterThan(1);
+    expect(grouped.every((group) => group.items.length > 0)).toBe(true);
   });
 });
