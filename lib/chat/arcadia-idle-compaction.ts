@@ -1,23 +1,19 @@
-import { isToolUIPart, type UIMessage } from "ai";
+import type { UIMessage } from "ai";
 
 /** Compact Arcadia history after the user has been away from this thread longer than this. */
 export const ARCADIA_IDLE_COMPACTION_AFTER_MS = 10 * 60 * 60 * 1000;
 
-const PENDING_TOOL_STATES = new Set(["partial-call", "call", "input-streaming", "input-available"]);
+const PENDING_TOOL_STATES = new Set([
+  "partial-call",
+  "call",
+  "input-streaming",
+  "input-available",
+  "approval-requested",
+  "approval-responded",
+]);
 
-type LegacyToolInvocationPart = {
-  type: "tool-invocation";
-  state?: string;
-};
-
-function isLegacyPendingToolPart(part: UIMessage["parts"][number]): boolean {
-  if (!part || typeof part !== "object" || !("type" in part)) return false;
-  if (part.type !== "tool-invocation") return false;
-
-  const state = (part as LegacyToolInvocationPart).state;
-
-  return state === "partial-call" || state === "call";
-}
+/** Added when decoding trusted rows. The SDK no longer defines UIMessage.createdAt. */
+export type StampedUIMessage = UIMessage & { serverCreatedAtMs?: number };
 
 /** Server `messages.created_at` as milliseconds, or null when the value is not a real timestamp. */
 export function trustedCreatedAtMs(createdAt: unknown): number | null {
@@ -33,16 +29,17 @@ export function trustedCreatedAtMs(createdAt: unknown): number | null {
  * Prefer the database row timestamp over any client-supplied `createdAt` on the JSON payload.
  * Does not change stored ciphertext.
  */
-export function stampTrustedMessageCreatedAt(message: UIMessage, createdAt: unknown): UIMessage {
+export function stampTrustedMessageCreatedAt(
+  message: UIMessage,
+  createdAt: unknown
+): StampedUIMessage {
   const ms = trustedCreatedAtMs(createdAt);
 
-  if (ms === null) return message;
-
-  return { ...message, createdAt: ms };
+  return { ...message, serverCreatedAtMs: ms ?? undefined };
 }
 
 export type ArcadiaIdleThreadParams = {
-  messages: readonly UIMessage[];
+  messages: readonly StampedUIMessage[];
   nowMs: number;
   excludeIds?: Iterable<string>;
   idleAfterMs?: number;
@@ -56,7 +53,7 @@ export type ArcadiaIdleGap = {
 };
 
 function trustedActivitySamples(
-  messages: readonly UIMessage[],
+  messages: readonly StampedUIMessage[],
   excludeIds?: Iterable<string>
 ): number[] {
   const excluded = new Set(excludeIds ?? []);
@@ -65,9 +62,9 @@ function trustedActivitySamples(
   for (const message of messages) {
     if (message.id && excluded.has(message.id)) continue;
 
-    const ms = trustedCreatedAtMs(message.createdAt);
+    const ms = trustedCreatedAtMs(message.serverCreatedAtMs);
 
-    if (ms === null) continue;
+    if (ms === null) return [];
     samples.push(ms);
   }
 
@@ -77,7 +74,7 @@ function trustedActivitySamples(
 }
 
 export function lastTrustedThreadActivityMs(
-  messages: readonly UIMessage[],
+  messages: readonly StampedUIMessage[],
   options: { excludeIds?: Iterable<string> } = {}
 ): number | null {
   const samples = trustedActivitySamples(messages, options.excludeIds);
@@ -144,10 +141,16 @@ export function shouldCompactArcadiaIdleThread(params: ArcadiaIdleThreadParams):
 }
 
 export function isPendingToolInteractionMessage(message: UIMessage): boolean {
-  return message.parts.some(
-    (part) =>
-      (isToolUIPart(part) && PENDING_TOOL_STATES.has(part.state)) || isLegacyPendingToolPart(part)
-  );
+  return message.parts.some((part) => {
+    // Encrypted history can contain the legacy tool-invocation shape as well as SDK tools.
+    const tool: { type: string; state?: string } = part;
+
+    return (
+      (tool.type === "dynamic-tool" || tool.type.startsWith("tool-")) &&
+      tool.state != null &&
+      PENDING_TOOL_STATES.has(tool.state)
+    );
+  });
 }
 
 export function arcadiaIdleContextWindowLabel(params: {
@@ -156,8 +159,10 @@ export function arcadiaIdleContextWindowLabel(params: {
   olderPointerIds: readonly string[];
 }): string {
   const { keptCount, omittedCount, olderPointerIds } = params;
-  const first = olderPointerIds[0];
-  const last = olderPointerIds[olderPointerIds.length - 1];
+  // A message id can originate from the client. Keep arbitrary text out of instructions.
+  const pointers = olderPointerIds.filter((id) => /^[a-zA-Z0-9_-]{1,96}$/.test(id));
+  const first = pointers[0];
+  const last = pointers.at(-1);
   const pointer =
     omittedCount === 0 || !first
       ? "older turns via get_more_chat_history"

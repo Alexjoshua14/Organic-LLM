@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 
 import {
+  type StampedUIMessage,
   isPendingToolInteractionMessage,
   trustedCreatedAtMs,
 } from "@/lib/chat/arcadia-idle-compaction";
@@ -85,10 +86,10 @@ export function selectArcadiaContextMessages(
   const idleCompact = options.idleCompact === true;
   const idlePreGapLastMs = options.idlePreGapLastMs ?? null;
   const extraKeepIds = new Set(options.keepMessageIds ?? []);
-  const isPostIdleGap = (message: UIMessage): boolean => {
+  const isPostIdleGap = (message: StampedUIMessage): boolean => {
     if (idlePreGapLastMs === null) return false;
 
-    const createdAtMs = trustedCreatedAtMs(message.createdAt);
+    const createdAtMs = trustedCreatedAtMs(message.serverCreatedAtMs);
 
     return createdAtMs !== null && createdAtMs > idlePreGapLastMs;
   };
@@ -155,12 +156,16 @@ export function selectArcadiaContextMessages(
     (message) => !keptPinnedIds.has(message.id) && !mustKeepIds.has(message.id)
   );
 
-  let remainingBudget = Math.max(
+  const remainingBudget = Math.max(
     0,
     tokenBudget - pinnedTokens - sumMessagesTokens(mustKeepNonPinned, tokensFor)
   );
   const recentTail: UIMessage[] = [];
   let recentTokens = 0;
+  // A single long answer can otherwise restore almost the full old window.
+  const idleTailBudget = Math.floor(tokenBudget * ARCADIA_PINNED_BUDGET_RATIO);
+  let idleTailCount = 0;
+  let idleTailTokens = 0;
 
   for (let index = recentCandidates.length - 1; index >= 0; index -= 1) {
     const message = recentCandidates[index]!;
@@ -169,10 +174,11 @@ export function selectArcadiaContextMessages(
     const isPostGap = isPostIdleGap(message);
 
     if (idleCompact) {
-      if (isPostGap) {
-        if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) break;
-      } else if (!isBelowMinRecent) {
-        break;
+      if (recentTokens + tokens > remainingBudget) break;
+      if (!isPostGap) {
+        if (idleTailCount >= minRecentCount || idleTailTokens + tokens > idleTailBudget) break;
+        idleTailCount++;
+        idleTailTokens += tokens;
       }
     } else if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) {
       break;

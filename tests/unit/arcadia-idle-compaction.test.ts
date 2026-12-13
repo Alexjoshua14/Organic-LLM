@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
-
 import type { UIMessage } from "ai";
 
+import { describe, expect, test } from "bun:test";
+
 import {
+  type StampedUIMessage,
   ARCADIA_IDLE_COMPACTION_AFTER_MS,
   arcadiaIdleCompactOptions,
   arcadiaIdleContextWindowLabel,
@@ -23,21 +24,26 @@ import { messageTextTokenCountSync } from "@/lib/chat/token-count";
 const HOUR = 60 * 60 * 1000;
 const TEN_HOURS = ARCADIA_IDLE_COMPACTION_AFTER_MS;
 
-function userMessage(id: string, text: string, createdAt?: number, pinned = false): UIMessage {
+function userMessage(
+  id: string,
+  text: string,
+  createdAt?: number,
+  pinned = false
+): StampedUIMessage {
   return {
     id,
     role: "user",
-    createdAt,
+    serverCreatedAtMs: createdAt,
     metadata: pinned ? { pinned: true } : undefined,
     parts: [{ type: "text", text }],
   };
 }
 
-function pendingToolMessage(id: string, createdAt?: number): UIMessage {
+function pendingToolMessage(id: string, createdAt?: number): StampedUIMessage {
   return {
     id,
     role: "assistant",
-    createdAt,
+    serverCreatedAtMs: createdAt,
     parts: [
       {
         type: "tool-invocation",
@@ -45,7 +51,7 @@ function pendingToolMessage(id: string, createdAt?: number): UIMessage {
         toolName: "web_search",
         state: "call",
         args: { query: "still running" },
-      } as UIMessage["parts"][number],
+      } as unknown as UIMessage["parts"][number],
     ],
   };
 }
@@ -62,7 +68,9 @@ function select(
 
 describe("trusted Arcadia idle timestamps", () => {
   test("parses database ISO timestamps and finite epoch ms", () => {
-    expect(trustedCreatedAtMs("2026-01-01T00:00:00.000Z")).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+    expect(trustedCreatedAtMs("2026-01-01T00:00:00.000Z")).toBe(
+      Date.parse("2026-01-01T00:00:00.000Z")
+    );
     expect(trustedCreatedAtMs(1_700_000_000_000)).toBe(1_700_000_000_000);
     expect(trustedCreatedAtMs("not-a-date")).toBeNull();
     expect(trustedCreatedAtMs(undefined)).toBeNull();
@@ -72,7 +80,8 @@ describe("trusted Arcadia idle timestamps", () => {
     const spoofed = userMessage("m1", "hi", Date.parse("2099-01-01T00:00:00.000Z"));
     const stamped = stampTrustedMessageCreatedAt(spoofed, "2026-06-01T12:00:00.000Z");
 
-    expect(stamped.createdAt).toBe(Date.parse("2026-06-01T12:00:00.000Z"));
+    expect(stampTrustedMessageCreatedAt(spoofed, null).serverCreatedAtMs).toBeUndefined();
+    expect(stamped.serverCreatedAtMs).toBe(Date.parse("2026-06-01T12:00:00.000Z"));
   });
 
   test("does not compact at exactly 10 hours, does compact after more than 10 hours", () => {
@@ -188,7 +197,11 @@ describe("idle-compacted Arcadia selection", () => {
   test("a later in-session turn without an idle gap uses the full window", () => {
     const later = Date.parse("2026-12-13T18:20:00.000Z");
     const messages = Array.from({ length: 12 }, (_, index) =>
-      userMessage(`m${index}`, `turn ${index} with enough text to keep`, later - (12 - index) * 1_000)
+      userMessage(
+        `m${index}`,
+        `turn ${index} with enough text to keep`,
+        later - (12 - index) * 1_000
+      )
     );
 
     expect(
@@ -281,6 +294,35 @@ describe("idle-compacted Arcadia selection", () => {
   test("ordinary chat history limits stay at 10", () => {
     expect(getContextMessageLimit(undefined)).toBe(10);
     expect(getContextMessageLimit("topic_explore")).toBe(10);
+  });
+
+  test("a long old answer cannot fill the compact window and pending approvals survive", () => {
+    const pending = pendingToolMessage("approval", 1);
+
+    pending.parts = [
+      {
+        type: "tool-sample",
+        state: "approval-requested",
+        toolCallId: "call",
+        input: {},
+        approval: { id: "approval" },
+      },
+    ];
+    const selection = selectArcadiaContextMessages([pending, userMessage("long", "prior", 2)], {
+      idleCompact: true,
+      idlePreGapLastMs: 2,
+      tokenBudget: 50000,
+      countTokens: (item) => (item.id === "long" ? 49000 : 20),
+    });
+
+    expect(selection.contextMessages.map((item) => item.id)).toEqual(["approval"]);
+    expect(
+      arcadiaIdleContextWindowLabel({
+        keptCount: 1,
+        omittedCount: 1,
+        olderPointerIds: ["id\nuntrusted text"],
+      })
+    ).not.toContain("untrusted");
   });
 
   test("idle window label points at omitted ids without copying their text", () => {
