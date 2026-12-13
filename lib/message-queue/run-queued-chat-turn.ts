@@ -8,7 +8,6 @@ import type {
 import { randomUUID } from "crypto";
 
 import {
-  convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
   consumeStream,
@@ -26,6 +25,7 @@ import {
   estimateLlmInputTokens,
 } from "@/lib/api/llm-input-token-guard";
 import { buildBudgetFromAssembledTurn } from "@/lib/api/main-chat-context-budget";
+import { convertChatModelMessages } from "@/lib/api/chat-model-messages";
 import { computeMainChatMaxSteps } from "@/lib/api/chat-max-steps";
 import {
   appendMainChatPostToolSystemFragments,
@@ -251,7 +251,7 @@ export async function runQueuedChatTurn(args: {
         }
       }
 
-      const messages = await convertToModelMessages(
+      const messages = await convertChatModelMessages(
         foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
       );
       const initialMessageCount = validatedMessages.length;
