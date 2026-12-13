@@ -6,12 +6,21 @@ import type { JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import type { JevStageTraceEvent, JevStageTurnInsight } from "@/lib/jev-stage/schema";
 import type { StageState } from "@/lib/stage/schema";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import { Map as MapIcon, X } from "lucide-react";
 
 import { OrchestrationFocus } from "./orchestration-focus";
-import { OrchestrationMapFallback } from "./orchestration-map-fallback";
+import { ExpeditionField } from "./orchestration-map-fallback";
 import { ORCHESTRATION_MAP_ENTER_MS } from "./orchestration-map-motion";
 import { preferExpeditionFallback } from "./orchestration-map-theme";
 import { buildExpeditionParty, partyMemberById } from "./orchestration-party";
@@ -23,6 +32,17 @@ const OrchestrationMapCanvas = dynamic(() => import("./orchestration-map-canvas"
   ssr: false,
   loading: () => null,
 });
+
+// Resource exhaustion (common on mobile) must not unmount the rest of Stage.
+class TerrainBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 export type OrchestrationMapProps = {
   open: boolean;
@@ -54,6 +74,7 @@ export function OrchestrationMapToggle({
     <button
       {...buttonProps}
       type="button"
+      data-map-trigger=""
       aria-pressed={open}
       aria-label={open ? "Hide expedition map" : "Show expedition map"}
       title="Expedition map"
@@ -112,12 +133,20 @@ export function OrchestrationMap({
       turnFailed,
     ]
   );
-  const [focusedId, setFocusedId] = useState<string | null>(party.focusedDefaultId);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const [useFallback, setUseFallback] = useState(true);
   const [mountedCanvas, setMountedCanvas] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const lost = useCallback(() => setUseFallback(true), []);
 
   useEffect(() => {
-    setUseFallback(preferExpeditionFallback());
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const choose = () => setUseFallback(preferExpeditionFallback());
+
+    choose();
+    media.addEventListener?.("change", choose);
+
+    return () => media.removeEventListener?.("change", choose);
   }, []);
 
   useEffect(() => {
@@ -140,15 +169,26 @@ export function OrchestrationMap({
     };
   }, [open, useFallback]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    setFocusedId(party.focusedDefaultId);
-  }, [open, party.focusedDefaultId, party.phase]);
+    const trigger = document.activeElement;
+    // A decision can also open the map automatically. Never steal focus from the composer.
+    const close = closeRef.current;
+
+    if (!(trigger instanceof HTMLElement) || !trigger.hasAttribute("data-map-trigger")) return;
+    close?.focus({ preventScroll: true });
+
+    return () => {
+      if (trigger.isConnected && close?.closest("section")?.contains(document.activeElement))
+        trigger.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onOpenChange(false);
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing)
+        onOpenChange(false);
     };
 
     window.addEventListener("keydown", onKey);
@@ -156,17 +196,18 @@ export function OrchestrationMap({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onOpenChange]);
 
-  const focused = partyMemberById(party, focusedId);
+  const focused =
+    partyMemberById(party, focusedId) ??
+    partyMemberById(party, party.focusedDefaultId) ??
+    party.members[0] ??
+    null;
 
   if (!open) return null;
 
   return (
     <section
       aria-label="Agent expedition map"
-      className={cn(
-        styles.panel,
-        "organic-lumen-surface pointer-events-auto h-full min-h-0 w-full motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
-      )}
+      className={cn(styles.panel, "pointer-events-auto h-full min-h-0 w-full")}
       data-expedition-phase={party.phase}
     >
       <header className={styles.header}>
@@ -177,6 +218,7 @@ export function OrchestrationMap({
         <button
           type="button"
           className="organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-sm text-muted-foreground"
+          ref={closeRef}
           aria-label="Close expedition map"
           onClick={() => onOpenChange(false)}
         >
@@ -185,19 +227,21 @@ export function OrchestrationMap({
       </header>
       <div className={styles.body}>
         <div className={styles.field} role="group" aria-label="Party field">
-          {useFallback || !mountedCanvas ? (
-            <OrchestrationMapFallback party={party} focusedId={focusedId} onFocus={setFocusedId} />
-          ) : (
-            <OrchestrationMapCanvas
-              party={party}
-              focusedId={focusedId}
-              onFocus={setFocusedId}
-              onContextLost={() => setUseFallback(true)}
-            />
-          )}
+          <ExpeditionField party={party} focusedId={focused?.id ?? null} onFocus={setFocusedId}>
+            {!useFallback && mountedCanvas && (
+              <TerrainBoundary>
+                <OrchestrationMapCanvas onContextLost={lost} />
+              </TerrainBoundary>
+            )}
+          </ExpeditionField>
         </div>
         <aside className={styles.sidebar}>
-          <OrchestrationFocus party={party} focused={focused} />
+          <OrchestrationFocus
+            onReview={() => onOpenChange(false)}
+            party={party}
+            focused={focused}
+            onFocus={setFocusedId}
+          />
         </aside>
       </div>
       <span className="sr-only" aria-live="polite">

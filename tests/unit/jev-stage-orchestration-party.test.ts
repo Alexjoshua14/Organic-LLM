@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
+import { buildExpeditionParty } from "@/app/sandbox/prototypes/jev-stage/_components/orchestration-map/orchestration-party";
 import {
-  buildExpeditionParty,
-  identityHash,
-  partyCellFor,
-} from "@/app/sandbox/prototypes/jev-stage/_components/orchestration-map/orchestration-party";
+  expeditionStations,
+  projectCell,
+  TERRAIN,
+} from "@/app/sandbox/prototypes/jev-stage/_components/orchestration-map/expedition-layout";
 import { emptyStageState } from "@/lib/stage/schema";
 
 describe("jev-stage orchestration party", () => {
-  test("identity hash and cells are deterministic", () => {
-    expect(identityHash("agent-a")).toBe(identityHash("agent-a"));
-    expect(partyCellFor("organic", "organic", 0)).toEqual({ col: 0, row: 0 });
-    expect(partyCellFor("same-id", "specialist", 0)).toEqual(
-      partyCellFor("same-id", "specialist", 0)
-    );
+  test("the terrain has one distinct projection per tile and fits the field", () => {
+    const points = TERRAIN.map(({ point }) => point);
+    expect(new Set(points.map(({ x, y }) => x + ":" + y)).size).toBe(49);
+    expect(points.every(({ x, y }) => x > 0 && x < 100 && y > 0 && y < 100)).toBe(true);
+    expect(projectCell({ col: 0, row: 0 })).toEqual({ x: 50, y: 50 });
   });
 
   test("empty stage stays empty with only Organic resting", () => {
@@ -36,6 +36,10 @@ describe("jev-stage orchestration party", () => {
     expect(party.handoffs).toHaveLength(0);
     expect(party.traces).toHaveLength(0);
     expect(party.focusedDefaultId).toBeNull();
+    const field = expeditionStations(party.members, party.focusedDefaultId);
+    expect(field).toHaveLength(1);
+    expect(field[0]?.point).toEqual({ x: 50, y: 50 });
+    expect(field[0]?.member.id).toBe("organic");
   });
 
   test("real specialists and designer form a party with handoffs", () => {
@@ -113,6 +117,26 @@ describe("jev-stage orchestration party", () => {
     expect(party.handoffs.some((h) => h.toId === "designer")).toBe(true);
     expect(party.traces.some((t) => t.kind === "handoff")).toBe(true);
     expect(party.focusedDefaultId).toBe(specialistId);
+    const members = [
+      ...party.members,
+      ...Array.from({ length: 8 }, (_, i) => ({
+        ...party.members[2]!,
+        id: "worker-" + i,
+        name: "Agent " + i,
+      })),
+    ];
+    const positions = expeditionStations(members, "worker-7");
+    expect(positions).toHaveLength(7);
+    expect(positions[0]?.member.id).toBe("organic");
+    expect(positions.at(-1)?.member.id).toBe("worker-7");
+    expect(positions).toEqual(expeditionStations(members, "worker-7"));
+    expect(new Set(positions.map(({ point }) => point.x + ":" + point.y)).size).toBe(7);
+    expect(
+      positions.every(({ cell }) =>
+        TERRAIN.some((tile) => tile.row === cell.row && tile.col === cell.col)
+      )
+    ).toBe(true);
+    expect(members).toHaveLength(11);
   });
 
   test("approvals surface as decisions needing input", () => {

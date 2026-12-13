@@ -3,19 +3,13 @@ import { cssColorToRgba } from "@/lib/background/liquid-chrome-mirror";
 export type ExpeditionPalette = {
   ground: [number, number, number];
   groundEdge: [number, number, number];
-  path: [number, number, number];
   accent: [number, number, number];
-  danger: [number, number, number];
-  fog: [number, number, number];
 };
 
 const FALLBACK: ExpeditionPalette = {
   ground: [0.12, 0.14, 0.18],
   groundEdge: [0.18, 0.2, 0.26],
-  path: [0.45, 0.48, 0.55],
   accent: [0.55, 0.72, 0.9],
-  danger: [0.85, 0.35, 0.35],
-  fog: [0.08, 0.09, 0.12],
 };
 
 function readVar(style: CSSStyleDeclaration, name: string): [number, number, number] | null {
@@ -42,24 +36,19 @@ export function readExpeditionPalette(root: Element | null = null): ExpeditionPa
   return {
     ground: readVar(style, "--card") ?? readVar(style, "--background") ?? FALLBACK.ground,
     groundEdge: readVar(style, "--border") ?? FALLBACK.groundEdge,
-    path: readVar(style, "--muted-foreground") ?? FALLBACK.path,
-    accent: readVar(style, "--primary") ?? FALLBACK.accent,
-    danger: readVar(style, "--destructive") ?? FALLBACK.danger,
-    fog: readVar(style, "--background") ?? FALLBACK.fog,
+    accent: readVar(style, "--accent") ?? FALLBACK.accent,
   };
 }
 
-/** Prefer CSS isometric when WebGL, motion, or device power says so. */
+/** Prefer a two-dimensional map when WebGL, motion, or device power says so. */
 export function preferExpeditionFallback(): boolean {
   if (typeof window === "undefined") return true;
 
-  try {
-    if (!document.createElement("canvas").getContext("webgl2")) return true;
-  } catch {
+  if (
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    !("WebGL2RenderingContext" in window)
+  )
     return true;
-  }
-
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
 
   const connection = (
     navigator as Navigator & {

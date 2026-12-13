@@ -1,199 +1,105 @@
 "use client";
 
-/* R3F intrinsics carry Three props that eslint-plugin-react does not recognize. */
-/* eslint-disable react/no-unknown-property */
-
+/* eslint-disable react/no-unknown-property -- Three.js intrinsic elements */
 import type { ExpeditionPalette } from "./orchestration-map-theme";
-import type { ExpeditionParty, PartyMember } from "./orchestration-party";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Color, InstancedMesh, Matrix4, SRGBColorSpace } from "three";
 
-import { ORCHESTRATION_CELL_SPAN, ORCHESTRATION_MAX_DPR } from "./orchestration-map-motion";
+import { FIELD_ASPECT, FIELD_SPAN, TERRAIN } from "./expedition-layout";
+import { ORCHESTRATION_MAX_DPR } from "./orchestration-map-motion";
 import { readExpeditionPalette } from "./orchestration-map-theme";
 import styles from "./orchestration-map.module.css";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
-import { cn } from "@/lib/utils";
+const ELEVATION = Math.asin(1 / FIELD_ASPECT);
+const CAMERA_DISTANCE = 12;
+const AXIS = (CAMERA_DISTANCE * Math.cos(ELEVATION)) / Math.SQRT2;
+const materialColor = (rgb: ExpeditionPalette["ground"]) =>
+  new Color().setRGB(...rgb, SRGBColorSpace);
 
-function cellToWorld(cell: PartyMember["cell"]): [number, number, number] {
-  return [cell.col * ORCHESTRATION_CELL_SPAN, 0.02, cell.row * ORCHESTRATION_CELL_SPAN];
-}
+function Terrain({
+  palette,
+  onReady,
+  onContextLost,
+}: {
+  palette: ExpeditionPalette;
+  onReady: () => void;
+  onContextLost: () => void;
+}) {
+  const ref = useRef<InstancedMesh>(null);
+  const shown = useRef(false);
+  const { camera, size, invalidate, gl } = useThree();
 
-function Ground({ palette }: { palette: ExpeditionPalette }) {
-  const tiles = useMemo(() => {
-    const cells: { key: string; position: [number, number, number] }[] = [];
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const lost = (event: Event) => {
+      event.preventDefault();
+      onContextLost();
+    };
 
-    for (let col = -3; col <= 3; col += 1) {
-      for (let row = -3; row <= 3; row += 1) {
-        cells.push({
-          key: `${col}:${row}`,
-          position: [col * ORCHESTRATION_CELL_SPAN, 0, row * ORCHESTRATION_CELL_SPAN],
-        });
-      }
+    canvas.addEventListener("webglcontextlost", lost);
+
+    return () => canvas.removeEventListener("webglcontextlost", lost);
+  }, [gl, onContextLost]);
+
+  useLayoutEffect(() => {
+    camera.zoom = size.width / (FIELD_SPAN * Math.SQRT2);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, size.width, size.height, invalidate]);
+
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+
+    if (!mesh) return;
+    const top = materialColor(palette.ground);
+    const edge = materialColor(palette.groundEdge);
+    const accent = materialColor(palette.accent);
+    const matrix = new Matrix4();
+
+    TERRAIN.forEach(({ col, row, height }, index) => {
+      matrix.makeScale(0.965, height, 0.965);
+      matrix.setPosition(col, -height / 2, row);
+      mesh.setMatrixAt(index, matrix);
+      const distance = Math.hypot(col, row);
+
+      mesh.setColorAt(
+        index,
+        top
+          .clone()
+          .lerp(edge, distance * 0.045)
+          .lerp(accent, distance === 0 ? 0.3 : (5 - distance) * 0.025)
+      );
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    invalidate();
+  }, [palette, invalidate]);
+
+  useFrame(() => {
+    if (!shown.current) {
+      shown.current = true;
+      onReady();
     }
-
-    return cells;
-  }, []);
-
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.04, 0]} receiveShadow>
-        <planeGeometry args={[ORCHESTRATION_CELL_SPAN * 8, ORCHESTRATION_CELL_SPAN * 8]} />
-        <meshStandardMaterial color={palette.fog} roughness={1} metalness={0} />
-      </mesh>
-      {tiles.map((tile) => (
-        <mesh key={tile.key} position={tile.position} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[ORCHESTRATION_CELL_SPAN * 0.92, ORCHESTRATION_CELL_SPAN * 0.92]} />
-          <meshStandardMaterial
-            color={palette.ground}
-            roughness={0.92}
-            metalness={0.05}
-            transparent
-            opacity={0.92}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function HandoffPath({
-  from,
-  to,
-  palette,
-  urgent,
-}: {
-  from: PartyMember;
-  to: PartyMember;
-  palette: ExpeditionPalette;
-  urgent?: boolean;
-}) {
-  const start = cellToWorld(from.cell);
-  const end = cellToWorld(to.cell);
-  const mid: [number, number, number] = [(start[0] + end[0]) / 2, 0.08, (start[2] + end[2]) / 2];
-  const length = Math.hypot(end[0] - start[0], end[2] - start[2]) || 0.01;
-  const angle = Math.atan2(end[0] - start[0], end[2] - start[2]);
-
-  return (
-    <mesh position={mid} rotation={[0, angle, 0]}>
-      <boxGeometry args={[0.045, 0.02, length]} />
-      <meshStandardMaterial
-        color={urgent ? palette.danger : palette.path}
-        emissive={urgent ? palette.danger : palette.accent}
-        emissiveIntensity={urgent ? 0.35 : 0.15}
-        roughness={0.6}
-      />
-    </mesh>
-  );
-}
-
-function AgentMarker({
-  member,
-  focused,
-  onFocus,
-  palette,
-}: {
-  member: PartyMember;
-  focused: boolean;
-  onFocus: (id: string) => void;
-  palette: ExpeditionPalette;
-}) {
-  const position = cellToWorld(member.cell);
-  const pad = member.needsInput ? palette.danger : palette.fog;
-
-  return (
-    <group position={position}>
-      <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.42, 24]} />
-        <meshStandardMaterial color={pad} transparent opacity={0.28} />
-      </mesh>
-      <Html center zIndexRange={[20, 0]} style={{ pointerEvents: "auto" }}>
-        <button
-          type="button"
-          className={cn(styles.markerHtml, "organic-focus organic-lumen-interactive")}
-          data-focused={focused ? "true" : undefined}
-          data-needs-input={member.needsInput ? "true" : undefined}
-          aria-label={`${member.name}: ${member.statusLabel}`}
-          aria-pressed={focused}
-          onClick={() => onFocus(member.id)}
-        >
-          <OrganicAgentMark
-            className="size-10"
-            seed={member.seed}
-            state={member.markState}
-            label={`${member.name} mark`}
-          />
-          <span className="max-w-24 truncate text-xs font-semibold">{member.name}</span>
-          <span className="max-w-28 truncate text-xs text-muted-foreground">
-            {member.statusLabel}
-          </span>
-        </button>
-      </Html>
-    </group>
-  );
-}
-
-function SceneBody({
-  party,
-  focusedId,
-  onFocus,
-  palette,
-}: {
-  party: ExpeditionParty;
-  focusedId: string | null;
-  onFocus: (id: string) => void;
-  palette: ExpeditionPalette;
-}) {
-  const byId = useMemo(() => new Map(party.members.map((m) => [m.id, m])), [party.members]);
+  });
 
   return (
     <>
-      <color attach="background" args={palette.fog} />
-      <ambientLight intensity={0.7} />
-      <directionalLight position={[4, 8, 3]} intensity={0.85} />
-      <Ground palette={palette} />
-      {party.handoffs.map((hand) => {
-        const from = byId.get(hand.fromId);
-        const to = byId.get(hand.toId);
-
-        if (!from || !to || from.id === to.id) return null;
-
-        return (
-          <HandoffPath
-            key={hand.id}
-            from={from}
-            to={to}
-            palette={palette}
-            urgent={to.needsInput || to.markState === "blocked"}
-          />
-        );
-      })}
-      {party.members.map((member) => (
-        <AgentMarker
-          key={member.id}
-          member={member}
-          focused={focusedId === member.id}
-          onFocus={onFocus}
-          palette={palette}
-        />
-      ))}
+      <ambientLight intensity={2.1} />
+      <directionalLight position={[4, 10, -6]} intensity={1.2} />
+      <instancedMesh ref={ref} args={[undefined, undefined, TERRAIN.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshLambertMaterial toneMapped={false} />
+      </instancedMesh>
     </>
   );
 }
 
-export default function OrchestrationMapCanvas({
-  party,
-  focusedId,
-  onFocus,
-  onContextLost,
-}: {
-  party: ExpeditionParty;
-  focusedId: string | null;
-  onFocus: (id: string) => void;
-  onContextLost: () => void;
-}) {
+/** Decoration only. Focus, hit testing, routes and live updates survive a lost context. */
+export default function OrchestrationMapCanvas({ onContextLost }: { onContextLost: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [palette, setPalette] = useState(() => readExpeditionPalette());
 
@@ -205,41 +111,38 @@ export default function OrchestrationMapCanvas({
 
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-theme", "style"],
+      attributeFilter: ["class", "data-theme"],
     });
 
     return () => observer.disconnect();
   }, []);
 
   return (
-    <div ref={host} className={styles.canvasHost}>
+    <div ref={host} aria-hidden className={styles.canvasHost}>
       <Canvas
         dpr={[1, ORCHESTRATION_MAX_DPR]}
         frameloop="demand"
+        flat
         gl={{
           antialias: true,
           alpha: true,
           powerPreference: "low-power",
           failIfMajorPerformanceCaveat: true,
         }}
-        onCreated={({ gl }) => {
-          const canvas = gl.domElement;
-          const lost = (event: Event) => {
-            event.preventDefault();
-            onContextLost();
-          };
-
-          canvas.addEventListener("webglcontextlost", lost, false);
-        }}
         orthographic
         camera={{
-          position: [6.5, 7.5, 6.5],
-          zoom: 42,
+          position: [AXIS, CAMERA_DISTANCE * Math.sin(ELEVATION), AXIS],
           near: 0.1,
-          far: 80,
+          far: 40,
         }}
       >
-        <SceneBody party={party} focusedId={focusedId} onFocus={onFocus} palette={palette} />
+        <Terrain
+          palette={palette}
+          onContextLost={onContextLost}
+          onReady={() => {
+            if (host.current) host.current.dataset.ready = "true";
+          }}
+        />
       </Canvas>
     </div>
   );

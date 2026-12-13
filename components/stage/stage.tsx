@@ -113,6 +113,7 @@ export function StageView({
   pageNavigation,
   defaultWebSearch = false,
   extraTools,
+  workspaceView,
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
   composerNotice,
@@ -139,6 +140,8 @@ export function StageView({
   pageNavigation?: ReactNode;
   defaultWebSearch?: boolean;
   extraTools?: ReactNode;
+  /** Replace only the measured work area, preserving the composer, tools and widget state. */
+  workspaceView?: ReactNode;
   stackPiecesOnMobile?: boolean;
   composerPlaceholder?: string;
   composerNotice?: ReactNode;
@@ -151,7 +154,10 @@ export function StageView({
 }) {
   const liveVoice = useVoiceSessionOptional();
   const voice = scripted && !jevStage ? null : liveVoice;
-  const voiceActive = !!voice && (voice.connecting || ((voice.jevStage === true) === jevStage && (voice.connected || voice.paused)));
+  const voiceActive =
+    !!voice &&
+    (voice.connecting ||
+      ((voice.jevStage === true) === jevStage && (voice.connected || voice.paused)));
   const {
     state,
     error,
@@ -377,7 +383,11 @@ export function StageView({
       if (voice.connected) await voice.disconnect(true);
       voice.connect({
         stage: true,
-        stageSettings: { ...settings(), continuity: undefined, jevStage: jevStage ? true : undefined },
+        stageSettings: {
+          ...settings(),
+          continuity: undefined,
+          jevStage: jevStage ? true : undefined,
+        },
       });
     }
   }
@@ -562,7 +572,25 @@ export function StageView({
         </nav>
       </Header>
 
-      <section aria-label="Your 32 by 32 stage" className="stage-surface">
+      {workspaceView && (
+        <div
+          data-dim-background
+          className="relative min-h-0 min-w-0"
+          style={stageCellStyle({
+            x: 0,
+            y: frame.body.y,
+            w: frame.header.w,
+            h: frame.composer.y - frame.body.y - 1,
+          })}
+        >
+          {workspaceView}
+        </div>
+      )}
+      <section
+        aria-label="Your 32 by 32 stage"
+        className={workspaceView ? "hidden" : "stage-surface"}
+        inert={!!workspaceView}
+      >
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
             buttonProps={agentButtonProps}
@@ -650,7 +678,7 @@ export function StageView({
 
       <footer className="stage-footer">
         {/* Overview can keep a live reply beside the pieces, including when it finishes saving. */}
-        {frame.showReply && (
+        {frame.showReply && !workspaceView && (
           <div className="stage-reply" style={stageCellStyle(frame.reply)}>
             {hasReply ? (
               <StageResponse
@@ -686,7 +714,9 @@ export function StageView({
           {/* Notices sit inside the measured block, so the grid makes room only while one shows. */}
           <div ref={composer} className="stage-composer-measure">
             {approvalBusy ? (
-              <p role="status" className="text-xs text-muted-foreground">Recording your decision…</p>
+              <p role="status" className="text-xs text-muted-foreground">
+                Recording your decision…
+              </p>
             ) : null}
             {error || voice?.error ? (
               <div className={noticeClassName ? `stage-error ${noticeClassName}` : "stage-error"}>
@@ -743,7 +773,13 @@ export function StageView({
                 showContextBudget={false}
                 featureHints={false}
                 composerInject={composerInject}
-                placeholder={loading ? "Opening your space…" : approval ? "Add an optional decision note…" : composerPlaceholder}
+                placeholder={
+                  loading
+                    ? "Opening your space…"
+                    : approval
+                      ? "Add an optional decision note…"
+                      : composerPlaceholder
+                }
                 sendMessage={async (message) => {
                   const text =
                     "text" in (message ?? {}) ? String((message as { text: string }).text) : "";
@@ -751,6 +787,7 @@ export function StageView({
                   setComposerError(null);
                   if (approval || approvalBusy) {
                     setComposerInject({ id: Date.now(), text });
+
                     return;
                   }
                   if (!(await send(text, settings()))) {

@@ -5,8 +5,6 @@ export {
 } from "./orchestration-map";
 export {
   buildExpeditionParty,
-  partyCellFor,
-  identityHash,
   partyMemberById,
   type ExpeditionParty,
   type ExpeditionPhase,

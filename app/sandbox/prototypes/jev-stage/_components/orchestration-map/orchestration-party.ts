@@ -24,8 +24,6 @@ export type PartyMember = {
   /** Latest result or failure note, when one exists. */
   result: string | null;
   statusLabel: string;
-  /** World-grid cell (column, row) for isometric placement. */
-  cell: { col: number; row: number };
   needsInput?: boolean;
 };
 
@@ -55,41 +53,6 @@ export type ExpeditionParty = {
 
 const ORGANIC_ID = "organic";
 const DESIGNER_ID = "designer";
-
-/** Hash a string into a non-negative int — same seed always lands on the same cell. */
-export function identityHash(seed: string): number {
-  let hash = 2166136261;
-
-  for (const character of seed) {
-    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
-  }
-
-  return hash >>> 0 || 1;
-}
-
-/** Place specialists on a ring around Organic so identities stay stable across renders. */
-export function partyCellFor(
-  seed: string,
-  role: PartyRole,
-  index: number
-): { col: number; row: number } {
-  if (role === "organic") return { col: 0, row: 0 };
-  if (role === "decision") return { col: 0, row: 2 };
-  if (role === "designer") return { col: -2, row: 1 };
-
-  const ring = [
-    { col: 2, row: 0 },
-    { col: -2, row: 0 },
-    { col: 1, row: -2 },
-    { col: -1, row: -2 },
-    { col: 2, row: 2 },
-    { col: -2, row: 2 },
-  ] as const;
-  const offset = identityHash(seed) % ring.length;
-  const pick = ring[(offset + index) % ring.length]!;
-
-  return { col: pick.col, row: pick.row };
-}
 
 function specialistMarkState(status: StageSubagent["status"]): AgentDotState {
   switch (status) {
@@ -149,7 +112,9 @@ function traceLinesFromEvents(
 ): PartyTraceLine[] {
   const view = foldEvents(events);
   const lines: PartyTraceLine[] = [];
-  const specialistIds = members.filter((m) => m.role === "specialist").map((m) => m.id);
+  const specialists = members.filter((m) => m.role === "specialist");
+  // A collective event is not evidence that a particular specialist ran it.
+  const specialistId = specialists.length === 1 ? specialists[0]!.id : null;
 
   if (view.action) {
     lines.push({
@@ -167,14 +132,18 @@ function traceLinesFromEvents(
   for (const hop of view.hops) {
     const kind: PartyTraceLine["kind"] =
       hop.operation === "orchestrate" || hop.operation === "design" ? "handoff" : "ai";
+    const task =
+      { orchestrate: "Coordination", design: "Layout", respond: "Reply", direct: "Request" }[
+        hop.operation
+      ] ?? hop.operation;
     const label =
       hop.status === "active"
-        ? `${hop.operation} in progress`
+        ? `${task} in progress`
         : hop.status === "failed"
-          ? `${hop.operation} failed`
+          ? `${task} failed`
           : hop.note
             ? capLine(hop.note)
-            : `${hop.operation} finished`;
+            : `${task} finished`;
 
     lines.push({
       id: `hop-${hop.hopId}`,
@@ -183,8 +152,8 @@ function traceLinesFromEvents(
       memberId:
         hop.operation === "design"
           ? DESIGNER_ID
-          : hop.operation === "orchestrate" && specialistIds[0]
-            ? specialistIds[0]!
+          : hop.operation === "orchestrate" && specialistId
+            ? specialistId
             : ORGANIC_ID,
       t: hop.endT ?? hop.startT,
     });
@@ -196,10 +165,10 @@ function traceLinesFromEvents(
         tool.name === "set_design_brief";
 
       lines.push({
-        id: `tool-${hop.hopId}-${tool.name}-${tool.ms ?? hop.startT}`,
+        id: `tool-${hop.hopId}-${tool.name}-${lines.length}`,
         kind: handoff ? "handoff" : "task",
         text: capLine(tool.effect ?? `${tool.name}${tool.result ? ` · ${tool.result}` : ""}`),
-        memberId: handoff && specialistIds[0] ? specialistIds[0]! : ORGANIC_ID,
+        memberId: handoff && specialistId ? specialistId : ORGANIC_ID,
         t: hop.endT ?? hop.startT,
       });
     }
@@ -292,7 +261,6 @@ export function buildExpeditionParty(input: BuildExpeditionPartyInput): Expediti
       assignment: input.submittedMessage,
       result: null,
       statusLabel: input.organicStatus || (input.organicState === "idle" ? "Resting" : "Organic"),
-      cell: partyCellFor("organic", "organic", 0),
     },
   ];
 
@@ -315,13 +283,12 @@ export function buildExpeditionParty(input: BuildExpeditionPartyInput): Expediti
             : design.phase === "queued"
               ? "Queued"
               : "Designing",
-      cell: partyCellFor(design.id, "designer", 0),
     });
   }
 
   const subagents = input.stage?.subagents ?? [];
 
-  subagents.forEach((agent, index) => {
+  subagents.forEach((agent) => {
     members.push({
       id: agent.id,
       role: "specialist",
@@ -331,7 +298,6 @@ export function buildExpeditionParty(input: BuildExpeditionPartyInput): Expediti
       assignment: agent.goal,
       result: agent.result,
       statusLabel: specialistStatus(agent.status),
-      cell: partyCellFor(agent.id, "specialist", index),
     });
   });
 
@@ -345,7 +311,6 @@ export function buildExpeditionParty(input: BuildExpeditionPartyInput): Expediti
       assignment: approval.detail,
       result: approval.reason,
       statusLabel: "Needs your decision",
-      cell: partyCellFor(approval.id, "decision", 0),
       needsInput: true,
     });
   }
@@ -372,9 +337,9 @@ export function buildExpeditionParty(input: BuildExpeditionPartyInput): Expediti
   else phase = "empty";
 
   const phaseLabel = {
-    empty: "Expedition at rest — no party on the field",
-    resting: "Party resting",
-    active: "Expedition under way",
+    empty: "Ready",
+    resting: "At rest",
+    active: "In progress",
     paused: "Expedition paused — connection needs attention",
     failed: "Expedition stalled",
     awaiting: "Decision needed before the party continues",

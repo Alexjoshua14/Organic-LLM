@@ -151,6 +151,39 @@ export function JevStageLab() {
                   }
                 : undefined
             }
+            workspaceView={
+              mapOpen ? (
+                <OrchestrationMap
+                  open={mapOpen}
+                  onOpenChange={(next) => {
+                    mapDismissed.current = !next;
+                    setMapOpen(next);
+                  }}
+                  stage={stage.state}
+                  organicState={agentState}
+                  organicStatus={
+                    interruption
+                      ? ""
+                      : stage.submittedMessage
+                        ? stage.turnStatus
+                        : (stage.correctionStatus ??
+                          stage.designerStatus ??
+                          (working ? "Working on earlier requests" : "Resting"))
+                  }
+                  submittedMessage={stage.submittedMessage?.text ?? null}
+                  liveTrace={stage.liveTrace}
+                  insights={stage.insights}
+                  approvals={stage.approvals}
+                  interruptionNeedsAction={needsAction}
+                  turnWorking={working || !!voiceWorking || stage.sending}
+                  turnFailed={
+                    !!stage.error ||
+                    (!!outcome && outcome !== "ok") ||
+                    activeDesign?.status === "failed"
+                  }
+                />
+              ) : null
+            }
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}
@@ -258,37 +291,7 @@ export function JevStageLab() {
             data-dim-background
             className="pointer-events-none absolute inset-x-4 bottom-28 top-28 z-20"
           >
-            {mapOpen ? (
-              <OrchestrationMap
-                open={mapOpen}
-                onOpenChange={(next) => {
-                  mapDismissed.current = !next;
-                  setMapOpen(next);
-                }}
-                stage={stage.state}
-                organicState={agentState}
-                organicStatus={
-                  interruption
-                    ? ""
-                    : stage.submittedMessage
-                      ? stage.turnStatus
-                      : (stage.correctionStatus ??
-                        stage.designerStatus ??
-                        (working ? "Working on earlier requests" : "Resting"))
-                }
-                submittedMessage={stage.submittedMessage?.text ?? null}
-                liveTrace={stage.liveTrace}
-                insights={stage.insights}
-                approvals={stage.approvals}
-                interruptionNeedsAction={needsAction}
-                turnWorking={working || !!voiceWorking || stage.sending}
-                turnFailed={
-                  !!stage.error ||
-                  (!!outcome && outcome !== "ok") ||
-                  activeDesign?.status === "failed"
-                }
-              />
-            ) : (
+            {!mapOpen && (
               <JevStageInsightPanel
                 insights={stage.insights}
                 design={

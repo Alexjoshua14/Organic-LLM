@@ -8,10 +8,16 @@
 .surface
   :global(
     :is(
-        input:not([type="button"], [type="checkbox"], [type="radio"], [type="range"], [type="submit"]),
-        textarea,
-        [contenteditable]:not([contenteditable="false"])
-      )
+      input:not(
+          [type="button"],
+          [type="checkbox"],
+          [type="radio"],
+          [type="range"],
+          [type="submit"]
+        ),
+      textarea,
+      [contenteditable]:not([contenteditable="false"])
+    )
   ) {
   cursor: text;
 }
@@ -38,15 +44,16 @@
 .surface
   :global(
     :is(
-      .organic-lumen-surface,
-      .organic-lumen-interactive,
-      .organic-lumen-scope :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"])
-    ):not(
-      .organic-lumen-attention,
-      .composer-tool-chip,
-      .home-composer-lumen-host *,
-      :is(p, li, dd, td) a
-    )
+        .organic-lumen-surface,
+        .organic-lumen-interactive,
+        .organic-lumen-scope
+          :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"])
+      ):not(
+        .organic-lumen-attention,
+        .composer-tool-chip,
+        .home-composer-lumen-host *,
+        :is(p, li, dd, td) a
+      )
   ) {
   --jev-hover-duration: calc(var(--cl-lumen-duration) * 0.7);
 
@@ -94,4 +101,10 @@
   .background > div {
     transition: none !important;
   }
+}
+
+/* Recall is a reading surface. Let its inset grow with the available workspace. */
+.surface :global(.jev-stage .stage-piece[data-kind="recall"]) {
+  padding-block: clamp(var(--spacing-inset-md), 2cqw, var(--spacing-inset-lg));
+  padding-inline: clamp(var(--spacing-inset-lg), 3cqw, var(--spacing-inset-xl));
 }

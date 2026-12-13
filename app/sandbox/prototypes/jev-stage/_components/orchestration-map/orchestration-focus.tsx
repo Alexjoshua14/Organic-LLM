@@ -1,94 +1,141 @@
 "use client";
 
-import type { ExpeditionParty, PartyMember, PartyTraceLine } from "./orchestration-party";
+import type { ExpeditionParty, PartyMember } from "./orchestration-party";
 
+import {
+  ArrowRightLeft,
+  CircleCheck,
+  CircleDot,
+  ListChecks,
+  MessageCircle,
+  Sparkles,
+} from "lucide-react";
+
+import { MAX_FIELD_AGENTS } from "./expedition-layout";
 import styles from "./orchestration-map.module.css";
 
+import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { cn } from "@/lib/utils";
 
-function TraceKindLabel({ kind }: { kind: PartyTraceLine["kind"] }) {
-  switch (kind) {
-    case "task":
-      return "Task";
-    case "message":
-      return "Update";
-    case "ai":
-      return "AI";
-    case "handoff":
-      return "Handoff";
-    case "decision":
-      return "Decision";
-  }
-}
+const traces = {
+  task: { Icon: ListChecks, label: "Task" },
+  ai: { Icon: Sparkles, label: "AI" },
+  handoff: { Icon: ArrowRightLeft, label: "Handoff" },
+  decision: { Icon: CircleDot, label: "Decision" },
+  message: { Icon: MessageCircle, label: "Update" },
+};
 
 export function OrchestrationFocus({
   party,
   focused,
+  onFocus,
+  onReview,
 }: {
   party: ExpeditionParty;
   focused: PartyMember | null;
+  onFocus: (id: string) => void;
+  onReview: () => void;
 }) {
-  if (party.phase === "empty") {
-    return (
-      <p className={cn(styles.emptyNote, "text-sm text-muted-foreground")}>
-        No specialists or briefs on the field. Ask Organic when you want a party to form — this map
-        only shows real Stage agents and live turn traces.
-      </p>
-    );
-  }
-
   return (
     <>
-      <section aria-live="polite" className={styles.focusCard}>
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Focused agent
-        </h3>
-        {focused ? (
-          <>
-            <p className="text-base font-semibold text-foreground">{focused.name}</p>
-            <p className="text-sm text-muted-foreground">{focused.statusLabel}</p>
-            {focused.assignment ? (
-              <p className="text-sm text-muted-foreground">
-                <strong className="font-medium text-foreground">Assignment. </strong>
-                {focused.assignment}
+      {party.members.length > MAX_FIELD_AGENTS && (
+        <nav
+          aria-label="Expedition agents"
+          className="flex shrink-0 gap-inline-sm overflow-x-auto p-1"
+        >
+          {party.members.map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              aria-pressed={member.id === focused?.id}
+              className="organic-focus organic-lumen-interactive inline-flex min-h-11 max-w-full shrink-0 cursor-pointer items-center gap-inline-sm rounded-xl border border-border px-inset-md text-sm text-muted-foreground aria-pressed:border-foreground/30 aria-pressed:text-foreground"
+              onClick={() => onFocus(member.id)}
+            >
+              {member.id === focused?.id && (
+                <CircleCheck size={16} aria-hidden className="shrink-0" />
+              )}
+              <span className="truncate">{member.name}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      {focused && (
+        <section className={styles.focusCard}>
+          <div className="flex items-center gap-inline-md">
+            <OrganicAgentMark state={focused.markState} seed={focused.seed} className="size-12" />
+            <div className="min-w-0">
+              <h3 className="m-0 text-xl font-medium tracking-tight text-foreground">
+                {focused.name}
+              </h3>
+              <p className="m-0 flex items-center gap-inline-sm text-sm text-muted-foreground">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    focused.markState === "working"
+                      ? "bg-accent"
+                      : focused.markState === "blocked"
+                        ? "bg-destructive"
+                        : "bg-muted-foreground/50"
+                  )}
+                />
+                {focused.statusLabel}
               </p>
-            ) : null}
-            {focused.result ? (
-              <p className="text-sm text-muted-foreground">
-                <strong className="font-medium text-foreground">Result. </strong>
-                {focused.result}
-              </p>
-            ) : null}
-            {focused.needsInput ? (
-              <p className="text-sm text-destructive">
-                Waiting on your decision in the Stage card.
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">Select an agent on the field.</p>
-        )}
-      </section>
+            </div>
+          </div>
+          {focused.assignment && (
+            <p className="m-0 mt-2 text-base leading-relaxed">{focused.assignment}</p>
+          )}
+          {focused.result && (
+            <div className="space-y-stack-xs pt-stack-sm">
+              <h4 className={styles.kicker}>Result</h4>
+              <p className="m-0 text-sm leading-relaxed">{focused.result}</p>
+            </div>
+          )}
+          {focused.needsInput && (
+            <button
+              type="button"
+              className="organic-focus organic-lumen-interactive mt-2 min-h-11 justify-self-start rounded-xl border border-border px-inset-lg text-sm font-medium"
+              onClick={onReview}
+            >
+              Review on Stage
+            </button>
+          )}
+        </section>
+      )}
+      {party.traces.length ? (
+        <section className="space-y-stack-md">
+          <h3 className={styles.kicker}>
+            {party.phase === "active" ? "Live activity" : "Recent activity"}
+          </h3>
+          <ol className="m-0 list-none p-0">
+            {[...party.traces].reverse().map((trace, index) => {
+              const { Icon, label } = traces[trace.kind];
 
-      <section className={styles.traceList}>
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Live traces
-        </h3>
-        {party.traces.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No task, message, or AI updates yet.</p>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {party.traces.map((trace) => (
-              <li key={trace.id} className={styles.traceItem}>
-                <span className="text-xs font-semibold tracking-wide text-foreground uppercase">
-                  <TraceKindLabel kind={trace.kind} />
-                </span>
-                <span className="text-sm text-muted-foreground">{trace.text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+              return (
+                <li key={trace.id} className={styles.traceItem}>
+                  <Icon
+                    size={16}
+                    aria-label={label}
+                    className="mt-1 shrink-0 text-muted-foreground"
+                  />
+                  <span
+                    className={cn("text-sm leading-relaxed", index > 0 && "text-muted-foreground")}
+                  >
+                    {trace.text}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ) : (
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {party.phase === "empty"
+            ? "Ask Organic to bring in a specialist. Their assignment, handoffs and results will appear here."
+            : "Waiting for the first update."}
+        </p>
+      )}
     </>
   );
 }

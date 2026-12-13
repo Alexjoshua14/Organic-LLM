@@ -204,10 +204,12 @@ current assignment and result without opening Conversation.
 Truthful phases: **empty**, **resting**, **active**, **paused** (interrupted turn needing
 action), **failed**, and **awaiting** (approval). Approvals, voice, steering, CoreInput and
 keyboard behaviour stay on StageView. The Map control sits in `extraTools` (no page-nav
-changes) so stacked Jev lab routes can keep their own navigation. Three.js renders through
-existing `@react-three/fiber` when WebGL2 and device power allow; otherwise a CSS isometric
-fallback. Reduced motion, `saveData`, and low-memory or low-core devices prefer the
-fallback. The canvas loads lazily only while the map is open.
+changes). The map fits between the measured header and composer. Opening it keeps the
+workspace mounted but removes it from focus and view. Review on Stage returns to the
+original approval controls. The agent buttons and handoffs use the same projection as
+the terrain, so they are visible even before the optional Three.js canvas loads. Reduced
+motion, data saving, limited hardware and graphics loss keep the SVG terrain. A roster
+keeps overflow agents available without overlapping their controls.
 
 ## Page navigation and Insight
 
