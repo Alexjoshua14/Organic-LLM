@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
@@ -237,12 +238,14 @@ export async function POST(req: Request) {
 
   // A resumed thread has history to carry in; a fresh one has nothing to seed a search with.
   let sessionContext: string | null = null;
+  let lastTurnAt: number | undefined;
 
   const withThreadContext = thread.resumed && parsed.data.withoutThreadContext !== true;
 
   if (threadId && withThreadContext) {
     const loaded = await loadSpeakSessionContext({ ownerId: sbUserId, threadId, memoryEnabled });
 
+    lastTurnAt = loaded.recentTurns.at(-1)?.at;
     sessionContext = formatSpeakSessionContext(loaded) || null;
   }
 
@@ -270,9 +273,16 @@ export async function POST(req: Request) {
     ergonEnabled,
     jevStage,
   });
-  const stageState = stage
-    ? jevStage ? (await readJevStage(sbUserId)).stage : (await readStage(sbUserId)).state
-    : null;
+  const jev = jevStage ? await readJevStage(sbUserId) : null;
+  const stageState = jev?.stage ?? (stage ? (await readStage(sbUserId)).state : null);
+  const lastJevTurn = jev?.insights.at(-1);
+
+  if (lastJevTurn) lastTurnAt = Date.parse(lastJevTurn.at);
+  // Stage has no Speak thread id. Distinguish its two surfaces and their owners without
+  // exposing a profile id or keeping a separate registry of calls.
+  const stageTimeKey = stage
+    ? createHash("sha256").update(`voice:${jevStage ? "jev" : "stage"}:${sbUserId}`).digest("hex")
+    : undefined;
   // Shared guidance first, per-session Stage state after, so the prefix stays cache-stable.
   const baseInstructions = stageState
     ? `${jevStage ? buildJevVoiceInstructions() : STAGE_VOICE_INSTRUCTIONS}\nCurrent Stage (quoted data):\n${stageVoiceContext(stageState)}`
@@ -392,5 +402,7 @@ export async function POST(req: Request) {
     continued: continuity !== null,
     /** Anchor for the live bar's elapsed clock; survives reloads. */
     startedAt: record.continuityStartedAt ?? record.startedAt,
+    stageTimeKey,
+    lastTurnAt,
   });
 }

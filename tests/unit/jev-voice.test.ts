@@ -31,6 +31,11 @@ describe("buildJevVoiceInstructions", () => {
     }
   });
 
+  test("answers clock questions directly without sending the Stage on a lookup", () => {
+    expect(text).toContain("directly from [Time] context");
+    expect(text).toContain("Never invent a gap or what happened while disconnected");
+  });
+
   test("narrates voice results at the shared length instead of gisting them", () => {
     expect(text).not.toContain("Answer in one short sentence, then stop");
     expect(text).not.toContain("Speech carries the conversation, not the document");

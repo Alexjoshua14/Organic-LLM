@@ -44,6 +44,7 @@ import {
   PERSONA_IDLE_PAUSE_MS,
   SPEAK_IDLE_PAUSE_MS,
 } from "@/lib/speak/voice-idle";
+import { createVoiceTime, type VoiceStopReason } from "@/lib/speak/voice-time";
 import { SPEAK_TURN_BATCH_MAX, type SpeakVoiceTurn } from "@/lib/speak/voice-turns";
 
 export type LiveVoicePhase = "idle" | "listening" | "thinking" | "speaking";
@@ -111,6 +112,9 @@ type SessionMintResponse = {
   continued?: boolean;
   /** Continuity anchor for the elapsed clock; survives reloads. */
   startedAt?: number;
+  /** Only Stage calls lack a Speak thread id and need their own clock scope. */
+  stageTimeKey?: string;
+  lastTurnAt?: number;
   error?: string;
 };
 
@@ -269,6 +273,7 @@ export function useRealtimeVoice({
   const [responseGate] = useState(() =>
     createResponseGate({ current: () => (connectedRef.current ? transportRef.current : null) })
   );
+  const [voiceTime] = useState(createVoiceTime);
   /** See `lib/speak/voice-idle.ts` for what counts as quiet. */
   const [idleTimer] = useState(() =>
     createVoiceIdleTimer({
@@ -424,12 +429,14 @@ export function useRealtimeVoice({
       notifyServer?: boolean;
       connectFailure?: ConnectFailure;
       waitForServer?: boolean;
+      stopReason?: VoiceStopReason;
     }) => {
       connectionGenerationRef.current++;
       connectingRef.current = false;
       stopHeartbeat();
       personaTurns.reset();
       responseGate.reset();
+      voiceTime.stop(opts?.stopReason ?? "stop");
       callPersonaRef.current = null;
       setPersonaTurn(null);
       idleTimer.stop();
@@ -477,7 +484,7 @@ export function useRealtimeVoice({
       setPhaseSafe("idle");
       if (opts?.waitForServer) await settlement;
     },
-    [flushTurns, idleTimer, personaTurns, responseGate, screenDelivery, setPhaseSafe, stopHeartbeat]
+    [flushTurns, idleTimer, personaTurns, responseGate, screenDelivery, setPhaseSafe, stopHeartbeat, voiceTime]
   );
 
   const sendHeartbeat = useCallback(async () => {
@@ -547,6 +554,7 @@ export function useRealtimeVoice({
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(output) },
         });
+        voiceTime.cue();
         responseGate.request(callTransport);
       };
 
@@ -603,7 +611,7 @@ export function useRealtimeVoice({
         idleTimer.end(activity);
       }
     },
-    [idleTimer, onClientEffects, responseGate, teardown]
+    [idleTimer, onClientEffects, responseGate, teardown, voiceTime]
   );
 
   const handleDataEvent = useCallback(
@@ -619,7 +627,13 @@ export function useRealtimeVoice({
       const ev = classifyRealtimeEvent(event);
 
       switch (ev.kind) {
+        case "session_ready":
+          // WebRTC connect() finishes SDP negotiation before the data channel opens.
+          voiceTime.cue();
+
+          return;
         case "user_speech_started":
+          voiceTime.cue();
           responseGate.speechStarted();
           if (callPersonaRef.current) {
             // A reply the persona asked for before this utterance waits on its next decision.
@@ -769,6 +783,7 @@ export function useRealtimeVoice({
       responseGate,
       scheduleFlush,
       syncPhase,
+      voiceTime,
     ]
   );
 
@@ -904,7 +919,7 @@ export function useRealtimeVoice({
                 onClosed: (reason) => {
                   if (!isCurrentTransport()) return;
                   setError(reason);
-                  void teardown({ notifyServer: true });
+                  void teardown({ notifyServer: true, stopReason: "connection loss" });
                 },
               }
             );
@@ -927,6 +942,17 @@ export function useRealtimeVoice({
 
         connectedRef.current = true;
         connectingRef.current = false;
+        voiceTime.connect({
+          transport,
+          key: mint.stage
+            ? mint.stageTimeKey ?? null
+            : mint.threadId && `${mint.threadId}:${callPersonaRef.current ?? ""}`,
+          startedAt: mint.startedAt ?? Date.now(),
+          resumed: mint.resumed === true && !retryFailure,
+          // An SDP retry also inherits a session, but the failed call never went live.
+          reconnected: mint.continued === true && Boolean(options?.resumeSessionId),
+          lastTurnAt: mint.lastTurnAt,
+        });
         setConnected(true);
         setConnecting(false);
         setPaused(false);
@@ -965,6 +991,7 @@ export function useRealtimeVoice({
       setPhaseSafe,
       startHeartbeat,
       teardown,
+      voiceTime,
     ]
   );
 
@@ -981,7 +1008,7 @@ export function useRealtimeVoice({
     // frame would start the bar's exit animation. A stale error would read as a failed resume.
     setPaused(true);
     setError(null);
-    await teardown({ notifyServer: true });
+    await teardown({ notifyServer: true, stopReason: "idle pause" });
     onCaptionChange?.({ role: "system", text: "Paused after a quiet stretch — resume anytime." });
   }, [onCaptionChange, teardown]);
 
@@ -1131,6 +1158,7 @@ export function useRealtimeVoice({
 
       if (!stageSettingsRef.current?.jevStage || !connectedRef.current || !transport || typeof text !== "string") return;
       const announce = !userSpeakingRef.current && !assistantSpeakingRef.current;
+      if (announce) voiceTime.cue();
       const created = transport.send({
         type: "conversation.item.create",
         item: {
@@ -1148,7 +1176,7 @@ export function useRealtimeVoice({
 
     window.addEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
     return () => window.removeEventListener(JEV_STAGE_REPLY_EVENT, readJevReply);
-  }, [responseGate]);
+  }, [responseGate, voiceTime]);
 
   const disconnect = useCallback(async (waitForServer = false) => {
     setPaused(false);
@@ -1158,6 +1186,7 @@ export function useRealtimeVoice({
 
   const resetSession = useCallback(async () => {
     setPaused(false);
+    voiceTime.clear();
     await teardown({ notifyServer: true });
     turnBufferRef.current = [];
     setTranscript([]);
@@ -1166,7 +1195,7 @@ export function useRealtimeVoice({
     setBudget(null);
     onBudgetChange?.(null);
     onCaptionChange?.({ role: "system", text: "" });
-  }, [onBudgetChange, onCaptionChange, teardown]);
+  }, [onBudgetChange, onCaptionChange, teardown, voiceTime]);
 
   /**
    * Inject a typed/UI text event into the live Realtime conversation (stretch for
@@ -1179,6 +1208,7 @@ export function useRealtimeVoice({
 
       if (!transport || !connectedRef.current || !trimmed) return false;
 
+      voiceTime.cue();
       const created = transport.send({
         type: "conversation.item.create",
         item: {
@@ -1200,7 +1230,7 @@ export function useRealtimeVoice({
 
       return responseGate.request(transport);
     },
-    [markPersonaTurn, personaTurns, responseGate]
+    [markPersonaTurn, personaTurns, responseGate, voiceTime]
   );
 
   /**
