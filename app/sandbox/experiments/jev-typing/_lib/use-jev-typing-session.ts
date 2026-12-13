@@ -15,6 +15,8 @@ export type SessionConfig = {
   rateHz: number;
   maxInFlight: number;
   abortSuperseded: boolean;
+  wordGate: boolean;
+  cache: boolean;
   preset: JevTypingPreset;
   paused: boolean;
 };
@@ -23,6 +25,8 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   rateHz: 10,
   maxInFlight: 4,
   abortSuperseded: false,
+  wordGate: true,
+  cache: true,
   preset: "compose",
   paused: false,
 };
@@ -112,6 +116,8 @@ export function useJevTypingSession(config: SessionConfig) {
         minIntervalMs: 1000 / configRef.current.rateHz,
         maxInFlight: configRef.current.maxInFlight,
         abortSuperseded: configRef.current.abortSuperseded,
+        wordGate: configRef.current.wordGate,
+        cache: configRef.current.cache,
         timeoutMs: REQUEST_TIMEOUT_MS,
       }
     );
@@ -132,8 +138,10 @@ export function useJevTypingSession(config: SessionConfig) {
       minIntervalMs: 1000 / config.rateHz,
       maxInFlight: config.maxInFlight,
       abortSuperseded: config.abortSuperseded,
+      wordGate: config.wordGate,
+      cache: config.cache,
     });
-  }, [config.rateHz, config.maxInFlight, config.abortSuperseded]);
+  }, [config.rateHz, config.maxInFlight, config.abortSuperseded, config.wordGate, config.cache]);
 
   useEffect(() => {
     sessionRef.current?.scheduler.setPaused(config.paused);

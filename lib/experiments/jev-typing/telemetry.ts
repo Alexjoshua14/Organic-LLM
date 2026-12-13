@@ -31,6 +31,10 @@ export type TelemetrySnapshot = {
   rps: number;
   inFlight: number;
   dispatched: number;
+  /** Drafts answered from the cache, at no cost. */
+  cacheHits: number;
+  /** Calls per keystroke this session: the gates' bottom line. */
+  callsPerKey: number | null;
   completed: number;
   meanMs: number | null;
   p50Ms: number | null;
@@ -84,6 +88,8 @@ export class TypingTelemetry {
   private splitSums = { network: 0, gate: 0, model: 0, n: 0 };
   private inFlight = 0;
   private costed = 0;
+  private cacheHits = 0;
+  private totalKeystrokes = 0;
   private tokenSums = { input: 0, output: 0, n: 0 };
 
   /** Accrue active time: gaps up to the grace window count, longer gaps are idle. */
@@ -94,7 +100,13 @@ export class TypingTelemetry {
     this.lastTouch = now;
   }
 
+  /** A draft answered from the client cache instead of a call. */
+  cacheHit(): void {
+    this.cacheHits += 1;
+  }
+
   keystroke(now: number): void {
+    this.totalKeystrokes += 1;
     this.touch(now);
     this.keyTimes.push(now);
     if (this.keyTimes.length > MAX_RECORDS)
@@ -195,6 +207,8 @@ export class TypingTelemetry {
       rps,
       inFlight: this.inFlight,
       dispatched: this.counts.dispatched,
+      cacheHits: this.cacheHits,
+      callsPerKey: this.totalKeystrokes ? this.counts.dispatched / this.totalKeystrokes : null,
       completed: this.counts.completed,
       meanMs: mean,
       p50Ms: percentile(sorted, 50),

@@ -98,7 +98,9 @@ export function TelemetryTiles({
       />
       <Tile
         label="DPS"
-        sub={`${s?.rps ?? 0} sent · ${s?.inFlight ?? 0} open`}
+        sub={`${s?.inFlight ?? 0} open · ${s?.cacheHits ?? 0} cached · ${
+          s?.callsPerKey == null ? "—" : s.callsPerKey.toFixed(2)
+        }/key`}
         value={s?.dps ?? 0}
       />
       <Tile label="Mean" sub={`p50 ${formatMs(s?.p50Ms)}`} value={formatMs(s?.meanMs)} />

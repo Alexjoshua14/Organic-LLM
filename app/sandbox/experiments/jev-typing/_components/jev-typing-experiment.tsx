@@ -172,6 +172,16 @@ export function JevTypingExperiment() {
                       onChange={(maxInFlight) => patch({ maxInFlight })}
                     />
                     <ToggleRow
+                      checked={config.wordGate}
+                      label="Word gate"
+                      onCheckedChange={(wordGate) => patch({ wordGate })}
+                    />
+                    <ToggleRow
+                      checked={config.cache}
+                      label="Cache"
+                      onCheckedChange={(cache) => patch({ cache })}
+                    />
+                    <ToggleRow
                       checked={config.abortSuperseded}
                       label="Abort superseded"
                       onCheckedChange={(abortSuperseded) => patch({ abortSuperseded })}

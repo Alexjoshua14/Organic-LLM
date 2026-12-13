@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { GateCache } from "@/lib/experiments/jev-typing/gate-cache";
 import { handleJevTyping } from "@/lib/experiments/jev-typing/handler";
 import { decideQuestions, normalizeTypingAnswers } from "@/lib/experiments/jev-typing/questions";
-import { DecisionScheduler } from "@/lib/experiments/jev-typing/scheduler";
+import { DecisionScheduler, WORD_PAUSE_MS } from "@/lib/experiments/jev-typing/scheduler";
 import {
   ACTIVE_GRACE_MS,
   TypingTelemetry,
@@ -134,7 +134,13 @@ function fakeClock() {
 type Deferred = { text: string; signal: AbortSignal; resolve: (v: string) => void };
 
 function harness(
-  options: { minIntervalMs?: number; maxInFlight?: number; abortSuperseded?: boolean } = {}
+  options: {
+    minIntervalMs?: number;
+    maxInFlight?: number;
+    abortSuperseded?: boolean;
+    wordGate?: boolean;
+    cache?: boolean;
+  } = {}
 ) {
   const { clock, advance } = fakeClock();
   const calls: Deferred[] = [];
@@ -153,6 +159,8 @@ function harness(
       maxInFlight: options.maxInFlight ?? 2,
       abortSuperseded: options.abortSuperseded ?? false,
       timeoutMs: 60_000,
+      wordGate: options.wordGate ?? false,
+      cache: options.cache ?? false,
     },
     clock
   );
@@ -166,13 +174,13 @@ describe("DecisionScheduler", () => {
   test("throttles to the rate cap and sends only the latest draft", async () => {
     const h = harness({ minIntervalMs: 100 });
 
-    h.scheduler.push("h");
-    h.scheduler.push("he");
-    h.scheduler.push("hel");
-    expect(h.calls.map((c) => c.text)).toEqual(["h"]);
+    h.scheduler.push("hh");
+    h.scheduler.push("hhe");
+    h.scheduler.push("hhel");
+    expect(h.calls.map((c) => c.text)).toEqual(["hh"]);
 
     h.advance(100);
-    expect(h.calls.map((c) => c.text)).toEqual(["h", "hel"]);
+    expect(h.calls.map((c) => c.text)).toEqual(["hh", "hhel"]);
 
     h.advance(100); // nothing new typed
     expect(h.calls).toHaveLength(2);
@@ -181,21 +189,21 @@ describe("DecisionScheduler", () => {
   test("holds at the in-flight cap and resumes when one settles", async () => {
     const h = harness({ minIntervalMs: 0, maxInFlight: 1 });
 
-    h.scheduler.push("a");
-    h.scheduler.push("ab");
+    h.scheduler.push("aa");
+    h.scheduler.push("aab");
     expect(h.calls).toHaveLength(1);
 
     h.calls[0].resolve("A");
     await flush();
-    expect(h.calls.map((c) => c.text)).toEqual(["a", "ab"]);
+    expect(h.calls.map((c) => c.text)).toEqual(["aa", "aab"]);
     expect(h.applied).toEqual(["A"]);
   });
 
   test("latest wins: an older response landing late is stale, not applied", async () => {
     const h = harness({ minIntervalMs: 0, maxInFlight: 2 });
 
-    h.scheduler.push("a");
-    h.scheduler.push("ab");
+    h.scheduler.push("aa");
+    h.scheduler.push("aab");
     h.calls[1].resolve("AB");
     await flush();
     h.calls[0].resolve("A");
@@ -208,8 +216,8 @@ describe("DecisionScheduler", () => {
   test("abortSuperseded aborts older requests when a newer one goes out", async () => {
     const h = harness({ minIntervalMs: 0, maxInFlight: 1, abortSuperseded: true });
 
-    h.scheduler.push("a");
-    h.scheduler.push("ab");
+    h.scheduler.push("aa");
+    h.scheduler.push("aab");
     expect(h.calls[0].signal.aborted).toBe(true);
     expect(h.calls).toHaveLength(2);
     await flush();
@@ -222,11 +230,57 @@ describe("DecisionScheduler", () => {
     h.scheduler.push("   ");
     expect(h.calls).toHaveLength(0);
 
-    h.scheduler.push("x");
+    h.scheduler.push("xx");
     h.scheduler.setPaused(true);
     expect(h.calls[0].signal.aborted).toBe(true);
-    h.scheduler.push("xy");
+    h.scheduler.push("xxy");
     expect(h.calls).toHaveLength(1);
+  });
+});
+
+describe("DecisionScheduler cost gates", () => {
+  test("word gate holds mid-word drafts until a boundary or a pause", async () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 8, wordGate: true });
+
+    h.scheduler.push("hel");
+    h.scheduler.push("hello");
+    expect(h.calls).toHaveLength(0);
+
+    h.scheduler.push("hello ");
+    expect(h.calls.map((c) => c.text)).toEqual(["hello "]);
+
+    h.scheduler.push("hello wo");
+    expect(h.calls).toHaveLength(1);
+    h.advance(WORD_PAUSE_MS);
+    expect(h.calls.map((c) => c.text)).toEqual(["hello ", "hello wo"]);
+  });
+
+  test("whitespace-only changes and one-character drafts never call", () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 8 });
+
+    h.scheduler.push("a");
+    expect(h.calls).toHaveLength(0);
+    h.scheduler.push("hi there");
+    h.scheduler.push("hi  there ");
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("a draft decided before is answered from the cache after a backspace", async () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 8, cache: true });
+
+    h.scheduler.push("hi there");
+    h.calls[0].resolve("A");
+    await flush();
+    h.scheduler.push("hi there!");
+    h.scheduler.push("hi there");
+
+    expect(h.calls).toHaveLength(2);
+    expect(h.applied).toEqual(["A", "A"]);
+    expect(h.telemetry.snapshot(0).cacheHits).toBe(1);
+    // The "!" answer landing after the cache hit is stale, not applied over it.
+    h.calls[1].resolve("B");
+    await flush();
+    expect(h.applied).toEqual(["A", "A"]);
   });
 });
 

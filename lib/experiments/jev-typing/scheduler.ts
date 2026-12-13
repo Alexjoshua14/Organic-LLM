@@ -26,7 +26,26 @@ export type SchedulerOptions = {
   /** Abort older in-flight requests as soon as a newer one is dispatched. */
   abortSuperseded: boolean;
   timeoutMs: number;
+  /**
+   * Hold mid-word drafts: send only at a word boundary, or once typing pauses for
+   * {@link WORD_PAUSE_MS}. A half-typed word rarely changes the answer.
+   */
+  wordGate: boolean;
+  /** Answer a draft Jev has already decided (e.g. after a backspace) from memory, free. */
+  cache: boolean;
 };
+
+/** Mid-word typing idle this long counts as a boundary. */
+export const WORD_PAUSE_MS = 250;
+/** Drafts shorter than this (after normalising) are not worth a call. */
+export const MIN_DRAFT_CHARS = 2;
+const CACHE_LIMIT = 256;
+const BOUNDARY = /[\s.,!?;:)\]"'…-]$/;
+
+/** Whitespace-insensitive identity of a draft: "hi  there " and "hi there" decide alike. */
+export function normalizeDraft(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
 
 type Clock = {
   now: () => number;
@@ -49,6 +68,10 @@ export class DecisionScheduler<T> {
   private open = new Map<number, AbortController>();
   private timer: unknown = null;
   private paused = false;
+  private lastSentKey: string | null = null;
+  private wordTimer: unknown = null;
+  private wordReleased = false;
+  private cache = new Map<string, T>();
 
   constructor(
     private readonly send: (text: string, signal: AbortSignal) => Promise<SchedulerSendResult<T>>,
@@ -74,14 +97,34 @@ export class DecisionScheduler<T> {
     this.telemetry.keystroke(this.clock.now());
     this.pending = text.trim() ? text : null;
     // Clearing the draft also forgets the last sent text, so retyping it decides again.
-    if (this.pending == null) this.lastSentText = null;
+    if (this.pending == null) {
+      this.lastSentText = null;
+      this.lastSentKey = null;
+    }
+    this.armWordTimer();
     this.pump();
+  }
+
+  /** Each keystroke restarts the mid-word pause; when it lapses, the held draft may go. */
+  private armWordTimer(): void {
+    this.wordReleased = false;
+    if (this.wordTimer != null) this.clock.clearTimeout(this.wordTimer);
+    this.wordTimer = null;
+    if (!this.options.wordGate || this.pending == null) return;
+    this.wordTimer = this.clock.setTimeout(() => {
+      this.wordTimer = null;
+      this.wordReleased = true;
+      this.pump();
+    }, WORD_PAUSE_MS);
   }
 
   /** Re-send the current draft even if unchanged (preset switch). */
   refresh(text: string): void {
     this.lastSentText = null;
+    this.lastSentKey = null;
+    this.cache.clear();
     this.pending = text.trim() ? text : null;
+    this.wordReleased = true;
     this.pump();
   }
 
@@ -97,12 +140,40 @@ export class DecisionScheduler<T> {
   private cancelAll(): void {
     if (this.timer != null) this.clock.clearTimeout(this.timer);
     this.timer = null;
+    if (this.wordTimer != null) this.clock.clearTimeout(this.wordTimer);
+    this.wordTimer = null;
     for (const controller of this.open.values()) controller.abort();
   }
 
   private pump(): void {
     if (this.paused || this.timer != null) return;
     if (this.pending == null || this.pending === this.lastSentText) return;
+
+    const pending = this.pending;
+    const key = normalizeDraft(pending);
+
+    if (key.length < MIN_DRAFT_CHARS) return;
+    // Only whitespace changed: same decision.
+    if (key === this.lastSentKey) {
+      this.lastSentText = pending;
+
+      return;
+    }
+
+    const cached = this.options.cache ? this.cache.get(key) : undefined;
+
+    if (cached !== undefined) {
+      // Newer than anything in flight, so older answers landing later are stale.
+      this.appliedSeq = this.seq;
+      this.lastSentText = pending;
+      this.lastSentKey = key;
+      this.telemetry.cacheHit();
+      this.onApply(cached, this.seq, pending);
+
+      return;
+    }
+
+    if (this.options.wordGate && !this.wordReleased && !BOUNDARY.test(pending)) return;
 
     const now = this.clock.now();
     const wait = this.lastDispatchAt + this.options.minIntervalMs - now;
@@ -119,7 +190,7 @@ export class DecisionScheduler<T> {
     // At the cap, a settle pumps again. With abortSuperseded, dispatch aborts the older ones.
     if (this.open.size >= this.options.maxInFlight && !this.options.abortSuperseded) return;
 
-    this.dispatch(this.pending, now);
+    this.dispatch(pending, now);
   }
 
   private dispatch(text: string, now: number): void {
@@ -132,6 +203,7 @@ export class DecisionScheduler<T> {
 
     this.open.set(seq, controller);
     this.lastSentText = text;
+    this.lastSentKey = normalizeDraft(text);
     this.lastDispatchAt = now;
     this.telemetry.dispatch(seq, text.length, now);
 
@@ -183,6 +255,9 @@ export class DecisionScheduler<T> {
 
     const outcome: DecisionOutcome = seq > this.appliedSeq ? "ok" : "stale";
 
+    // Stale or not, the answer is right for its own text.
+    this.remember(normalizeDraft(text), result.value);
+
     this.telemetry.settle(seq, now, {
       outcome,
       costUsd: result.costUsd,
@@ -197,5 +272,11 @@ export class DecisionScheduler<T> {
       this.appliedSeq = seq;
       this.onApply(result.value, seq, text);
     }
+  }
+
+  private remember(key: string, value: T): void {
+    this.cache.delete(key);
+    this.cache.set(key, value);
+    if (this.cache.size > CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value as string);
   }
 }
