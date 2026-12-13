@@ -136,6 +136,7 @@ export function resolveOrganicToolVisualIdentity(
     github_repo_overview: { inFlight: "Reading repository…", completed: "Repository overview" },
     github_recent_commits: { inFlight: "Reading commits…", completed: "Recent commits" },
     github_pull_requests: { inFlight: "Reading pull requests…", completed: "Pull requests" },
+    github_pr_status: { inFlight: "Checking pull requests…", completed: "Pull request status" },
     github_read_file: { inFlight: "Reading file…", completed: "Repository file" },
   };
   const githubTitle = githubTitles[key];

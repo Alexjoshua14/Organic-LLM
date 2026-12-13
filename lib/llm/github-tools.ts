@@ -1,11 +1,13 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
+import { loadGithubUsername } from "@/lib/github/access";
 import { createGithubReadClient } from "@/lib/github/read-client";
 import { loadGithubReadSettings, type GithubFidelityRequest } from "@/lib/github/policy";
 import { checkExternalFetchLimit } from "@/lib/rate-limit/external-fetch";
 import { distillRepositoryText } from "@/lib/llm/github/distill";
 import {
+  executeGithubPrStatus,
   executeGithubPullRequests,
   executeGithubReadFile,
   executeGithubRecentCommits,
@@ -41,10 +43,28 @@ function defaultDeps(userId: string, overrides?: Partial<GithubExecuteDeps>): Gi
 export function createGithubReadTools(options: {
   sbUserId: string;
   deps?: Partial<GithubExecuteDeps>;
+  loadGithubUsername?: (userId: string) => Promise<string | null>;
 }): ToolSet {
   const deps = defaultDeps(options.sbUserId, options.deps);
+  const statusDeps = {
+    ...deps,
+    loadGithubUsername: options.loadGithubUsername ?? loadGithubUsername,
+  };
 
   return {
+    github_pr_status: tool({
+      description:
+        "Live status of pull requests on an allowlisted GitHub repository: checks, reviews, mergeability and head SHA. Pass number for one, omit it for open ones, and mine: true for the user's own. Read-only.",
+      inputSchema: z.object({
+        ...RepoSchema,
+        number: z.number().int().positive().optional(),
+        mine: z
+          .boolean()
+          .optional()
+          .describe("Only pull requests opened by the user's connected GitHub username."),
+      }),
+      execute: async (input) => executeGithubPrStatus(input, statusDeps),
+    }),
     github_repo_overview: tool({
       description:
         "Read an allowlisted GitHub repository: description, default branch, and root file listing. Read-only.",

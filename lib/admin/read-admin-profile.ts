@@ -30,6 +30,29 @@ export async function readAdminProfile(clerkUserId: string): Promise<{
   return { id: data.profile_id, admin: true };
 }
 
+/**
+ * Whether a profile id belongs to an admin, for callers that hold no Clerk id (tool
+ * compilation). Fails closed, and an agent test account is never an admin.
+ */
+export async function isAdminProfile(profileId: string): Promise<boolean> {
+  try {
+    const sb = await supabaseServer();
+    const { data, error } = await sb
+      .from("admin_access")
+      .select("profile_id, profiles!inner(clerk_user_id)")
+      .eq("profile_id", profileId)
+      .maybeSingle();
+
+    if (error || !data) return false;
+
+    const profile = [data.profiles].flat()[0] as { clerk_user_id?: unknown } | undefined;
+
+    return typeof profile?.clerk_user_id === "string" && !isAgentAccount(profile.clerk_user_id);
+  } catch {
+    return false;
+  }
+}
+
 /** Authorization fails closed, including when the profile service is unavailable. */
 export async function isAdminUser(clerkUserId: string): Promise<boolean> {
   try {
