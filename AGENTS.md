@@ -111,6 +111,8 @@ run; `-t "name"` filters by test name.
 
 **Always**
 
+- Commit and push completed task changes to the task branch. Stage only files and changes
+  that belong to the task. If the user requests local-only work, follow that instruction.
 - Route Organic LLM code changes through a PR the user reviews before they reach `develop`
   or `main`. Prefer updating an existing related PR over creating additional PRs.
 - Keep implementation work in sync with Ergon throughout the task, not only when the user
@@ -152,7 +154,6 @@ run; `-t "name"` filters by test name.
 - Creating Notion resources. Routine Ergon issue creation and updates for implementation
   work follow the tracking requirements above and do not require separate approval.
 - Bumping the major version — see `.agents/skills/app-semver/SKILL.md`.
-- `git commit`. Write files freely; commit only when the user asks.
 - Starting a server — `bun dev`, `bun start`, `next start`, or anything else that listens on a
   port. Start one only when the user asks; one may already be running (the preview checkout
   serves :3000).
