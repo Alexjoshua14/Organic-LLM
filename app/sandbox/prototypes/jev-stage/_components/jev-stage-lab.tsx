@@ -11,6 +11,7 @@ import { Dialog } from "radix-ui";
 import { JevStageInterruptionNotice } from "./jev-stage-interruption";
 import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
+import { OrchestrationMap, OrchestrationMapToggle } from "./orchestration-map";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
 import { RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
@@ -32,6 +33,8 @@ export function JevStageLab() {
   const pendingApproval = stage.approvals[0];
   const isMobile = useIsMobile();
   const [insightOpen, setInsightOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapDismissed = useRef(false);
   const [conversationRail, setConversationRail] = useState<HTMLDivElement | null>(null);
   const activeDesign = stage.state?.design;
   const designStatus = stage.designerStatus ?? activeDesign?.error;
@@ -90,10 +93,31 @@ export function JevStageLab() {
 
   useEffect(() => {
     if (agentState !== "complete" || !completedTurnId) return;
-    const timer = window.setTimeout(() => setSettledTurnId(completedTurnId), AGENT_DOT_COMPLETION_MS);
+    const timer = window.setTimeout(
+      () => setSettledTurnId(completedTurnId),
+      AGENT_DOT_COMPLETION_MS
+    );
 
     return () => window.clearTimeout(timer);
   }, [agentState, completedTurnId]);
+
+  // Surface the expedition map when a real party or decision appears; never reopen after dismiss.
+  useEffect(() => {
+    if (mapDismissed.current) return;
+    const partyOnField =
+      !!pendingApproval ||
+      !!activeDesign ||
+      (stage.state?.subagents?.some(
+        (agent) =>
+          agent.status === "queued" ||
+          agent.status === "working" ||
+          agent.status === "canceling" ||
+          agent.status === "failed"
+      ) ??
+        false);
+
+    if (partyOnField) setMapOpen(true);
+  }, [pendingApproval, activeDesign, stage.state?.subagents]);
 
   const lab = (
     <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
@@ -110,18 +134,23 @@ export function JevStageLab() {
             scripted
             jevStage
             approvalBusy={stage.deciding}
-            approval={pendingApproval && !stage.deciding ? {
-              decide: (approved, note) => stage.decideApproval(pendingApproval.id, approved, note),
-              render: (onDecide) => (
-                <div data-dim-background className="contents">
-                  <JevStageApprovalCard
-                    approval={pendingApproval}
-                    remaining={stage.approvals.length - 1}
-                    onDecide={onDecide}
-                  />
-                </div>
-              ),
-            } : undefined}
+            approval={
+              pendingApproval && !stage.deciding
+                ? {
+                    decide: (approved, note) =>
+                      stage.decideApproval(pendingApproval.id, approved, note),
+                    render: (onDecide) => (
+                      <div data-dim-background className="contents">
+                        <JevStageApprovalCard
+                          approval={pendingApproval}
+                          remaining={stage.approvals.length - 1}
+                          onDecide={onDecide}
+                        />
+                      </div>
+                    ),
+                  }
+                : undefined
+            }
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}
@@ -164,16 +193,27 @@ export function JevStageLab() {
             pieceClassName="organic-lumen-surface"
             agentButtonProps={orbLumen.props}
             extraTools={
-              <div className="md:hidden">
-                <Dialog.Trigger
-                  className="stage-tool w-11 justify-center"
-                  aria-label="Insight"
-                  data-dim-background
-                  type="button"
-                >
-                  <ListTree aria-hidden size={15} />
-                </Dialog.Trigger>
-              </div>
+              <>
+                <OrchestrationMapToggle
+                  open={mapOpen}
+                  onOpenChange={(next) => {
+                    mapDismissed.current = !next;
+                    setMapOpen(next);
+                  }}
+                  attention={!!pendingApproval || needsAction}
+                  className="w-11 justify-center @md:w-auto @md:px-inset-sm"
+                />
+                <div className="md:hidden">
+                  <Dialog.Trigger
+                    className="stage-tool w-11 justify-center"
+                    aria-label="Insight"
+                    data-dim-background
+                    type="button"
+                  >
+                    <ListTree aria-hidden size={15} />
+                  </Dialog.Trigger>
+                </div>
+              </>
             }
             agentMessage={
               stage.submittedMessage && !interruption ? (
@@ -187,9 +227,12 @@ export function JevStageLab() {
               if (interruption) return "";
               const text = stage.submittedMessage
                 ? stage.turnStatus
-                : (stage.correctionStatus ?? stage.designerStatus ?? (working ? "Working on earlier requests" : status));
+                : (stage.correctionStatus ??
+                  stage.designerStatus ??
+                  (working ? "Working on earlier requests" : status));
               // A turn's steps and the designer's progress ripple once each; Stage's label stays still.
-              const owner = stage.submittedMessage?.id ?? (stage.designerStatus ? activeDesign?.id : undefined);
+              const owner =
+                stage.submittedMessage?.id ?? (stage.designerStatus ? activeDesign?.id : undefined);
 
               return (
                 <JevStageStatus
@@ -198,7 +241,9 @@ export function JevStageLab() {
                       ? cn(
                           "w-full shrink-0 break-words text-xs font-medium",
                           stage.submittedMessage ? "mt-1" : "mt-2",
-                          stage.submittedMessage && !working ? "text-destructive" : "text-foreground"
+                          stage.submittedMessage && !working
+                            ? "text-destructive"
+                            : "text-foreground"
                         )
                       : "stage-agent-status"
                   }
@@ -213,30 +258,59 @@ export function JevStageLab() {
             data-dim-background
             className="pointer-events-none absolute inset-x-4 bottom-28 top-28 z-20"
           >
-            <JevStageInsightPanel
-              insights={stage.insights}
-              design={
-                activeDesign && designStatus
-                  ? { turnId: activeDesign.id, status: designStatus }
-                  : undefined
-              }
-              live={
-                stage.submittedMessage &&
-                !stage.insights.some((insight) => insight.turnId === stage.submittedMessage?.id)
-                  ? {
-                      id: stage.submittedMessage.id,
-                      text: stage.submittedMessage.text,
-                      status:
-                        working
-                          ? stage.turnStatus
-                          : (stage.error ?? stage.turnStatus),
-                      events: stage.liveTrace,
-                      admission: stage.admissionTiming,
-                    }
-                  : undefined
-              }
-              onEval={stage.setEval}
-            />
+            {mapOpen ? (
+              <OrchestrationMap
+                open={mapOpen}
+                onOpenChange={(next) => {
+                  mapDismissed.current = !next;
+                  setMapOpen(next);
+                }}
+                stage={stage.state}
+                organicState={agentState}
+                organicStatus={
+                  interruption
+                    ? ""
+                    : stage.submittedMessage
+                      ? stage.turnStatus
+                      : (stage.correctionStatus ??
+                        stage.designerStatus ??
+                        (working ? "Working on earlier requests" : "Resting"))
+                }
+                submittedMessage={stage.submittedMessage?.text ?? null}
+                liveTrace={stage.liveTrace}
+                insights={stage.insights}
+                approvals={stage.approvals}
+                interruptionNeedsAction={needsAction}
+                turnWorking={working || !!voiceWorking || stage.sending}
+                turnFailed={
+                  !!stage.error ||
+                  (!!outcome && outcome !== "ok") ||
+                  activeDesign?.status === "failed"
+                }
+              />
+            ) : (
+              <JevStageInsightPanel
+                insights={stage.insights}
+                design={
+                  activeDesign && designStatus
+                    ? { turnId: activeDesign.id, status: designStatus }
+                    : undefined
+                }
+                live={
+                  stage.submittedMessage &&
+                  !stage.insights.some((insight) => insight.turnId === stage.submittedMessage?.id)
+                    ? {
+                        id: stage.submittedMessage.id,
+                        text: stage.submittedMessage.text,
+                        status: working ? stage.turnStatus : (stage.error ?? stage.turnStatus),
+                        events: stage.liveTrace,
+                        admission: stage.admissionTiming,
+                      }
+                    : undefined
+                }
+                onEval={stage.setEval}
+              />
+            )}
           </div>
         </div>
         <div

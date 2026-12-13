@@ -192,11 +192,28 @@ approval titles, and recent Insight events. A reply enters once, as formatted Ma
 first words stream in, then grows in place. Saved replies and existing rows are ready to read as
 soon as their pane opens.
 
+## Expedition map (agent orchestration)
+
+Jev Stage’s differentiator is **visible agent orchestration** on an isometric expedition
+map (`_components/orchestration-map/`). The map shows only real Organic / specialist /
+Designer marks and pending approval decisions — never a fake party, looping demo, or
+invented meters. Live task, message, AI, handoff and decision lines come from Stage
+subagents, the design job, approvals, and Jev trace events. Focusing an agent reveals its
+current assignment and result without opening Conversation.
+
+Truthful phases: **empty**, **resting**, **active**, **paused** (interrupted turn needing
+action), **failed**, and **awaiting** (approval). Approvals, voice, steering, CoreInput and
+keyboard behaviour stay on StageView. The Map control sits in `extraTools` (no page-nav
+changes) so stacked Jev lab routes can keep their own navigation. Three.js renders through
+existing `@react-three/fiber` when WebGL2 and device power allow; otherwise a CSS isometric
+fallback. Reduced motion, `saveData`, and low-memory or low-core devices prefer the
+fallback. The canvas loads lazily only while the map is open.
+
 ## Page navigation and Insight
 
 Jev uses the shared two-row workspace chrome. The desktop sidebar trigger centers on the
 settings cluster’s existing `h-14` band. Mobile keeps its safe-area corner controls. Back,
-the Stage wordmark, Tools, Conversation and the mobile Insight control sit in the page row
+the Stage wordmark, Tools, Conversation, Map and the mobile Insight control sit in the page row
 below, using the corner controls’ insets and the `min-h-11` touch target. The row spans the
 page when Conversation is open and Stage measures its height in the grid.
 
