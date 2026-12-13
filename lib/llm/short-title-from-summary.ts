@@ -9,7 +9,7 @@ import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { recordLlmCall } from "@/lib/llm/metrics";
-import { TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
+import { BROWSER_TAB_TITLE_MODEL, TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
 
 export { CHAT_TITLE_SYSTEM } from "@/lib/llm/chat-title-system";
 
@@ -44,23 +44,26 @@ export async function generateShortTitleFromSummary(
 
   const system = options.subject === "chat" ? CHAT_TITLE_SYSTEM : STRATA_TITLE_SYSTEM;
 
+  const model =
+    options.subject === "strata" ? BROWSER_TAB_TITLE_MODEL : TITLE_PIPELINE_SHORT_TITLE_MODEL;
+
   try {
     const titleStart = performance.now();
     const titleResult = await generateText({
-      model: TITLE_PIPELINE_SHORT_TITLE_MODEL,
+      model,
       ...createLlmBudgetHooks({
         ownerId: options.ownerId,
-        modelId: TITLE_PIPELINE_SHORT_TITLE_MODEL as string,
+        modelId: model as string,
         operation: options.operation,
       }),
       instructions: system,
       prompt: trimmedSummary,
-      maxOutputTokens: GUARDRAIL_MAX_OUTPUT_TOKENS,
+      maxOutputTokens: options.subject === "strata" ? 96 : GUARDRAIL_MAX_OUTPUT_TOKENS,
     });
     const titleDuration = performance.now() - titleStart;
 
     recordLlmCall({
-      model: TITLE_PIPELINE_SHORT_TITLE_MODEL as string,
+      model: model as string,
       usage: titleResult.usage,
       durationMs: titleDuration,
       metadata: { operation: options.operation, contextId: options.contextId },

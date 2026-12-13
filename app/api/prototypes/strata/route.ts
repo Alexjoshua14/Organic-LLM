@@ -1,220 +1,149 @@
 import { auth } from "@clerk/nextjs/server";
-import { generateObject, generateText } from "ai";
+import { generateObject } from "ai";
 
-import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
+import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { getStrataPageById } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
-import { clientErrorResponse, logRouteError } from "@/lib/api/client-safe-error";
+import { clientErrorResponse } from "@/lib/api/client-safe-error";
 import { createLogger } from "@/lib/logger";
 import {
+  STRATA_TEXT_SOURCE_BODY_MAX,
+  StrataCompositionSchema,
   StrataGenerateRequestSchema,
-  StrataGenerateResponseSchema,
+  StrataGenerationContextSchema,
+  StrataRefinementSchema,
+  StrataSectionsSnapshotSchema,
   type StrataGenerationContext,
 } from "@/lib/schemas/strata";
 import { getStrataCreateSystemPrompt } from "@/lib/system-prompt/strata-create";
 import { getStrataUpdateSystemPrompt } from "@/lib/system-prompt/strata-update";
-import { createStrataKnowledgeGraphTools } from "@/lib/llm/strata-knowledge-graph-tools";
 import { buildPromptSafeRawInputBlock, sanitizeRawUserInput } from "@/lib/strata/input-safety";
-import { buildRawDiffPromptBlock } from "@/lib/strata/raw-diff";
+import { buildRawDiffSummary } from "@/lib/strata/raw-diff";
+import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
 import { models } from "@/lib/schemas/chat-models";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const logger = createLogger("app/api/prototypes/strata/route.ts");
 
-function clampTitleToEightWords(title: string): string {
-  const words = title.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-
-  if (words.length === 0) return "Refined Draft";
-
-  return words.slice(0, 8).join(" ");
-}
-
 export async function POST(req: Request) {
-  const user = await auth();
+  const { userId } = await auth();
 
-  if (!user?.userId) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+  if (!userId) return clientErrorResponse(401, "Unauthorized");
 
-  let body: unknown;
+  const parsed = StrataGenerateRequestSchema.safeParse(await req.json().catch(() => null));
 
-  try {
-    body = await req.json();
-  } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON payload" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+  if (!parsed.success) return clientErrorResponse(400, "Invalid generation request.");
 
-  const parsed = StrataGenerateRequestSchema.safeParse(body);
+  const { data: ownerId, error } = await getSupabaseUserId(userId);
 
-  if (!parsed.success) {
-    return new Response(
-      JSON.stringify({ error: "Invalid request", details: parsed.error.flatten() }),
-      {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
-  }
+  if (error || !ownerId) return clientErrorResponse(404, "Profile not found.");
 
-  const sbUserIdResult = await getSupabaseUserId(user.userId);
-
-  if (sbUserIdResult.error || sbUserIdResult.data === null) {
-    return new Response(JSON.stringify({ error: "User not found in supabase" }), {
-      status: 404,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-  const planGate = await requirePlanBudget({
-    clerkUserId: user.userId,
-    sbUserId: sbUserIdResult.data,
-  });
-
-  if (planGate) return planGate;
-
-  const sbUserId = sbUserIdResult.data;
+  const { mode, pageId, sectionsSnapshot, rawGenerationMetadata, overwriteElaborated } =
+    parsed.data;
 
   try {
-    let sections: {
-      raw_text: { content: string; contentJson?: Record<string, unknown> | null };
-      refined_text: { content: string };
-      elaborated: { content: string };
-      design_instructions: { content: string };
-      ai_instructions: { content: string };
-    } | null = null;
+    // A snapshot carries the latest edits, including local pages. Never write from this route.
+    const page = !sectionsSnapshot && pageId ? await getStrataPageById(pageId) : null;
 
-    if (parsed.data.sectionsSnapshot) {
-      sections = {
-        raw_text: { content: parsed.data.sectionsSnapshot.raw_text },
-        refined_text: { content: parsed.data.sectionsSnapshot.refined_text },
-        elaborated: { content: parsed.data.sectionsSnapshot.elaborated },
-        design_instructions: { content: parsed.data.sectionsSnapshot.design_instructions },
-        ai_instructions: { content: parsed.data.sectionsSnapshot.ai_instructions },
-      };
-      if (parsed.data.rawGenerationMetadata?.generationContext) {
-        sections.raw_text.contentJson = {
-          generationContext: parsed.data.rawGenerationMetadata.generationContext,
-        };
-      }
-    } else if (parsed.data.pageId) {
-      const pageData = await getStrataPageById(parsed.data.pageId);
-
-      if (!pageData) {
-        return new Response(JSON.stringify({ error: "Strata page not found" }), {
-          status: 404,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      sections = pageData.sections;
+    if (!sectionsSnapshot && page?.page.owner_id !== ownerId) {
+      return clientErrorResponse(404, "Strata page not found");
     }
+    const sections =
+      sectionsSnapshot ??
+      StrataSectionsSnapshotSchema.parse(
+        Object.fromEntries(
+          Object.entries(page?.sections ?? {}).map(([key, section]) => [key, section.content])
+        )
+      );
+    const previous = StrataGenerationContextSchema.safeParse(
+      page?.sections.raw_text.contentJson?.generationContext ??
+        rawGenerationMetadata?.generationContext
+    ).data;
 
-    if (!sections) {
-      return new Response(JSON.stringify({ error: "No sections available for generation" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+    if (
+      Object.values(sections).some((text) => text.length > STRATA_TEXT_SOURCE_BODY_MAX) ||
+      (previous?.lastGeneratedRawText.length ?? 0) > STRATA_TEXT_SOURCE_BODY_MAX
+    ) {
+      return clientErrorResponse(413, "Shorten your sources or instructions before generating.");
     }
-    const system =
-      parsed.data.mode === "create"
-        ? getStrataCreateSystemPrompt({
-            designInstructions: sections.design_instructions.content,
-            aiInstructions: sections.ai_instructions.content,
-          })
-        : getStrataUpdateSystemPrompt({
-            designInstructions: sections.design_instructions.content,
-            aiInstructions: sections.ai_instructions.content,
-          });
+    const raw = sanitizeRawUserInput(sections.raw_text);
 
-    const sanitizedRawText = sanitizeRawUserInput(sections.raw_text.content);
-    const rawInputBlock = buildPromptSafeRawInputBlock(sanitizedRawText);
+    if (!raw.trim()) return clientErrorResponse(400, "Write a note or add a source first.");
+    const gate = await requirePlanBudget({ clerkUserId: userId, sbUserId: ownerId });
 
-    const previousGenerationContext =
-      (sections.raw_text.contentJson as { generationContext?: StrataGenerationContext } | null)
-        ?.generationContext ?? parsed.data.rawGenerationMetadata?.generationContext;
-    const previousGeneratedRawText = previousGenerationContext?.lastGeneratedRawText ?? null;
+    if (gate) return gate;
 
-    const rawDiffContext = buildRawDiffPromptBlock({
-      previousRawText: previousGeneratedRawText,
-      currentRawText: sanitizedRawText,
+    const refineOnly = !overwriteElaborated && Boolean(sections.elaborated.trim());
+    const update = mode === "update";
+    const diff =
+      update && previous ? buildRawDiffSummary(previous.lastGeneratedRawText, raw) : undefined;
+    const instructions = (update ? getStrataUpdateSystemPrompt : getStrataCreateSystemPrompt)({
+      designInstructions: sections.design_instructions,
+      aiInstructions: sections.ai_instructions,
+      refineOnly,
     });
-
-    const prompt = `Raw Text:
-${rawInputBlock}
-
-Current Refined Text:
-${sections.refined_text.content}
-
-Current Elaborated:
-${sections.elaborated.content}
-
-Mode: ${parsed.data.mode}
-
-${parsed.data.mode === "update" ? `${rawDiffContext.block}\n` : ""}
-
-Return JSON only using the required output schema.`;
-
-    // Tooling pass: force the model to gather memory/graph context before structured generation.
-    const searchMemoriesTool =
-      process.env.NODE_ENV === "test"
-        ? ({ __tool: "search_memories_stub" } as any)
-        : (await import("@/lib/llm/strata-memory-tool")).createStrataMemorySearchTool(sbUserId);
-
-    const { text: toolingContext } = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(models.openai.terra.id),
-        operation: "/api/prototypes/strata",
-      })),
-      model: models.openai.terra.id,
-      instructions: `${system}
-
-This pass exists to gather context using tools before final section generation.
-Use tools to collect only relevant context, then return concise bullet notes.
-Do not return final Refined/Elaborated content in this pass.`,
-      prompt,
-      tools: {
-        search_memories: searchMemoriesTool,
-        ...createStrataKnowledgeGraphTools(),
-      },
-      maxOutputTokens: 1200,
+    const prompt = [
+      buildPromptSafeRawInputBlock(raw),
+      update &&
+        JSON.stringify({
+          previousDraft: sections.refined_text,
+          previousSynthesis: refineOnly ? undefined : sections.elaborated,
+          delta: diff,
+        }),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const model = models.google.flash.id;
+    // The gate above authorized this single structured call. Keep the SDK's awaited charge
+    // callback even if the provider returns malformed JSON.
+    const { onStepFinish } = createLlmBudgetHooks({
+      ownerId,
+      clerkUserId: userId,
+      modelId: model,
+      operation: refineOnly ? "strata.refine" : `strata.${mode}`,
+      route: "/api/prototypes/strata",
     });
-
     const { object } = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(models.google.flash.id),
-        operation: "/api/prototypes/strata",
-      })),
-      model: models.google.flash.id,
-      instructions: system,
-      prompt: `${prompt}
-
-Tooling context notes (from Mem0 + knowledge graph tools):
-${toolingContext}`,
-      schema: StrataGenerateResponseSchema,
-      maxOutputTokens: 3000,
+      model,
+      instructions,
+      prompt,
+      schema: refineOnly ? StrataRefinementSchema : StrataCompositionSchema,
+      maxOutputTokens: refineOnly ? 4096 : 8192,
+      maxRetries: 1,
+      abortSignal: req.signal,
+      providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
+      onStepFinish,
     });
 
-    const nextRawGenerationContext: StrataGenerationContext = {
-      lastGeneratedRawText: sanitizedRawText,
+    const nextContext: StrataGenerationContext = {
+      lastGeneratedRawText: raw,
       lastGeneratedAt: new Date().toISOString(),
-      lastGenerationMode: parsed.data.mode,
-      lastRawDiffSummary: parsed.data.mode === "update" ? rawDiffContext.diffSummary : undefined,
+      lastGenerationMode: mode,
+      lastRawDiffSummary: diff,
     };
 
     return Response.json({
       ...object,
-      refinedTitle: clampTitleToEightWords(object.refinedTitle),
-      rawGenerationContext: nextRawGenerationContext,
+      refinedTitle: object.refinedTitle
+        .replace(/\s+/g, " ")
+        .trim()
+        .split(" ")
+        .slice(0, 8)
+        .join(" ")
+        .slice(0, 255),
+      ...(refineOnly ? { elaborated: sections.elaborated } : {}),
+      rawGenerationContext: nextContext,
     });
   } catch (err) {
-    logRouteError(logger, "POST", err);
+    if (req.signal.aborted) return clientErrorResponse(499, "Generation canceled.");
+    // Model errors can contain the original sources or partial output.
+    logger.error("POST", err instanceof Error ? err.name : "Generation failed");
 
-    return clientErrorResponse(500);
+    return clientErrorResponse(
+      502,
+      "Strata couldn't finish the draft. Your sources are unchanged. Try again."
+    );
   }
 }

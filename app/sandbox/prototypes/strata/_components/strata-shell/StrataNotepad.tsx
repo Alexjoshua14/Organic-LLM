@@ -125,17 +125,13 @@ export function StrataNotepad({
       let buffer = "";
       let title = "";
       let summary = "";
-      let statusMessage = "Processing URL…";
-      let estimatedCostUsd = 0;
       let streamError = "";
       const applyStatus = (chunk: StrataLinkBlockStreamChunk) => {
         if (chunk.type === "status") {
-          statusMessage = chunk.event.message;
-          onStatus(statusMessage);
+          onStatus(chunk.event.message);
         } else if (chunk.type === "result") {
           title = chunk.result.title;
           summary = chunk.result.summary;
-          estimatedCostUsd = chunk.result.estimatedCostUsd;
         } else {
           streamError = chunk.error;
         }
@@ -177,11 +173,7 @@ export function StrataNotepad({
       return {
         title,
         summary,
-        statusMessage:
-          estimatedCostUsd > 0
-            ? `Summary ready (~$${estimatedCostUsd.toFixed(4)})`
-            : "Summary ready",
-        estimatedCostUsd,
+        statusMessage: "Summary ready",
       };
     },
     [noteId, pageId]

@@ -3,9 +3,13 @@ import type { UIMessage } from "ai";
 import type { Thread } from "@/lib/schemas/chat";
 
 import { cache } from "react";
+import { auth } from "@clerk/nextjs/server";
+import { notFound } from "next/navigation";
+import { z } from "zod";
 
 import { StrataPageClient } from "../_components/StrataPageClient";
 
+import { getSupabaseUserId } from "@/data/supabase/profiles";
 import LiquidChromePage from "@/components/layout/liquid-chrome-page";
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
 import { ensureStrataAgentThread } from "@/data/supabase/strata-agent";
@@ -25,6 +29,8 @@ const loadStrataForRequest = cache(
     pageData: Awaited<ReturnType<typeof getStrataPageByIdCached>>;
     dbAvailable: boolean;
   }> => {
+    if (slug.startsWith("local-")) return { pageData: null, dbAvailable: false };
+    if (!z.uuid().safeParse(slug).success) return { pageData: null, dbAvailable: true };
     try {
       const pageData = await getStrataPageByIdCached(slug);
 
@@ -46,17 +52,27 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const { pageData } = await loadStrataForRequest(slug);
-  const initial = pageData ?? buildStrataPageDefaults(slug, STRATA_DEFAULT_UNTITLED_TITLE);
-  const primary = await resolveStrataBrowserTabTitlePrimary(initial);
 
-  return tabTitleMetadata(primary, "Strata");
+  return tabTitleMetadata(
+    pageData ? resolveStrataBrowserTabTitlePrimary(pageData) : null,
+    "Strata"
+  );
 }
 
 export default async function StrataPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { pageData, dbAvailable } = await loadStrataForRequest(slug);
 
-  const initialData = pageData ?? buildStrataPageDefaults(slug, STRATA_DEFAULT_UNTITLED_TITLE);
+  if (!pageData && dbAvailable) notFound();
+  let initialData = pageData;
+
+  if (!initialData) {
+    const { userId } = await auth();
+    const owner = userId ? (await getSupabaseUserId(userId)).data : null;
+
+    if (!owner) notFound();
+    initialData = buildStrataPageDefaults(slug, STRATA_DEFAULT_UNTITLED_TITLE, owner);
+  }
 
   let pageAgentChatData: { thread: Thread; messages: UIMessage[] } | null = null;
   const canLoadAgent =
@@ -86,6 +102,7 @@ export default async function StrataPage({ params }: { params: Promise<{ slug: s
       <AdaptiveLiquidChrome dimIntensity={0.45} dimIntensityFull={0.62} />
       <div className="relative z-10 flex h-full min-h-0 w-full flex-col">
         <StrataPageClient
+          key={slug}
           dbAvailable={dbAvailable}
           initialData={initialData}
           pageAgentChatData={pageAgentChatData}

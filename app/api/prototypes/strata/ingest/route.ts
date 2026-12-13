@@ -70,7 +70,12 @@ export async function POST(req: Request) {
       const { sources, error } = await searchWeb(query, { numResults: 8, type: "auto" });
 
       if (error) {
-        logger.log("ingest", `search error: ${error.message}`);
+        logger.warn("ingest", "Web search unavailable");
+
+        return NextResponse.json(
+          { error: "Search is unavailable. Try again or paste the text." },
+          { status: 502 }
+        );
       }
 
       return NextResponse.json({
@@ -145,9 +150,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true as const, op: "append_text" as const, node });
     }
   } catch (err) {
-    const e = err instanceof Error ? err : new Error(String(err));
-
-    logger.error("ingest", e.message);
+    logger.error("ingest", err instanceof Error ? err.name : "Ingest failed");
 
     return NextResponse.json({ error: "Ingest failed" }, { status: 500 });
   }

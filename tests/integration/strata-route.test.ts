@@ -30,25 +30,24 @@ const mockGetStrataPageById = mock(async () => ({
     ai_instructions: { key: "ai_instructions", content: "ai", contentJson: null },
   },
 }));
-const mockGenerateObject = mock(async () => ({
-  object: {
-    refinedTitle: "Refined test heading",
-    refinedText: "refined",
-    elaborated: "elaborated",
-    elaboratedArtifacts: { kind: "text" },
-  },
-}));
+const mockGenerateObject = mock(
+  async (_input: {
+    prompt: string;
+    instructions: string;
+    schema: { shape: Record<string, unknown> };
+    onStepFinish: unknown;
+  }) => ({
+    object: {
+      refinedTitle: "Refined test heading",
+      refinedText: "refined",
+      elaborated: "elaborated",
+      elaboratedArtifacts: { kind: "text" },
+    },
+  })
+);
 const mockGenerateText = mock(async () => ({
   text: "- memory: none\n- graph: none",
 }));
-const mockCreateStrataMemorySearchTool = mock(() => ({ __tool: "search_memories" }));
-const mockCreateStrataKnowledgeGraphTools = mock(() => ({
-  create_knowledge_node: { __tool: "create_knowledge_node" },
-  update_knowledge_node: { __tool: "update_knowledge_node" },
-  search_knowledge_nodes: { __tool: "search_knowledge_nodes" },
-  traverse_knowledge_graph: { __tool: "traverse_knowledge_graph" },
-}));
-
 mock.module("@clerk/nextjs/server", () => ({
   auth: mockAuth,
 }));
@@ -68,14 +67,6 @@ mock.module("ai", () => ({
   generateText: mockGenerateText,
 }));
 
-mock.module("@/lib/llm/strata-memory-tool", () => ({
-  createStrataMemorySearchTool: mockCreateStrataMemorySearchTool,
-}));
-
-mock.module("@/lib/llm/strata-knowledge-graph-tools", () => ({
-  createStrataKnowledgeGraphTools: mockCreateStrataKnowledgeGraphTools,
-}));
-
 import { POST } from "@/app/api/prototypes/strata/route";
 
 describe("POST /api/prototypes/strata", () => {
@@ -87,11 +78,9 @@ describe("POST /api/prototypes/strata", () => {
     mockGenerateObject.mockClear();
     mockGenerateText.mockClear();
     mockGetSupabaseUserId.mockClear();
-    mockCreateStrataMemorySearchTool.mockClear();
-    mockCreateStrataKnowledgeGraphTools.mockClear();
   });
 
-  test("an exhausted allowance stops both generation calls", async () => {
+  test("an exhausted allowance stops generation before any model call", async () => {
     mockPlanGate.mockResolvedValueOnce(
       Response.json({ error: "Plan limit", code: "plan_limit" }, { status: 429 })
     );
@@ -166,8 +155,12 @@ describe("POST /api/prototypes/strata", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(mockGenerateText).toHaveBeenCalled();
-    expect(mockGenerateObject).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(mockGenerateObject).toHaveBeenCalledTimes(1);
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(Object.keys(call.schema.shape)).toEqual(["refinedTitle", "refinedText", "elaborated"]);
+    expect(call.onStepFinish).toBeFunction();
+    expect(call.instructions).not.toContain("search_memories");
     expect(body.refinedTitle).toBe("Refined test heading");
     expect(body.refinedText).toBe("refined");
     expect(body.elaborated).toBe("elaborated");
@@ -238,11 +231,12 @@ describe("POST /api/prototypes/strata", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    const toolingCall = mockGenerateText.mock.calls.at(-1)?.[0] as { prompt?: string };
-    expect(toolingCall.prompt).toContain("Raw input delta context");
-    expect(toolingCall.prompt).toContain("Previous generation raw text");
-    expect(toolingCall.prompt).toContain("Current raw text");
-    expect(toolingCall.prompt).toContain("Diff summary");
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.prompt).toContain("Line-level diff summary");
+    expect(call.prompt).not.toContain("Previous generation raw text");
+    expect(call.prompt).not.toContain("old elaborated");
+    expect(call.schema.shape).not.toHaveProperty("elaborated");
+    expect(body.elaborated).toBe("old elaborated");
     expect(body.rawGenerationContext.lastGenerationMode).toBe("update");
     expect(body.rawGenerationContext.lastRawDiffSummary).toContain("Line-level diff summary");
   });
@@ -274,9 +268,62 @@ describe("POST /api/prototypes/strata", () => {
 
     expect(res.status).toBe(200);
     expect(mockGetStrataPageById).not.toHaveBeenCalled();
-    const toolingCall = mockGenerateText.mock.calls.at(-1)?.[0] as { prompt?: string };
-    expect(toolingCall.prompt).toContain("previous local raw");
-    expect(toolingCall.prompt).toContain("current local raw");
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.prompt).toContain("previous local raw");
+    expect(call.prompt).toContain("current local raw");
     expect(body.rawGenerationContext.lastGenerationMode).toBe("update");
+  });
+
+  test("explicit overwrite generates the synthesis too", async () => {
+    const response = await POST(
+      new Request("https://app.test", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "update",
+          overwriteElaborated: true,
+          sectionsSnapshot: {
+            raw_text: "a source",
+            refined_text: "prior draft",
+            elaborated: "old synthesis",
+          },
+        }),
+      })
+    );
+    const call = mockGenerateObject.mock.calls[0][0];
+    expect(call.prompt).toContain("old synthesis");
+    expect(call.schema.shape).toHaveProperty("elaborated");
+    expect((await response.json()).elaborated).toBe("elaborated");
+  });
+
+  test("empty, unsafe-only and oversized inputs never spend", async () => {
+    for (const raw_text of ["   ", "<script>test()</script>", "x".repeat(120_001)]) {
+      const response = await POST(
+        new Request("https://app.test", {
+          method: "POST",
+          body: JSON.stringify({
+            mode: "create",
+            sectionsSnapshot: { raw_text },
+          }),
+        })
+      );
+      expect(response.status).toBe(raw_text.length > 120_000 ? 413 : 400);
+    }
+    expect(mockGenerateObject).not.toHaveBeenCalled();
+    expect(mockPlanGate).not.toHaveBeenCalled();
+  });
+
+  test("keeps provider diagnostics out of the client response", async () => {
+    mockGenerateObject.mockRejectedValueOnce(new Error("private provider content"));
+    const response = await POST(
+      new Request("https://app.test", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "create",
+          sectionsSnapshot: { raw_text: "local notes" },
+        }),
+      })
+    );
+    expect(response.status).toBe(502);
+    expect(await response.text()).not.toContain("private provider content");
   });
 });

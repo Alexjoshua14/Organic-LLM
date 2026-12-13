@@ -78,8 +78,13 @@ export function useStrataShellController(
     at?: number;
     message?: string;
   }>({ state: "idle" });
-  const [rawGenerationBaseline, setRawGenerationBaseline] = useState(() =>
-    sanitizeRawUserInput(initialData.sections.raw_text.content)
+  const [rawGenerationBaseline, setRawGenerationBaseline] = useState(
+    () =>
+      (
+        initialData.sections.raw_text.contentJson?.generationContext as
+          | StrataGenerationContext
+          | undefined
+      )?.lastGeneratedRawText ?? ""
   );
 
   const sectionsRef = useRef(sections);
@@ -133,7 +138,13 @@ export function useStrataShellController(
       if (localSnapshot) {
         setPageData(localSnapshot.page);
         setSections(localSnapshot.sections);
-        setRawGenerationBaseline(sanitizeRawUserInput(localSnapshot.sections.raw_text.content));
+        setRawGenerationBaseline(
+          (
+            localSnapshot.sections.raw_text.contentJson?.generationContext as
+              | StrataGenerationContext
+              | undefined
+          )?.lastGeneratedRawText ?? ""
+        );
         if (
           localSnapshot.sections.elaborated.content.trim().length > 0 &&
           initialData.sections.elaborated.content.trim().length === 0
@@ -478,7 +489,7 @@ export function useStrataShellController(
     try {
       setActionStatus({
         state: "loading",
-        text: "Searching memories...",
+        text: "Composing from your sources…",
       });
 
       const res = await fetch("/api/prototypes/strata", {
@@ -487,6 +498,7 @@ export function useStrataShellController(
         body: JSON.stringify({
           pageId: !localOnlyMode && dbAvailable ? initialData.page.id : undefined,
           mode,
+          overwriteElaborated,
           sectionsSnapshot: {
             raw_text: sanitizeRawUserInput(sections.raw_text.content),
             refined_text: sections.refined_text.content,
@@ -681,12 +693,12 @@ export function useStrataShellController(
   );
 
   const showGenerationStrip = useMemo(() => {
-    if (rawDriftedFromGeneration) {
+    if (sections.raw_text.content.trim() && (mode === "create" || rawDriftedFromGeneration)) {
       return activeTab === "source" || activeTab === "synthesis";
     }
 
     return false;
-  }, [rawDriftedFromGeneration, activeTab]);
+  }, [activeTab, mode, rawDriftedFromGeneration, sections.raw_text.content]);
 
   const applyLocalOnlyMode = useCallback(
     (enabled: boolean) => {

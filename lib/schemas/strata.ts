@@ -236,6 +236,7 @@ export const StrataGenerateRequestSchema = z
   .object({
     pageId: z.uuid().optional(),
     mode: z.enum(["create", "update"]),
+    overwriteElaborated: z.boolean().default(false),
     sectionsSnapshot: StrataSectionsSnapshotSchema.optional(),
     rawGenerationMetadata: StrataRawGenerationMetadataSchema.optional(),
   })
@@ -244,10 +245,18 @@ export const StrataGenerateRequestSchema = z
     path: ["pageId"],
   });
 
-export const StrataGenerateResponseSchema = z.object({
-  refinedTitle: z.string().min(1),
-  refinedText: z.string().min(1),
-  elaborated: z.string().min(1),
+// Only the fields the model actually writes belong in its structured output schema.
+// Open-ended records and server-owned metadata break strict provider schemas.
+export const StrataRefinementSchema = z.object({
+  refinedTitle: z.string().trim().min(1),
+  refinedText: z.string().trim().min(1),
+});
+
+export const StrataCompositionSchema = StrataRefinementSchema.extend({
+  elaborated: z.string().trim().min(1),
+});
+
+export const StrataGenerateResponseSchema = StrataCompositionSchema.extend({
   elaboratedArtifacts: z.record(z.string(), z.unknown()).optional(),
   rawGenerationContext: StrataGenerationContextSchema.optional(),
 });
