@@ -16,6 +16,7 @@ import { SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_THREAD_CONTEXT_MESSAGES } from "./c
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
@@ -64,6 +65,7 @@ function filterWorkerToolInstructions(
   }
   if ("chronos_git" in tools) lines.push(CHRONOS_TOOL_INSTRUCTIONS);
   if ("ergon_start_agent_run" in tools) lines.push(ERGON_AGENT_INSTRUCTIONS);
+  if ("ergon_save_issue" in tools) lines.push(writeReceiptInstructions().trim());
 
   return lines.join("\n");
 }

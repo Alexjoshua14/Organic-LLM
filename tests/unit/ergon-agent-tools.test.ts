@@ -69,14 +69,14 @@ describe("Mira's Ergon tools", () => {
     const tools = await createErgonAgentTools(ERGON_TEST_OWNER, { callTool });
     const update = { id: "COA-1", state: "In Review" };
 
-    await expect(tools.ergon_save_issue!.execute!(update, options)).resolves.toEqual({
+    await expect(tools.ergon_save_issue!.execute!(update, options)).resolves.toMatchObject({
       id: "COA-1",
     });
     await installConnectedErgon({ scopes: ["read", "agents"] });
     await expect(tools.ergon_save_issue!.execute!(update, options)).resolves.toHaveProperty(
       "error"
     );
-    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.name)).toEqual(["save_issue", "get_issue"]);
   });
 
   test("read docs through Ergon with the user's token and bound their size", async () => {

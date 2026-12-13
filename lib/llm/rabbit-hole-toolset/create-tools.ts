@@ -5,8 +5,15 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { loadOwnedSession } from "./access";
+import { confirmRabbitHoleNode } from "./confirm-node";
 import { buildGraphEntries, nodeDisplayTitle, rabbitHoleSessionUrl, sessionTitle } from "./shape";
 
+import {
+  PENDING_WRITE_GUIDANCE,
+  placeholderError,
+  placeholderField,
+  writeReceiptsEnabled,
+} from "@/lib/llm/write-receipts";
 import { createLogger } from "@/lib/logger";
 import { draftGeneratedRabbitHoleNode } from "@/lib/rabbit-holes/draft-node";
 import { buildEmptyRabbitHoleSession } from "@/lib/rabbit-holes/new-session";
@@ -65,6 +72,23 @@ export function createRabbitHoleCreateTools({
     };
   }
 
+  /**
+   * `ok: true` with a verified receipt. A pending receipt drops `ok`: the generation is scheduled,
+   * but the node could not be read back.
+   */
+  async function outcome<T extends object>(
+    result: T,
+    node: { sessionId: string; nodeId: string; question: string; parentNodeId?: string | null }
+  ) {
+    if (!writeReceiptsEnabled()) return { ok: true as const, ...result };
+
+    const receipt = await confirmRabbitHoleNode({ deps, sbUserId, ...node });
+
+    return receipt.status === "verified"
+      ? { ok: true as const, ...result, receipt }
+      : { ...result, receipt, guidance: PENDING_WRITE_GUIDANCE };
+  }
+
   const create_rabbit_hole = tool({
     description:
       "Start a new rabbit hole session: a root article generated in the background. Before calling, search_rabbit_holes — if an existing rabbit hole covers the subject, use create_rabbit_hole_node on it instead of starting a disjoint one. Does not ask the user for approval; you must have it (an explicit request counts). At most one creation per turn.",
@@ -79,6 +103,10 @@ export function createRabbitHoleCreateTools({
       title: z.string().min(1).max(80).optional().describe("Short title, up to 80 characters."),
     }),
     execute: async ({ query, title }) => {
+      const empty = placeholderField({ query, title });
+
+      if (empty) return { ok: false as const, error: placeholderError(empty) };
+
       const release = claimCreation();
 
       if (!release) return { ok: false as const, error: ONE_PER_TURN };
@@ -107,14 +135,16 @@ export function createRabbitHoleCreateTools({
         });
         scheduled = true;
 
-        return {
-          ok: true as const,
-          sessionId: drafted.session.sessionId,
-          nodeId: drafted.nodeId,
-          title: drafted.title,
-          status: "generating" as const,
-          url: rabbitHoleSessionUrl(drafted.session.sessionId),
-        };
+        return outcome(
+          {
+            sessionId: drafted.session.sessionId,
+            nodeId: drafted.nodeId,
+            title: drafted.title,
+            status: "generating" as const,
+            url: rabbitHoleSessionUrl(drafted.session.sessionId),
+          },
+          { sessionId: drafted.session.sessionId, nodeId: drafted.nodeId, question: query }
+        );
       } catch (error) {
         logger.error("create_rabbit_hole", "Failed to start rabbit hole", error);
 
@@ -141,6 +171,10 @@ export function createRabbitHoleCreateTools({
       label: z.string().min(1).max(80).optional().describe("Short title, up to 80 characters."),
     }),
     execute: async ({ sessionId, query, parentNodeId, label }) => {
+      const empty = placeholderField({ query, label });
+
+      if (empty) return { ok: false as const, error: placeholderError(empty) };
+
       const release = claimCreation();
 
       if (!release) return { ok: false as const, error: ONE_PER_TURN };
@@ -216,8 +250,7 @@ export function createRabbitHoleCreateTools({
           });
         }
 
-        return {
-          ok: true as const,
+        const result = {
           sessionId,
           nodeId: drafted.nodeId,
           createdRoot: drafted.session.rootNodeId === drafted.nodeId,
@@ -229,6 +262,13 @@ export function createRabbitHoleCreateTools({
           status: "generating" as const,
           url: rabbitHoleSessionUrl(sessionId),
         };
+
+        return outcome(result, {
+          sessionId,
+          nodeId: drafted.nodeId,
+          question: query,
+          parentNodeId: parent,
+        });
       } catch (error) {
         logger.error("create_rabbit_hole_node", "Failed to add rabbit hole node", error);
 

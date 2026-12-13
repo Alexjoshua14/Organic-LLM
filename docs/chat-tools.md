@@ -31,6 +31,34 @@ Parallel tool calls are encouraged when searches are independent (e.g. memory + 
 
 ---
 
+## Write receipts
+
+A model write tool may call something saved only after the record was read back through the same
+account and matched. The result carries `receipt` (or `receipts`) with `store`, `id`, `timestamp`
+and `status`: `verified`, or `pending` with a `reason` and the names of the unconfirmed fields.
+A pending result has no success flag and tells the model not to repeat the write. Nothing is
+queued, retried or stored for it.
+
+| Write | Read back with |
+|-------|----------------|
+| `commit_memory` | The user's own memory list, comparing the stored text |
+| `ergon_save_issue`, `ergon_save_comment` | `get_issue` over the user's own Ergon connection, comparing each sent field |
+| `manage_tasks` | The user's task list, comparing each sent field |
+| `create_rabbit_hole`, `create_rabbit_hole_node`, `generate_rabbit_hole_node` | The owned session: the node, its question and parent. Not its article |
+| Strata knowledge graph writes | No storage exists, so they report that nothing was saved |
+
+These tools refuse placeholder text, and empty required content, before writing. An empty optional
+field counts as not supplied on create. On a task update, empty notes still clear them; to blank a
+ticket field, use `clearFields`. `ergon_save_issue` also refuses to set and clear one field at once; no other
+contradiction is detected. `WRITE_RECEIPTS_DISABLED=true` restores unverified writes.
+
+Not covered: background memory ingest, Stage capture memories, DMZ intake, and the meal
+planning tools.
+
+- Implementation: [`write-receipts.ts`](../lib/llm/write-receipts.ts)
+
+---
+
 ## Core tools (main chat)
 
 These are available when the corresponding chat settings are enabled and the experience is not Delphi-only.
