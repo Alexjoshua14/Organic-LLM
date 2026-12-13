@@ -3,7 +3,7 @@
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 
 import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome";
@@ -12,6 +12,7 @@ import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter"
 import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
+import { needsCondensedDraft } from "@/lib/schemas/strata";
 import { PageContentFrame } from "@/components/layout/page-content-frame";
 
 const loading = () => (
@@ -44,6 +45,7 @@ export function StrataShell({
   onRegisterComposerPersist: (fn: (patch: Partial<StrataSourceComposerSettings>) => void) => void;
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
+  const [selectedSource, selectSource] = useState<string>();
 
   useEffect(() => {
     onRegisterComposerPersist(shell.applySourceComposerSettingsPatch);
@@ -70,6 +72,8 @@ export function StrataShell({
         {shell.activeTab === "source" ? (
           <StrataSourceTab
             pageId={shell.page.id}
+            selected={selectedSource}
+            setSelected={selectSource}
             sections={shell.sections}
             setSections={shell.setSections}
             sourceDocLayout={shell.sourceDocLayout}
@@ -79,6 +83,7 @@ export function StrataShell({
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab
             key={shell.page.id}
+            ownerId={shell.page.owner_id}
             pageId={shell.page.id}
             sections={shell.sections}
             isGenerating={shell.isGenerating}
@@ -101,6 +106,14 @@ export function StrataShell({
           />
         )}
       </div>
+      {shell.activeTab !== "settings" &&
+        shell.state !== "long" &&
+        shell.actionStatus.state === "idle" &&
+        needsCondensedDraft(shell.sections.raw_text.content) && (
+          <p className="text-center text-xs text-muted-foreground">
+            Long sources are condensed in the draft. Originals stay in Sources.
+          </p>
+        )}
       <StrataShellStatusFooter
         actionStatus={shell.actionStatus}
         onDismissStatus={shell.dismissStatus}

@@ -1,15 +1,24 @@
-# Strata Manual Verification Checklist
+# Strata verification
 
-1. Open `/sandbox/prototypes/strata` and create two new Strata pages.
-2. Confirm both pages appear in browser list with updated timestamps.
-3. Open first page and input text in Raw Text, then click `Save Raw Text`.
-4. While Raw/Refined sections are in view, confirm sticky glass button is visible.
-5. Click `Create Sections`; verify Refined Text and Elaborated become populated.
-6. Refresh the page; confirm all five section values persist from Supabase.
-7. Edit Design Instructions and AI Instructions, save each, refresh, and verify persistence.
-8. Re-run generation in `Update Sections` mode with `Overwrite Elaborated` unchecked:
-   - Refined Text should update.
-   - Existing Elaborated should remain unchanged.
-9. Re-run with `Overwrite Elaborated` checked:
-   - Elaborated should update.
-10. Switch to second page from browser list and confirm first page content remains isolated.
+Use synthetic pages and test profiles. Generation, web search and narration can incur provider charges.
+
+## Library and editor
+
+1. Open `/sandbox/prototypes/strata` with prototype access. Create a page, rename it, search by part of the title and switch the sort order. Opening the library should not request title generation or a chat thread.
+2. Add a note, a second note and a small Markdown file. Paste text into a note. Reorder a source and cancel a removal. Switch to Settings and back. The selected note and edits should survive.
+3. Save with Command or Control + S. Refresh, then compare the source order, text, blocks and instructions. Check another page for isolation.
+4. Simulate a failed save. Check the status, restore connectivity and retry. Verify the latest edit after refresh. Pause sync in Settings and confirm that edits stay on the device. Resume and verify the cloud copy.
+5. At a phone width, open the source list, select a note, open the assistant and close it with Escape. Check focus returns to the opener. On desktop, check the docked assistant and the keyboard shortcut.
+
+## Generation and listening
+
+1. Add a note such as “At sunrise the sheltered pool measured 14 degrees and the exposed pool measured 12. Repeat the survey at noon.” Generate a draft and synthesis. Check Compare, copy and Markdown download.
+2. Edit a source. Choose **Update** then **Refine only**. Check the previous synthesis is intact. Choose **Replace draft and synthesis** to update both. Stop a later request and confirm the existing content survives.
+3. Change a note during generation. Verify the newer text remains in Sources. A failed generation should leave both previous outputs available.
+4. In Synthesis, open **Listen**. Try a summary and a reading. Check playback, transcript, cancellation and reopening a saved recording. For a long reading, request a later part and check that earlier parts can be reused.
+
+## Usage and costs
+
+1. With an administrator profile, open `/admin/usage`. Compare application totals, the Strata filter and a model filter for the same UTC window. Check daily values and keyboard navigation.
+2. Choose **By user**, open a test profile and verify that its ledger and report refer to the same profile. Compare gross charges to the model events before adjustments. Check the empty state, retry and stale responses.
+3. With a non-admin profile, verify that the report is inaccessible and `/api/admin/token-analytics?scope=app` and profile queries return 403. An application aggregate response must contain no profile identifiers.

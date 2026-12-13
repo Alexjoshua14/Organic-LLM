@@ -1,6 +1,7 @@
 "use client";
 
 import type { StrataPageWithSections } from "@/lib/schemas/strata";
+import type { PersistRecording } from "@/lib/strata/narration";
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
@@ -8,17 +9,23 @@ import { Headphones } from "lucide-react";
 
 import { StrataReader } from "./StrataReader";
 
+import { getGenerationContext } from "@/lib/strata/editor-document";
 import { Button } from "@/components/third-party/ui/button";
 
-const Summary = dynamic(() =>
-  import("../StrataElaboratedTTSBar").then((m) => m.StrataElaboratedSummaryTTSBar)
-);
-const Full = dynamic(() =>
-  import("../StrataElaboratedTTSBar").then((m) => m.StrataElaboratedVerbatimTTSBar)
+const Narration = dynamic(
+  () => import("../StrataElaboratedTTSBar").then((m) => m.StrataNarration),
+  {
+    loading: () => (
+      <p role="status" className="text-sm text-muted-foreground">
+        Opening audio…
+      </p>
+    ),
+  }
 );
 
 export function StrataSynthesisTab({
   pageId,
+  ownerId,
   sections,
   isGenerating,
   onPersistElaboratedJson,
@@ -27,9 +34,10 @@ export function StrataSynthesisTab({
   changed,
 }: {
   pageId: string;
+  ownerId: string;
   sections: StrataPageWithSections["sections"];
   isGenerating: boolean;
-  onPersistElaboratedJson: (next: Record<string, unknown> | null) => Promise<void>;
+  onPersistElaboratedJson: PersistRecording;
   onOpenSources: () => void;
   hasSources: boolean;
   changed: boolean;
@@ -83,8 +91,12 @@ export function StrataSynthesisTab({
       )}
       {listening && (
         <div className="mx-auto max-w-prose space-y-stack-sm pt-inset-md">
-          <Summary {...narration} pageId={pageId} />
-          <Full {...narration} />
+          <Narration
+            key={getGenerationContext(sections.raw_text)?.lastGeneratedAt}
+            {...narration}
+            pageId={pageId}
+            ownerId={ownerId}
+          />
         </div>
       )}
     </StrataReader>

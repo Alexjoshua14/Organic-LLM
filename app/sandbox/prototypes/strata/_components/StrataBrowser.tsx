@@ -32,6 +32,10 @@ import { cn } from "@/lib/utils";
 
 type Entry = { page: StrataPage; deviceOnly: boolean };
 
+const PAGE_BATCH_SIZE = 32;
+
+class StopNaming extends Error {}
+
 async function suggestTitle({ page, deviceOnly }: Entry, signal: AbortSignal) {
   const full = deviceOnly ? await getLocalStrataPage(page.id) : null;
 
@@ -44,7 +48,9 @@ async function suggestTitle({ page, deviceOnly }: Entry, signal: AbortSignal) {
         refined_text: full.sections.refined_text.content.slice(0, 2000),
       }
     : undefined;
-  const res = await fetch(`/api/prototypes/strata/${page.id}/generate-title`, {
+  // A device copy of a cloud page has the same UUID but can have a different title.
+  const scope = deviceOnly && !page.id.startsWith("local-") ? `local-${page.id}` : page.id;
+  const res = await fetch(`/api/prototypes/strata/${encodeURIComponent(scope)}/generate-title`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal,
@@ -53,15 +59,19 @@ async function suggestTitle({ page, deviceOnly }: Entry, signal: AbortSignal) {
       refinedGeneratedTitle: typeof heading === "string" ? heading : undefined,
       applyToDatabase: !deviceOnly,
     }),
+  }).catch(() => {
+    throw new StopNaming("Check your connection and try again.");
   });
   const result = await res.json().catch(() => null);
 
   if (!res.ok || typeof result?.data !== "string" || !result.data.trim()) {
-    throw new Error(
+    const message =
       typeof result?.error === "string"
         ? result.error
-        : "Couldn’t generate a title. Open the page to rename it."
-    );
+        : "Couldn’t generate a title. Open the page to rename it.";
+
+    if ([401, 403, 429].includes(res.status) || res.status >= 500) throw new StopNaming(message);
+    throw new Error(message);
   }
   const title = result.data.trim();
 
@@ -94,6 +104,7 @@ export function StrataBrowser({
   const [storageError, setStorageError] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE_BATCH_SIZE);
   const [alphabetical, setAlphabetical] = useState(false);
   const [progress, setProgress] = useState<{ id: string; label: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -121,12 +132,16 @@ export function StrataBrowser({
         if (mounted) setStorageError(true);
       }
     }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith("strata:")) void syncDevice();
+    }
+
     void syncDevice();
-    window.addEventListener("storage", syncDevice);
+    window.addEventListener("storage", onStorage);
 
     return () => {
       mounted = false;
-      window.removeEventListener("storage", syncDevice);
+      window.removeEventListener("storage", onStorage);
       active.current?.abort();
     };
   }, [dbAvailable, ownerId]);
@@ -148,10 +163,17 @@ export function StrataBrowser({
     );
   }, [device, pages, alphabetical, titles]);
 
-  const visible = entries.filter(({ page }) =>
-    page.title.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim())
+  const visible = useMemo(() => {
+    const term = query.toLocaleLowerCase().trim();
+
+    return term
+      ? entries.filter(({ page }) => page.title.toLocaleLowerCase().includes(term))
+      : entries;
+  }, [entries, query]);
+  const untitled = useMemo(
+    () => visible.filter(({ page }) => isUntitledStrataTitle(page.title)),
+    [visible]
   );
-  const untitled = visible.filter(({ page }) => isUntitledStrataTitle(page.title));
 
   async function namePages(batch: Entry[]) {
     if (active.current) return;
@@ -180,6 +202,10 @@ export function StrataBrowser({
           if (controller.signal.aborted) break;
           failed++;
           lastError = err instanceof Error ? err.message : "Couldn’t generate a title.";
+          if (err instanceof StopNaming) {
+            failed = batch.length - completed;
+            break;
+          }
         }
       }
       setMessage(
@@ -271,7 +297,10 @@ export function StrataBrowser({
                   type="search"
                   aria-label="Find a page"
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setLimit(PAGE_BATCH_SIZE);
+                    setQuery(event.target.value);
+                  }}
                   className="organic-focus min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground @lg:text-sm"
                   placeholder="Find a page"
                 />
@@ -311,17 +340,28 @@ export function StrataBrowser({
           </p>
         )}
         {visible.length ? (
-          <ul className="min-w-0">
-            {visible.map((entry) => (
-              <StrataPageCard
-                key={entry.page.id}
-                {...entry}
-                isGeneratingTitle={progress?.id === entry.page.id}
-                disabled={Boolean(progress)}
-                onGenerateTitle={() => void namePages([entry])}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="min-w-0">
+              {visible.slice(0, limit).map((entry) => (
+                <StrataPageCard
+                  key={entry.page.id}
+                  {...entry}
+                  isGeneratingTitle={progress?.id === entry.page.id}
+                  disabled={Boolean(progress)}
+                  onGenerateTitle={() => void namePages([entry])}
+                />
+              ))}
+            </ul>
+            {limit < visible.length && (
+              <Button
+                variant="outline"
+                className="mx-auto flex min-h-11 rounded-full"
+                onClick={() => setLimit((count) => count + PAGE_BATCH_SIZE)}
+              >
+                Show more pages ({visible.length - limit} remaining)
+              </Button>
+            )}
+          </>
         ) : (
           <div className="flex flex-wrap items-center gap-inline-sm border-t border-border/50 py-inset-xl text-sm text-muted-foreground">
             {!entries.length ? (

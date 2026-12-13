@@ -1,5 +1,7 @@
 "use client";
 
+import type { PersistRecording } from "@/lib/strata/narration";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 
@@ -21,6 +23,10 @@ import {
   generationState,
   getGenerationContext,
 } from "@/lib/strata/editor-document";
+import {
+  mergeStrataElaboratedTtsSlotIntoContentJson,
+  INLINE_SECTION_BYTES,
+} from "@/lib/strata/elaborated-tts";
 import { parseSourceComposerSettings } from "@/lib/strata/text-sources";
 
 type ActionStatus = { state: ActionStatusState; text: string };
@@ -78,23 +84,21 @@ export function useStrataShellController(
     [setSections]
   );
 
-  const persistElaboratedContentJson = async (next: Record<string, unknown> | null) => {
-    if (queue.current.sections.elaborated.content !== sections.elaborated.content) return;
-    setSections((prev) => ({
-      ...prev,
-      elaborated: {
-        ...prev.elaborated,
-        contentJson: {
-          ...prev.elaborated.contentJson,
-          ...Object.fromEntries(
-            Object.entries(next ?? {}).filter(
-              ([key, value]) => value !== sections.elaborated.contentJson?.[key]
-            )
-          ),
-        },
-      },
-    }));
-    await flush();
+  const persistElaboratedContentJson: PersistRecording = async (slot, payload) => {
+    const current = queue.current.sections;
+
+    if (current.elaborated.content !== sections.elaborated.content) return false;
+    const contentJson = mergeStrataElaboratedTtsSlotIntoContentJson(
+      current.elaborated.contentJson,
+      slot,
+      payload
+    );
+    const elaborated = { ...current.elaborated, contentJson };
+
+    if (new Blob([JSON.stringify(elaborated)]).size > INLINE_SECTION_BYTES) return false;
+    setSections({ ...current, elaborated });
+
+    return flush();
   };
 
   const rename = (title: string) => {

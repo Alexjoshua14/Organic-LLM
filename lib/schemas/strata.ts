@@ -27,18 +27,9 @@ export function isUntitledStrataTitle(title: string | null | undefined): boolean
   return t.length === 0 || t === STRATA_DEFAULT_UNTITLED_TITLE;
 }
 
-export const STRATA_DEFAULT_DESIGN_INSTRUCTIONS = `Desktop-first editorial canvas for a 14-inch laptop.
-- Render five distinct full-height sections with clear spacing.
-- Use elegant typography, calm contrast, and generous whitespace.
-- Keep "Raw Text" visually separate from AI-generated sections.
-- Favor readable line length (~70-90 chars) and strong hierarchy.`;
+export const STRATA_DEFAULT_DESIGN_INSTRUCTIONS = `Give each section a descriptive heading. Use short paragraphs, with lists for steps and tables for comparisons. Keep the structure easy to scan on a phone.`;
 
-export const STRATA_DEFAULT_AI_INSTRUCTIONS = `You are the Strata section composer.
-- Use Raw Text as the source of truth.
-- Produce Refined Text as near 1:1 cleanup (formatting and clarity only).
-- Produce Elaborated content that improves comprehension without inventing unsupported facts.
-- Never rewrite Raw Text.
-- Never edit Design Instructions or AI Instructions unless explicitly requested.`;
+export const STRATA_DEFAULT_AI_INSTRUCTIONS = `Keep my voice and the original order of events. Preserve names, numbers, dates and open questions. In the synthesis, connect related ideas and flag conflicting evidence.`;
 
 export type StrataSection = {
   key: StrataSectionKey;
@@ -57,6 +48,17 @@ export type StrataGenerationContext = z.infer<typeof StrataGenerationContextSche
 
 /** Max characters stored per text source body (client + server enforce). */
 export const STRATA_TEXT_SOURCE_BODY_MAX = 120_000;
+
+// Leave room for Markdown, JSON escaping and the synthesis in a single model call.
+// UTF-8 size gives dense scripts a shorter threshold than a JS character count.
+const FULL_DRAFT_BYTES = 8_000;
+
+export function needsCondensedDraft(raw: string) {
+  if (raw.length > FULL_DRAFT_BYTES) return true;
+  if (raw.length * 3 <= FULL_DRAFT_BYTES) return false;
+
+  return new TextEncoder().encode(raw).length > FULL_DRAFT_BYTES;
+}
 
 /** Max characters accepted when pasting into the Strata text ingest field from the clipboard. */
 export const STRATA_CLIPBOARD_PASTE_MAX_CHARS = 24_000;

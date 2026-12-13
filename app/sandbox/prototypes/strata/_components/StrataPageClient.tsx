@@ -1,7 +1,5 @@
 "use client";
 
-import type { UIMessage } from "ai";
-import type { Thread } from "@/lib/schemas/chat";
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
@@ -26,7 +24,6 @@ import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
 type PageProps = {
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
-  pageAgentChatData: { thread: Thread; messages: UIMessage[] } | null;
 };
 
 export function StrataPageClient(props: PageProps) {
@@ -134,7 +131,6 @@ function ReadyPage({
   initialData,
   initialLocalOnly,
   dbAvailable,
-  pageAgentChatData,
 }: PageProps & { initialLocalOnly: boolean }) {
   const [localOnly, setLocalOnly] = useState(initialLocalOnly);
 
@@ -206,17 +202,11 @@ function ReadyPage({
 
   return (
     <StrataWorkspace
-      enabled={!localOnly}
+      enabled={dbAvailable && !localOnly}
       agentPanelTitle={getStrataAssistantPersona(personaId).shortLabel}
       agentPanel={
         <StrataAssistantPanel
           assistantSession={assistantSession}
-          chatData={localOnly ? null : pageAgentChatData}
-          emptyHint={
-            localOnly
-              ? "The assistant needs a synced page."
-              : "Couldn’t load the assistant. Reload to try again."
-          }
           experience="strata_page"
           strataPageId={initialData.page.id}
         />

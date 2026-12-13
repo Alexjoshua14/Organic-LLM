@@ -9,9 +9,12 @@ import { useMemo } from "react";
 import { BlockNotepadSurface } from "@/components/strata/notepad/BlockNotepadSurface";
 import { importUrl, summarizeSourceLink } from "@/lib/strata/client-imports";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
+import { countStrataWords } from "@/lib/strata/text-sources";
+import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 
 export function StrataNotepad({
   source,
+  pageLength,
   pageId,
   localOnly,
   onTitleChange,
@@ -21,6 +24,7 @@ export function StrataNotepad({
   reduceMotion,
 }: {
   source: StrataTextSourceNode;
+  pageLength: number;
   pageId: string;
   localOnly: boolean;
   onTitleChange: (value: string) => void;
@@ -29,7 +33,12 @@ export function StrataNotepad({
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   reduceMotion: boolean | null;
 }) {
-  const count = useMemo(() => source.body.match(/\S+/gu)?.length ?? 0, [source.body]);
+  const left = STRATA_TEXT_SOURCE_BODY_MAX - pageLength;
+  const nearLimit = left < STRATA_TEXT_SOURCE_BODY_MAX / 10;
+  const count = useMemo(
+    () => (nearLimit ? 0 : countStrataWords(source.body)),
+    [source.body, nearLimit]
+  );
   const url = source.meta?.url && assertSafePublicHttpsUrl(source.meta.url);
 
   return (
@@ -47,8 +56,18 @@ export function StrataNotepad({
           className="organic-focus min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-inset-md text-xl font-medium tracking-tight placeholder:text-muted-foreground focus-visible:bg-foreground/5 @lg:text-2xl"
           onChange={(event) => onTitleChange(event.target.value)}
         />
-        <span className="pr-inset-md text-xs tabular-nums text-muted-foreground">
-          {count.toLocaleString()} {count === 1 ? "word" : "words"}
+        <span className="shrink-0 pr-inset-md text-xs tabular-nums text-muted-foreground">
+          {nearLimit ? (
+            left < 0 ? (
+              `${(-left).toLocaleString()} over limit`
+            ) : (
+              <>
+                {left.toLocaleString()} <span className="sr-only">characters </span>left
+              </>
+            )
+          ) : (
+            `${count.toLocaleString()} ${count === 1 ? "word" : "words"}`
+          )}
         </span>
       </div>
       {url && url.ok && (

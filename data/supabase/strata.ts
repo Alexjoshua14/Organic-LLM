@@ -60,33 +60,46 @@ function mapRowsToSectionRecord(
   return mapped;
 }
 
-export async function listStrataPages(options?: { ownerId?: string }): Promise<StrataPage[]> {
-  const sb = (await supabaseServer()) as any;
-  const baseQuery = sb
-    .from("strata_pages")
-    .select("id, title, owner_id, created_at, updated_at, strata_sections(updated_at)")
-    .order("updated_at", { ascending: false });
+const LIBRARY_BATCH_SIZE = 1000;
 
-  const { data, error } = options?.ownerId
-    ? await baseQuery.eq("owner_id", options.ownerId)
-    : await baseQuery;
+export async function listStrataPages(options?: {
+  ownerId?: string;
+  wholeLibrary?: boolean;
+}): Promise<StrataPage[]> {
+  const sb = await supabaseServer();
+  const pages: StrataPage[] = [];
+  let cursor: string | undefined;
 
-  if (error) throw new Error(error.message);
+  // The library searches locally. Fetch metadata past PostgREST's default cap in a
+  // stable order. Keep the launcher and assistant on their single recent-page read.
+  do {
+    const query = sb
+      .from("strata_pages")
+      .select("id, title, owner_id, created_at, updated_at, strata_sections(updated_at)")
+      .order(options?.wholeLibrary ? "id" : "updated_at", { ascending: false })
+      .limit(LIBRARY_BATCH_SIZE);
 
-  return ((data ?? []) as Array<StrataPageRow & { strata_sections: { updated_at: string }[] }>)
-    .map((row) => ({
-      id: row.id,
-      title: row.title,
-      owner_id: row.owner_id,
-      created_at: row.created_at,
-      updated_at: lastEdit(row, row.strata_sections ?? []),
-    }))
-    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    if (options?.ownerId) query.eq("owner_id", options.ownerId);
+    if (cursor) query.lt("id", cursor);
+
+    const { data, error } = await query;
+
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+
+    for (const { strata_sections, ...page } of rows) {
+      pages.push({ ...page, updated_at: lastEdit(page, strata_sections ?? []) });
+    }
+    if (!options?.wholeLibrary || rows.length < LIBRARY_BATCH_SIZE) break;
+    cursor = rows.at(-1)?.id;
+  } while (cursor);
+
+  return pages.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 }
 
 /** Avoid `unstable_cache` here — it runs without Clerk/Next request context (`auth()` / `cookies()`). */
 export async function listStrataPagesCached(ownerId: string): Promise<StrataPage[]> {
-  return listStrataPages({ ownerId });
+  return listStrataPages({ ownerId, wholeLibrary: true });
 }
 
 /**

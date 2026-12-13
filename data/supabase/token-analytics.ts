@@ -4,6 +4,8 @@ import type { TokenBucket, ProfileQuery, ProfileBreakdown } from "@/lib/usage/to
 
 import { z } from "zod";
 
+import { readSmallProfileWindow, readSmallUsageWindow } from "./token-analytics-legacy";
+
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 import { PROFILE_PAGE_SIZE, tokenTotals } from "@/lib/usage/token-analytics";
 
@@ -69,9 +71,18 @@ export async function readTokenAnalytics(
         .range(offset, offset + PAGE_SIZE - 1);
     let result = await query();
 
-    // An older environment can still serve its existing owner token report.
-    // Never treat an absent app RPC or a broken later page as an empty result.
-    if (offset === 0 && owner !== null && result.error?.code === "PGRST202") {
+    // Only a missing function warrants a fallback. A permission failure, timeout
+    // or a missing later page must never yield a substitute or partial report.
+    if (offset === 0 && result.error?.code === "PGRST202") {
+      const fallback = await readSmallUsageWindow(owner, start, end);
+
+      if (fallback !== null) {
+        for (const value of Object.values(tokenTotals(fallback))) if (value !== null) count(value);
+
+        return fallback;
+      }
+      if (owner === null) throw new Error("Usage migration required for this range");
+      // The older owner-only RPC can still handle large token-only reports.
       legacy = true;
       result = await query();
     }
@@ -104,6 +115,8 @@ export async function readUsageProfiles({
     })
     .range(offset, offset + PROFILE_PAGE_SIZE);
 
+  if (error?.code === "PGRST202")
+    return readSmallProfileWindow({ start, end, model, surface, offset });
   if (error || !Array.isArray(data)) throw new Error("Profile aggregation failed");
 
   return {

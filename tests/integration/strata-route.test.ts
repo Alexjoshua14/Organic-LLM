@@ -191,6 +191,34 @@ describe("POST /api/prototypes/strata", () => {
     expect(res.status).toBe(200);
     expect(mockGetStrataPageById).not.toHaveBeenCalled();
     expect(body.refinedText).toBe("refined");
+    expect(mockGenerate.mock.calls[0][0].instructions).not.toContain("Condense the long sources");
+  });
+
+  test("a dense source gets a bounded draft in one pass and keeps its whole baseline", async () => {
+    const raw = "潮汐".repeat(2_000) + " end marker";
+    const response = await POST(
+      new Request("http://localhost/api/prototypes/strata", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "create",
+          sectionsSnapshot: {
+            raw_text: raw,
+            refined_text: "",
+            elaborated: "",
+            design_instructions: "",
+            ai_instructions: "",
+          },
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    const call = mockGenerate.mock.calls[0][0];
+
+    expect(call.instructions).toContain("Condense the long sources");
+    expect(call.prompt).toContain("end marker");
+    expect((await response.json()).rawGenerationContext.lastGeneratedRawText).toBe(raw);
   });
 
   test("injects diff context for update mode from DB generation metadata", async () => {

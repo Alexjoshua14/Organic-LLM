@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import type { UIMessage } from "ai";
-import type { Thread } from "@/lib/schemas/chat";
 
 import { cache } from "react";
 import { auth } from "@clerk/nextjs/server";
@@ -12,9 +10,7 @@ import { StrataPageClient } from "../_components/StrataPageClient";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import LiquidChromePage from "@/components/layout/liquid-chrome-page";
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
-import { ensureStrataAgentThread } from "@/data/supabase/strata-agent";
 import { getStrataPageByIdCached } from "@/data/supabase/strata";
-import { loadChat } from "@/lib/chat/chat-store";
 import { resolveStrataBrowserTabTitlePrimary } from "@/lib/metadata/resolve-browser-tab-title";
 import { tabTitleMetadata } from "@/lib/metadata/tab-title";
 import { buildStrataPageDefaults, STRATA_DEFAULT_UNTITLED_TITLE } from "@/lib/schemas/strata";
@@ -74,39 +70,11 @@ export default async function StrataPage({ params }: { params: Promise<{ slug: s
     initialData = buildStrataPageDefaults(slug, STRATA_DEFAULT_UNTITLED_TITLE, owner);
   }
 
-  let pageAgentChatData: { thread: Thread; messages: UIMessage[] } | null = null;
-  const canLoadAgent =
-    dbAvailable &&
-    initialData.page.owner_id !== "local-device" &&
-    !initialData.page.owner_id.startsWith("local-");
-
-  if (canLoadAgent) {
-    try {
-      const threadId = await ensureStrataAgentThread(initialData.page.owner_id, {
-        kind: "page",
-        pageId: initialData.page.id,
-      });
-      const res = await loadChat(threadId);
-
-      if (!res.error && res.data) pageAgentChatData = res.data;
-    } catch (err) {
-      if (process.env.NODE_ENV === "development") {
-        logger.error("StrataPage", "Failed to load page assistant thread", err);
-      }
-      pageAgentChatData = null;
-    }
-  }
-
   return (
     <LiquidChromePage transparentBackground className="items-stretch justify-start overflow-hidden">
       <AdaptiveLiquidChrome dimIntensity={0.45} dimIntensityFull={0.62} />
       <div className="relative z-10 flex h-full min-h-0 w-full flex-col">
-        <StrataPageClient
-          key={slug}
-          dbAvailable={dbAvailable}
-          initialData={initialData}
-          pageAgentChatData={pageAgentChatData}
-        />
+        <StrataPageClient key={slug} dbAvailable={dbAvailable} initialData={initialData} />
       </div>
     </LiquidChromePage>
   );

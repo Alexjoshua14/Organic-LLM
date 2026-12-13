@@ -42,6 +42,8 @@ type Sections = StrataPageWithSections["sections"];
 
 export function StrataSourceTab({
   pageId,
+  selected,
+  setSelected,
   sections,
   setSections,
   sourceDocLayout,
@@ -49,6 +51,8 @@ export function StrataSourceTab({
   reduceMotion,
 }: {
   pageId: string;
+  selected?: string;
+  setSelected: (id: string) => void;
   sections: Sections;
   setSections: Dispatch<SetStateAction<Sections>>;
   sourceDocLayout: SourceDocLayout;
@@ -58,7 +62,6 @@ export function StrataSourceTab({
   // Hydrate legacy text exactly once. A blank editor stays transient until the first edit.
   const [collection, setCollection] = useState(() => readSources(sections.raw_text));
   const [draft, setDraft] = useState(() => newSource("user_text"));
-  const [selected, setSelected] = useState(() => collection.nodes[0]?.id ?? draft.id);
   const [mode, setMode] = useState<StrataSourceInputMode>("note");
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
@@ -100,11 +103,14 @@ export function StrataSourceTab({
     [setSections]
   );
 
-  const open = useCallback((id: string) => {
-    setMode("note");
-    setSelected(id);
-    setShowList(false);
-  }, []);
+  const open = useCallback(
+    (id: string) => {
+      setMode("note");
+      setSelected(id);
+      setShowList(false);
+    },
+    [setSelected]
+  );
   const addNote = () => {
     const empty = nodes.find((node) => node.kind === "user_text" && !node.title && !node.body);
     const next = empty ?? newSource("user_text");
@@ -233,6 +239,7 @@ export function StrataSourceTab({
                   key={active.id}
                   pageId={pageId}
                   source={active}
+                  pageLength={sections.raw_text.content.length}
                   localOnly={localOnlyMode}
                   blocks={blocks}
                   onBlocksChange={(next) => commit({ type: "edit", source: active, blocks: next })}

@@ -1,547 +1,421 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@heroui/button";
-import { Volume2 } from "lucide-react";
+import type {
+  StrataElaboratedTtsSlot,
+  StrataElaboratedTtsPayload,
+} from "@/lib/strata/elaborated-tts";
+import type { NarrationModel, PersistRecording } from "@/lib/strata/narration";
 
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Square, Volume2 } from "lucide-react";
+
+import { Button } from "@/components/third-party/ui/button";
 import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
+import { getTTSFromCache, setTTSInCache } from "@/lib/tts/audio-cache";
 import {
-  clampTtsPlainText,
   estimateStrataElaboratedTtsDurations,
   formatTtsDurationLabel,
   markdownToTtsPlainText,
-  mergeStrataElaboratedTtsSlotIntoContentJson,
+  narrationParts,
   parseStrataElaboratedTtsFull,
   parseStrataElaboratedTtsSummary,
   sha256HexUtf8,
-  type StrataElaboratedTtsPayload,
+  STRATA_ELABORATED_SPEECH_SUMMARY_INPUT_MAX_CHARS,
 } from "@/lib/strata/elaborated-tts";
+import {
+  inlineRecording,
+  narrationAudio,
+  narrationCacheKey,
+  narrationScript,
+  standardVoice,
+  storedRecording,
+} from "@/lib/strata/narration";
 import { ELEVENLABS_V3_SPEECH_MODEL_ID } from "@/lib/tts/elevenlabs-v3-speech";
+import { cn } from "@/lib/utils";
 
-type TtsApiResponse = {
-  data: {
-    uint8Array?: Record<string, number>;
-    uint8ArrayData?: Record<number, number>;
-    mediaType?: string;
-    format?: string;
-  };
+type NarrationProps = {
+  pageId: string;
+  ownerId: string;
+  markdown: string;
+  contentJson: Record<string, unknown> | null;
+  onPersist: PersistRecording;
+  disabled: boolean;
 };
 
-function uint8FromResponsePayload(
-  raw: Record<string, number> | Record<number, number>
-): Uint8Array {
-  return new Uint8Array(Object.values(raw));
+type Recording = { audio: Blob | string; script?: string; location: string };
+type Source = { hash: string | null; cacheKey: string | null };
+const chooser =
+  "organic-focus organic-lumen-interactive min-h-11 min-w-0 rounded-lg border border-border/60 bg-background/50 px-inset-sm text-xs";
+const names = { summary: "Summary", full: "Reading" };
+
+function Playback({
+  recording,
+  label,
+  onError,
+}: {
+  recording: Recording;
+  label: string;
+  onError: () => void;
+}) {
+  const [src, setSrc] = useState("");
+
+  useEffect(() => {
+    const { audio } = recording;
+
+    if (typeof audio === "string") {
+      setSrc(audio);
+
+      return;
+    }
+    const url = URL.createObjectURL(audio);
+
+    setSrc(url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [recording]);
+
+  if (!src)
+    return (
+      <p role="status" className="text-sm">
+        Opening recording…
+      </p>
+    );
+
+  return (
+    <div className="min-w-0 space-y-stack-sm">
+      <div className="flex min-w-0 items-center gap-inline-sm">
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption -- The source and transcript are available as text. */}
+        <audio
+          className="h-11 min-w-0 flex-1"
+          aria-label={label}
+          src={src}
+          onError={onError}
+          controls
+          preload="metadata"
+        />
+        {typeof recording.audio !== "string" && (
+          <Button asChild variant="ghost" size="icon" className="size-11 rounded-full">
+            <a
+              href={src}
+              download={"strata-" + label.toLowerCase().replaceAll(" ", "-")}
+              aria-label="Download recording"
+            >
+              <Download aria-hidden />
+            </a>
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-inline-sm text-xs text-muted-foreground">
+        <span>{recording.location}</span>
+        {recording.script && (
+          <details className="min-w-0 open:w-full">
+            <summary className="organic-focus organic-lumen-interactive w-fit cursor-pointer rounded-md">
+              Transcript
+            </summary>
+            <p className="pt-inset-md text-sm leading-relaxed text-foreground">
+              {recording.script}
+            </p>
+          </details>
+        )}
+      </div>
+    </div>
+  );
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
+function NarrationPart({
+  pageId,
+  ownerId,
+  slot,
+  model,
+  part,
+  plain,
+  markdown,
+  reading,
+  single,
+  disabled,
+  onPersist,
+  saved,
+}: Omit<NarrationProps, "contentJson"> & {
+  slot: StrataElaboratedTtsSlot;
+  model: NarrationModel;
+  part: number;
+  plain: string;
+  reading: string;
+  single: boolean;
+  saved: StrataElaboratedTtsPayload | null;
+}) {
+  const [source, setSource] = useState<Source | null>(null);
+  const [recording, setRecording] = useState<Recording | null>(null);
+  const [error, setError] = useState("");
+  const [activity, setActivity] = useState("");
+  const [initialSaved] = useState(saved);
+  const script = useRef("");
+  const running = useRef<AbortController | null>(null);
+  const summary = slot === "summary";
+  const label = summary ? "Summary" : single ? "Reading" : "Reading part " + (part + 1);
+  const [earlier, setEarlier] = useState(false);
 
-  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]!);
+  useEffect(() => {
+    let active = true;
 
-  return globalThis.btoa(binary);
-}
+    async function restore() {
+      const hash = await sha256HexUtf8(plain).catch(() => null);
 
-async function fetchTtsAudioBytes(
-  ttsText: string,
-  options?: { model?: string }
-): Promise<{ bytes: Uint8Array; mediaType: string }> {
-  const res = await fetch("/api/ai/tts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      text: ttsText,
-      ...(options?.model ? { model: options.model } : {}),
-    }),
-  });
+      if (!active) return;
+      const cacheKey = hash
+        ? await narrationCacheKey(ownerId, pageId, slot, model, hash, part).catch(() => null)
+        : null;
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    const msg = typeof errBody?.error === "string" ? errBody.error : "Speech generation failed.";
+      if (!active) return;
+      const savedModel =
+        initialSaved?.ttsModel ?? (summary ? ELEVENLABS_V3_SPEECH_MODEL_ID : standardVoice);
+      const matches = Boolean(hash && initialSaved?.sourceContentSha256 === hash);
 
-    throw new Error(msg);
+      if (initialSaved && hash && !matches) setEarlier(true);
+      if (
+        initialSaved &&
+        matches &&
+        model === savedModel &&
+        (single || reading === initialSaved.ttsPlainText)
+      ) {
+        const audio = storedRecording(initialSaved);
+
+        if (audio) {
+          setRecording({
+            audio,
+            location: "Saved with this page",
+            script: initialSaved.ttsPlainText ?? reading,
+          });
+          setSource({ hash, cacheKey });
+
+          return;
+        }
+      }
+      const cached = cacheKey ? await getTTSFromCache(cacheKey).catch(() => null) : null;
+
+      if (!active) return;
+      if (cached instanceof Blob && cached.size)
+        setRecording({
+          audio: cached,
+          location: "Saved on this device",
+          script: summary ? undefined : reading,
+        });
+      setSource({ hash, cacheKey });
+    }
+    void restore();
+
+    return () => {
+      active = false;
+      running.current?.abort();
+    };
+  }, [plain, slot, model, part, single, initialSaved, ownerId, pageId, reading, summary]);
+
+  async function generate() {
+    if (!source || running.current || disabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    running.current = controller;
+    setError("");
+    try {
+      if (summary && !script.current) {
+        setActivity("Preparing the summary…");
+        script.current = await narrationScript(markdown, pageId, model, signal);
+      }
+      const text = summary ? script.current : reading;
+
+      signal.throwIfAborted();
+      setActivity("Making the recording…");
+      const audio = await narrationAudio(text, model, signal);
+
+      signal.throwIfAborted();
+      setActivity("Saving the recording…");
+      let location = "Available in this session";
+      // Large recordings and multi-part readings stay in the existing audio
+      // cache. Never make a document unsaveable by attaching an audio blob.
+      const payload =
+        source.hash && single ? await inlineRecording(audio, text, model, source.hash) : null;
+
+      if (payload && !signal.aborted && (await onPersist(slot, payload).catch(() => false))) {
+        location = "Saved with this page";
+      } else if (source.cacheKey) {
+        const cached = await setTTSInCache(source.cacheKey, audio).then(
+          () => true,
+          () => false
+        );
+
+        if (cached) location = "Saved on this device";
+      }
+      if (!signal.aborted) setRecording({ audio, location, script: text });
+    } catch (reason) {
+      if (!signal.aborted)
+        setError(
+          reason instanceof Error ? reason.message : "Couldn’t make a recording. Try again."
+        );
+    } finally {
+      if (running.current === controller) {
+        running.current = null;
+        if (!signal.aborted) setActivity("");
+      }
+    }
   }
 
-  const body = (await res.json()) as TtsApiResponse;
-  const raw = body.data?.uint8Array ?? body.data?.uint8ArrayData;
+  if (recording)
+    return (
+      <Playback
+        label={label}
+        recording={recording}
+        onError={() => {
+          setRecording(null);
+          setError("This recording couldn’t play. You can make another one.");
+        }}
+      />
+    );
+  if (!source)
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Checking saved audio…
+      </p>
+    );
 
-  if (!raw) throw new Error("No audio data in response.");
-
-  const bytes = uint8FromResponsePayload(raw);
-  const mediaType = body.data.mediaType || body.data.format || "audio/mpeg";
-
-  return { bytes, mediaType };
-}
-
-function useElaboratedTtsPlayback() {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
-
-  const revokeObjectUrl = useCallback(() => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => revokeObjectUrl();
-  }, [revokeObjectUrl]);
-
-  const ensurePlayableSrc = useCallback(
-    (tts: StrataElaboratedTtsPayload) => {
-      revokeObjectUrl();
-      const el = audioRef.current;
-
-      if (!el) return;
-
-      if (tts.remoteUrl) {
-        el.src = tts.remoteUrl;
-
-        return;
-      }
-      if (tts.audioBase64) {
-        const bytes = Uint8Array.from(globalThis.atob(tts.audioBase64), (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], { type: tts.mediaType || "audio/mpeg" });
-        const url = URL.createObjectURL(blob);
-
-        objectUrlRef.current = url;
-        el.src = url;
-      }
-    },
-    [revokeObjectUrl]
-  );
-
-  return { audioRef, ensurePlayableSrc, revokeObjectUrl };
-}
-
-export function StrataElaboratedSummaryTTSBar(props: {
-  markdown: string;
-  contentJson: Record<string, unknown> | null;
-  onPersist: (nextContentJson: Record<string, unknown> | null) => Promise<void>;
-  disabled?: boolean;
-  pageId?: string;
-  compact?: boolean;
-}) {
-  const { markdown, contentJson, onPersist, disabled, pageId, compact = false } = props;
-  const stored = useMemo(() => parseStrataElaboratedTtsSummary(contentJson), [contentJson]);
-  const { audioRef, ensurePlayableSrc } = useElaboratedTtsPlayback();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
-  const [actualPlaybackSeconds, setActualPlaybackSeconds] = useState<number | null>(null);
-
-  const elaboratedPlain = useMemo(() => markdownToTtsPlainText(markdown), [markdown]);
-  const scriptPreview = stored?.ttsPlainText ?? null;
-  const { estimatedPlaybackSeconds, estimatedGenerationSeconds } = useMemo(
-    () => estimateStrataElaboratedTtsDurations(scriptPreview ?? ""),
-    [scriptPreview]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      if (!elaboratedPlain) {
-        if (!cancelled) setFingerprint(null);
-
-        return;
-      }
-      const fp = await sha256HexUtf8(elaboratedPlain);
-
-      if (!cancelled) setFingerprint(fp);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [elaboratedPlain]);
-
-  const isStale = Boolean(stored && fingerprint && stored.sourceContentSha256 !== fingerprint);
-
-  useEffect(() => {
-    if (!stored) return;
-    ensurePlayableSrc(stored);
-  }, [stored, ensurePlayableSrc]);
-
-  const handleGenerate = useCallback(async () => {
-    setError(null);
-    if (!elaboratedPlain) {
-      setError("Nothing to summarize yet.");
-
-      return;
-    }
-    setBusy(true);
-    setActualPlaybackSeconds(null);
-    try {
-      const sourceContentSha256 = await sha256HexUtf8(elaboratedPlain);
-
-      const sumRes = await fetch("/api/prototypes/strata/elaborated-speech-summary", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          elaboratedMarkdown: markdown,
-          pageId,
-          ttsModel: ELEVENLABS_V3_SPEECH_MODEL_ID,
-        }),
-      });
-
-      if (!sumRes.ok) {
-        const errBody = await sumRes.json().catch(() => ({}));
-        const msg =
-          typeof errBody?.error === "string" ? errBody.error : "Failed to generate summary script.";
-
-        throw new Error(`Summary: ${msg}`);
-      }
-      const sumJson = (await sumRes.json()) as { script?: string };
-      const rawScript = typeof sumJson.script === "string" ? sumJson.script : "";
-
-      if (!rawScript.trim()) {
-        throw new Error("Summary: empty script returned.");
-      }
-
-      const { text: ttsText, truncated } = clampTtsPlainText(rawScript);
-      const { bytes, mediaType } = await fetchTtsAudioBytes(ttsText, {
-        model: ELEVENLABS_V3_SPEECH_MODEL_ID,
-      }).catch((e) => {
-        throw new Error(e instanceof Error ? `Speech: ${e.message}` : "Speech: generation failed.");
-      });
-      const audioBase64 = bytesToBase64(bytes);
-
-      const payload: StrataElaboratedTtsPayload = {
-        version: 1,
-        mediaType:
-          typeof mediaType === "string" && mediaType.includes("/") ? mediaType : "audio/mpeg",
-        audioBase64,
-        generatedAt: new Date().toISOString(),
-        sourceContentSha256,
-        ttsInputWasTruncated: truncated || undefined,
-        ttsPlainText: ttsText,
-      };
-
-      const nextJson = mergeStrataElaboratedTtsSlotIntoContentJson(contentJson, "summary", payload);
-
-      await onPersist(nextJson);
-      ensurePlayableSrc(payload);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Generation failed.");
-    } finally {
-      setBusy(false);
-    }
-  }, [elaboratedPlain, markdown, contentJson, onPersist, ensurePlayableSrc, pageId]);
-
-  const canGenerate = elaboratedPlain.length > 0 && !disabled;
-
-  const handleAudioLoadedMetadata = useCallback(() => {
-    const el = audioRef.current;
-
-    if (!el?.duration || !Number.isFinite(el.duration)) {
-      setActualPlaybackSeconds(null);
-
-      return;
-    }
-    setActualPlaybackSeconds(el.duration);
-  }, []);
-
-  const timingLabel = useMemo(() => {
-    if (busy) {
-      const gen =
-        estimatedGenerationSeconds != null
-          ? formatTtsDurationLabel(estimatedGenerationSeconds)
-          : null;
-
-      return gen ? `Generating summary audio… (speech est. ~${gen})` : "Generating summary audio…";
-    }
-    if (actualPlaybackSeconds != null && Number.isFinite(actualPlaybackSeconds)) {
-      const label = formatTtsDurationLabel(actualPlaybackSeconds);
-
-      return label ? `Playback: ${label}` : null;
-    }
-    if (stored && !busy) {
-      return "Playback: calculating…";
-    }
-    if (
-      canGenerate &&
-      estimatedPlaybackSeconds != null &&
-      estimatedGenerationSeconds != null &&
-      scriptPreview
-    ) {
-      const p = formatTtsDurationLabel(estimatedPlaybackSeconds);
-      const g = formatTtsDurationLabel(estimatedGenerationSeconds);
-
-      if (p && g) return `Est. before regenerate: ~${g} to synthesize · ~${p} listening`;
-    }
-    if (canGenerate && !stored) {
-      return "Typical listening length ~20–30s (short summary, not verbatim).";
-    }
-
-    return null;
-  }, [
-    busy,
-    stored,
-    canGenerate,
-    scriptPreview,
-    actualPlaybackSeconds,
-    estimatedPlaybackSeconds,
-    estimatedGenerationSeconds,
-  ]);
+  const duration = estimateStrataElaboratedTtsDurations(reading).estimatedPlaybackSeconds;
+  const description = summary
+    ? plain.length > STRATA_ELABORATED_SPEECH_SUMMARY_INPUT_MAX_CHARS
+      ? "About 25 seconds · first " +
+        STRATA_ELABORATED_SPEECH_SUMMARY_INPUT_MAX_CHARS.toLocaleString() +
+        " characters"
+      : "A spoken overview · about 25 seconds"
+    : "About " + formatTtsDurationLabel(duration ?? 0) + (single ? "" : " · just this part");
 
   return (
-    <div
-      className={cn(
-        glass({ opaque: false }),
-        compact
-          ? "mb-2 flex flex-row flex-nowrap items-center gap-2 rounded-lg border border-border/50 p-2"
-          : "mb-3 flex flex-col gap-2 rounded-lg border border-border/50 p-3 sm:flex-row sm:items-center sm:justify-between"
-      )}
-    >
-      <div className="min-w-0 flex flex-1 flex-col gap-0 sm:block">
-        {compact ? (
-          <span className="shrink-0 text-xs font-medium text-foreground/90">Summary audio</span>
+    <div className="space-y-stack-sm">
+      <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+        <p role="status" className="text-xs text-muted-foreground">
+          {activity || description}
+        </p>
+        {activity ? (
+          <Button
+            className="min-h-11 rounded-full"
+            variant="outline"
+            onClick={() => {
+              running.current?.abort();
+              running.current = null;
+              setActivity("");
+            }}
+          >
+            <Square aria-hidden />
+            Stop audio
+          </Button>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            {stored && !isStale
-              ? "Summary audio is saved with this page (spoken overview, not a verbatim reading)."
-              : stored && isStale
-                ? "Elaborated text changed since this summary audio was made. Regenerate to match."
-                : "Generates a short spoken summary (~25s) of the elaborated section—not a verbatim reading."}
-          </p>
+          <Button
+            className="min-h-11 rounded-full"
+            disabled={disabled}
+            onClick={() => void generate()}
+          >
+            <Volume2 aria-hidden />
+            {summary ? "Make summary" : single ? "Make reading" : "Make this part"}
+          </Button>
         )}
-        {!compact && timingLabel ? (
-          <p className="text-[11px] text-muted-foreground truncate" title={timingLabel}>
-            {timingLabel}
-          </p>
-        ) : null}
-        {compact && timingLabel ? <span className="sr-only">{timingLabel}</span> : null}
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
       </div>
-      <div className="flex shrink-0 flex-nowrap items-center gap-2">
-        <Button
-          className={cn("h-9 min-w-[9rem]", compact && "h-8 min-w-[7rem] shrink-0")}
-          color="primary"
-          isDisabled={!canGenerate || busy}
-          isLoading={busy}
-          size="sm"
-          startContent={busy ? undefined : <Volume2 className="h-4 w-4" />}
-          variant="flat"
-          onPress={() => void handleGenerate()}
-        >
-          {stored && !isStale ? "Regenerate" : stored && isStale ? "Regenerate" : "Generate audio"}
-        </Button>
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption -- Strata TTS playback; no caption track */}
-        <audio
-          ref={audioRef}
-          controls
-          className={cn(
-            "h-9 shrink-0",
-            compact ? "max-w-[min(100%,280px)]" : "max-w-[min(100%,220px)]"
+      {earlier && (
+        <p className="text-xs text-muted-foreground">
+          The saved recording is from an earlier synthesis.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function StrataNarration(props: NarrationProps) {
+  const { markdown, contentJson } = props;
+  const plain = useMemo(() => markdownToTtsPlainText(markdown), [markdown]);
+  const parts = useMemo(() => narrationParts(plain), [plain]);
+  const summary = useMemo(() => parseStrataElaboratedTtsSummary(contentJson), [contentJson]);
+  const full = useMemo(() => parseStrataElaboratedTtsFull(contentJson), [contentJson]);
+  const [slot, setSlot] = useState<StrataElaboratedTtsSlot>(!summary && full ? "full" : "summary");
+  const [part, setPart] = useState(0);
+  const saved = slot === "summary" ? summary : full;
+  const [voices, setVoices] = useState<Partial<Record<StrataElaboratedTtsSlot, NarrationModel>>>(
+    {}
+  );
+  const model =
+    voices[slot] ??
+    (saved?.ttsModel === ELEVENLABS_V3_SPEECH_MODEL_ID ||
+    (!saved?.ttsModel && saved && slot === "summary")
+      ? ELEVENLABS_V3_SPEECH_MODEL_ID
+      : standardVoice);
+
+  if (!parts.length)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        There’s no readable text in this synthesis.
+      </p>
+    );
+  const multiple = slot === "full" && parts.length > 1;
+  const index = multiple ? Math.min(part, parts.length - 1) : 0;
+
+  return (
+    <section
+      aria-label="Narration"
+      className={cn(glass(), "min-w-0 space-y-stack-md rounded-2xl p-inset-md sm:p-inset-lg")}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+        <div className="flex gap-inline-xs" role="group" aria-label="Recording type">
+          {(["summary", "full"] as const).map((value) => (
+            <Button
+              key={value}
+              className="min-h-11 rounded-full"
+              variant={slot === value ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={slot === value}
+              onClick={() => setSlot(value)}
+            >
+              {names[value]}
+            </Button>
+          ))}
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-inline-sm">
+          {multiple && (
+            <select
+              className={chooser}
+              aria-label="Reading part"
+              value={index}
+              onChange={(e) => setPart(Number(e.target.value))}
+            >
+              {parts.map((_, i) => (
+                <option key={i} value={i}>
+                  Part {i + 1} of {parts.length}
+                </option>
+              ))}
+            </select>
           )}
-          preload="metadata"
-          onLoadedMetadata={handleAudioLoadedMetadata}
-        />
+          <select
+            className={chooser}
+            aria-label="Narration voice"
+            value={model}
+            onChange={(e) => setVoices({ ...voices, [slot]: e.target.value as NarrationModel })}
+          >
+            <option value={standardVoice}>Standard voice</option>
+            <option value={ELEVENLABS_V3_SPEECH_MODEL_ID}>Expressive voice</option>
+          </select>
+        </div>
       </div>
-    </div>
-  );
-}
-
-export function StrataElaboratedVerbatimTTSBar(props: {
-  markdown: string;
-  contentJson: Record<string, unknown> | null;
-  onPersist: (nextContentJson: Record<string, unknown> | null) => Promise<void>;
-  disabled?: boolean;
-  compact?: boolean;
-}) {
-  const { markdown, contentJson, onPersist, disabled, compact = false } = props;
-  const stored = useMemo(() => parseStrataElaboratedTtsFull(contentJson), [contentJson]);
-  const { audioRef, ensurePlayableSrc } = useElaboratedTtsPlayback();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
-  const [actualPlaybackSeconds, setActualPlaybackSeconds] = useState<number | null>(null);
-
-  const elaboratedPlain = useMemo(() => markdownToTtsPlainText(markdown), [markdown]);
-  const ttsBasis = useMemo(() => clampTtsPlainText(elaboratedPlain), [elaboratedPlain]);
-  const { estimatedPlaybackSeconds, estimatedGenerationSeconds } = useMemo(
-    () => estimateStrataElaboratedTtsDurations(ttsBasis.text),
-    [ttsBasis.text]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      if (!elaboratedPlain) {
-        if (!cancelled) setFingerprint(null);
-
-        return;
-      }
-      const fp = await sha256HexUtf8(elaboratedPlain);
-
-      if (!cancelled) setFingerprint(fp);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [elaboratedPlain]);
-
-  const isStale = Boolean(stored && fingerprint && stored.sourceContentSha256 !== fingerprint);
-
-  useEffect(() => {
-    if (!stored) return;
-    ensurePlayableSrc(stored);
-  }, [stored, ensurePlayableSrc]);
-
-  const handleGenerate = useCallback(async () => {
-    setError(null);
-    if (!elaboratedPlain) {
-      setError("Nothing to read aloud yet.");
-
-      return;
-    }
-    setBusy(true);
-    setActualPlaybackSeconds(null);
-    try {
-      const sourceContentSha256 = await sha256HexUtf8(elaboratedPlain);
-      const { text: ttsText, truncated } = clampTtsPlainText(elaboratedPlain);
-
-      const { bytes, mediaType } = await fetchTtsAudioBytes(ttsText);
-      const audioBase64 = bytesToBase64(bytes);
-
-      const payload: StrataElaboratedTtsPayload = {
-        version: 1,
-        mediaType:
-          typeof mediaType === "string" && mediaType.includes("/") ? mediaType : "audio/mpeg",
-        audioBase64,
-        generatedAt: new Date().toISOString(),
-        sourceContentSha256,
-        ttsInputWasTruncated: truncated || undefined,
-        ttsPlainText: ttsText,
-      };
-
-      const nextJson = mergeStrataElaboratedTtsSlotIntoContentJson(contentJson, "full", payload);
-
-      await onPersist(nextJson);
-      ensurePlayableSrc(payload);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Speech generation failed.");
-    } finally {
-      setBusy(false);
-    }
-  }, [elaboratedPlain, contentJson, onPersist, ensurePlayableSrc]);
-
-  const canGenerate = elaboratedPlain.length > 0 && !disabled;
-  const showAudio = Boolean(stored && !isStale);
-
-  const handleAudioLoadedMetadata = useCallback(() => {
-    const el = audioRef.current;
-
-    if (!el?.duration || !Number.isFinite(el.duration)) {
-      setActualPlaybackSeconds(null);
-
-      return;
-    }
-    setActualPlaybackSeconds(el.duration);
-  }, []);
-
-  const timingLabel = useMemo(() => {
-    if (busy) {
-      const gen =
-        estimatedGenerationSeconds != null
-          ? formatTtsDurationLabel(estimatedGenerationSeconds)
-          : null;
-
-      return gen ? `Generating narration… (est. ~${gen})` : "Generating narration…";
-    }
-    if (actualPlaybackSeconds != null && Number.isFinite(actualPlaybackSeconds)) {
-      const label = formatTtsDurationLabel(actualPlaybackSeconds);
-
-      return label ? `Playback: ${label}` : null;
-    }
-    if (stored && !busy && showAudio) {
-      return "Playback: calculating…";
-    }
-    if (
-      canGenerate &&
-      estimatedPlaybackSeconds != null &&
-      estimatedGenerationSeconds != null &&
-      !stored
-    ) {
-      const p = formatTtsDurationLabel(estimatedPlaybackSeconds);
-      const g = formatTtsDurationLabel(estimatedGenerationSeconds);
-
-      if (p && g) return `Est. before generate: ~${g} to synthesize · ~${p} listening`;
-    }
-
-    return null;
-  }, [
-    busy,
-    stored,
-    showAudio,
-    canGenerate,
-    actualPlaybackSeconds,
-    estimatedPlaybackSeconds,
-    estimatedGenerationSeconds,
-  ]);
-
-  return (
-    <div
-      className={cn(
-        glass({ opaque: false }),
-        compact
-          ? "mb-0 flex flex-row flex-nowrap items-center gap-2 self-stretch rounded-lg border border-border/50 p-2"
-          : "mb-4 max-w-md flex flex-col gap-2 self-start rounded-lg border border-border/50 p-2.5 sm:flex-row sm:items-center sm:justify-between"
-      )}
-    >
-      <div className="min-w-0 flex flex-1 flex-col gap-0 sm:block">
-        {compact ? (
-          <span className="shrink-0 text-xs font-medium text-foreground/90">Verbatim audio</span>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {stored && !isStale
-              ? "Verbatim audio saved (first segment of elaborated text)."
-              : stored && isStale
-                ? "Text changed since this verbatim audio was made."
-                : "Verbatim audio from elaborated text (may truncate if very long)."}
-          </p>
-        )}
-        {!compact && timingLabel ? (
-          <p className="text-[11px] text-muted-foreground truncate" title={timingLabel}>
-            {timingLabel}
-          </p>
-        ) : null}
-        {compact && timingLabel ? <span className="sr-only">{timingLabel}</span> : null}
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      </div>
-      <div className="flex shrink-0 flex-nowrap items-center gap-2">
-        <Button
-          className={cn("h-9 min-w-[7.5rem]", compact && "h-8 min-w-[6.5rem] shrink-0")}
-          color="default"
-          isDisabled={!canGenerate || busy}
-          isLoading={busy}
-          size="sm"
-          startContent={busy ? undefined : <Volume2 className="h-4 w-4" />}
-          variant="flat"
-          onPress={() => void handleGenerate()}
-        >
-          {stored && !isStale ? "Regenerate" : stored && isStale ? "Regenerate" : "Generate audio"}
-        </Button>
-        {showAudio ? (
-          <>
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- Strata TTS playback; no caption track */}
-            <audio
-              ref={audioRef}
-              controls
-              className={cn(
-                "h-9 shrink-0",
-                compact ? "max-w-[min(100%,260px)]" : "max-w-[min(100%,200px)]"
-              )}
-              preload="metadata"
-              onLoadedMetadata={handleAudioLoadedMetadata}
-            />
-          </>
-        ) : null}
-      </div>
-    </div>
+      <NarrationPart
+        key={[slot, index, model].join(":")}
+        {...props}
+        plain={plain}
+        model={model}
+        part={index}
+        slot={slot}
+        saved={saved}
+        single={!multiple}
+        reading={slot === "summary" ? "" : (parts[index] ?? "")}
+      />
+    </section>
   );
 }

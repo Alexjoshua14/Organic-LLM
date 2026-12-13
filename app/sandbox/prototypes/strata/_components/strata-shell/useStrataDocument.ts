@@ -9,6 +9,7 @@ import { saveStrataChangesAction } from "../../actions";
 
 import { saveLocalStrataPage, setLocalOnlyMode } from "@/lib/strata/local-store";
 import { createStrataSaveQueue } from "@/lib/strata/save-queue";
+import { encodeStrataChanges, StrataSaveTooLarge } from "@/lib/strata/save-payload";
 
 const DEVICE_DELAY_MS = 500;
 const SYNC_DELAY_MS = 2_000;
@@ -17,12 +18,23 @@ type Document = StrataPageWithSections;
 type SaveStatus = { state: SourceSaveState; message: string };
 
 export function useStrataDocument(initial: Document, initialLocalOnly: boolean) {
-  const [queue] = useState(() =>
-    createStrataSaveQueue(initial, initialLocalOnly, {
-      device: saveLocalStrataPage,
-      cloud: saveStrataChangesAction,
-    })
-  );
+  const [queue] = useState(() => {
+    const saves: ReturnType<typeof createStrataSaveQueue> = createStrataSaveQueue(
+      initial,
+      initialLocalOnly,
+      {
+        device: saveLocalStrataPage,
+        cloud: async (changes) => {
+          const body = await encodeStrataChanges(changes);
+
+          if (saves.localOnly) throw new Error("Sync paused");
+          await saveStrataChangesAction(body);
+        },
+      }
+    );
+
+    return saves;
+  });
   const [documentData, setDocumentData] = useState(initial);
   const [localOnly, setLocalOnly] = useState(initialLocalOnly);
   const [status, setStatus] = useState<SaveStatus>({ state: "idle", message: "" });
@@ -41,13 +53,16 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
     if (!queue.devicePending && !queue.cloudPending) return true;
 
     setStatus({ state: "saving", message: "Saving…" });
-    await Promise.allSettled([queue.backup(), queue.sync()]);
+    const [, sync] = await Promise.allSettled([queue.backup(), queue.sync()]);
+
     if (saving !== queue.current) return false;
     if (queue.devicePending || queue.cloudPending) {
       const message = queue.cloudPending
         ? queue.devicePending
           ? "Couldn’t save. Keep this page open."
-          : "Saved on this device. Sync failed."
+          : sync.status === "rejected" && sync.reason instanceof StrataSaveTooLarge
+            ? "Saved on this device. Shorten the page to sync."
+            : "Saved on this device. Sync failed."
         : queue.localOnly
           ? "Device save failed. Check available storage."
           : "Synced. Device backup failed.";

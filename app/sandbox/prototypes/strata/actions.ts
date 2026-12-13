@@ -1,12 +1,17 @@
 "use server";
 
+import type { StrataChanges } from "@/lib/strata/save-queue";
+
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { revalidateTag } from "next/cache";
 
 import { getSupabaseUserId } from "@/data/supabase/profiles";
+import { ensureStrataAgentThread } from "@/data/supabase/strata-agent";
+import { decodeStrataChanges } from "@/lib/strata/save-payload";
 import {
   createStrataPage,
+  ownsStrataPage,
   renameStrataPage,
   upsertStrataSections,
   upsertStrataSection,
@@ -15,8 +20,32 @@ import {
   STRATA_DEFAULT_UNTITLED_TITLE,
   STRATA_TEXT_SOURCE_BODY_MAX,
   StrataSectionKeySchema,
-  type StrataSection,
 } from "@/lib/schemas/strata";
+
+/** Only an explicit open should create a thread or read its history. */
+export async function openStrataAssistantAction(pageId?: string) {
+  if (pageId !== undefined && !z.uuid().safeParse(pageId).success) return null;
+
+  try {
+    const { userId } = await auth();
+
+    if (!userId) return null;
+    const { data: ownerId, error } = await getSupabaseUserId(userId);
+
+    if (!ownerId || error) return null;
+    if (pageId && !(await ownsStrataPage(pageId, ownerId))) return null;
+
+    const [threadId, { loadChat }] = await Promise.all([
+      ensureStrataAgentThread(ownerId, pageId ? { kind: "page", pageId } : { kind: "hub" }),
+      import("@/lib/chat/chat-store"),
+    ]);
+    const result = await loadChat(threadId);
+
+    return result.error ? null : result.data;
+  } catch {
+    return null;
+  }
+}
 
 export async function createAndOpenStrataPageAction(formData: FormData) {
   const title = String(formData.get("title") ?? "")
@@ -66,11 +95,7 @@ const Changes = z.object({
     .max(5),
 });
 
-export async function saveStrataChangesAction(input: {
-  pageId: string;
-  sections: StrataSection[];
-  title?: string;
-}) {
+export async function saveStrataChangesAction(input: StrataChanges | Blob) {
   const { userId } = await auth();
 
   if (!userId) throw new Error("Sign in to save.");
@@ -78,7 +103,7 @@ export async function saveStrataChangesAction(input: {
 
   if (!ownerId || error) throw new Error("Profile unavailable.");
 
-  const { pageId, sections, title } = Changes.parse(input);
+  const { pageId, sections, title } = Changes.parse(await decodeStrataChanges(input));
 
   // The request-bound Supabase client enforces page ownership through RLS.
   await upsertStrataSections(pageId, ownerId, sections);

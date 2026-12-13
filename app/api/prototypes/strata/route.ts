@@ -8,6 +8,7 @@ import { clientErrorResponse } from "@/lib/api/client-safe-error";
 import { createLogger } from "@/lib/logger";
 import {
   STRATA_TEXT_SOURCE_BODY_MAX,
+  needsCondensedDraft,
   StrataCompositionSchema,
   StrataGenerateRequestSchema,
   StrataGenerationContextSchema,
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
       designInstructions: sections.design_instructions,
       aiInstructions: sections.ai_instructions,
       refineOnly,
+      condensed: needsCondensedDraft(raw),
     });
     const prompt = [
       buildPromptSafeRawInputBlock(raw),
