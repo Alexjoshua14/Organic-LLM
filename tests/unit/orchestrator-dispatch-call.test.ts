@@ -10,6 +10,7 @@ import {
   resolveDispatchEffort,
   resolveDispatchModel,
 } from "@/lib/llm/subagents/orchestrator/dispatch-selection";
+import { ChatModelCatalog } from "@/lib/schemas/chat-models";
 import { createOrchestratorTools } from "@/lib/llm/subagents/orchestrator/orchestrator-tools";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
 import { readSubagentContext } from "@/lib/llm/subagents/threads/context-items";
@@ -20,6 +21,7 @@ import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread"
 const ORCH = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OWNER = "synthetic-owner";
 const NOW = "2026-10-09T12:00:00.000Z";
+const ASTRA = ChatModelCatalog.find((row) => row.alias === "openai.flagship")!;
 const NEON = "google/gemini-4-neon";
 const WHY = "The user asked for this model by name.";
 const CALL = { toolCallId: "tc", messages: [] };
@@ -102,9 +104,8 @@ function harness(
     maxDispatchesPerTurn: options.maxDispatchesPerTurn,
     now: () => Date.parse(NOW),
   });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   const run = (name: "dispatch_subagent" | "context_lookup", args: any) =>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     tools[name]!.execute!(args, CALL) as Promise<any>;
   const assignment = (agentId: string) => threads.get(`thread-${agentId}`)!.at(-1)!;
 
@@ -119,12 +120,15 @@ describe("model and effort choice", () => {
     expect(resolveDispatchModel("fable 5.2", false)).toMatchObject({
       model: { id: "anthropic/claude-fable-5.2" },
     });
-    expect(resolveDispatchModel("openai.flagship", true)).toMatchObject({
-      model: { id: "openai/gpt-6.2-astra" },
-    });
+    const version = /^openai\/gpt-(\d+\.\d+)-astra$/.exec(ASTRA.id)?.[1];
+
+    expect(version).toBeDefined();
+    for (const name of ["openai.flagship", ASTRA.id, "Astra " + version]) {
+      expect(resolveDispatchModel(name, true)).toMatchObject({ ok: true, model: { id: ASTRA.id } });
+    }
 
     // A version that isn't in the catalog doesn't become its neighbour.
-    for (const missing of ["Astra 6.3", "GPT 6", "Neon 5", "openai/gpt-6.3-astra"]) {
+    for (const missing of ["Astra 99.9", "GPT 6", "Neon 5", "openai/gpt-99.9-astra"]) {
       expect(resolveDispatchModel(missing, false).ok).toBe(false);
     }
     expect(resolveDispatchModel("Fable 5.2", true)).toMatchObject({
@@ -141,7 +145,7 @@ describe("model and effort choice", () => {
   test("an effort the model would clamp or swap is refused", () => {
     expect(resolveDispatchEffort(NEON, "high")).toEqual({ ok: true, effort: "high" });
     expect(resolveDispatchEffort(NEON, "max").ok).toBe(false);
-    expect(resolveDispatchEffort("openai/gpt-6.2-astra", "none").ok).toBe(false);
+    expect(resolveDispatchEffort(ASTRA.id, "none").ok).toBe(false);
     // Fable always thinks, so "none" would silently run at low.
     expect(resolveDispatchEffort("anthropic/claude-fable-5.2", "none").ok).toBe(false);
     expect(resolveDispatchEffort("moonshotai/kimi-k2.6", "high").ok).toBe(false);
@@ -455,16 +459,13 @@ describe("queue handoff", () => {
   test("a worker run is refused when the child is no longer this orchestrator's", () => {
     const run = { agentId: "agent-planner", orchestratorId: ORCH };
 
-    expect(
-      isOwnedSubagentRunHandoff(
-        { agentId: "agent-planner", parentThreadId: ORCH },
-        run
-      )
-    ).toBe(true);
+    expect(isOwnedSubagentRunHandoff({ agentId: "agent-planner", parentThreadId: ORCH }, run)).toBe(
+      true
+    );
     expect(isOwnedSubagentRunHandoff(null, run)).toBe(false);
-    expect(
-      isOwnedSubagentRunHandoff({ agentId: "agent-coder", parentThreadId: ORCH }, run)
-    ).toBe(false);
+    expect(isOwnedSubagentRunHandoff({ agentId: "agent-coder", parentThreadId: ORCH }, run)).toBe(
+      false
+    );
     expect(
       isOwnedSubagentRunHandoff(
         { agentId: "agent-planner", parentThreadId: "other-orchestrator" },
