@@ -8,6 +8,7 @@ import type { TaskInsert, TaskPatch } from "@/lib/schemas/tasks";
 
 import {
   confirmWrite,
+  optionalText,
   PENDING_WRITE_GUIDANCE,
   placeholderError,
   placeholderField,
@@ -46,7 +47,7 @@ function toSummary(task: TaskWithCategory): ErgonTaskSummary {
 async function draftToInsert(draft: TaskDraft, deps: ManageTasksDeps): Promise<TaskInsert> {
   const insert: TaskInsert = { title: draft.title, tags: [] };
 
-  if (draft.notes) insert.notes = draft.notes;
+  if (optionalText(draft.notes)) insert.notes = draft.notes;
   if (draft.priority) insert.priority = draft.priority;
   if (draft.mental_effort) insert.mental_effort = draft.mental_effort;
   if (draft.est_minutes != null) insert.est_minutes = draft.est_minutes;
@@ -164,10 +165,13 @@ async function receiptsFor(written: Written[], deps: ManageTasksDeps) {
   };
 }
 
-/** Refuse empty or placeholder text before anything, categories included, is written. */
+/**
+ * Refuse placeholder text before anything, categories included, is written. Empty notes are not a
+ * placeholder: a new task goes without them, and an update clears them.
+ */
 function placeholderDraft(drafts: Partial<TaskDraft>[]): string | null {
   for (const draft of drafts) {
-    const field = placeholderField({ title: draft.title, notes: draft.notes });
+    const field = placeholderField({ title: draft.title, notes: optionalText(draft.notes) });
 
     if (field) return field;
   }

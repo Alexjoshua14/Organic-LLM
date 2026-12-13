@@ -1,9 +1,17 @@
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
 import type { RabbitHoleToolsetDeps } from "@/lib/llm/rabbit-hole-toolset/deps";
 import type { ManageTasksDeps } from "@/lib/llm/ergon-tasks-execute";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 import type { TaskWithCategory } from "@/lib/ergon/types";
+
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { mockModulePreservingReal } from "../helpers/module-mock";
+import {
+  ERGON_TEST_OWNER,
+  installConnectedErgon,
+  recordingErgonCalls,
+  uninstallConnectedErgon,
+} from "../helpers/ergon-connected";
 
 import * as operations from "@/lib/memory/operations";
 import { resolveConnectorActivity } from "@/lib/chat/connector-activity";
@@ -18,13 +26,6 @@ import {
   ReadBackDenied,
   writeReceiptInstructions,
 } from "@/lib/llm/write-receipts";
-import { mockModulePreservingReal } from "../helpers/module-mock";
-import {
-  ERGON_TEST_OWNER,
-  installConnectedErgon,
-  recordingErgonCalls,
-  uninstallConnectedErgon,
-} from "../helpers/ergon-connected";
 
 const NOW = "2026-01-01T00:00:00.000Z";
 const options = { toolCallId: "call", messages: [] };
@@ -173,9 +174,9 @@ describe("ticket writes", () => {
     const { tools, calls } = await tickets(() => issue);
 
     expect((await run(tools.ergon_save_issue, { title: "TBD" })).error).toContain("title");
-    expect(
-      (await run(tools.ergon_save_issue, { id: "COA-1", description: "" })).error
-    ).toContain("clearFields");
+    expect((await run(tools.ergon_save_issue, { id: "COA-1", description: "" })).error).toContain(
+      "clearFields"
+    );
     expect(
       (await run(tools.ergon_save_comment, { issueId: "COA-1", body: "Recorded." })).error
     ).toContain("body");
@@ -242,12 +243,18 @@ describe("todo writes", () => {
     executeManageTasks({ command: "CREATE_TASKS", tasks: [{ title }] }, d);
 
   test("reports each written task as verified or pending", async () => {
-    const verified = await create("Book dentist", deps(async (row) => [row]));
+    const verified = await create(
+      "Book dentist",
+      deps(async (row) => [row])
+    );
     const changed = await create(
       "Book dentist",
       deps(async (row) => [{ ...row, title: "Other" }])
     );
-    const missing = await create("Book dentist", deps(async () => []));
+    const missing = await create(
+      "Book dentist",
+      deps(async () => [])
+    );
     const denied = await create(
       "Book dentist",
       deps(async () => {
@@ -263,6 +270,35 @@ describe("todo writes", () => {
     expect(missing.receipts).toMatchObject([{ reason: "missing" }]);
     expect(denied.receipts).toMatchObject([{ reason: "unauthorized" }]);
     expect(denied.guidance).toContain("pending");
+  });
+
+  test("treats empty notes as absent on create and as a clear on update", async () => {
+    const created = deps(async (row) => [row]);
+    const result = await executeManageTasks(
+      { command: "CREATE_TASKS", tasks: [{ title: "Real task", notes: "" }] },
+      created
+    );
+
+    expect(result.action).toBe("created");
+    expect((created.createTask.mock.calls[0] as unknown[])[0]).not.toHaveProperty("notes");
+
+    const updateTask = mock(async (id: string, patch: object) => ({
+      id,
+      title: "Real task",
+      status: "todo",
+      updated_at: NOW,
+      ...patch,
+    }));
+    const cleared = await executeManageTasks(
+      { command: "UPDATE_TASK", task_id: "t1", patch: { notes: "" } },
+      {
+        updateTask,
+        listTasks: async () => [{ id: "t1", notes: "", updated_at: NOW }],
+      } as unknown as ManageTasksDeps
+    );
+
+    expect(updateTask).toHaveBeenCalledWith("t1", { notes: "" });
+    expect(cleared.receipts).toMatchObject([{ status: "verified" }]);
   });
 
   test("writes nothing when any title is a placeholder", async () => {

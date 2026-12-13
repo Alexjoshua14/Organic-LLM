@@ -47,8 +47,9 @@ queued, retried or stored for it.
 | `create_rabbit_hole`, `create_rabbit_hole_node`, `generate_rabbit_hole_node` | The owned session: the node, its question and parent. Not its article |
 | Strata knowledge graph writes | No storage exists, so they report that nothing was saved |
 
-These tools refuse empty or placeholder text before writing. To blank a ticket field, use
-`clearFields`. `ergon_save_issue` also refuses to set and clear one field at once; no other
+These tools refuse placeholder text, and empty required content, before writing. An empty optional
+field counts as not supplied on create. On a task update, empty notes still clear them; to blank a
+ticket field, use `clearFields`. `ergon_save_issue` also refuses to set and clear one field at once; no other
 contradiction is detected. `WRITE_RECEIPTS_DISABLED=true` restores unverified writes.
 
 Not covered: background memory ingest, Stage capture memories, DMZ intake, and the meal

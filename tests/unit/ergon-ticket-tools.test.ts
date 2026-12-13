@@ -110,22 +110,25 @@ describe("connected Ergon tickets", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  test("clears only explicitly named fields and preserves supplied zero and empty values", async () => {
-    process.env.WRITE_RECEIPTS_DISABLED = "true";
-    const { calls, callTool } = recordingErgonCalls(() => ({ id: "COA-258" }));
+  test("clears only explicitly named fields and preserves supplied zero values", async () => {
+    const { calls: all, callTool } = recordingErgonCalls(() => ({ id: "COA-258" }));
+    const writes = () => all.filter((call) => call.name === "save_issue");
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, { callTool });
 
-    await tools.ergon_save_issue!.execute!(
-      { id: "COA-258", description: "", clearFields: ["assignee"] },
-      options
-    );
-    expect(calls[0].input).toEqual({ id: "COA-258", description: "", assignee: null });
+    // Blanking an existing description takes clearFields, not an empty string.
+    expect(
+      await tools.ergon_save_issue!.execute!({ id: "COA-258", description: "" }, options)
+    ).toHaveProperty("error");
+    expect(writes()).toHaveLength(0);
+
+    await tools.ergon_save_issue!.execute!({ id: "COA-258", clearFields: ["assignee"] }, options);
+    expect(writes()[0].input).toEqual({ id: "COA-258", assignee: null });
 
     await tools.ergon_save_issue!.execute!(
       { id: "COA-258", estMinutes: 0, clearFields: ["description", "dueDate"] },
       options
     );
-    expect(calls[1].input).toEqual({
+    expect(writes()[1].input).toEqual({
       id: "COA-258",
       estMinutes: 0,
       description: null,
@@ -133,7 +136,10 @@ describe("connected Ergon tickets", () => {
     });
 
     await tools.ergon_save_issue!.execute!({ id: "COA-258", clearFields: [] }, options);
-    expect(calls[2].input).toEqual({ id: "COA-258" });
+    expect(writes()[2].input).toEqual({ id: "COA-258" });
+
+    await tools.ergon_save_issue!.execute!({ title: "Ship", description: "" }, options);
+    expect(JSON.parse(JSON.stringify(writes()[3].input))).toEqual({ title: "Ship" });
   });
 
   test("rejects setting and clearing the same field before making a request", async () => {

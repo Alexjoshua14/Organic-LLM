@@ -11,6 +11,7 @@ import {
 } from "@/lib/llm/ergon-config";
 import { confirmErgonComment, confirmErgonIssue } from "@/lib/llm/ergon-ticket-readback";
 import {
+  optionalText,
   PENDING_WRITE_GUIDANCE,
   pendingReceipt,
   placeholderError,
@@ -227,7 +228,13 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
 
         if (conflict) return { error: `Cannot set and clear ${conflict} in the same request.` };
 
-        const empty = placeholderField({ title: input.title, description: input.description });
+        // A new ticket has no description to lose, so an empty one is simply not sent. On an
+        // update it would blank the ticket, which takes clearFields.
+        const draft =
+          writeReceiptsEnabled() && !input.id?.trim()
+            ? { ...input, description: optionalText(input.description) }
+            : input;
+        const empty = placeholderField({ title: draft.title, description: draft.description });
 
         if (empty) {
           return {
@@ -236,7 +243,7 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
         }
 
         const sent = {
-          ...input,
+          ...draft,
           ...Object.fromEntries(clearFields.map((field) => [field, null])),
         };
 

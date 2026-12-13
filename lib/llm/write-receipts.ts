@@ -86,6 +86,11 @@ export function placeholderField(fields: Record<string, string | null | undefine
   return null;
 }
 
+/** Models often send "" for an optional field they are not using: treat that as not supplied. */
+export function optionalText(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined;
+}
+
 export function placeholderError(field: string): string {
   return `Nothing was written: ${field} is empty or a placeholder. Supply the real content.`;
 }

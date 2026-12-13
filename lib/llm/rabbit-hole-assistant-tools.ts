@@ -9,6 +9,7 @@ import {
 } from "@/data/supabase/rabbitholes";
 import { confirmRabbitHoleNode } from "@/lib/llm/rabbit-hole-toolset/confirm-node";
 import {
+  optionalText,
   PENDING_WRITE_GUIDANCE,
   placeholderError,
   placeholderField,
@@ -92,7 +93,7 @@ export function createRabbitHoleAssistantTools({
       label: z.string().max(80).optional(),
     }),
     execute: async ({ query, parentNodeId, label }, { toolCallId, messages }) => {
-      const empty = placeholderField({ query, label });
+      const empty = placeholderField({ query, label: optionalText(label) });
 
       if (empty) return { ok: false as const, error: placeholderError(empty) };
 
@@ -115,7 +116,7 @@ export function createRabbitHoleAssistantTools({
       const drafted = draftGeneratedRabbitHoleNode({
         session: sessionRes.data,
         query,
-        label,
+        label: optionalText(label),
         parentNodeId,
         activeNodeId: getActiveNodeId(),
       });
