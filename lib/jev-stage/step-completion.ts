@@ -1,4 +1,4 @@
-import type { ModelMessage, PrepareStepResult, ToolSet } from "ai";
+import type { LanguageModel, ModelMessage, PrepareStepResult, ToolSet } from "ai";
 
 import { withRuntimeNotice } from "@/lib/api/chat-step-completion";
 
@@ -27,4 +27,14 @@ export function prepareJevStageCompletionStep({
   }
 
   return {};
+}
+
+/** Keep the budget hook's metered model when adding late-step guidance. */
+export async function prepareJevStageStep(
+  step: { model: LanguageModel; stepNumber: number; messages: ModelMessage[] },
+  budget: { prepareStep: (options: { model: LanguageModel }) => Promise<{ model?: LanguageModel }> }
+) {
+  const metered = await budget.prepareStep(step);
+
+  return { ...prepareJevStageCompletionStep(step), ...metered };
 }

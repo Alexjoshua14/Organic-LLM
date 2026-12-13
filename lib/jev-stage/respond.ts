@@ -2,7 +2,7 @@ import "server-only";
 
 import type { JevSteering } from "./steering";
 import { isExplicitStageClear } from "./validate-action";
-import { prepareJevStageCompletionStep } from "./step-completion";
+import { prepareJevStageStep } from "./step-completion";
 
 import { createJevAppTools, JEV_APP_TOOL_INSTRUCTIONS } from "./app-tools";
 import { createJevApprovalPolicy, jevApprovalDetail, jevApprovalTitle } from "./approval-policy";
@@ -506,11 +506,7 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
   try {
     const result = streamText({
       ...budget,
-      async prepareStep({ stepNumber, messages }) {
-        await budget.prepareStep();
-
-        return prepareJevStageCompletionStep({ stepNumber, messages });
-      },
+      prepareStep: (step) => prepareJevStageStep(step, budget),
       experimental_steering: args.steering?.sdk,
       onStepFinish: async (step) => {
         const stepNow = performance.now();

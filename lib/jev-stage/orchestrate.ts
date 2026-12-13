@@ -2,7 +2,7 @@ import "server-only";
 
 import type { JevSteering } from "./steering";
 import { ensureJevArcadiaOrchestratorThread } from "./arcadia-host";
-import { prepareJevStageCompletionStep } from "./step-completion";
+import { prepareJevStageStep } from "./step-completion";
 
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
@@ -271,11 +271,7 @@ export async function streamJevOrchestrate(args: {
   const deadline = AbortSignal.timeout(120_000);
   const result = streamText({
     ...budget,
-    async prepareStep({ stepNumber, messages }) {
-      await budget.prepareStep();
-
-      return prepareJevStageCompletionStep({ stepNumber, messages });
-    },
+    prepareStep: (step) => prepareJevStageStep(step, budget),
     experimental_steering: args.steering?.sdk,
     onStepFinish: async (step) => {
       const stepNow = performance.now();
