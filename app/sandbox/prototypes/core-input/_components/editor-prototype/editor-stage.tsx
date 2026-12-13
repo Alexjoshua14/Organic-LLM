@@ -161,8 +161,8 @@ function EditorStageBody() {
       <div className="organic-composer grid min-w-0 gap-stack-2xl lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
         <section aria-label="Editor prototype stage" className="min-w-0">
           <div className="mb-stack-lg flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
-            <span>Editor prototype</span>
-            <span>Local only · no model calls or microphone</span>
+            <span data-core-input-lab-next="">Next · editor prototype</span>
+            <span>Local only · no model calls or microphone · production composer unchanged</span>
           </div>
           <div className="mx-auto w-full min-w-0 py-inset-lg" style={{ maxWidth: Number(width) }}>
             <HomeComposerLumenShell className="editor-focus-lumen">
