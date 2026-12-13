@@ -40,10 +40,9 @@ export function CaptionTipScope({
     if (controller) return;
 
     return () => {
-      owned.current?.dispose();
-      owned.current = null;
+      value.dispose();
     };
-  }, [controller]);
+  }, [controller, value]);
 
   return <CaptionTipContext.Provider value={value}>{children}</CaptionTipContext.Provider>;
 }
@@ -63,7 +62,9 @@ function useCaptionTipController(): CaptionTipController {
 export function useCaptionTip(labelKey?: string) {
   const controller = useCaptionTipController();
   const reactId = useId();
-  const id = labelKey ?? reactId;
+  const id = labelKey ? [labelKey, reactId].join("/") : reactId;
+
+  useEffect(() => () => controller.close(id), [controller, id]);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,

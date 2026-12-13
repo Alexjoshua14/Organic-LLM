@@ -97,9 +97,11 @@ export function createCaptionTipController(clock: CaptionTipClock = defaultClock
   }
 
   function pointerEnter(id: string) {
+    // A click pins help until another deliberate action dismisses it.
+    if (reason === "pin") return;
     clearCloseTimer();
-    if (activeId === id) return;
     clearOpenTimer();
+    if (activeId === id) return;
     pendingOpenId = id;
     const delay = handoffDelay(id);
 
@@ -111,16 +113,22 @@ export function createCaptionTipController(clock: CaptionTipClock = defaultClock
   }
 
   function pointerLeave(id: string) {
-    clearOpenTimer();
-    if (activeId !== id) return;
-    if (reason === "pin") return;
+    // A fast pass over B cancels its pending handoff. Still close A if the
+    // pointer has left both, and never let a late leave cancel a newer target.
+    if (pendingOpenId !== null && pendingOpenId !== id) return;
+    const leavingHandoff = pendingOpenId === id;
+
+    if (leavingHandoff) clearOpenTimer();
+    if (activeId !== id && !(leavingHandoff && reason === "hover")) return;
+    if (activeId === null || reason === "pin") return;
+    const leavingId = activeId;
+
     clearCloseTimer();
     const leavingReason = reason;
 
     closeTimer = clock.setTimeout(() => {
       closeTimer = null;
-      if (activeId === id && reason === leavingReason && reason !== "pin") {
-        lastClosedId = id;
+      if (activeId === leavingId && reason === leavingReason) {
         setActive(null, null);
       }
     }, CAPTION_CLOSE_GRACE_MS);
@@ -170,6 +178,7 @@ export function createCaptionTipController(clock: CaptionTipClock = defaultClock
     /** Entering the open caption cancels a pending close. */
     hold(id: string) {
       if (activeId !== id) return;
+      clearOpenTimer();
       clearCloseTimer();
     },
 
@@ -177,6 +186,8 @@ export function createCaptionTipController(clock: CaptionTipClock = defaultClock
       clearOpenTimer();
       clearCloseTimer();
       listeners.clear();
+      lastClosedId = null;
+      lastClosedAt = 0;
       activeId = null;
       reason = null;
       cachedSnapshot = EMPTY_SNAPSHOT;

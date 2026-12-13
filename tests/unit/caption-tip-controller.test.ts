@@ -102,3 +102,46 @@ test("focus and pin open immediately and ignore the hover delay", () => {
   tip.open("b", "pin");
   expect(tip.getSnapshot()).toEqual({ activeId: "b", reason: "pin" });
 });
+
+test("a fast pass over another label closes the previous tip without opening a second", () => {
+  const clock = fakeClock();
+  const tip = createCaptionTipController(clock);
+  tip.open("first", "hover");
+  tip.pointerLeave("first");
+  tip.pointerEnter("second");
+  tip.pointerLeave("second");
+  clock.advance(CAPTION_CLOSE_GRACE_MS);
+  expect(tip.getSnapshot().activeId).toBeNull();
+  clock.advance(CAPTION_INTENTIONAL_HOVER_MS);
+  expect(tip.getSnapshot().activeId).toBeNull();
+});
+
+test("a late pointer leave cannot dismiss the newer target", () => {
+  const clock = fakeClock();
+  const tip = createCaptionTipController(clock);
+  tip.open("first", "hover");
+  tip.pointerEnter("second");
+  tip.pointerLeave("first");
+  clock.advance(CAPTION_HANDOFF_MS);
+  expect(tip.getSnapshot().activeId).toBe("second");
+});
+
+test("a pinned tip survives hover until explicitly dismissed", () => {
+  const clock = fakeClock();
+  const tip = createCaptionTipController(clock);
+  tip.open("first", "pin");
+  tip.pointerLeave("first");
+  tip.pointerEnter("second");
+  clock.advance(CAPTION_INTENTIONAL_HOVER_MS);
+  expect(tip.getSnapshot()).toEqual({ activeId: "first", reason: "pin" });
+});
+
+test("returning to the first label cancels an unfinished handoff", () => {
+  const clock = fakeClock();
+  const tip = createCaptionTipController(clock);
+  tip.open("first", "hover");
+  tip.pointerEnter("second");
+  tip.pointerEnter("first");
+  clock.advance(CAPTION_HANDOFF_MS);
+  expect(tip.getSnapshot().activeId).toBe("first");
+});
