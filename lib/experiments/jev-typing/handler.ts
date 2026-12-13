@@ -38,7 +38,11 @@ export type JevTypingDeps = {
   gateCache: GateCache;
   /** Runs after the response is sent (Next `after`). */
   afterResponse: (task: () => Promise<void>) => void;
-  recordUsage: (args: { ownerId: string; decision: TypingDecision }) => Promise<void>;
+  recordUsage: (args: {
+    ownerId: string;
+    decision: Pick<TypingDecision, "modelId" | "usage" | "providerMetadata">;
+    operation: string;
+  }) => Promise<void>;
   decide?: JevDecideFn;
 };
 
@@ -46,25 +50,45 @@ function json(body: JevTypingResponse, status = 200): Response {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+export type GateDeps = Pick<
+  JevTypingDeps,
+  "clerkUserId" | "readLabProfileId" | "requirePlanBudget" | "gateCache"
+>;
+
+/** Lab access + plan budget, with a pass cached briefly so it stays off the hot path. */
+export async function passGate(
+  deps: GateDeps
+): Promise<
+  { ok: true; sbUserId: string; gateCached: boolean } | { ok: false; response: Response }
+> {
+  const clerkUserId = await deps.clerkUserId();
+  const forbidden = () => Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
+
+  if (!clerkUserId) return { ok: false, response: forbidden() };
+
+  const cached = deps.gateCache.get(clerkUserId);
+
+  if (cached) return { ok: true, sbUserId: cached, gateCached: true };
+
+  const sbUserId = await deps.readLabProfileId(clerkUserId).catch(() => null);
+
+  if (!sbUserId) return { ok: false, response: forbidden() };
+
+  const planGate = await deps.requirePlanBudget({ clerkUserId, sbUserId });
+
+  if (planGate) return { ok: false, response: planGate };
+  deps.gateCache.set(clerkUserId, sbUserId);
+
+  return { ok: true, sbUserId, gateCached: false };
+}
+
 export async function handleJevTyping(req: Request, deps: JevTypingDeps): Promise<Response> {
   const started = performance.now();
-  const clerkUserId = await deps.clerkUserId();
+  const gate = await passGate(deps);
 
-  if (!clerkUserId) return json({ ok: false, error: "Forbidden" }, 403);
+  if (!gate.ok) return gate.response;
 
-  let sbUserId = deps.gateCache.get(clerkUserId);
-  const gateCached = sbUserId != null;
-
-  if (!sbUserId) {
-    sbUserId = await deps.readLabProfileId(clerkUserId).catch(() => null);
-    if (!sbUserId) return json({ ok: false, error: "Forbidden" }, 403);
-
-    const planGate = await deps.requirePlanBudget({ clerkUserId, sbUserId });
-
-    if (planGate) return planGate;
-    deps.gateCache.set(clerkUserId, sbUserId);
-  }
-
+  const { sbUserId, gateCached } = gate;
   const gateMs = Math.round(performance.now() - started);
   const parsed = BodySchema.safeParse(await req.json().catch(() => null));
 
@@ -83,7 +107,9 @@ export async function handleJevTyping(req: Request, deps: JevTypingDeps): Promis
     });
     const ownerId = sbUserId;
 
-    deps.afterResponse(() => deps.recordUsage({ ownerId, decision }));
+    deps.afterResponse(() =>
+      deps.recordUsage({ ownerId, decision, operation: "experiments/jev-typing" })
+    );
 
     return json({
       ok: true,
