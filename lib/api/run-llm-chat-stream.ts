@@ -9,7 +9,7 @@ import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
 import { after } from "next/server";
 
-import { chatUsageSurface } from "@/lib/usage/surfaces";
+import { chatUsageOperation, chatUsageSurface } from "@/lib/usage/surfaces";
 import { shouldSkipMemoryWriteForExperience } from "@/lib/chat/chat-experience";
 import { getMessageCount, markChatStreamStarted } from "@/data/supabase/chat";
 import { recordThreadActivityWithAdmin } from "@/data/supabase/chat-admin";
@@ -158,12 +158,13 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
 
   logger.debug("streamText", "providerOptions", providerOptionsSummary);
 
+  const operation = chatUsageOperation(experience);
   const budgetHooks = createLlmBudgetHooks({
     ownerId: sbUserId,
     clerkUserId,
     modelId: selectedModel.id,
     surface: chatUsageSurface(experience),
-    operation: "chat",
+    operation,
     route: "/api/chat",
   });
   const result = streamText({
@@ -263,7 +264,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         zeroDataRetention: isZeroDataRetention,
         // Anthropic caches only with markers; the Gateway adds them (COA-554).
         ...GATEWAY_PROMPT_CACHING,
-        ...gatewayAttribution({ userId: sbUserId, operation: "chat" }),
+        ...gatewayAttribution({ userId: sbUserId, operation }),
       } satisfies GatewayProviderOptions,
       ...(effortProviderOptions.anthropic ? { anthropic: effortProviderOptions.anthropic } : {}),
       ...(effortProviderOptions.google ? { google: effortProviderOptions.google } : {}),

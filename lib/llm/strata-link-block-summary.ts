@@ -1,10 +1,9 @@
 import type { Result } from "@/types";
 
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 
-import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
-import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { createLogger } from "@/lib/logger";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { UNTRUSTED_EXTERNAL_CONTENT_GUARDRAIL } from "@/lib/strata/input-safety";
@@ -23,10 +22,11 @@ const LinkSummary = z.object({
 });
 
 export async function generateStrataLinkSummary(args: {
+  ownerId: string;
+  signal?: AbortSignal;
   url: string;
   titleHint: string;
   extractedText: string;
-  signal?: AbortSignal;
 }): Promise<Result<z.infer<typeof LinkSummary>>> {
   const body = args.extractedText.trim().slice(0, INPUT_CHAR_LIMIT);
 
@@ -35,19 +35,19 @@ export async function generateStrataLinkSummary(args: {
   try {
     const started = performance.now();
     const prompt = [`URL: ${args.url}`, `Title hint: ${args.titleHint}`, "", body].join("\n");
-    const result = await generateObject({
-      schema: LinkSummary,
-      abortSignal: args.signal,
-      maxRetries: 1,
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(STRATA_LINK_SUMMARY_MODEL),
+    const result = await generateText({
+      output: Output.object({ schema: LinkSummary }),
+      ...strataCallOptions({
+        ownerId: args.ownerId,
+        signal: args.signal,
+        route: "/api/prototypes/strata/link-block",
+        model: STRATA_LINK_SUMMARY_MODEL,
         operation: "llm/strata-link-block-summary",
-      })),
+      }),
       model: STRATA_LINK_SUMMARY_MODEL,
       instructions: SYSTEM_PROMPT,
       prompt,
       maxOutputTokens: 512,
-      providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
     });
     const durationMs = performance.now() - started;
 
@@ -61,8 +61,8 @@ export async function generateStrataLinkSummary(args: {
 
     return {
       data: {
-        title: (result.object.title.trim() || args.titleHint || args.url).slice(0, 512),
-        summary: result.object.summary.slice(0, 8_000),
+        title: (result.output.title.trim() || args.titleHint || args.url).slice(0, 512),
+        summary: result.output.summary.slice(0, 8_000),
       },
       error: null,
     };

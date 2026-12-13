@@ -8,6 +8,7 @@ import { CHAT_TITLE_SYSTEM } from "@/lib/llm/chat-title-system";
 import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { BROWSER_TAB_TITLE_MODEL, TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
 
@@ -34,6 +35,7 @@ export async function generateShortTitleFromSummary(
     ownerId: string;
     operation: string;
     subject: "chat" | "strata";
+    signal?: AbortSignal;
   }
 ): Promise<Result<string>> {
   const trimmedSummary = summary.trim();
@@ -51,11 +53,19 @@ export async function generateShortTitleFromSummary(
     const titleStart = performance.now();
     const titleResult = await generateText({
       model,
-      ...createLlmBudgetHooks({
-        ownerId: options.ownerId,
-        modelId: model as string,
-        operation: options.operation,
-      }),
+      ...(options.subject === "strata"
+        ? strataCallOptions({
+            ownerId: options.ownerId,
+            model,
+            operation: options.operation,
+            route: "/api/prototypes/strata/[id]/generate-title",
+            signal: options.signal,
+          })
+        : createLlmBudgetHooks({
+            ownerId: options.ownerId,
+            modelId: model as string,
+            operation: options.operation,
+          })),
       instructions: system,
       prompt: trimmedSummary,
       maxOutputTokens: options.subject === "strata" ? 96 : GUARDRAIL_MAX_OUTPUT_TOKENS,
@@ -63,6 +73,7 @@ export async function generateShortTitleFromSummary(
     const titleDuration = performance.now() - titleStart;
 
     recordLlmCall({
+      persist: false,
       model: model as string,
       usage: titleResult.usage,
       durationMs: titleDuration,
@@ -78,7 +89,7 @@ export async function generateShortTitleFromSummary(
   } catch (err) {
     logger.error(
       "generateShortTitleFromSummary",
-      `Error generating title: ${err instanceof Error ? err.message : String(err)}`
+      err instanceof Error ? err.name : "Title generation failed"
     );
 
     return {

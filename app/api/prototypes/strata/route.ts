@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { getStrataPageById } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { clientErrorResponse } from "@/lib/api/client-safe-error";
@@ -19,7 +19,6 @@ import { getStrataCreateSystemPrompt } from "@/lib/system-prompt/strata-create";
 import { getStrataUpdateSystemPrompt } from "@/lib/system-prompt/strata-update";
 import { buildPromptSafeRawInputBlock, sanitizeRawUserInput } from "@/lib/strata/input-safety";
 import { buildRawDiffSummary } from "@/lib/strata/raw-diff";
-import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
 import { models } from "@/lib/schemas/chat-models";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
@@ -96,25 +95,22 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n");
     const model = models.google.flash.id;
-    // The gate above authorized this single structured call. Keep the SDK's awaited charge
-    // callback even if the provider returns malformed JSON.
-    const { onStepFinish } = createLlmBudgetHooks({
-      ownerId,
-      clerkUserId: userId,
-      modelId: model,
-      operation: refineOnly ? "strata.refine" : `strata.${mode}`,
-      route: "/api/prototypes/strata",
-    });
-    const { object } = await generateObject({
+    const operation = refineOnly ? "strata.refine" : `strata.${mode}`;
+    const { output: object } = await generateText({
       model,
       instructions,
       prompt,
-      schema: refineOnly ? StrataRefinementSchema : StrataCompositionSchema,
+      output: Output.object({
+        schema: refineOnly ? StrataRefinementSchema : StrataCompositionSchema,
+      }),
       maxOutputTokens: refineOnly ? 4096 : 8192,
-      maxRetries: 1,
-      abortSignal: req.signal,
-      providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
-      onStepFinish,
+      ...strataCallOptions({
+        ownerId,
+        model,
+        operation,
+        route: "/api/prototypes/strata",
+        signal: req.signal,
+      }),
     });
 
     const nextContext: StrataGenerationContext = {

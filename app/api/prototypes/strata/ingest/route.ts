@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { getStrataPageById } from "@/data/supabase/strata";
+import { ownsStrataPage } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { searchWeb } from "@/lib/exa/client";
 import { createLogger } from "@/lib/logger";
@@ -56,9 +56,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: limitResult.error ?? "Too many requests" }, { status: 429 });
   }
 
-  const pageBundle = await getStrataPageById(pageId);
-
-  if (!pageBundle || pageBundle.page.owner_id !== sbUserId) {
+  if (!(await ownsStrataPage(pageId, sbUserId))) {
     return NextResponse.json({ error: "Strata page not found" }, { status: 404 });
   }
 

@@ -1,3 +1,4 @@
+import * as ai from "ai";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as budgetGate from "@/lib/api/plan-budget-gate";
 import { mockModulePreservingReal } from "../helpers/module-mock";
@@ -30,24 +31,21 @@ const mockGetStrataPageById = mock(async () => ({
     ai_instructions: { key: "ai_instructions", content: "ai", contentJson: null },
   },
 }));
-const mockGenerateObject = mock(
+const mockGenerate = mock(
   async (_input: {
     prompt: string;
     instructions: string;
-    schema: { shape: Record<string, unknown> };
-    onStepFinish: unknown;
+    output: { responseFormat: Promise<{ schema: { properties: Record<string, unknown> } }> };
+    onStepEnd: unknown;
+    providerOptions: unknown;
   }) => ({
-    object: {
+    output: {
       refinedTitle: "Refined test heading",
       refinedText: "refined",
       elaborated: "elaborated",
-      elaboratedArtifacts: { kind: "text" },
     },
   })
 );
-const mockGenerateText = mock(async () => ({
-  text: "- memory: none\n- graph: none",
-}));
 mock.module("@clerk/nextjs/server", () => ({
   auth: mockAuth,
 }));
@@ -62,10 +60,10 @@ mock.module("@/data/supabase/profiles", () => ({
   getSupabaseUserId: mockGetSupabaseUserId,
 }));
 
-mock.module("ai", () => ({
-  generateObject: mockGenerateObject,
-  generateText: mockGenerateText,
-}));
+const restoreAi = mockModulePreservingReal("ai", ai, {
+  generateText: mockGenerate as unknown as typeof ai.generateText,
+});
+afterAll(restoreAi);
 
 import { POST } from "@/app/api/prototypes/strata/route";
 
@@ -75,8 +73,7 @@ describe("POST /api/prototypes/strata", () => {
     mockPlanGate.mockClear();
     mockAuth.mockClear();
     mockGetStrataPageById.mockClear();
-    mockGenerateObject.mockClear();
-    mockGenerateText.mockClear();
+    mockGenerate.mockClear();
     mockGetSupabaseUserId.mockClear();
   });
 
@@ -91,8 +88,7 @@ describe("POST /api/prototypes/strata", () => {
       })
     );
     expect(response.status).toBe(429);
-    expect(mockGenerateText).not.toHaveBeenCalled();
-    expect(mockGenerateObject).not.toHaveBeenCalled();
+    expect(mockGenerate).not.toHaveBeenCalled();
   });
 
   test("returns 401 when unauthorized", async () => {
@@ -155,11 +151,17 @@ describe("POST /api/prototypes/strata", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(mockGenerateText).not.toHaveBeenCalled();
-    expect(mockGenerateObject).toHaveBeenCalledTimes(1);
-    const call = mockGenerateObject.mock.calls[0][0];
-    expect(Object.keys(call.schema.shape)).toEqual(["refinedTitle", "refinedText", "elaborated"]);
-    expect(call.onStepFinish).toBeFunction();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    const call = mockGenerate.mock.calls[0][0];
+    expect(Object.keys((await call.output.responseFormat).schema.properties)).toEqual([
+      "refinedTitle",
+      "refinedText",
+      "elaborated",
+    ]);
+    expect(call.onStepEnd).toBeFunction();
+    expect(call.providerOptions).toEqual({
+      gateway: { zeroDataRetention: true, user: "sb-user", tags: ["op:strata.create"] },
+    });
     expect(call.instructions).not.toContain("search_memories");
     expect(body.refinedTitle).toBe("Refined test heading");
     expect(body.refinedText).toBe("refined");
@@ -231,11 +233,11 @@ describe("POST /api/prototypes/strata", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    const call = mockGenerateObject.mock.calls[0][0];
+    const call = mockGenerate.mock.calls[0][0];
     expect(call.prompt).toContain("Line-level diff summary");
     expect(call.prompt).not.toContain("Previous generation raw text");
     expect(call.prompt).not.toContain("old elaborated");
-    expect(call.schema.shape).not.toHaveProperty("elaborated");
+    expect((await call.output.responseFormat).schema.properties).not.toHaveProperty("elaborated");
     expect(body.elaborated).toBe("old elaborated");
     expect(body.rawGenerationContext.lastGenerationMode).toBe("update");
     expect(body.rawGenerationContext.lastRawDiffSummary).toContain("Line-level diff summary");
@@ -268,7 +270,7 @@ describe("POST /api/prototypes/strata", () => {
 
     expect(res.status).toBe(200);
     expect(mockGetStrataPageById).not.toHaveBeenCalled();
-    const call = mockGenerateObject.mock.calls[0][0];
+    const call = mockGenerate.mock.calls[0][0];
     expect(call.prompt).toContain("previous local raw");
     expect(call.prompt).toContain("current local raw");
     expect(body.rawGenerationContext.lastGenerationMode).toBe("update");
@@ -289,9 +291,9 @@ describe("POST /api/prototypes/strata", () => {
         }),
       })
     );
-    const call = mockGenerateObject.mock.calls[0][0];
+    const call = mockGenerate.mock.calls[0][0];
     expect(call.prompt).toContain("old synthesis");
-    expect(call.schema.shape).toHaveProperty("elaborated");
+    expect((await call.output.responseFormat).schema.properties).toHaveProperty("elaborated");
     expect((await response.json()).elaborated).toBe("elaborated");
   });
 
@@ -308,12 +310,12 @@ describe("POST /api/prototypes/strata", () => {
       );
       expect(response.status).toBe(raw_text.length > 120_000 ? 413 : 400);
     }
-    expect(mockGenerateObject).not.toHaveBeenCalled();
+    expect(mockGenerate).not.toHaveBeenCalled();
     expect(mockPlanGate).not.toHaveBeenCalled();
   });
 
   test("keeps provider diagnostics out of the client response", async () => {
-    mockGenerateObject.mockRejectedValueOnce(new Error("private provider content"));
+    mockGenerate.mockRejectedValueOnce(new Error("private provider content"));
     const response = await POST(
       new Request("https://app.test", {
         method: "POST",

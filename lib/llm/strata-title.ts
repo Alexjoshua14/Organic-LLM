@@ -7,6 +7,7 @@ import { sanitizeUntrustedText } from "@/lib/strata/input-safety";
 export async function generateStrataPageTitleFromSections(options: {
   pageId: string;
   ownerId: string;
+  signal?: AbortSignal;
   rawText: string;
   refinedText: string;
   refinedGeneratedTitle?: string | null;
@@ -23,7 +24,8 @@ export async function generateStrataPageTitleFromSections(options: {
 
   const result = await generateShortTitleFromSummary(source, {
     contextId: options.pageId,
-    operation: "strataTitle-title",
+    operation: "strata.title",
+    signal: options.signal,
     ownerId: options.ownerId,
     subject: "strata",
   });

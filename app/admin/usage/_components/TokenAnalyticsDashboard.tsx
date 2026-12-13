@@ -1,381 +1,424 @@
 "use client";
 
+import type { ProfileBreakdown, TokenAnalytics } from "@/lib/usage/token-analytics";
+
 import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 
 import { UsageLedgerDashboard } from "./UsageLedgerDashboard";
+import { UsageReport, type ReportFilters } from "./UsageReport";
 
 import { Button } from "@/components/third-party/ui/button";
+import { Input } from "@/components/third-party/ui/input";
 import { UsageStatCard } from "@/components/usage/usage-stat-card";
-import { UsageSectionHeader } from "@/components/usage/usage-section-header";
 import { spacing } from "@/lib/design-tokens/spacing";
 import { formatTokenCount } from "@/lib/usage/format";
-import {
-  cacheRate,
-  groupTokens,
-  surfaceLabel,
-  tokenTotals,
-  type TokenAnalytics,
-  type TokenTotals,
-} from "@/lib/usage/token-analytics";
+import { PROFILE_PAGE_SIZE, surfaceLabel, usageCost } from "@/lib/usage/token-analytics";
+import { cn } from "@/lib/utils";
 
-const percent = (value: number | null) => (value === null ? "N/A" : `${(value * 100).toFixed(1)}%`);
-const fills = ["bg-lumen", "bg-foreground/40", "bg-muted-foreground/20"];
+type Scope = "app" | "self" | "profiles" | "profile";
+type ReportWindow = Pick<TokenAnalytics, "start" | "end">;
+type ReportData = TokenAnalytics | (ReportWindow & ProfileBreakdown);
+const noFilters: ReportFilters = { surface: "", model: "" };
+const views = [
+  ["app", "Application"],
+  ["profiles", "By user"],
+  ["self", "My usage"],
+] as const;
 
-function TokenBar({ row, maximum }: { row: TokenTotals; maximum: number }) {
+function ProfileLookup({ onSelect }: { onSelect: (id: string) => void }) {
   return (
-    <div className="flex h-5 w-full overflow-hidden rounded-sm bg-muted/20" aria-hidden>
-      {[row.cached, row.uncached, row.unknown].map((value, index) => (
-        <span
-          key={index}
-          className={fills[index]}
-          style={{
-            width: `${maximum > 0 ? (value / maximum) * 100 : 0}%`,
-            ...(index === 2
-              ? {
-                  backgroundImage:
-                    "repeating-linear-gradient(135deg, transparent, transparent 3px, currentColor 3px, currentColor 4px)",
-                  color: "var(--border)",
-                }
-              : {}),
-          }}
+    <form
+      className="flex flex-wrap items-end gap-inline-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const id = new FormData(event.currentTarget).get("profileId");
+
+        if (typeof id === "string") onSelect(id.trim());
+      }}
+    >
+      <label
+        htmlFor="usage-profile"
+        className="min-w-0 flex-1 space-y-stack-xs text-xs text-muted-foreground"
+      >
+        Profile ID
+        <Input
+          id="usage-profile"
+          name="profileId"
+          className="mt-stack-xs min-h-11 font-mono text-xs md:min-h-9"
+          autoComplete="off"
+          placeholder="Paste a profile UUID"
+          required
+          pattern="\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\s*"
+          title="Enter a complete profile UUID"
         />
-      ))}
-    </div>
+      </label>
+      <Button variant="outline" className="min-h-11 md:min-h-9" type="submit">
+        Open
+      </Button>
+    </form>
   );
 }
-function description(row: TokenTotals) {
-  return `${formatTokenCount(row.cached)} cached, ${formatTokenCount(row.uncached)} uncached, ${formatTokenCount(row.unknown)} unknown input tokens; ${percent(cacheRate(row))} cached among reported input`;
+
+function ProfileList({
+  data,
+  onSelect,
+  offset,
+  onPage,
+}: {
+  data: ProfileBreakdown;
+  onSelect: (id: string) => void;
+  offset: number;
+  onPage: (offset: number) => void;
+}) {
+  return (
+    <section className={spacing.card.block} aria-label="Usage by user">
+      <div className="divide-y divide-border/50">
+        {data.profiles.map(({ ownerId, input, output, calls, costMicros }) => (
+          <button
+            key={ownerId}
+            onClick={() => onSelect(ownerId)}
+            className="organic-focus organic-lumen-interactive flex min-h-11 w-full cursor-pointer flex-wrap items-center justify-between gap-inline-sm rounded-lg p-inset-md text-left"
+          >
+            <span className="min-w-0 space-y-stack-xs">
+              <span className="block break-all font-mono text-xs">{ownerId}</span>
+              <span className="block text-xs tabular-nums text-muted-foreground">
+                {calls.toLocaleString()} calls · {formatTokenCount(input)} in ·{" "}
+                {formatTokenCount(output)} out
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-inline-sm font-medium tabular-nums">
+              {usageCost(costMicros, true)}
+              <ArrowRight aria-hidden className="size-4" />
+            </span>
+          </button>
+        ))}
+        {!data.profiles.length && (
+          <p role="status" className="py-inset-lg text-sm text-muted-foreground">
+            No users with recorded usage for this selection.
+          </p>
+        )}
+      </div>
+      {(offset > 0 || data.hasMore) && (
+        <div className="flex items-center justify-between gap-inline-sm text-xs">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            disabled={offset === 0}
+            onClick={() => onPage(offset - PROFILE_PAGE_SIZE)}
+          >
+            Previous
+          </Button>
+          <span>Page {offset / PROFILE_PAGE_SIZE + 1}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            disabled={!data.hasMore}
+            onClick={() => onPage(offset + PROFILE_PAGE_SIZE)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
+    </section>
+  );
 }
 
-export function TokenAnalyticsDashboard({ ownerId }: { ownerId: string }) {
-  const [tab, setTab] = useState("analytics");
-  const [days, setDays] = useState("30");
-  const [refresh, setRefresh] = useState(0);
-  const [data, setData] = useState<TokenAnalytics | null>(null);
+// This component is keyed by the query. A changed account, date or page never
+// displays the previous request's numbers while a new response is in flight.
+function AnalyticsResults({
+  query,
+  days,
+  scope,
+  filters,
+  setFilters,
+  offset,
+  onPage,
+  onSelect,
+  onUsers,
+  onSnapshot,
+  onRefresh,
+}: {
+  query: string;
+  days: number;
+  scope: Scope;
+  filters: ReportFilters;
+  setFilters: (next: ReportFilters) => void;
+  offset: number;
+  onPage: (offset: number, end: string) => void;
+  onSelect: (id: string, end: string) => void;
+  onUsers: (end: string) => void;
+  onSnapshot: (end: string) => void;
+  onRefresh: () => void;
+}) {
+  const [data, setData] = useState<ReportData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [surface, setSurface] = useState("");
-  const [model, setModel] = useState("");
-  const [volume, setVolume] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
+    const load = async () => {
+      try {
+        const response = await fetch("/api/admin/token-analytics?" + query, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
 
-    setData(null);
-    setError(null);
-    fetch(`/api/admin/token-analytics?days=${days}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        const result = await response.json();
+        if (!response.ok) {
+          if (!controller.signal.aborted)
+            setError(
+              response.status === 403
+                ? "Administrator access is required."
+                : response.status === 400
+                  ? "Check the profile ID or refresh this report."
+                  : "Usage is unavailable. Check the analytics migration or try a shorter range."
+            );
 
-        if (!response.ok) throw new Error(result.error ?? "Analytics unavailable");
-        if (!controller.signal.aborted) setData(result);
-      })
-      .catch((reason) => {
+          return;
+        }
+        const body = await response.json();
+
+        if (
+          !Array.isArray(scope === "profiles" ? body?.profiles : body?.rows) ||
+          !Number.isFinite(Date.parse(body.start)) ||
+          !Number.isFinite(Date.parse(body.end))
+        )
+          throw new Error("Invalid report");
+        if (!controller.signal.aborted) {
+          const { start, end } = body;
+
+          onSnapshot(end);
+          setData(
+            scope === "profiles"
+              ? { start, end, profiles: body.profiles, hasMore: body.hasMore }
+              : { start, end, rows: body.rows }
+          );
+        }
+      } catch {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : "Analytics unavailable");
-      });
+          setError("Couldn’t load usage. Check your connection and try again.");
+      }
+    };
+
+    void load();
 
     return () => controller.abort();
-  }, [days, refresh]);
-  const rows =
-    data?.rows.filter(
-      (row) => (!surface || row.surface === surface) && (!model || row.model === model)
-    ) ?? [];
-  const totals = tokenTotals(rows);
-  const surfaces = groupTokens(
-    data?.rows.filter((row) => !model || row.model === model) ?? [],
-    "surface"
-  ).sort((a, b) => b.input - a.input);
-  const daily = groupTokens(rows, "day");
-  const allDays = data
-    ? Array.from({ length: Number(days) }, (_, i) => {
-        const date = new Date(data.start);
+  }, [query, scope, onSnapshot]);
 
-        date.setUTCDate(date.getUTCDate() + i);
-        const key = date.toISOString().slice(0, 10);
+  if (error)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-inline-sm text-sm">
+        <p>{error}</p>
+        <Button variant="outline" onClick={onRefresh}>
+          Try again
+        </Button>
+      </div>
+    );
+  if (!data)
+    return (
+      <div role="status" className={spacing.card.block}>
+        <span className="text-sm text-muted-foreground">Loading usage…</span>
+        <div className="grid grid-cols-2 gap-inline-sm lg:grid-cols-4">
+          {["Gross cost", "Calls", "Input tokens", "Output tokens"].map((label) => (
+            <UsageStatCard key={label} label={label} />
+          ))}
+        </div>
+      </div>
+    );
 
-        return { key, ...tokenTotals(daily.filter((row) => row.key === key)) };
-      })
-    : [];
-  const dailyMax = Math.max(1, ...allDays.map((row) => row.input));
+  if ("profiles" in data)
+    return (
+      <ProfileList
+        data={data}
+        offset={offset}
+        onPage={(page) => onPage(page, data.end)}
+        onSelect={(id) => onSelect(id, data.end)}
+      />
+    );
+
+  return (
+    <UsageReport
+      data={data}
+      days={days}
+      filters={filters}
+      setFilters={setFilters}
+      onUsers={scope === "app" ? () => onUsers(data.end) : undefined}
+    />
+  );
+}
+
+export function TokenAnalyticsDashboard({ ownerId }: { ownerId: string }) {
+  const [ledger, setLedger] = useState(false);
+  const [scope, setScope] = useState<Scope>("app");
+  const [profile, setProfile] = useState("");
+  const [days, setDays] = useState(30);
+  const [filters, setFilters] = useState(noFilters);
+  const [offset, setOffset] = useState(0);
+  const [until, setUntil] = useState("");
+  const [snapshot, setSnapshot] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  function refresh() {
+    setOffset(0);
+    setUntil("");
+    setSnapshot("");
+    setRevision((n) => n + 1);
+  }
+  function openUsers(end: string) {
+    setScope("profiles");
+    setUntil(end);
+    setOffset(0);
+  }
+  function openProfile(id: string, end: string) {
+    setProfile(id);
+    setUntil(end);
+    setScope("profile");
+  }
+  const query = new URLSearchParams({ days: String(days), scope });
+
+  if (until) query.set("until", until);
+  if (scope === "profile") query.set("ownerId", profile);
+  if (scope === "profiles") {
+    query.set("offset", String(offset));
+    if (filters.surface) query.set("surface", filters.surface);
+    if (filters.model) query.set("model", filters.model);
+  }
+  const filtered = Boolean(filters.surface || filters.model);
 
   return (
     <div className={spacing.card.section}>
-      <div className="flex gap-2" aria-label="Usage views">
-        <Button
-          variant={tab === "analytics" ? "secondary" : "ghost"}
-          onClick={() => setTab("analytics")}
-        >
-          Analytics
-        </Button>
-        <Button variant={tab === "ledger" ? "secondary" : "ghost"} onClick={() => setTab("ledger")}>
-          Ledger
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+        <h2 className="font-commissioner text-2xl font-light tracking-tight">Usage &amp; costs</h2>
+        <div className="flex gap-inline-xs" role="group" aria-label="Usage views">
+          <Button
+            className="min-h-11 md:min-h-9"
+            variant={!ledger ? "secondary" : "ghost"}
+            aria-pressed={!ledger}
+            onClick={() => setLedger(false)}
+          >
+            Analytics
+          </Button>
+          <Button
+            className="min-h-11 md:min-h-9"
+            variant={ledger ? "secondary" : "ghost"}
+            aria-pressed={ledger}
+            onClick={() => setLedger(true)}
+          >
+            Ledger
+          </Button>
+        </div>
       </div>
-      {tab === "ledger" ? (
-        <UsageLedgerDashboard initialOwnerId={ownerId} />
+      {ledger ? (
+        <UsageLedgerDashboard initialOwnerId={scope === "profile" ? profile : ownerId} />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-medium">Token usage</h2>
-              <p className="text-xs text-muted-foreground">
-                My usage · UTC ·{" "}
-                {data ? `Updated ${new Date(data.end).toLocaleTimeString()}` : "Loading telemetry"}
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+            <div
+              role="group"
+              aria-label="Report scope"
+              className="flex flex-wrap items-center gap-inline-xs max-sm:w-full"
+            >
+              {views.map(([key, label]) => {
+                const active = key === scope || (key === "profiles" && scope === "profile");
+
+                return (
+                  <Button
+                    key={key}
+                    size="sm"
+                    aria-pressed={active}
+                    variant={active ? "secondary" : "ghost"}
+                    className={cn(
+                      "min-h-11 px-inset-sm text-xs max-sm:flex-1 sm:px-inset-md sm:text-sm md:min-h-9",
+                      active && "font-semibold text-foreground dark:text-lumen"
+                    )}
+                    onClick={() => {
+                      if (scope === key) return;
+                      setScope(key);
+                      setOffset(0);
+                      setUntil(snapshot);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label>
-                Range{" "}
-                <select
-                  className="rounded border border-border bg-background p-2"
-                  value={days}
-                  onChange={(e) => setDays(e.target.value)}
-                >
-                  {[7, 30, 90].map((n) => (
-                    <option key={n} value={n}>
-                      {n} days
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Surface{" "}
-                <select
-                  className="max-w-40 rounded border border-border bg-background p-2"
-                  value={surface}
-                  onChange={(e) => setSurface(e.target.value)}
-                >
-                  <option value="">All surfaces</option>
-                  {Array.from(new Set(data?.rows.map((row) => row.surface))).map((key) => (
-                    <option key={key} value={key}>
-                      {surfaceLabel(key)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Model{" "}
-                <select
-                  className="max-w-48 rounded border border-border bg-background p-2"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                >
-                  <option value="">All models</option>
-                  {Array.from(new Set(data?.rows.map((row) => row.model))).map((key) => (
-                    <option key={key}>{key}</option>
-                  ))}
-                </select>
-              </label>
-              <Button size="sm" variant="ghost" onClick={() => setRefresh((n) => n + 1)}>
+            <div className="flex items-center justify-between gap-inline-sm max-sm:w-full">
+              <select
+                className="organic-focus organic-lumen-interactive min-h-11 rounded-lg border border-border/60 bg-background/50 px-inset-md text-sm md:min-h-9"
+                aria-label="Range"
+                value={days}
+                onChange={(e) => {
+                  setDays(Number(e.target.value));
+                  refresh();
+                }}
+              >
+                {[7, 30, 90].map((n) => (
+                  <option key={n} value={n}>
+                    {n} days
+                  </option>
+                ))}
+              </select>
+              <Button variant="ghost" className="min-h-11 md:min-h-9" size="sm" onClick={refresh}>
+                <RefreshCw aria-hidden />
                 Refresh
               </Button>
             </div>
           </div>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : (
+          {scope === "profiles" && (
             <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <UsageStatCard
-                  label="Cached input · reported"
-                  value={data ? percent(cacheRate(totals)) : undefined}
-                  accent
-                />
-                <UsageStatCard
-                  label="Input tokens"
-                  value={data ? formatTokenCount(totals.input) : undefined}
-                />
-                <UsageStatCard
-                  label="Uncached · reported"
-                  value={data ? formatTokenCount(totals.uncached) : undefined}
-                />
-                <UsageStatCard
-                  label="Cache telemetry coverage"
-                  value={
-                    data
-                      ? percent(
-                          totals.input ? (totals.cached + totals.uncached) / totals.input : null
-                        )
-                      : undefined
-                  }
-                />
-              </div>
-              {!data ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Loading token charts…
+              <ProfileLookup onSelect={(id) => openProfile(id, snapshot)} />
+              <div className="flex flex-wrap items-center justify-between gap-inline-sm text-sm text-muted-foreground">
+                <p className="min-w-0 break-all">
+                  Highest cost first ·{" "}
+                  {filters.surface ? surfaceLabel(filters.surface) : "All surfaces"} ·{" "}
+                  {filters.model || "All models"}
                 </p>
-              ) : data.rows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No recorded usage in this range.</p>
-              ) : (
-                <>
-                  <section className={spacing.card.block}>
-                    <UsageSectionHeader
-                      title="Input by surface"
-                      caption="Cached / uncached / unknown. Select a surface to inspect it below."
-                      aside={
-                        <Button size="sm" variant="ghost" onClick={() => setVolume((v) => !v)}>
-                          {volume ? "Token volume" : "Percentage"}
-                        </Button>
-                      }
-                    />
-                    <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                      {["Cached", "Uncached", "Unknown / legacy"].map((label, i) => (
-                        <span key={label} className="flex items-center gap-2">
-                          <span className={`h-2 w-3 ${fills[i]}`} />
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                    {surfaces.map((row) => (
-                      <button
-                        key={row.key}
-                        aria-pressed={surface === row.key}
-                        onClick={() => setSurface(surface === row.key ? "" : row.key)}
-                        className="grid w-full grid-cols-[7rem_1fr] items-center gap-3 rounded-lg border border-border/50 p-3 text-left focus-visible:outline-2 focus-visible:outline-lumen sm:grid-cols-[8rem_1fr_7rem]"
-                        aria-label={`${surfaceLabel(row.key)}: ${description(row)}`}
-                      >
-                        <span className="text-xs font-medium">{surfaceLabel(row.key)}</span>
-                        <TokenBar
-                          row={row}
-                          maximum={
-                            volume ? Math.max(1, ...surfaces.map((s) => s.input)) : row.input
-                          }
-                        />
-                        <span className="col-start-2 text-xs tabular-nums text-muted-foreground sm:col-start-auto">
-                          {formatTokenCount(row.input)} · {percent(cacheRate(row))}
-                        </span>
-                      </button>
-                    ))}
-                  </section>
-                  <section className={spacing.card.block}>
-                    <UsageSectionHeader
-                      title="Daily input volume"
-                      caption="UTC days · focus a bar for counts and cache rate"
-                    />
-                    <div className="flex h-48 items-end gap-1 rounded-xl border border-border/50 bg-muted/15 p-3">
-                      {allDays.map((row) => (
-                        <button
-                          key={row.key}
-                          className="group relative flex h-full min-w-0 flex-1 flex-col justify-end focus-visible:outline-2 focus-visible:outline-lumen"
-                          aria-label={`${row.key}: ${description(row)}`}
-                          title={`${row.key}: ${description(row)}`}
-                        >
-                          <span
-                            className="flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-                            style={{ height: `${(row.input / dailyMax) * 100}%` }}
-                          >
-                            {[row.cached, row.uncached, row.unknown].map((value, i) => (
-                              <span
-                                key={i}
-                                className={fills[i]}
-                                style={{ height: `${row.input ? (value / row.input) * 100 : 0}%` }}
-                              />
-                            ))}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>{allDays[0]?.key}</span>
-                      <span>Peak {formatTokenCount(dailyMax)} input tokens</span>
-                      <span>{allDays.at(-1)?.key}</span>
-                    </div>
-                  </section>
-                  <section className={spacing.card.block}>
-                    <UsageSectionHeader
-                      title="Daily cache rate"
-                      caption="Share of reported input · gaps mean no reported input"
-                    />
-                    <div
-                      className="flex h-24 items-end gap-1 border-b border-border"
-                      aria-label="Daily cache percentage, zero to 100 percent"
-                    >
-                      {allDays.map((row) => (
-                        <div
-                          key={row.key}
-                          className="flex h-full min-w-0 flex-1 items-end"
-                          title={`${row.key}: ${percent(cacheRate(row))}`}
-                        >
-                          <span
-                            className="w-full rounded-t-sm bg-lumen"
-                            style={{ height: `${(cacheRate(row) ?? 0) * 100}%` }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                  <div className="grid gap-6 lg:grid-cols-2">
-                    {(["model", "operation"] as const).map((dimension) => (
-                      <section key={dimension} className={spacing.card.block}>
-                        <UsageSectionHeader
-                          title={dimension === "model" ? "Models" : "Operations"}
-                          caption={surface ? surfaceLabel(surface) : "All selected usage"}
-                        />
-                        {groupTokens(rows, dimension)
-                          .sort((a, b) => b.input - a.input)
-                          .map((row) => (
-                            <div key={row.key} className={spacing.card.labelStack}>
-                              <p className="flex justify-between gap-3 text-xs">
-                                <span className="break-all">{row.key}</span>
-                                <span className="shrink-0 tabular-nums">
-                                  {percent(cacheRate(row))} · {formatTokenCount(row.input)}
-                                </span>
-                              </p>
-                              <div role="img" aria-label={description(row)}>
-                                <TokenBar row={row} maximum={row.input} />
-                              </div>
-                            </div>
-                          ))}
-                      </section>
-                    ))}
-                  </div>
-                  <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">
-                      Daily values and measurement details
-                    </summary>
-                    <div className="overflow-x-auto">
-                      <table className="mt-3 w-full text-left tabular-nums">
-                        <caption className="text-left text-muted-foreground">
-                          Cache percentages use reported input only. Historical and missing cache
-                          counts are unknown. Output is separate: {formatTokenCount(totals.output)}{" "}
-                          tokens. {totals.calls} recorded calls.
-                        </caption>
-                        <thead>
-                          <tr>
-                            {["UTC day", "Cached", "Uncached", "Unknown", "Cache rate"].map(
-                              (label) => (
-                                <th key={label} className="p-2">
-                                  {label}
-                                </th>
-                              )
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {allDays.map((row) => (
-                            <tr key={row.key}>
-                              <th className="p-2 font-normal">{row.key}</th>
-                              {[row.cached, row.uncached, row.unknown].map((n, i) => (
-                                <td key={i} className="p-2">
-                                  {n.toLocaleString()}
-                                </td>
-                              ))}
-                              <td className="p-2">{percent(cacheRate(row))}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </details>
-                </>
-              )}
+                {filtered && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setOffset(0);
+                      setFilters(noFilters);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
             </>
           )}
+          {scope === "profile" && (
+            <div className="flex flex-wrap items-center gap-inline-sm">
+              <Button variant="ghost" size="sm" onClick={() => setScope("profiles")}>
+                <ArrowLeft aria-hidden />
+                Back to users
+              </Button>
+              <span className="min-w-0 break-all font-mono text-xs">{profile}</span>
+            </div>
+          )}
+          <AnalyticsResults
+            key={query.toString() + ":" + revision}
+            query={query.toString()}
+            days={days}
+            scope={scope}
+            filters={filters}
+            setFilters={(next) => {
+              setOffset(0);
+              setFilters(next);
+            }}
+            offset={offset}
+            onPage={(next, end) => {
+              setOffset(next);
+              setUntil(end);
+            }}
+            onSelect={openProfile}
+            onUsers={openUsers}
+            onSnapshot={setSnapshot}
+            onRefresh={refresh}
+          />
         </>
       )}
     </div>

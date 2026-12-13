@@ -25,9 +25,14 @@ async function request(
 
   if (!res) throw new Error("Check your connection and try again.");
   if (res.status === 401) throw new Error("Sign in again to import sources.");
-  if (res.status === 429) throw new Error("Too many imports. Wait a moment and try again.");
   if (!res.ok) {
     const data = await res.json().catch(() => null);
+
+    if (data?.code === "plan_limit")
+      throw new Error("Plan limit reached. You can still paste text into your notes.");
+    if (data?.code === "plan_unavailable")
+      throw new Error("Couldn’t check your plan. Try again shortly.");
+    if (res.status === 429) throw new Error("Too many imports. Wait a moment and try again.");
 
     throw new Error(
       typeof data?.error === "string" && res.status < 500

@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { getStrataPageById } from "@/data/supabase/strata";
+import { ownsStrataPage } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { GENERIC_SERVER_ERROR, logRouteError } from "@/lib/api/client-safe-error";
 import { generateStrataLinkSummary } from "@/lib/llm/strata-link-block-summary";
@@ -70,9 +70,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: limitResult.error ?? "Too many requests" }, { status: 429 });
   }
 
-  const pageBundle = await getStrataPageById(pageId);
-
-  if (!pageBundle || pageBundle.page.owner_id !== sbUserId) {
+  if (!(await ownsStrataPage(pageId, sbUserId))) {
     return NextResponse.json({ error: "Strata page not found" }, { status: 404 });
   }
 
@@ -115,6 +113,7 @@ export async function POST(req: Request) {
           if (canceled || req.signal.aborted) return;
           writeStatus("summarizing");
           const summaryResult = await generateStrataLinkSummary({
+            ownerId: sbUserId,
             url: safe.href,
             titleHint: fetched.titleHint || safe.href,
             extractedText: fetched.text,

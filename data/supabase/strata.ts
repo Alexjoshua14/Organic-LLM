@@ -178,6 +178,19 @@ export async function listStrataPagesWithRoutingExcerpts(
   }));
 }
 
+/** Imports and note sync need an ownership check, never the decrypted document. */
+export async function ownsStrataPage(pageId: string, ownerId: string): Promise<boolean> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("strata_pages")
+    .select("id")
+    .eq("id", pageId)
+    .eq("owner_id", ownerId)
+    .maybeSingle();
+
+  return !error && data?.id === pageId;
+}
+
 export async function getStrataPageById(pageId: string): Promise<StrataPageWithSections | null> {
   const sb = (await supabaseServer()) as any;
 
@@ -239,14 +252,17 @@ export async function createStrataPage(input?: { title?: string }): Promise<Stra
   return data as StrataPage;
 }
 
-export async function renameStrataPage(pageId: string, title: string): Promise<void> {
-  const sb = (await supabaseServer()) as any;
-  const { error } = await sb
-    .from("strata_pages")
-    .update({ title })
-    .eq("id", pageId)
-    .select("id")
-    .single();
+export async function renameStrataPage(
+  pageId: string,
+  title: string,
+  previousTitle?: string
+): Promise<void> {
+  const sb = await supabaseServer();
+  const update = sb.from("strata_pages").update({ title }).eq("id", pageId);
+
+  // A title suggestion must not overwrite a manual rename made during generation.
+  if (previousTitle !== undefined) update.eq("title", previousTitle);
+  const { error } = await update.select("id").single();
 
   if (error) throw new Error(error.message);
 }
