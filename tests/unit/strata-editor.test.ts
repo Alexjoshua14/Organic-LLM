@@ -16,6 +16,20 @@ function note(content: string) {
 }
 
 describe("Strata editor", () => {
+  test("a legacy synthesis is only marked stale after a confirmed edit", () => {
+    const opened = note("First visit").sections;
+    const legacy = {
+      ...opened,
+      refined_text: { ...opened.refined_text, content: "Draft" },
+      elaborated: { ...opened.elaborated, content: "Reading" },
+    };
+
+    expect(generationState(legacy, legacy)).toBe("unknown");
+    expect(
+      generationState({ ...legacy, raw_text: note("Second visit").sections.raw_text }, legacy)
+    ).toBe("changed");
+  });
+
   test("opening a page never writes a blank source", async () => {
     const write = mock(async () => {});
     const queue = createStrataSaveQueue(initial, false, { device: write, cloud: write });

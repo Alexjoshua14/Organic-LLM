@@ -27,6 +27,7 @@ import {
   narrationAudio,
   narrationCacheKey,
   narrationScript,
+  recordingVoice,
   standardVoice,
   storedRecording,
 } from "@/lib/strata/narration";
@@ -167,8 +168,7 @@ function NarrationPart({
         : null;
 
       if (!active) return;
-      const savedModel =
-        initialSaved?.ttsModel ?? (summary ? ELEVENLABS_V3_SPEECH_MODEL_ID : standardVoice);
+      const savedModel = recordingVoice(initialSaved, slot);
       const matches = Boolean(hash && initialSaved?.sourceContentSha256 === hash);
 
       if (initialSaved && hash && !matches) setEarlier(true);
@@ -179,6 +179,8 @@ function NarrationPart({
         (single || reading === initialSaved.ttsPlainText)
       ) {
         const audio = storedRecording(initialSaved);
+
+        if (summary && initialSaved.ttsPlainText) script.current = initialSaved.ttsPlainText;
 
         if (audio) {
           setRecording({
@@ -236,8 +238,27 @@ function NarrationPart({
       const payload =
         source.hash && single ? await inlineRecording(audio, text, model, source.hash) : null;
 
-      if (payload && !signal.aborted && (await onPersist(slot, payload).catch(() => false))) {
+      signal.throwIfAborted();
+      if (payload && (await onPersist(slot, payload).catch(() => false))) {
         location = "Saved with this page";
+        // A page has one slot per reading style. Keep the displaced voice on
+        // this device so toggling back does not trigger another paid request.
+        const previousVoice = recordingVoice(initialSaved, slot);
+
+        if (
+          initialSaved &&
+          previousVoice !== model &&
+          source.hash &&
+          source.hash === initialSaved.sourceContentSha256
+        ) {
+          const previous = storedRecording(initialSaved);
+
+          if (previous instanceof Blob) {
+            await narrationCacheKey(ownerId, pageId, slot, previousVoice, source.hash, part)
+              .then((key) => setTTSInCache(key, previous))
+              .catch(() => {});
+          }
+        }
       } else if (source.cacheKey) {
         const cached = await setTTSInCache(source.cacheKey, audio).then(
           () => true,
@@ -343,12 +364,7 @@ export function StrataNarration(props: NarrationProps) {
   const [voices, setVoices] = useState<Partial<Record<StrataElaboratedTtsSlot, NarrationModel>>>(
     {}
   );
-  const model =
-    voices[slot] ??
-    (saved?.ttsModel === ELEVENLABS_V3_SPEECH_MODEL_ID ||
-    (!saved?.ttsModel && saved && slot === "summary")
-      ? ELEVENLABS_V3_SPEECH_MODEL_ID
-      : standardVoice);
+  const model = voices[slot] ?? recordingVoice(saved, slot);
 
   if (!parts.length)
     return (

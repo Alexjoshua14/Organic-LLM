@@ -82,7 +82,7 @@ export function getGenerationContext(
   return StrataGenerationContextSchema.safeParse(raw.contentJson?.generationContext).data;
 }
 
-export function generationState(sections: Document["sections"]) {
+export function generationState(sections: Document["sections"], opened?: Document["sections"]) {
   const raw = sections.raw_text;
   const sources = raw.contentJson?.textSources;
   const hasBody =
@@ -96,7 +96,9 @@ export function generationState(sections: Document["sections"]) {
 
   const baseline = getGenerationContext(raw)?.lastGeneratedRawText;
 
-  if (!baseline || sections.refined_text.contentJson?.synthesisKept) return "changed";
+  if (sections.refined_text.contentJson?.synthesisKept) return "changed";
+  // Older pages can have a finished synthesis without a generation baseline.
+  if (!baseline) return opened && opened.raw_text.content !== raw.content ? "changed" : "unknown";
 
   return baseline === raw.content.trimEnd() || baseline === sanitizeRawUserInput(raw.content)
     ? "current"

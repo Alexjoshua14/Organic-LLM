@@ -49,8 +49,8 @@ export function useStrataShellController(
   const running = useRef<AbortController | null>(null);
   const reducedMotion = useReducedMotion();
   const state = useMemo<ReturnType<typeof generationState>>(
-    () => generationState(sections),
-    [sections]
+    () => generationState(sections, initialData.sections),
+    [sections, initialData.sections]
   );
 
   useEffect(

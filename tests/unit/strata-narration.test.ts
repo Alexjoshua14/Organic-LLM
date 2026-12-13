@@ -11,6 +11,7 @@ import {
   storedRecording,
   narrationAudio,
   narrationScript,
+  recordingVoice,
   standardVoice,
 } from "@/lib/strata/narration";
 
@@ -56,6 +57,11 @@ test("small recordings round-trip and oversized or corrupt recordings cannot bre
     "a".repeat(64)
   );
   expect(saved?.ttsPlainText).toBe("test");
+  expect(recordingVoice(saved, "summary")).toBe(standardVoice);
+  expect(recordingVoice(null, "summary")).toBe(standardVoice);
+  expect(recordingVoice({ ...saved!, ttsModel: undefined }, "summary")).toBe("eleven_v3");
+  expect(recordingVoice({ ...saved!, ttsModel: undefined }, "full")).toBe(standardVoice);
+  expect(recordingVoice({ ...saved!, ttsModel: "eleven_v3" }, "full")).toBe("eleven_v3");
   expect(await (storedRecording(saved!) as Blob).text()).toBe("example");
   expect(storedRecording({ ...saved!, audioBase64: "!invalid!" })).toBeNull();
   expect(

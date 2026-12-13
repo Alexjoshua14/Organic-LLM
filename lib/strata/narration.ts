@@ -18,6 +18,17 @@ export type PersistRecording = (
 // Leave room under the action limit for both document text and Base64 expansion.
 const INLINE_AUDIO_BYTES = 256 * 1024;
 
+/** Older summaries used Eleven v3 before a voice was stored with the page. */
+export function recordingVoice(
+  saved: StrataElaboratedTtsPayload | null | undefined,
+  slot: StrataElaboratedTtsSlot
+): NarrationModel {
+  return saved?.ttsModel === ELEVENLABS_V3_SPEECH_MODEL_ID ||
+    (saved && !saved.ttsModel && slot === "summary")
+    ? ELEVENLABS_V3_SPEECH_MODEL_ID
+    : standardVoice;
+}
+
 export function narrationCacheKey(
   ownerId: string,
   pageId: string,

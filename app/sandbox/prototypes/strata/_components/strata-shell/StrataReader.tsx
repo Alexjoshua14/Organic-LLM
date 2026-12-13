@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
+import { countStrataWords } from "@/lib/strata/text-sources";
 
 const Markdown = memo(function Markdown({ markdown }: { markdown: string }) {
   return (
@@ -55,7 +56,7 @@ export const StrataReader = memo(function StrataReader({
   action?: ReactNode;
   children?: ReactNode;
 }) {
-  const count = useMemo(() => markdown.match(/\S+/gu)?.length ?? 0, [markdown]);
+  const count = useMemo(() => countStrataWords(markdown), [markdown]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(markdown);
