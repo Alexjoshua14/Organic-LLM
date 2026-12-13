@@ -13,6 +13,7 @@
  * Inputs an app may set (all optional; defaults below):
  * - --cl-lumen-surface-dark   the dark theme's background; the light-mode shadow colour
  * - --cl-lumen-orb-size       diameter of `.lumen-orb`
+ * - --cl-lumen-field-spread   blur radius of the dark focused-field glow
  * - --cl-lumen-orb-color      colour of one orb (e.g. a Kelvin colour)
  *
  * Set by the rim hooks (`@coalescence-labs/design/lumen`) from the measured surface:
