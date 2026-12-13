@@ -4,6 +4,7 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
+import { withErgonTicketPills } from "@/components/chat/ergon-ticket-pill";
 import { CodeBlock, CodeInline } from "@/components/shared/code-block";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer } from "@/lib/chat/thread-reference";
@@ -12,6 +13,20 @@ const InBlockCodeContext = createContext(false);
 
 /** When true (e.g. composer preview), fenced code wraps instead of expanding width / scrolling horizontally. */
 const WrapCodeBlocksContext = createContext(false);
+
+type MarkdownElProps = {
+  node?: unknown;
+  children?: React.ReactNode;
+  className?: string;
+} & Record<string, unknown>;
+
+function ticketAware(
+  Tag: "p" | "strong" | "em" | "li" | "td" | "th" | "blockquote" | "h1" | "h2" | "h3" | "h4"
+) {
+  return function TicketAwareElement({ node: _node, children, ...props }: MarkdownElProps) {
+    return <Tag {...props}>{withErgonTicketPills(children)}</Tag>;
+  };
+}
 
 function parseMarkdownIntoBlocks(markdown: string): string[] {
   const tokens = marked.lexer(markdown);
@@ -64,7 +79,21 @@ export const chatMarkdownCodeComponents = {
   code: InlineCode,
 };
 
-const markdownComponents = chatMarkdownCodeComponents;
+/** Ticket pills in prose; skipped for `code`/`pre`/`a` so nested interactive nodes stay plain. */
+const markdownComponents = {
+  ...chatMarkdownCodeComponents,
+  p: ticketAware("p"),
+  strong: ticketAware("strong"),
+  em: ticketAware("em"),
+  li: ticketAware("li"),
+  td: ticketAware("td"),
+  th: ticketAware("th"),
+  blockquote: ticketAware("blockquote"),
+  h1: ticketAware("h1"),
+  h2: ticketAware("h2"),
+  h3: ticketAware("h3"),
+  h4: ticketAware("h4"),
+};
 
 const MemoizedMarkdownBlock = memo(
   ({ content }: { content: string }) => {

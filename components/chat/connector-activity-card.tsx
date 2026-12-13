@@ -7,7 +7,6 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
-  ArrowUpRight,
   Check,
   ChevronDown,
   Circle,
@@ -22,6 +21,7 @@ import { CONNECTOR_STATUS_SETTLE_SECONDS } from "./connector-activity-motion";
 
 import ShinyText from "@/components/ShinyText";
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { ErgonTicketPill } from "@/components/chat/ergon-ticket-pill";
 import { glass } from "@/components/design-system/primitives";
 import {
   Collapsible,
@@ -46,20 +46,8 @@ function isLive(status: ConnectorActivityEntry["status"]) {
   return status === "preparing" || status === "running";
 }
 
-function TicketLink({ ticket }: { ticket: ConnectorTicket }) {
-  if (!ticket.url) return <span className="font-medium">{ticket.id}</span>;
-
-  return (
-    <a
-      className="organic-focus inline rounded-sm font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-current"
-      href={ticket.url}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      {ticket.id}
-      <ArrowUpRight aria-hidden="true" className="ms-0.5 inline size-3 align-text-bottom" />
-    </a>
-  );
+function TicketMention({ ticket }: { ticket: ConnectorTicket }) {
+  return <ErgonTicketPill id={ticket.id} />;
 }
 
 function ActivitySteps({
@@ -75,14 +63,14 @@ function ActivitySteps({
     <ol className="space-y-stack-xs">
       {entries.map(({ callId, verb, status, summary, ticket, tickets, details, write }) => {
         const { label, icon: Icon, ink } = STEP_STATUS[status];
-        const linkInSummary = ticket?.url && summary.endsWith(ticket.id);
+        const pillInSummary = Boolean(ticket && summary.endsWith(ticket.id));
         const live = isLive(status);
 
         return (
           <li
             key={callId}
             className={cn(
-              "flex items-start gap-inline-sm border-s-2 border-border py-1 ps-inset-sm text-sm",
+              "flex items-start gap-inline-sm border-s-2 border-border py-stack-xs ps-inset-sm text-sm",
               (write || status === "running") && "border-s-accent",
               status === "failed" && "border-s-destructive"
             )}
@@ -91,42 +79,54 @@ function ActivitySteps({
             <Icon
               aria-hidden="true"
               className={cn(
-                "mt-0.5 size-4 shrink-0",
+                "mt-stack-xs size-4 shrink-0",
                 ink,
                 status === "running" && "motion-safe:animate-pulse"
               )}
             />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 space-y-stack-xs">
               <motion.div
                 key={`${verb}-${status}`}
                 animate={{ opacity: 1 }}
-                className={cn("wrap-anywhere leading-snug", write && "font-semibold")}
+                className={cn(
+                  "wrap-anywhere leading-snug text-foreground/90",
+                  write && "font-semibold text-foreground"
+                )}
                 initial={!live || reduceMotion ? false : { opacity: 0.65 }}
                 transition={{ duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" }}
               >
                 <span className="sr-only">{label}. </span>
                 {live ? (
                   <ShinyText as="span" className="connector-activity-shimmer" text={summary} />
-                ) : linkInSummary && ticket ? (
+                ) : pillInSummary && ticket ? (
                   <>
-                    {summary.slice(0, -ticket.id.length)}
-                    <TicketLink ticket={ticket} />
+                    <span className="text-muted-foreground">
+                      {summary.slice(0, -ticket.id.length)}
+                    </span>
+                    <TicketMention ticket={ticket} />
                   </>
                 ) : (
                   summary
                 )}
               </motion.div>
               {expanded && (details.length > 0 || tickets.length > 0) && (
-                <div className="mt-stack-xs space-y-stack-xs wrap-anywhere text-xs text-muted-foreground">
+                <div className="space-y-stack-xs wrap-anywhere text-xs text-muted-foreground">
                   {details.map((detail, index) => (
-                    <p key={index}>{detail}</p>
+                    <p key={index} className="leading-snug">
+                      {detail}
+                    </p>
                   ))}
                   {tickets.length > 0 && (
                     <ul className="space-y-stack-xs">
                       {tickets.map((issue, index) => (
-                        <li key={`${issue.id}-${index}`}>
-                          <TicketLink ticket={issue} />
-                          {issue.title && <span> · {issue.title}</span>}
+                        <li
+                          key={`${issue.id}-${index}`}
+                          className="flex flex-wrap items-baseline gap-inline-xs leading-snug"
+                        >
+                          <TicketMention ticket={issue} />
+                          {issue.title ? (
+                            <span className="text-muted-foreground">· {issue.title}</span>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
@@ -137,7 +137,7 @@ function ActivitySteps({
             {write && (
               <Pencil
                 aria-hidden="true"
-                className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                className="mt-stack-xs size-3.5 shrink-0 text-muted-foreground"
               />
             )}
           </li>
@@ -196,23 +196,28 @@ export function ConnectorActivityCard({
       open={open}
       onOpenChange={setOpen}
     >
-      <div className="flex items-center gap-inline-sm">
+      <div className="flex items-center gap-inline-md">
         <OrganicAgentMark
-          className="size-14"
+          className="size-12 shrink-0"
           seed={connector.id}
           state={liveEntries.length ? "working" : failedCount ? "blocked" : "idle"}
         />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-stack-xs">
-          <div className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs text-xs font-medium">
-            <span className="text-muted-foreground">Organic Agent</span>
-            <ArrowRight aria-hidden="true" className="size-3 text-muted-foreground" />
-            <span className="inline-flex items-center gap-inline-sm font-semibold text-foreground">
+          <div className="flex flex-wrap items-center gap-x-inline-sm gap-y-stack-xs text-xs">
+            <span className="font-medium text-muted-foreground">Organic Agent</span>
+            <ArrowRight aria-hidden="true" className="size-3 text-muted-foreground/80" />
+            <span className="inline-flex items-center gap-inline-xs font-semibold text-foreground">
               {AppIcon && <AppIcon aria-hidden="true" className="size-3.5 text-accent" />}
               {connector.name}
             </span>
           </div>
-          <div aria-hidden="true" className="text-xs text-muted-foreground">
-            <span className={cn(failedCount > 0 && !liveEntries.length && "text-destructive")}>
+          <div aria-hidden="true" className="text-xs leading-snug text-muted-foreground">
+            <span
+              className={cn(
+                "font-medium text-foreground/80",
+                failedCount > 0 && !liveEntries.length && "text-destructive"
+              )}
+            >
               {groupStatus}
             </span>
             {entries.length > 1 && <span> · {entries.length} actions</span>}
@@ -227,14 +232,14 @@ export function ConnectorActivityCard({
           </span>
         </div>
         {hasDetails && (
-          <CollapsibleTrigger className="organic-focus flex min-h-11 shrink-0 cursor-pointer items-center gap-1 rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground">
+          <CollapsibleTrigger className="organic-focus organic-lumen-interactive flex min-h-11 shrink-0 cursor-pointer items-center gap-inline-xs rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground">
             Details
             <ChevronDown aria-hidden="true" className={cn("size-3.5", open && "rotate-180")} />
           </CollapsibleTrigger>
         )}
       </div>
       {!open && <ActivitySteps entries={preview} reduceMotion={reduceMotion} />}
-      <CollapsibleContent>
+      <CollapsibleContent className="space-y-stack-sm">
         <ActivitySteps entries={entries} expanded reduceMotion={reduceMotion} />
       </CollapsibleContent>
     </Collapsible>
