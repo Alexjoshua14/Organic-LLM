@@ -57,6 +57,11 @@ export default async function ArcadiaChatPage({ params }: { params: Promise<{ sl
   const { slug: chatId } = await params;
   const id = chatId;
 
+  // Cookie settings only need the route id — overlap them with the thread read.
+  const settingsPromise = timeServerPhase(getPhaseCollector(), PERF_DURATIONS.srvSettings, () =>
+    readCoreInputInitialSettings(coreInputScopes.thread("arcadia", id))
+  );
+
   let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
 
   try {
@@ -76,22 +81,18 @@ export default async function ArcadiaChatPage({ params }: { params: Promise<{ sl
   const parentId = chatData.thread.parent_thread_id;
   const agentId = chatData.thread.subagent_agent_id;
   const orchestratorThreadId = parentId && agentId ? parentId : id;
-  const [hasSubagents, parentView] = await Promise.all([
+  // Board metadata and composer cookie are independent once the thread is known.
+  const [hasSubagents, parentView, initialComposerSettings] = await Promise.all([
     chatData.thread.owner_id
       ? hasSubagentThreadRows(orchestratorThreadId, chatData.thread.owner_id)
       : Promise.resolve(null),
     orchestratorThreadId !== id
       ? getThreadArcadiaMultitaskView(orchestratorThreadId)
       : Promise.resolve(null),
+    settingsPromise,
   ]);
   const initialMultitaskView =
     parentView?.data?.enabled ?? chatData.thread.arcadia_multitask_view === true;
-
-  const initialComposerSettings = await timeServerPhase(
-    getPhaseCollector(),
-    PERF_DURATIONS.srvSettings,
-    () => readCoreInputInitialSettings(coreInputScopes.thread("arcadia", id))
-  );
 
   return (
     <>

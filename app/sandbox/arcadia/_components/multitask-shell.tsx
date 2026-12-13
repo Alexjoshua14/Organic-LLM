@@ -2,7 +2,7 @@
 
 import { Layers3 } from "lucide-react";
 
-import { useArcadiaMultitask } from "./multitask-provider";
+import { useArcadiaMultitask } from "./multitask-context";
 
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";

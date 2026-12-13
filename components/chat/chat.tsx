@@ -8,6 +8,7 @@ import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
 import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
+import type { DissectionPhase } from "./dissection/message-dissection-layer";
 
 import { UIMessage, useChat } from "@ai-sdk/react";
 import {
@@ -20,37 +21,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
+import dynamic from "next/dynamic";
 
 import { Conversation, ConversationScrollButton } from "../third-party/ai-elements/conversation";
 
 import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
-import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
 import { CoreInput } from "./core-input";
-import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
-import { BtwPanel } from "./btw/btw-panel";
 import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
-import { ThreadTuningPanel } from "./thread-tuning/thread-tuning-panel";
 import { MessageDissectionProvider } from "./dissection/dissection-context";
-import {
-  MessageDissectionLayer,
-  type DissectionPhase,
-} from "./dissection/message-dissection-layer";
 
 import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { PersonaStarters } from "@/components/personas/persona-starters";
 import {
   usePersonaScope,
   usePersonaSessionOptional,
 } from "@/components/personas/persona-session-provider";
 import { blobFromUrl } from "@/lib/personas/domains/acrylic/painting-image";
 import { chatPersonaScope, PersonaReceiptSchema } from "@/lib/personas/unified/session";
-import { DiagramTakeoverShell } from "@/components/mermaid/diagram-takeover-shell";
 import { MemoryEphemeralCards } from "@/components/memory/memory-ephemeral-cards";
-import { MemoryLens } from "@/components/memory/memory-lens";
 import {
   Sheet,
   SheetContent,
@@ -112,8 +103,31 @@ import {
   useMultitaskComposerSlot,
   useMultitaskConversationHidden,
 } from "@/app/sandbox/arcadia/_components/multitask-composer-slot";
-import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
+
+/** Optional overlays — loaded when opened so the first chat paint stays lean. */
+const ArcadiaChatSettingsDialog = dynamic(() =>
+  import("./arcadia-chat-settings-dialog").then((m) => m.ArcadiaChatSettingsDialog)
+);
+const ChatStylePicker = dynamic(() => import("./chat-style-picker").then((m) => m.ChatStylePicker));
+const BtwPanel = dynamic(() => import("./btw/btw-panel").then((m) => m.BtwPanel));
+const ThreadTuningPanel = dynamic(() =>
+  import("./thread-tuning/thread-tuning-panel").then((m) => m.ThreadTuningPanel)
+);
+const MessageDissectionLayer = dynamic(() =>
+  import("./dissection/message-dissection-layer").then((m) => m.MessageDissectionLayer)
+);
+const PersonaStarters = dynamic(() =>
+  import("@/components/personas/persona-starters").then((m) => m.PersonaStarters)
+);
+const DiagramTakeoverShell = dynamic(() =>
+  import("@/components/mermaid/diagram-takeover-shell").then((m) => m.DiagramTakeoverShell)
+);
+const MemoryLens = dynamic(() =>
+  import("@/components/memory/memory-lens").then((m) => m.MemoryLens)
+);
+
 const logger = createLogger("components/chat/chat");
 
 function createChatTransport({

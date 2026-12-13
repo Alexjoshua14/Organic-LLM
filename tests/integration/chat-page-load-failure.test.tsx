@@ -27,6 +27,11 @@ function registerChatStoreMockForLoadFailure(): void {
 
 registerChatStoreMockForLoadFailure();
 
+mock.module("@/lib/core-input/server-settings", () => ({
+  // ChatPage starts this alongside loadChat; keep cookies out of the failure path.
+  readCoreInputInitialSettings: async () => null,
+}));
+
 mock.module("@/data/supabase/chat", () => ({
   getNMessages: mock(async () => ({ data: [], error: null })),
   // `Chat` → `CoreInput` imports this; partial mocks must satisfy the static graph.

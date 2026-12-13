@@ -61,6 +61,11 @@ export default async function ChatPage({
 
   const id = chatId;
 
+  // Cookie settings only need the route id — overlap them with the thread read.
+  const settingsPromise = timeServerPhase(getPhaseCollector(), PERF_DURATIONS.srvSettings, () =>
+    readCoreInputInitialSettings(coreInputScopes.thread("chat", id))
+  );
+
   let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
 
   try {
@@ -77,11 +82,7 @@ export default async function ChatPage({
     return <ChatLoadError />;
   }
 
-  const initialComposerSettings = await timeServerPhase(
-    getPhaseCollector(),
-    PERF_DURATIONS.srvSettings,
-    () => readCoreInputInitialSettings(coreInputScopes.thread("chat", id))
-  );
+  const initialComposerSettings = await settingsPromise;
 
   return (
     <>
