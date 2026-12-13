@@ -26,7 +26,7 @@ import {
 import { createPrepPlanTool, PREP_PLAN_TOOL_NAME } from "@/lib/llm/prep-plan-tool";
 import { MISE_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/mise";
 import { PREP_PLAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/prep";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
@@ -229,11 +229,12 @@ export async function POST(req: Request) {
   const mem0Instructions = retrieveMemories(memories);
 
   // Combine system prompts. Remy always has event mise and weekly prep tools.
-  const finalSystemPrompt = appendCurrentDate(
+  const finalSystemPrompt = appendTurnSystemTail(
     [systemPromptForRequest, MISE_TOOL_INSTRUCTIONS, PREP_PLAN_TOOL_INSTRUCTIONS, mem0Instructions]
       .filter(Boolean)
-      .join("\n")
-  );
+      .join("\n"),
+    { modelRoute: "openai/gpt-4o" }
+  ).prompt;
 
   const streamTextConfig: Parameters<typeof streamText>[0] = {
     ...createLlmBudgetHooks({

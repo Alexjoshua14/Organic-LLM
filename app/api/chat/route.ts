@@ -44,7 +44,9 @@ import {
   wrapSystemPromptWithResponseLength,
 } from "@/lib/api/chat-system-prompt";
 import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspection-system-prompt";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { isAdminUser } from "@/lib/admin/read-admin-profile";
+import { coarseSurfaceFromDeviceTier } from "@/lib/runtime/snapshot";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { AION_SANDBOX_INSTRUCTIONS } from "@/lib/system-prompt/aion-sandbox";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
@@ -706,12 +708,18 @@ export async function POST(req: Request) {
           transient: true,
         });
 
-        const systemPromptWithLength = appendCurrentDate(
+        const turnTail = appendTurnSystemTail(
           wrapSystemPromptWithResponseLength(systemPromptForRequest, {
             experience,
             delphiDisplay,
-          })
+          }),
+          {
+            modelRoute: selectedModel.id,
+            client: coarseSurfaceFromDeviceTier(delphiDisplay?.deviceTier),
+          }
         );
+        const systemPromptWithLength = turnTail.prompt;
+        const attachRuntimeDiagnostics = turnTail.snapshot ? await isAdminUser(clerkUserId) : false;
 
         const inputTokenEstimate = estimateLlmInputTokens({
           systemPrompt: [systemPromptWithLength, ...turnContext].join("\n\n"),
@@ -766,6 +774,7 @@ export async function POST(req: Request) {
           memoriesInjected,
           memoryContext,
           recordLastTurn: true,
+          runtime: attachRuntimeDiagnostics ? (turnTail.snapshot ?? undefined) : undefined,
         });
 
         // Initial estimate; runLLMChatStream publishes updated usage after steps and completion.
