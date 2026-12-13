@@ -47,7 +47,7 @@ import { getChatModel } from "@/lib/llm/helpers";
 import { createLogger } from "@/lib/logger";
 import { AUTO_CHAT_MODEL_ID, ChatModels, DEFAULT_CHAT_MODEL } from "@/lib/schemas/chat";
 import { sendTargetFromQueueAgentId } from "@/lib/schemas/arcadia-multitask-send-target";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { ChatAIActionEnum, type ChatUIMessage } from "@/types/ai";
 import {
   prepareArcadiaMultitaskTurn,
@@ -300,9 +300,12 @@ export async function runQueuedChatTurn(args: {
         experience,
       });
 
-      const systemPromptWithLength = appendCurrentDate(
-        wrapSystemPromptWithResponseLength(systemPromptForRequest, { experience })
+      const turnTail = appendTurnSystemTail(
+        wrapSystemPromptWithResponseLength(systemPromptForRequest, { experience }),
+        { modelRoute: selectedModel.id }
       );
+      const systemPromptWithLength = turnTail.prompt;
+      const attachRuntimeDiagnostics = turnTail.snapshot ? await isAdminUser(clerkUserId) : false;
 
       const inputTokenEstimate = estimateLlmInputTokens({
         systemPrompt: [systemPromptWithLength, ...turnContext].join("\n\n"),
@@ -345,6 +348,7 @@ export async function runQueuedChatTurn(args: {
         memoriesInjected,
         memoryContext,
         recordLastTurn: true,
+        runtime: attachRuntimeDiagnostics ? (turnTail.snapshot ?? undefined) : undefined,
       });
 
       writer.write({ type: "data-context-budget", id: "context-budget", data: contextBudget });
