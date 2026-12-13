@@ -5,37 +5,37 @@ import { Mic, X } from "lucide-react";
 
 import { LabPanel, PanelSection, SegmentedRow } from "../lab-panel";
 
-import { EDITOR_FIXTURES } from "@/components/chat/core-input/editor/editor-model";
 import { RichComposer } from "./rich-composer";
-import "@/components/chat/core-input/editor/composer-editor.css";
 
+import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import {
   CoreInputControlsProvider,
   type CoreInputControlsValue,
   type InputMarkdownMode,
 } from "@/components/chat/core-input/core-input-context";
-import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { ComposerAddFilesButton } from "@/components/chat/core-input/controls/add-files-button";
+import { CoreInputOptions } from "@/components/chat/core-input/core-input-options";
+import "@/components/chat/core-input/compact.css";
+import { EDITOR_FIXTURES } from "@/components/chat/core-input/editor/editor-model";
+import "@/components/chat/core-input/editor/composer-editor.css";
+import { resolveFooterPlacement } from "@/components/chat/core-input/footer/footer-placement";
+import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
+import { homeComposerGlassSurface } from "@/components/design-system/primitives";
 import {
   PromptInputAttachment,
   PromptInputAttachments,
   PromptInputProvider,
   usePromptInputController,
 } from "@/components/third-party/ai-elements/prompt-input";
-import { CoreInputOptions } from "@/components/chat/core-input/core-input-options";
-import { resolveFooterPlacement } from "@/components/chat/core-input/footer/footer-placement";
-import "@/components/chat/core-input/compact.css";
+import { Button } from "@/components/third-party/ui/button";
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
+import { DEFAULT_CONTEXT_EFFORT, type ContextEffortLevel } from "@/lib/memory/context-effort";
 import { getSelectableChatModels } from "@/lib/schemas/chat";
 import {
   CHAT_EFFORT_LEVELS,
   DEFAULT_CHAT_EFFORT,
   type ChatEffortLevel,
 } from "@/lib/schemas/chat-effort";
-import { DEFAULT_CONTEXT_EFFORT, type ContextEffortLevel } from "@/lib/memory/context-effort";
-import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
-import { homeComposerGlassSurface } from "@/components/design-system/primitives";
-import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
 
 const SIMULATED_REPLY_MS = 1800;
@@ -160,65 +160,75 @@ function EditorStageBody() {
       {/* design-guard: allow-next-line prototype one-off (owner, 2026-11-18): lab side panel width */}
       <div className="organic-composer grid min-w-0 gap-stack-2xl lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
         <section aria-label="Editor prototype stage" className="min-w-0">
-          <div className="mb-stack-lg flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
-            <span data-core-input-lab-next="">Next · editor prototype</span>
-            <span>Local only · no model calls or microphone · production composer unchanged</span>
+          <div className="mb-stack-md flex flex-wrap items-baseline gap-inline-sm text-xs text-muted-foreground">
+            <span data-core-input-lab-next="">Next</span>
           </div>
-          <div className="mx-auto w-full min-w-0 py-inset-lg" style={{ maxWidth: Number(width) }}>
-            <HomeComposerLumenShell className="editor-focus-lumen">
-              <div
-                data-prompt-input-shell
-                className={cn(homeComposerGlassSurface, "editor-shell border border-border/60")}
-              >
-                <PromptInputAttachments>
-                  {(attachment) => <PromptInputAttachment data={attachment} />}
-                </PromptInputAttachments>
-                <RichComposer
-                  key={revision}
-                  busy={busy}
-                  toolsOpen={Boolean(toolsContainer)}
-                  toolsContainer={toolsContainer}
-                  leading={
-                    <CoreInputOptions placement={optionsPlacement} ready={!busy && !voice} />
-                  }
-                  trailing={
-                    <div className="flex gap-inline-sm">
-                      <input
-                        ref={fileInput}
-                        aria-label="Attach prototype files"
-                        className="hidden"
-                        multiple
-                        type="file"
-                        onChange={(event) => {
-                          if (event.target.files) attachments.add(event.target.files);
-                          event.target.value = "";
-                        }}
-                      />
-                      <ComposerAddFilesButton />
-                      <ComposerActionButton
-                        aria-label={voice ? "Return to draft" : "Simulate Speak live bar"}
-                        aria-pressed={voice}
-                        disabled={busy}
-                        engaged={voice}
-                        rimPulse={voice}
-                        type="button"
-                        onClick={() => setVoice((live) => !live)}
-                      >
-                        {voice ? (
-                          <X aria-hidden className="size-4" />
-                        ) : (
-                          <Mic aria-hidden className="size-4" />
-                        )}
-                      </ComposerActionButton>
-                    </div>
-                  }
-                  initialMarkdown={EDITOR_FIXTURES[fixture]}
-                  voice={voice}
-                  onSend={send}
-                  onStop={stop}
-                />
-              </div>
-            </HomeComposerLumenShell>
+          {/*
+            Same root + panel slot as production CoreInput so settings portal under the shell
+            instead of covering the lab header across breakpoints.
+          */}
+          <div
+            className="relative z-40 mx-auto w-full min-w-0 py-inset-lg"
+            data-core-input-root=""
+            style={{ maxWidth: Number(width) }}
+          >
+            <div className="contents" data-core-input-panel-slot="" />
+            <div className="relative z-10">
+              <HomeComposerLumenShell className="editor-focus-lumen home-composer-lumen-host--interactive">
+                <div
+                  data-prompt-input-shell
+                  className={cn(homeComposerGlassSurface, "editor-shell border border-border/60")}
+                >
+                  <PromptInputAttachments>
+                    {(attachment) => <PromptInputAttachment data={attachment} />}
+                  </PromptInputAttachments>
+                  <RichComposer
+                    key={revision}
+                    busy={busy}
+                    toolsOpen={Boolean(toolsContainer)}
+                    toolsContainer={toolsContainer}
+                    leading={
+                      <CoreInputOptions placement={optionsPlacement} ready={!busy && !voice} />
+                    }
+                    trailing={
+                      <div className="flex gap-inline-sm">
+                        <input
+                          ref={fileInput}
+                          aria-label="Attach prototype files"
+                          className="hidden"
+                          multiple
+                          type="file"
+                          onChange={(event) => {
+                            if (event.target.files) attachments.add(event.target.files);
+                            event.target.value = "";
+                          }}
+                        />
+                        <ComposerAddFilesButton />
+                        <ComposerActionButton
+                          aria-label={voice ? "Return to draft" : "Simulate Speak live bar"}
+                          aria-pressed={voice}
+                          disabled={busy}
+                          engaged={voice}
+                          rimPulse={voice}
+                          type="button"
+                          onClick={() => setVoice((live) => !live)}
+                        >
+                          {voice ? (
+                            <X aria-hidden className="size-4" />
+                          ) : (
+                            <Mic aria-hidden className="size-4" />
+                          )}
+                        </ComposerActionButton>
+                      </div>
+                    }
+                    initialMarkdown={EDITOR_FIXTURES[fixture]}
+                    voice={voice}
+                    onSend={send}
+                    onStop={stop}
+                  />
+                </div>
+              </HomeComposerLumenShell>
+            </div>
             <p
               aria-live="polite"
               className="mt-stack-sm px-inset-sm text-xs leading-relaxed text-muted-foreground"
@@ -249,7 +259,7 @@ function EditorStageBody() {
             </PanelSection>
             <PanelSection
               title="Viewport"
-              hint="Presets cap the stage width; the actual screen can make it narrower."
+              hint="Stage width presets; the screen can still narrow them."
             >
               <SegmentedRow
                 label="Stage width"
@@ -258,10 +268,7 @@ function EditorStageBody() {
                 onChange={setWidth}
               />
             </PanelSection>
-            <PanelSection
-              title="Draft fixtures"
-              hint="Loading a fixture replaces the draft and resets editor history."
-            >
+            <PanelSection title="Draft fixtures" hint="Replaces the draft and resets history.">
               <div className="flex flex-wrap gap-inline-sm">
                 {(Object.keys(EDITOR_FIXTURES) as Array<keyof typeof EDITOR_FIXTURES>).map(
                   (name) => (
@@ -285,31 +292,22 @@ function EditorStageBody() {
             </PanelSection>
             <PanelSection title="Try it">
               <ul className="list-inside list-disc space-y-stack-sm text-xs leading-relaxed text-muted-foreground">
+                <li>/code, /list, /quote, /heading — arrows + Enter, or tap.</li>
                 <li>
-                  Type /code, /list, /quote, or /heading. Use arrows and Enter, or tap a result.
+                  Editing panel for format / Markdown source; ```ts then Enter for a code block.
                 </li>
+                <li>Open settings or change width with a selection held.</li>
+                <li>Mic simulates a live bar; draft is held, no mic connected.</li>
                 <li>
-                  Use the lab’s Editing controls to format or inspect Markdown source. Type ```ts
-                  then Enter for a multiline code block.
-                </li>
-                <li>Open settings or change width while holding a selection.</li>
-                <li>Use the mic button to simulate a live bar, then return to your draft.</li>
-                <li>
-                  Enter sends on desktop; Shift+Enter adds a line. Code blocks and touch keyboards
-                  keep Enter for editing.
+                  Enter sends on desktop; Shift+Enter breaks. Code / touch keep Enter for editing.
                 </li>
               </ul>
             </PanelSection>
-            <PanelSection title="Prototype boundaries">
+            <PanelSection title="Boundaries">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Tiptap Markdown is beta. Source is preserved until you edit the formatted document;
-                subsequent serialization can normalize syntax. A source snapshot can be restored
-                after switching modes. Tables, embedded HTML, and custom Markdown are outside this
-                first prototype.
-              </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Attachments stay in the browser and are never uploaded. Send, model selection,
-                memory, and voice are simulations. No drafts are persisted.
+                Local only — no model calls, uploads, or persistence. Production CoreInput is
+                unchanged. Tiptap Markdown is beta; restore a source snapshot if serialization
+                shifts.
               </p>
             </PanelSection>
           </LabPanel>

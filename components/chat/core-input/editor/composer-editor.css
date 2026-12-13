@@ -276,19 +276,38 @@
   }
 }
 
-/* Reuse the composer's rim behind the entire glass shell, visible only while focused. */
-.organic-composer .editor-focus-lumen:not(:focus-within) .home-composer-lumen-rim {
-  opacity: 0;
-}
-
+/*
+ * Next editor shell: dark mode gets a genuine Lumen pointer/focus lift (interactive host +
+ * rim). Light mode keeps the quieter focus-only shadow the owner prefers — no rest glow, no
+ * hover lift there.
+ */
 .organic-composer .editor-focus-lumen .home-composer-lumen-rim {
   animation: none;
 }
 
-/* Light mode has a shadow instead of a rim; it follows the same rule: only while focused. */
+/* Dark: hide the rim at rest; :focus-within and --interactive:hover restore the lift. */
+.dark .organic-composer .editor-focus-lumen:not(:focus-within):not(:hover) .home-composer-lumen-rim {
+  opacity: 0;
+}
+
+/* Light: shadow only while focused (no rest or hover lift). */
 :root:not(.dark)
   .organic-composer
   .editor-focus-lumen:not(:focus-within)
+  .home-composer-lumen-stage:has(> .home-composer-lumen-rim) {
+  box-shadow: none;
+}
+
+:root:not(.dark)
+  .organic-composer
+  .editor-focus-lumen.home-composer-lumen-host--interactive:not(:has(:disabled)):hover
+  .home-composer-lumen-stage {
+  transform: none;
+}
+
+:root:not(.dark)
+  .organic-composer
+  .editor-focus-lumen.home-composer-lumen-host--interactive:not(:has(:disabled)):hover
   .home-composer-lumen-stage:has(> .home-composer-lumen-rim) {
   box-shadow: none;
 }

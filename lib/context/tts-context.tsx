@@ -4,15 +4,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { TTSDockLayout, ttsDockAudioSurfaceClass } from "@/components/tts/tts-dock-layout";
 import { TTSPlaybackBar } from "@/components/tts/tts-playback-bar";
+import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { useTTS, type TTSStatus } from "@/hooks/use-tts";
 import { shouldDeferAudioAutoplayToUserGesture } from "@/lib/tts/defer-audio-autoplay";
 
@@ -31,6 +34,13 @@ export type TTSContextValue = {
    * True on iOS WebKit (and iPad-as-Mac): async TTS must not call `play()`; user uses controls or a second tap.
    */
   deferPlaybackToUserGesture: boolean;
+  /**
+   * CoreInput's voice-drawer slot claims this so read-aloud chrome shares the live-bar layout
+   * (reserves strip space, tucks behind the composer). Mic consent stays on the voice session.
+   */
+  setDockContainer: (el: HTMLElement | null) => void;
+  /** The composer drawer node, when claimed. */
+  dockContainer: HTMLElement | null;
 };
 
 const TTSContext = createContext<TTSContextValue | null>(null);
@@ -39,6 +49,7 @@ export function TTSProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const speakGenerationRef = useRef(0);
   const [currentText, setCurrentText] = useState<string | null>(null);
+  const [dockContainer, setDockContainer] = useState<HTMLElement | null>(null);
   /** iOS WebKit: avoid autoplay after async TTS work — user taps play (gesture). */
   const [deferPlaybackToUserGesture] = useState(() => shouldDeferAudioAutoplayToUserGesture());
 
@@ -87,8 +98,20 @@ export function TTSProvider({ children }: { children: ReactNode }) {
       currentText,
       audioRef,
       deferPlaybackToUserGesture,
+      setDockContainer,
+      dockContainer,
     }),
-    [speak, stop, play, pause, status, currentText, audioRef, deferPlaybackToUserGesture]
+    [
+      speak,
+      stop,
+      play,
+      pause,
+      status,
+      currentText,
+      audioRef,
+      deferPlaybackToUserGesture,
+      dockContainer,
+    ]
   );
 
   return <TTSContext.Provider value={value}>{children}</TTSContext.Provider>;
@@ -97,40 +120,75 @@ export function TTSProvider({ children }: { children: ReactNode }) {
 /**
  * Renders the glass TTS transport + hidden `<audio>` inside a `relative` page shell
  * (e.g. [`Page`](components/layout/page.tsx)).
- * Mount once at the end of that shell so positioning is relative to the page column, not the viewport.
+ * Mount once at the end of that shell so the no-composer fallback is relative to the page column.
+ * When CoreInput claims the voice-drawer slot, chrome portals there instead of covering the composer.
  */
 export function TTSDockBar() {
-  const { audioRef, stop, play, pause, status, currentText, deferPlaybackToUserGesture } =
-    useTTSContext();
-  const showDockedPlayer = currentText !== null || status !== "ready";
+  const {
+    audioRef,
+    stop,
+    play,
+    pause,
+    status,
+    currentText,
+    deferPlaybackToUserGesture,
+    dockContainer,
+  } = useTTSContext();
+  const voice = useVoiceSessionOptional();
+  const [mounted, setMounted] = useState(false);
 
-  return (
-    <TTSDockLayout
-      show={showDockedPlayer}
-      variant="pageBottom"
-      audio={
-        <>
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- TTS playback sink only; no captions stream */}
-          <audio
-            ref={audioRef}
-            preload="none"
-            className={ttsDockAudioSurfaceClass(showDockedPlayer)}
-            aria-hidden={!showDockedPlayer}
-          />
-        </>
-      }
-      controls={
-        <TTSPlaybackBar
-          audioRef={audioRef}
-          deferPlaybackToUserGesture={deferPlaybackToUserGesture}
-          status={status}
-          onPause={pause}
-          onPlay={play}
-          onStop={stop}
-        />
-      }
+  useEffect(() => setMounted(true), []);
+
+  const showPlayer = currentText !== null || status !== "ready";
+  // Live voice owns the shared drawer; never stack two players. Mic consent stays independent.
+  const voiceOccupiesDrawer = Boolean(
+    voice && (voice.connected || voice.connecting || voice.paused) && !voice.suppressHostBar
+  );
+  const showChrome = showPlayer && !voiceOccupiesDrawer;
+  const useComposerDrawer = Boolean(dockContainer);
+
+  const audio = (
+    <>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- TTS playback sink only; no captions stream */}
+      <audio
+        ref={audioRef}
+        preload="none"
+        className={ttsDockAudioSurfaceClass(showPlayer)}
+        aria-hidden={!showPlayer}
+      />
+    </>
+  );
+
+  const controls = (
+    <TTSPlaybackBar
+      audioRef={audioRef}
+      deferPlaybackToUserGesture={deferPlaybackToUserGesture}
+      status={status}
+      onPause={pause}
+      onPlay={play}
+      onStop={stop}
     />
   );
+
+  // Audio stays in the page tree so docking never remounts the sink.
+  if (mounted && useComposerDrawer && dockContainer) {
+    return (
+      <>
+        <div className="contents">{audio}</div>
+        {createPortal(
+          <TTSDockLayout
+            show={showChrome}
+            variant="composerDrawer"
+            audio={null}
+            controls={controls}
+          />,
+          dockContainer
+        )}
+      </>
+    );
+  }
+
+  return <TTSDockLayout show={showChrome} variant="pageBottom" audio={audio} controls={controls} />;
 }
 
 export function useTTSContext(): TTSContextValue {

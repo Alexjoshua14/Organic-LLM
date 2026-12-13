@@ -4,13 +4,18 @@ import { useEffect, useRef } from "react";
 
 import { useVoiceSessionOptional } from "./voice-session-provider";
 
+import { useTTSOptional } from "@/lib/context/tts-context";
+
 /**
- * Claims CoreInput as the live bar's home.
+ * Claims CoreInput as the live bar's home — and the read-aloud player's, when the mic is idle.
  *
  * While this is mounted the bar renders here — a drawer above the composer, its lower edge
  * tucked behind the composer's top so it reads as having slid out from underneath. Unmounting
  * releases the claim and the bar falls back to its fixed anchor, so routes without a composer
  * still show that the mic is open.
+ *
+ * Read-aloud reuses the same node so it reserves strip space and never covers the composer.
+ * Live voice chrome wins when a call is up; TTS never requests the microphone.
  *
  * `bottom-[calc(100%-0.5rem)]` is the tuck: 8px of the bar sits behind the composer's rounded
  * top edge, which is what sells the drawer rather than a floating pill.
@@ -27,30 +32,38 @@ export function CoreInputVoiceDrawerSlot({
   inline?: boolean;
 }) {
   const session = useVoiceSessionOptional();
+  const tts = useTTSOptional();
   const ref = useRef<HTMLDivElement | null>(null);
   const setBarContainer = session?.setBarContainer;
+  const setDockContainer = tts?.setDockContainer;
 
   useEffect(() => {
-    if (!setBarContainer) return;
+    const node = ref.current;
 
-    setBarContainer(ref.current);
+    setBarContainer?.(node);
+    setDockContainer?.(node);
 
-    return () => setBarContainer(null);
-  }, [setBarContainer]);
+    return () => {
+      setBarContainer?.(null);
+      setDockContainer?.(null);
+    };
+  }, [setBarContainer, setDockContainer]);
+
+  const voiceVisible = Boolean(
+    session?.connected || (includePending && (session?.connecting || session?.paused))
+  );
+  const ttsVisible = Boolean(tts && (tts.currentText !== null || tts.status !== "ready"));
 
   return (
     <div
       ref={ref}
-      aria-hidden={
-        session?.connected || (includePending && (session?.connecting || session?.paused))
-          ? undefined
-          : true
-      }
+      aria-hidden={voiceVisible || ttsVisible ? undefined : true}
       className={
         inline
           ? "pointer-events-none relative flex min-w-0 flex-1 justify-center"
           : "pointer-events-none absolute inset-x-2 bottom-[calc(100%-0.5rem)] z-30 flex justify-center"
       }
+      data-core-input-media-drawer=""
     />
   );
 }

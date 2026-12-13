@@ -126,4 +126,26 @@ describe("TTSPlaybackBar", () => {
     fireEvent.click(view.getByRole("button", { name: "Stop playback" }));
     expect(onStop).toHaveBeenCalledTimes(1);
   });
+
+  test("unknown duration keeps the seek thumb at the start, not the end", () => {
+    const view = render(
+      <Harness
+        setup={(el) => {
+          Object.defineProperty(el, "duration", { configurable: true, get: () => NaN });
+          Object.defineProperty(el, "currentTime", {
+            configurable: true,
+            get: () => 11,
+            set: () => {},
+          });
+        }}
+      />
+    );
+    const seek = view.getByRole("slider", { name: "Seek" }) as HTMLInputElement;
+
+    expect(seek.value).toBe("0");
+    expect(seek.max).toBe("0");
+    expect(seek.disabled).toBe(true);
+    expect(view.getByText("–:––")).toBeTruthy();
+    expect(view.getByText("0:11")).toBeTruthy();
+  });
 });

@@ -26,8 +26,7 @@ const EditorStage = dynamic(() => import("./editor-prototype/editor-stage"));
 
 /** Intro line per view; the product view has none. */
 const VIEW_COPY: Partial<Record<LabView, string>> = {
-  editor:
-    "Next (lab): formatted editing, Markdown source, and slash commands. Elevated beside Product — production CoreInput stays unchanged.",
+  editor: "Formatted editing, Markdown source, and slash commands — lab only.",
   focus:
     "Footer controls in isolation, driven by lab state instead of CoreInput. Pinned cells hold a state so you can compare without clicking.",
 };

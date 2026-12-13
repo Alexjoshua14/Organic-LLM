@@ -148,7 +148,14 @@ export function TTSPlaybackBar({
       const el = audioRef.current;
 
       if (!el) return;
-      const next = Math.max(0, Math.min(el.duration || duration || 0, el.currentTime + delta));
+      const known =
+        (Number.isFinite(el.duration) && el.duration > 0 && el.duration) ||
+        (Number.isFinite(duration) && duration > 0 && duration) ||
+        null;
+      const next = Math.max(
+        0,
+        known === null ? el.currentTime + delta : Math.min(known, el.currentTime + delta)
+      );
 
       el.currentTime = next;
       setCurrentTime(next);
@@ -255,10 +262,14 @@ export function TTSPlaybackBar({
     onPlay();
   }, [isPlaying, onPause, onPlay]);
 
-  const effectiveDuration = duration > 0 ? duration : Math.max(currentTime, 1);
-  const progressPct =
-    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+  // Unknown / 0 duration must not treat the track as finished (was 0:11/0:00 with thumb at end).
+  const hasKnownDuration = Number.isFinite(duration) && duration > 0;
+  const seekMax = hasKnownDuration ? duration : 0;
+  const progressPct = hasKnownDuration
+    ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+    : 0;
   const VolumeIcon = volumeIcon(volume, muted);
+  const canSeek = canTransport && !isBusy && hasKnownDuration;
 
   return (
     <div
@@ -353,11 +364,14 @@ export function TTSPlaybackBar({
         id={seekId}
         type="range"
         aria-label="Seek"
+        aria-valuetext={
+          hasKnownDuration ? undefined : `${formatAudioSnippetTime(currentTime)}, duration unknown`
+        }
         min={0}
-        max={effectiveDuration}
+        max={seekMax}
         step="any"
-        value={Math.min(currentTime, effectiveDuration)}
-        disabled={!canTransport || isBusy}
+        value={hasKnownDuration ? Math.min(currentTime, seekMax) : 0}
+        disabled={!canSeek}
         onChange={handleSeek}
         style={{ "--tts-seek-progress": `${progressPct}%` } as CSSProperties}
         className={cn(
@@ -373,7 +387,7 @@ export function TTSPlaybackBar({
       />
 
       <span className="relative shrink-0 text-2xs tabular-nums text-muted-foreground">
-        {formatAudioSnippetTime(duration)}
+        {hasKnownDuration ? formatAudioSnippetTime(duration) : "–:––"}
       </span>
 
       <button
