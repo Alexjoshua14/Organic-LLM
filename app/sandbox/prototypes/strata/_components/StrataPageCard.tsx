@@ -1,84 +1,79 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowUpRight, CloudOff, Sparkles } from "lucide-react";
 
+import { StrataContour } from "./StrataContour";
+
+import { Button } from "@/components/third-party/ui/button";
 import { isUntitledStrataTitle, type StrataPage } from "@/lib/schemas/strata";
 import { formatRecentCalendarDate } from "@/lib/format/stringFormatting";
-import ShinyText from "@/components/ShinyText";
-import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
 
-type StrataPageCardProps = {
-  page: Pick<StrataPage, "id" | "title" | "updated_at">;
-  isGeneratingTitle?: boolean;
-  onGenerateTitle?: () => void | Promise<void>;
-};
-
-export function StrataPageCard({ page, isGeneratingTitle, onGenerateTitle }: StrataPageCardProps) {
-  const showTitleAction = isUntitledStrataTitle(page.title) && onGenerateTitle != null;
-
+export function StrataPageCard({
+  page,
+  deviceOnly,
+  isGeneratingTitle,
+  disabled,
+  onGenerateTitle,
+}: {
+  page: StrataPage;
+  deviceOnly: boolean;
+  isGeneratingTitle: boolean;
+  disabled: boolean;
+  onGenerateTitle: () => void;
+}) {
   return (
-    <div
-      className={cn(
-        glass(),
-        "group relative min-w-0 overflow-hidden rounded-2xl border border-border/70 backdrop-blur-xl"
-      )}
-    >
-      {showTitleAction && (
-        <button
-          className={cn(
-            glass({ opaque: true }),
-            "absolute right-4 top-4 z-10 rounded-lg border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-          )}
-          disabled={isGeneratingTitle}
-          type="button"
-          onClick={() => void onGenerateTitle()}
-        >
-          {isGeneratingTitle ? "Generating…" : "Generate title"}
-        </button>
-      )}
+    <li className="flex min-w-0 items-center gap-inline-sm border-t border-border/50 py-inset-sm">
       <Link
-        data-dim-background
-        className={cn(
-          "flex flex-col gap-6 p-6 transition-all duration-300 ease-in-out hover:bg-muted/40 active:scale-[0.995] sm:flex-row sm:items-center sm:justify-between sm:gap-10 sm:p-8",
-          showTitleAction && "pr-[7.5rem] sm:pr-[8.5rem]"
-        )}
+        prefetch={false}
+        className="organic-focus organic-lumen-interactive group flex min-w-0 flex-1 items-center gap-inline-md rounded-xl py-inset-md pr-inset-sm @lg:gap-inline-lg @lg:px-inset-md"
         href={`/sandbox/prototypes/strata/${page.id}`}
       >
-        <div className="min-w-0 flex-1">
-          <h2 className="mb-2 font-commissioner text-lg font-light text-foreground sm:text-xl">
-            {page.title}
-          </h2>
-          <p className="text-xs text-muted-foreground sm:leading-relaxed">
-            Updated {formatRecentCalendarDate(page.updated_at)}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center justify-between gap-4 border-t border-border/50 pt-4 sm:border-t-0 sm:pt-0 sm:justify-end">
-          <div className="text-xs text-muted-foreground select-none sm:text-sm">
-            <ShinyText
-              className="cursor-inherit"
-              shimmerOnParentGroupHover
-              speed={2.5}
-              text="Open"
-            />
-          </div>
-          <svg
-            aria-hidden
-            className="h-4 w-4 text-muted-foreground opacity-100 transition-all duration-200 group-hover:translate-x-0.5 md:opacity-0 md:group-hover:opacity-100 sm:h-5 sm:w-5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
+        <StrataContour
+          seed={page.id}
+          small
+          className="h-8 w-12 shrink-0 opacity-80 group-hover:opacity-100 @lg:h-10 @lg:w-20"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-stack-xs @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-inline-lg">
+          <h3
+            className="min-w-0 truncate text-base font-medium tracking-tight @lg:text-lg"
+            title={page.title}
           >
-            <path
-              d="M17 8l4 4m0 0l-4 4m4-4H3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-            />
-          </svg>
+            {page.title}
+          </h3>
+          <span className="flex shrink-0 flex-wrap items-center gap-inline-sm text-xs text-muted-foreground @lg:text-sm">
+            {deviceOnly && (
+              <span className="inline-flex items-center gap-inline-sm">
+                <CloudOff className="size-4" aria-hidden />
+                On device
+              </span>
+            )}
+            <time suppressHydrationWarning dateTime={page.updated_at}>
+              {formatRecentCalendarDate(page.updated_at)}
+            </time>
+          </span>
         </div>
+        <ArrowUpRight
+          className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+          aria-hidden
+        />
       </Link>
-    </div>
+      {isUntitledStrataTitle(page.title) && (
+        <Button
+          type="button"
+          disabled={disabled}
+          onClick={onGenerateTitle}
+          variant="outline"
+          className="min-h-11 min-w-11 rounded-full"
+          aria-label="Generate title"
+          title="Generate title"
+        >
+          <Sparkles aria-hidden />
+          <span className="hidden @lg:inline">
+            {isGeneratingTitle ? "Naming…" : "Generate title"}
+          </span>
+        </Button>
+      )}
+    </li>
   );
 }

@@ -5,7 +5,8 @@ import type { Thread } from "@/lib/schemas/chat";
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 
 import { StrataAssistantPanel } from "./StrataAssistantPanel";
 import { StrataShell } from "./StrataShell";
@@ -16,20 +17,129 @@ import {
   type StrataAssistantPersonaId,
   type StrataAssistantToolDefaults,
 } from "@/lib/personas/strata-assistant";
+import { Button } from "@/components/third-party/ui/button";
+import { getLocalStrataPage, getLocalOnlyMode, setLocalOnlyMode } from "@/lib/strata/local-store";
+import { resolveEditorStart, type EditorStart } from "@/lib/strata/editor-document";
 import { parseSourceComposerSettings } from "@/lib/strata/text-sources";
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
 
-export function StrataPageClient({
-  initialData,
-  dbAvailable,
-  pageAgentChatData,
-}: {
+type PageProps = {
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
   pageAgentChatData: { thread: Thread; messages: UIMessage[] } | null;
-}) {
+};
+
+export function StrataPageClient(props: PageProps) {
+  const [start, setStart] = useState<EditorStart | null>(null);
+  const [initial] = useState(props.initialData);
+
+  useEffect(() => {
+    let active = true;
+
+    async function open() {
+      try {
+        const localOnly = getLocalOnlyMode(initial.page.id);
+        const device = await getLocalStrataPage(initial.page.id);
+
+        if (active) setStart(resolveEditorStart(initial, device, props.dbAvailable, localOnly));
+      } catch {
+        if (active)
+          setStart({
+            kind: "unavailable",
+            message:
+              "Couldn’t open the device copy. Check browser storage and reload. Your saved page has not been changed.",
+          });
+      }
+    }
+    void open();
+
+    return () => {
+      active = false;
+    };
+  }, [initial, props.dbAvailable]);
+
+  if (start?.kind === "ready") {
+    return <ReadyPage {...props} initialData={start.data} initialLocalOnly={start.localOnly} />;
+  }
+
+  return (
+    <div className="mx-auto my-auto max-w-lg space-y-stack-lg overflow-y-auto p-inset-xl">
+      {!start ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Opening page…
+        </p>
+      ) : (
+        <>
+          <h1 className="text-2xl font-medium">
+            {start.kind === "different" ? "Which copy do you want to open?" : "Page unavailable"}
+          </h1>
+          {start.kind === "different" ? (
+            <>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                This device has different edits. Opening the device copy pauses syncing. Editing the
+                synced page replaces the backup on this device.
+              </p>
+              <div className="flex flex-col gap-stack-sm">
+                <Button
+                  className="min-h-11"
+                  variant="outline"
+                  onClick={() => setStart({ kind: "ready", data: initial, localOnly: false })}
+                >
+                  Synced · {new Date(initial.page.updated_at).toLocaleString()}
+                </Button>
+                <Button
+                  className="min-h-11"
+                  variant="outline"
+                  onClick={() => {
+                    try {
+                      setLocalOnlyMode(initial.page.id, true);
+                      setStart({ kind: "ready", data: start.device, localOnly: true });
+                    } catch {
+                      setStart({
+                        kind: "unavailable",
+                        message: "Check browser storage to open the device copy.",
+                      });
+                    }
+                  }}
+                >
+                  This device · {new Date(start.device.page.updated_at).toLocaleString()}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p role="alert" className="text-sm leading-relaxed">
+                {start.message}
+              </p>
+              {props.dbAvailable && (
+                <Button
+                  variant="outline"
+                  onClick={() => setStart({ kind: "ready", data: initial, localOnly: false })}
+                >
+                  Open synced copy
+                </Button>
+              )}
+            </>
+          )}
+          <Button variant="ghost" asChild>
+            <Link href="/sandbox/prototypes/strata">Back to Strata</Link>
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReadyPage({
+  initialData,
+  initialLocalOnly,
+  dbAvailable,
+  pageAgentChatData,
+}: PageProps & { initialLocalOnly: boolean }) {
+  const [localOnly, setLocalOnly] = useState(initialLocalOnly);
+
   // Ambient awareness: the compiled document, so a live voice session can follow "this page".
-  useVoiceScreenContext({ kind: "stratum", id: initialData.page.id });
+  useVoiceScreenContext(localOnly ? null : { kind: "stratum", id: initialData.page.id });
 
   const initialSettings = useMemo(
     () =>
@@ -96,12 +206,17 @@ export function StrataPageClient({
 
   return (
     <StrataWorkspace
+      enabled={!localOnly}
       agentPanelTitle={getStrataAssistantPersona(personaId).shortLabel}
       agentPanel={
         <StrataAssistantPanel
           assistantSession={assistantSession}
-          chatData={pageAgentChatData}
-          emptyHint="Assistant needs a synced Strata page (not local-only / offline fallback). Turn off local-only for this page or fix connectivity, then refresh."
+          chatData={localOnly ? null : pageAgentChatData}
+          emptyHint={
+            localOnly
+              ? "The assistant needs a synced page."
+              : "Couldn’t load the assistant. Reload to try again."
+          }
           experience="strata_page"
           strataPageId={initialData.page.id}
         />
@@ -111,6 +226,8 @@ export function StrataPageClient({
         assistantSession={assistantSession}
         dbAvailable={dbAvailable}
         initialData={initialData}
+        initialLocalOnly={initialLocalOnly}
+        onStorageModeChange={setLocalOnly}
         onRegisterComposerPersist={registerComposerPersist}
       />
     </StrataWorkspace>

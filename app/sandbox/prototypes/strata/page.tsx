@@ -97,21 +97,25 @@ export default async function StrataBrowserPage() {
     <LiquidChromePage transparentBackground className="items-stretch justify-start overflow-hidden">
       <AdaptiveLiquidChrome dimIntensity={0.45} />
       <StrataWorkspace
+        enabled={dbAvailable}
         agentPanelTitle="Strata hub"
         agentPanel={
           <StrataAssistantPanel
             chatData={hubAgentChatData}
-            emptyHint="Sign in with Strata storage available to use the hub assistant (threads load from Supabase)."
+            emptyHint="Couldn’t load the assistant. Check your connection and reload."
             experience="strata_hub"
           />
         }
       >
         <div className="relative z-10 flex h-full min-h-0 w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain">
-          <PageContentFrame className="flex min-h-0 w-full min-w-0 max-w-full flex-col pb-0">
+          <PageContentFrame
+            maxWidth="6xl"
+            className="@container flex w-full min-w-0 flex-col px-inset-lg pb-0 sm:px-inset-xl"
+          >
             <PageNavBack href="/sandbox/prototypes" trailing={<StrataAssistantOpenHint />}>
               ← Prototypes
             </PageNavBack>
-            <StrataBrowser dbAvailable={dbAvailable} pages={pages} />
+            <StrataBrowser dbAvailable={dbAvailable} pages={pages} ownerId={ownerId} />
           </PageContentFrame>
         </div>
       </StrataWorkspace>

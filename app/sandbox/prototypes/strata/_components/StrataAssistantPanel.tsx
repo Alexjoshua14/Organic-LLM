@@ -4,7 +4,15 @@ import type { UIMessage } from "ai";
 import type { Thread } from "@/lib/schemas/chat";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
-import { Chat } from "@/components/chat/chat";
+import dynamic from "next/dynamic";
+
+const Chat = dynamic(() => import("@/components/chat/chat").then((module) => module.Chat), {
+  loading: () => (
+    <p role="status" className="p-inset-lg text-sm text-muted-foreground">
+      Opening assistant…
+    </p>
+  ),
+});
 
 export function StrataAssistantPanel({
   chatData,
@@ -21,9 +29,8 @@ export function StrataAssistantPanel({
 }) {
   if (!chatData) {
     return (
-      <div className="flex h-full min-h-[12rem] items-center justify-center p-6 text-center text-sm text-muted-foreground">
-        {emptyHint ??
-          "Assistant is not available in this mode. Sign in with Supabase connected to use chat here."}
+      <div className="flex h-full min-h-48 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+        {emptyHint ?? "The assistant needs a synced page."}
       </div>
     );
   }

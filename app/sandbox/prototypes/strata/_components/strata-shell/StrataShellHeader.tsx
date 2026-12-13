@@ -1,76 +1,139 @@
 "use client";
 
-import type { SourceSaveState, StrataMainTab } from "./strata-shell-model";
+import type { SourceSaveState } from "./strata-shell-model";
 
+import { ArrowLeft, Check, Cloud, CloudOff, Pencil, Save, X } from "lucide-react";
+import { useCallback, useState } from "react";
+
+import { StrataContour } from "../StrataContour";
 import { StrataAssistantOpenHint } from "../StrataWorkspace";
 
-import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
+import { PageNavBack } from "@/components/layout/page-content-frame";
+import { Button } from "@/components/third-party/ui/button";
+import { Input } from "@/components/third-party/ui/input";
 import { cn } from "@/lib/utils";
 
 export function StrataShellHeader({
   title,
-  activeTab,
-  sourceSaveLabel,
-  sourceSaveState,
-  localOnlyMode,
-  dbAvailable,
+  pageId,
+  status,
+  localOnly,
+  onSave,
+  onRename,
 }: {
   title: string;
-  activeTab: StrataMainTab;
-  sourceSaveLabel: string | null;
-  sourceSaveState: SourceSaveState;
-  localOnlyMode: boolean;
-  dbAvailable: boolean;
+  pageId: string;
+  status: { state: SourceSaveState; message: string };
+  localOnly: boolean;
+  onSave: () => void;
+  onRename: (value: string) => void;
 }) {
-  return (
-    <PageContentFrame className="shrink-0 pb-0">
-      <PageNavBack
-        className="mb-4"
-        href="/sandbox/prototypes/strata"
-        trailing={<StrataAssistantOpenHint />}
-      >
-        ← Strata pages
-      </PageNavBack>
+  const [draft, setDraft] = useState<string | null>(null);
+  const focusTitle = useCallback((input: HTMLInputElement | null) => {
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, []);
+  const failed = status.state === "error";
+  const Storage = localOnly ? CloudOff : Cloud;
+  const label = failed ? "Retry save" : status.message || (localOnly ? "On this device" : "Synced");
 
-      <header className="mb-4 space-y-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
-            {title}
-          </h1>
-          {activeTab === "source" && sourceSaveLabel ? (
-            <span
+  return (
+    <header className="shrink-0 space-y-stack-sm">
+      <PageNavBack
+        className="mb-0 gap-inline-sm"
+        href="/sandbox/prototypes/strata"
+        trailing={
+          <div className="flex min-w-0 items-center gap-inline-sm">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               className={cn(
-                "shrink-0 rounded-full border px-2.5 py-1 text-xs tabular-nums",
-                sourceSaveState === "saving" &&
-                  "border-border/60 bg-muted/30 text-muted-foreground",
-                sourceSaveState === "saved" &&
-                  "border-emerald-500/35 bg-emerald-500/5 text-emerald-800 dark:text-emerald-300",
-                sourceSaveState === "error" &&
-                  "border-destructive/40 bg-destructive/10 text-destructive"
+                "min-h-11 rounded-full text-xs text-muted-foreground",
+                failed && "text-destructive"
               )}
-              role="status"
+              onClick={onSave}
+              title="Save now (⌘/Ctrl S)"
+              aria-label={failed ? "Retry save" : "Save now"}
             >
-              {sourceSaveLabel}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {localOnlyMode ? (
-            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
-              ZDR compliant — local-only encrypted storage
-            </span>
-          ) : (
-            <span className="rounded-full border border-border bg-muted/40 px-2 py-1 text-muted-foreground">
-              Sync mode — Supabase + encrypted local backup
-            </span>
-          )}
-          {!dbAvailable && (
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-amber-700 dark:text-amber-300">
-              Supabase unavailable: local fallback active
-            </span>
-          )}
-        </div>
-      </header>
-    </PageContentFrame>
+              {failed ? <Save aria-hidden /> : <Storage aria-hidden />}
+              <span role="status">{label}</span>
+            </Button>
+            <StrataAssistantOpenHint />
+          </div>
+        }
+      >
+        <span className="inline-flex min-h-11 items-center gap-inline-sm">
+          <ArrowLeft className="size-4" aria-hidden />
+          Strata
+        </span>
+      </PageNavBack>
+      {draft === null ? (
+        <h1 className="flex min-w-0 items-center justify-between gap-inline-lg">
+          <button
+            className="organic-focus group flex min-h-11 min-w-0 max-w-full items-center gap-inline-md rounded-lg text-left font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-4xl"
+            aria-label={`Rename page, ${title}`}
+            title={title}
+            onClick={() => setDraft(title)}
+            type="button"
+          >
+            <span className="min-w-0 truncate">{title}</span>
+            <Pencil
+              className="size-4 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100"
+              aria-hidden
+            />
+          </button>
+          <StrataContour seed={pageId} small className="hidden h-10 w-32 shrink-0 @3xl:block" />
+        </h1>
+      ) : (
+        <form
+          className="flex items-center gap-inline-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.trim()) {
+              onRename(draft);
+              setDraft(null);
+            }
+          }}
+        >
+          <Input
+            ref={focusTitle}
+            aria-label="Page title"
+            maxLength={255}
+            className="min-h-11 flex-1 text-lg"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setDraft(null);
+            }}
+          />
+          <Button
+            aria-label="Save title"
+            type="submit"
+            variant="outline"
+            className="size-11"
+            disabled={!draft.trim()}
+          >
+            <Check />
+          </Button>
+          <Button
+            aria-label="Cancel rename"
+            type="button"
+            variant="ghost"
+            className="size-11"
+            onClick={() => setDraft(null)}
+          >
+            <X />
+          </Button>
+        </form>
+      )}
+      {failed && (
+        <p className="text-sm text-destructive" role="alert">
+          {status.message}
+        </p>
+      )}
+    </header>
   );
 }

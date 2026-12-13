@@ -1,85 +1,140 @@
 "use client";
 
-import type { StrataMainTab } from "./strata-shell-model";
+import type { StrataMainTab, SourceDocLayout } from "./strata-shell-model";
+import type { generationState } from "@/lib/strata/editor-document";
+
+import {
+  BookOpenText,
+  ChevronDown,
+  Columns2,
+  NotebookPen,
+  Settings2,
+  Sparkles,
+  Square,
+  TextAlignStart,
+} from "lucide-react";
 
 import { glass } from "@/components/design-system/primitives";
+import { Button } from "@/components/third-party/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/third-party/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 export function StrataShellBottomChrome({
-  showGenerationStrip,
-  overwriteElaborated,
-  setOverwriteElaborated,
-  isGenerating,
-  onGenerate,
-  mode,
-  tabDefs,
   activeTab,
   setActiveTab,
+  layout,
+  setLayout,
+  state,
+  hasSynthesis,
+  isGenerating,
+  onGenerate,
+  onStop,
 }: {
-  showGenerationStrip: boolean;
-  overwriteElaborated: boolean;
-  setOverwriteElaborated: (v: boolean) => void;
-  isGenerating: boolean;
-  onGenerate: () => void;
-  mode: "create" | "update";
-  tabDefs: { id: StrataMainTab; label: string }[];
   activeTab: StrataMainTab;
   setActiveTab: (tab: StrataMainTab) => void;
+  layout: SourceDocLayout;
+  setLayout: (layout: SourceDocLayout) => void;
+  state: ReturnType<typeof generationState>;
+  hasSynthesis: boolean;
+  isGenerating: boolean;
+  onGenerate: (overwrite?: boolean) => void;
+  onStop: () => void;
 }) {
+  const view = activeTab === "source" ? layout : activeTab;
+  const views = [
+    ["raw", "Sources", NotebookPen],
+    ["refined", "Refined", TextAlignStart],
+    ["split", "Compare", Columns2],
+    ["synthesis", "Synthesis", BookOpenText],
+    ["settings", "Settings", Settings2],
+  ] as const;
+
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      {showGenerationStrip ? (
-        <div
-          className={cn(
-            glass({ opaque: true }),
-            "pointer-events-auto flex w-fit max-w-md flex-wrap items-center justify-center gap-3 rounded-xl border px-3 py-2.5 shadow-md sm:justify-end"
-          )}
-        >
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input
-              checked={overwriteElaborated}
-              type="checkbox"
-              onChange={(e) => setOverwriteElaborated(e.target.checked)}
-            />
-            Overwrite elaborated when updating
-          </label>
-          <button
-            data-dim-background
-            className="rounded-full bg-foreground px-4 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-90 disabled:opacity-50"
-            disabled={isGenerating}
-            type="button"
-            onClick={onGenerate}
-          >
-            {isGenerating ? "Working…" : mode === "create" ? "Generate" : "Regenerate"}
-          </button>
-        </div>
-      ) : null}
-      <div
+    <footer className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-center gap-x-inline-lg gap-y-stack-sm pb-[env(safe-area-inset-bottom)]">
+      <nav
         className={cn(
           glass({ opaque: true }),
-          "pointer-events-auto inline-flex gap-1 rounded-full border border-border/70 p-1 shadow-md"
+          "flex max-w-full items-center gap-inline-sm rounded-full p-1"
         )}
-        role="tablist"
-        aria-label="Strata main sections"
+        aria-label="Page views"
       >
-        {tabDefs.map((t) => (
-          <button
-            key={t.id}
-            className={cn(
-              "rounded-full px-4 py-1.5 text-xs font-medium transition-colors sm:text-sm",
-              activeTab === t.id
-                ? "bg-foreground text-background"
-                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-            )}
-            role="tab"
-            type="button"
-            aria-selected={activeTab === t.id}
-            onClick={() => setActiveTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-    </div>
+        {views.map(([key, label, Icon]) => {
+          const selected = key === view;
+          const compact = key === "settings" || key === "split";
+
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-label={label}
+              aria-pressed={selected}
+              title={label}
+              className={cn(
+                "organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-0 items-center justify-center gap-inline-sm rounded-full text-xs font-medium sm:text-sm",
+                compact ? "size-11 shrink-0" : "px-inset-sm sm:px-inset-lg",
+                selected
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+              onClick={() => {
+                if (key === "settings" || key === "synthesis") setActiveTab(key);
+                else {
+                  setLayout(key);
+                  setActiveTab("source");
+                }
+              }}
+            >
+              <Icon aria-hidden className={cn("size-4 shrink-0", !compact && "hidden sm:block")} />
+              {!compact && label}
+            </button>
+          );
+        })}
+      </nav>
+      {isGenerating ? (
+        <Button variant="outline" className="min-h-11 rounded-full" onClick={onStop}>
+          <Square />
+          Stop
+        </Button>
+      ) : activeTab !== "settings" && state !== "empty" ? (
+        state === "long" ? (
+          <p className="text-xs text-destructive" role="alert">
+            Shorten sources to generate.
+          </p>
+        ) : hasSynthesis ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant={state === "current" ? "outline" : "default"}
+                className="min-h-11 rounded-full"
+              >
+                <Sparkles aria-hidden />
+                {state === "current" ? "Regenerate" : "Update"}
+                <ChevronDown aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="rounded-xl p-inset-sm">
+              <DropdownMenuItem className="min-h-11" onSelect={() => onGenerate(false)}>
+                <TextAlignStart />
+                Refine only · keep synthesis
+              </DropdownMenuItem>
+              <DropdownMenuItem className="min-h-11" onSelect={() => onGenerate(true)}>
+                <BookOpenText />
+                Replace draft and synthesis
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button className="min-h-11 rounded-full px-inset-xl" onClick={() => onGenerate(false)}>
+            <Sparkles aria-hidden />
+            Generate
+          </Button>
+        )
+      ) : null}
+    </footer>
   );
 }
