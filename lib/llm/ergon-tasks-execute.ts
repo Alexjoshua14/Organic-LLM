@@ -6,6 +6,14 @@ import type {
 import type { TaskWithCategory } from "@/lib/ergon/types";
 import type { TaskInsert, TaskPatch } from "@/lib/schemas/tasks";
 
+import {
+  confirmWrite,
+  PENDING_WRITE_GUIDANCE,
+  placeholderError,
+  placeholderField,
+  writeReceiptsEnabled,
+} from "@/lib/llm/write-receipts";
+
 type TaskDraft = NonNullable<ManageTasksInput["tasks"]>[number];
 
 /** Data-layer functions the tool needs; injected so the executor stays testable. */
@@ -109,6 +117,64 @@ function applyFilter(
   });
 }
 
+/** A written row and the fields that were sent for it. */
+type Written = { row: TaskWithCategory; sent: TaskInsert | TaskPatch };
+
+const TIMESTAMP_FIELDS = new Set(["planned_at", "completed_at"]);
+
+function mismatchedFields(task: TaskWithCategory, sent: Written["sent"]): string[] {
+  const stored = task as unknown as Record<string, unknown>;
+
+  return Object.entries(sent)
+    .filter(([field, value]) => {
+      // Tags are never set by this tool.
+      if (value === undefined || field === "tags") return false;
+
+      const actual = stored[field] ?? null;
+
+      if (TIMESTAMP_FIELDS.has(field) && typeof value === "string") {
+        return Date.parse(String(actual)) !== Date.parse(value);
+      }
+
+      return actual !== value;
+    })
+    .map(([field]) => field);
+}
+
+/** Read every written task back through the same signed-in user, with one list call. */
+async function receiptsFor(written: Written[], deps: ManageTasksDeps) {
+  if (!writeReceiptsEnabled()) return {};
+
+  let stored: Promise<TaskWithCategory[]> | undefined;
+  const receipts = await Promise.all(
+    written.map(({ row, sent }) =>
+      confirmWrite({
+        store: "ergon",
+        id: row.id,
+        read: async () => (await (stored ??= deps.listTasks())).find((t) => t.id === row.id),
+        mismatched: (task) => mismatchedFields(task, sent),
+        timestamp: (task) => task.updated_at,
+      })
+    )
+  );
+
+  return {
+    receipts,
+    ...(receipts.some((r) => r.status === "pending") ? { guidance: PENDING_WRITE_GUIDANCE } : {}),
+  };
+}
+
+/** Refuse empty or placeholder text before anything, categories included, is written. */
+function placeholderDraft(drafts: Partial<TaskDraft>[]): string | null {
+  for (const draft of drafts) {
+    const field = placeholderField({ title: draft.title, notes: draft.notes });
+
+    if (field) return field;
+  }
+
+  return null;
+}
+
 function errorOutput(
   action: ErgonTasksToolOutput["action"],
   message: string
@@ -133,19 +199,26 @@ export async function executeManageTasks(
           return errorOutput("error", "CREATE_TASKS requires at least one task.");
         }
 
-        const created: TaskWithCategory[] = [];
+        const empty = placeholderDraft(drafts);
+
+        if (empty) return errorOutput("error", placeholderError(empty));
+
+        const written: Written[] = [];
 
         for (const draft of drafts) {
           const insert = await draftToInsert(draft, deps);
 
-          created.push(await deps.createTask(insert));
+          written.push({ row: await deps.createTask(insert), sent: insert });
         }
+
+        const created = written.map(({ row }) => row);
 
         return {
           kind: "ergon-tasks",
           action: "created",
           tasks: created.map(toSummary),
           count: created.length,
+          ...(await receiptsFor(written, deps)),
         };
       }
 
@@ -154,10 +227,20 @@ export async function executeManageTasks(
           return errorOutput("error", "UPDATE_TASK requires task_id. Use LIST_TASKS to find it.");
         }
 
+        const empty = placeholderDraft([input.patch ?? {}]);
+
+        if (empty) return errorOutput("error", placeholderError(empty));
+
         const patch = await draftToPatch(input.patch ?? {}, deps);
         const row = await deps.updateTask(input.task_id, patch);
 
-        return { kind: "ergon-tasks", action: "updated", tasks: [toSummary(row)], count: 1 };
+        return {
+          kind: "ergon-tasks",
+          action: "updated",
+          tasks: [toSummary(row)],
+          count: 1,
+          ...(await receiptsFor([{ row, sent: patch }], deps)),
+        };
       }
 
       case "COMPLETE_TASK": {
@@ -167,7 +250,13 @@ export async function executeManageTasks(
 
         const row = await deps.completeTask(input.task_id);
 
-        return { kind: "ergon-tasks", action: "completed", tasks: [toSummary(row)], count: 1 };
+        return {
+          kind: "ergon-tasks",
+          action: "completed",
+          tasks: [toSummary(row)],
+          count: 1,
+          ...(await receiptsFor([{ row, sent: { status: "done" } }], deps)),
+        };
       }
 
       case "LIST_TASKS": {

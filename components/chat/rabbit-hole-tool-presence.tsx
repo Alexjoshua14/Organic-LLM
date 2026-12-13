@@ -631,6 +631,18 @@ function ErrorView({
   );
 }
 
+/** A write whose node could not be read back: say so, without claiming it was made. */
+function UnconfirmedView({ args, result }: { args: Rec | null; result: Rec }) {
+  const subject = text(result.title) ?? subjectOf(args);
+
+  return (
+    <>
+      <Meta>Rabbit hole write not confirmed</Meta>
+      {subject && <ExplorationTitle>{subject}</ExplorationTitle>}
+    </>
+  );
+}
+
 function CreateView({
   toolKey,
   args,
@@ -1127,6 +1139,8 @@ export const RabbitHoleToolPresence = memo(function RabbitHoleToolPresence({
     body = <PendingView args={args} toolKey={key} />;
   } else if (failed) {
     body = <ErrorView args={args} output={output} result={result} />;
+  } else if (result && record(result.receipt)?.status === "pending") {
+    body = <UnconfirmedView args={args} result={result} />;
   } else if (CREATE_TOOLS.has(key) && confirmed && result) {
     body = (
       <CreateView

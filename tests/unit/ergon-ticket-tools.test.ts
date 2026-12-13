@@ -16,7 +16,10 @@ const options = { toolCallId: "test", messages: [] };
 beforeEach(async () => {
   await installConnectedErgon({ token: TOKEN });
 });
-afterEach(uninstallConnectedErgon);
+afterEach(async () => {
+  delete process.env.WRITE_RECEIPTS_DISABLED;
+  await uninstallConnectedErgon();
+});
 
 describe("connected Ergon tickets", () => {
   test("denies every profile without its own connection and any connection without write scope", async () => {
@@ -47,6 +50,8 @@ describe("connected Ergon tickets", () => {
   });
 
   test("calls Ergon as the connected user with bounded input and returns real identifiers", async () => {
+    // Read-backs are covered in write-receipts.test.ts; this test is about the forwarded calls.
+    process.env.WRITE_RECEIPTS_DISABLED = "true";
     const { calls, callTool } = recordingErgonCalls((name) => {
       const issue = { id: "COA-258", title: "Ship the bridge", url: "/issue/COA-258" };
 
@@ -106,6 +111,7 @@ describe("connected Ergon tickets", () => {
   });
 
   test("clears only explicitly named fields and preserves supplied zero and empty values", async () => {
+    process.env.WRITE_RECEIPTS_DISABLED = "true";
     const { calls, callTool } = recordingErgonCalls(() => ({ id: "COA-258" }));
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, { callTool });
 

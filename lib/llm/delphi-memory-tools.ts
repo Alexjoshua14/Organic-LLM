@@ -10,8 +10,19 @@ import {
   emptyOptionalText,
   requireDelphiToolText,
 } from "@/lib/llm/delphi-memory-tool-schemas";
+import {
+  confirmWrite,
+  PENDING_WRITE_GUIDANCE,
+  pendingReceipt,
+  placeholderError,
+  placeholderField,
+  ReadBackDenied,
+  writeReceiptsEnabled,
+  type WriteReceipt,
+} from "@/lib/llm/write-receipts";
 import { createLogger } from "@/lib/logger";
-import { addMemoryForUser } from "@/lib/memory/operations";
+import { addMemoryForUser, getMemoriesOwnershipSnapshotForUser } from "@/lib/memory/operations";
+import { isRedactPIIInMemoryEnabled, redactPII } from "@/lib/pii/redact";
 
 const logger = createLogger("lib/llm/delphi-memory-tools.ts");
 
@@ -55,6 +66,34 @@ export type DelphiMemoryToolsOptions = {
  * `chatId`) and registered when `includeDeferredTools` is set.
  */
 
+/** Find the new memory among this user's own and compare it with what the store was given. */
+async function confirmMemory(
+  sbUserId: string,
+  id: string | undefined,
+  text: string
+): Promise<WriteReceipt> {
+  if (!id) return pendingReceipt("memory", null, "missing");
+
+  const expected = isRedactPIIInMemoryEnabled() ? redactPII(text) : text;
+
+  return confirmWrite({
+    store: "memory",
+    id,
+    read: async () => {
+      const owned = await getMemoriesOwnershipSnapshotForUser(sbUserId);
+
+      if (owned.error != null) {
+        if (/unauthor|forbidden|not signed in/i.test(owned.error)) throw new ReadBackDenied();
+        throw new Error("Memory read-back failed");
+      }
+
+      return owned.data.results.find((memory) => memory.id === id);
+    },
+    mismatched: (memory) => (memory.memory === expected ? [] : ["text"]),
+    timestamp: (memory) => memory.createdAt,
+  });
+}
+
 /**
  * Delphi-only tools (plus `search_memories` registered separately in compileChatTools).
  */
@@ -90,11 +129,22 @@ export function createDelphiMemoryTools(
 
   const commit_memory = tool({
     description:
-      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) nothing is stored — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry.",
+      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) nothing is stored — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry. A receipt with status pending means the write is not confirmed: say it is pending and do not retry.",
     inputSchema: commitMemoryInputSchema,
     execute: async ({ text, topic }) => {
       const body = requireDelphiToolText(text, "text");
       const topicTrimmed = emptyOptionalText(topic);
+      const empty = placeholderField({ text: body });
+
+      if (empty) {
+        return {
+          success: false as const,
+          error: placeholderError(empty),
+          memories: [],
+          persisted: false as const,
+        };
+      }
+
       const metadata: Record<string, unknown> = {
         source: "delphi",
         chat_id: chatId,
@@ -104,10 +154,8 @@ export function createDelphiMemoryTools(
         metadata.topic = topicTrimmed;
       }
 
-      const messages: Message[] = [
-        { role: "user", content: body },
-        { role: "assistant", content: "Recorded." },
-      ];
+      // With infer off, Mem0 stores every message as its own memory, so send only the text.
+      const messages: Message[] = [{ role: "user", content: body }];
 
       const result = await addMemoryForUser(sbUserId, {
         messages,
@@ -139,6 +187,14 @@ export function createDelphiMemoryTools(
       }
 
       const stored = result.data?.results ?? [];
+      const receipt = writeReceiptsEnabled()
+        ? await confirmMemory(sbUserId, stored[0]?.id, body)
+        : null;
+
+      // No `success` flag and no "Filed" chip: neither a save nor a failure was established.
+      if (receipt?.status === "pending") {
+        return { status: "pending" as const, receipt, guidance: PENDING_WRITE_GUIDANCE };
+      }
 
       // Surface what was actually filed so the chamber can show a "Filed … / Undo" receipt.
       if (stored.length > 0) {
@@ -157,6 +213,7 @@ export function createDelphiMemoryTools(
         success: true as const,
         memories: stored,
         count: stored.length,
+        ...(receipt ? { receipt } : {}),
       };
     },
   });
