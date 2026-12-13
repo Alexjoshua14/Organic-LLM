@@ -16,6 +16,7 @@ import {
   usePersonaScope,
   usePersonaSessionOptional,
 } from "@/components/personas/persona-session-provider";
+import { VoiceBackgroundButton } from "@/components/voice/voice-background-button";
 import { useVoiceSession } from "@/components/voice/voice-session-provider";
 import { useSharedChatContext } from "@/lib/context/chat-context";
 import { SPEAK_PERSONA_SCOPE } from "@/lib/personas/unified/session";
@@ -57,7 +58,13 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   const { setSuppressHostBar, localStream, connected } = voice;
 
   const [continuity, setContinuity] = useState<ContinuitySelection>();
-  const [muted, setMuted] = useState(false);
+  const [pageMuted, setPageMuted] = useState(false);
+  const { background } = voice;
+  const muted = background?.muted ?? pageMuted;
+  const toggleMute = useCallback(() => {
+    if (background) background.setMuted(!muted);
+    else setPageMuted((current) => !current);
+  }, [background, muted]);
   const [panelOpen, setPanelOpen] = useState(false);
 
   const sessionLocked = voice.connected || voice.connecting;
@@ -76,20 +83,20 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
     if (voice.threadId) refreshSidebarChats();
   }, [refreshSidebarChats, voice.threadId]);
 
-  // Mute is a local track switch: the peer connection stays up and the model hears silence.
-  // It never outlives this page, because no other surface shows that the mic is off.
+  // Transports without background capture only have a mute control on this page.
+  // A gated microphone owns mute across navigation, including its delayed audio.
   useEffect(() => {
-    if (!localStream) return;
+    if (!localStream || background) return;
 
     for (const track of localStream.getAudioTracks()) track.enabled = !muted;
 
     return () => {
       for (const track of localStream.getAudioTracks()) track.enabled = true;
     };
-  }, [localStream, muted]);
+  }, [background, localStream, muted]);
 
   useEffect(() => {
-    if (!connected) setMuted(false);
+    if (!connected) setPageMuted(false);
   }, [connected]);
 
   const status = useMemo(
@@ -100,9 +107,18 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
         paused: voice.paused,
         error: voice.error,
         phase: voice.phase,
+        background: background?.state,
         muted,
       }),
-    [muted, voice.connected, voice.connecting, voice.error, voice.paused, voice.phase]
+    [
+      background?.state,
+      muted,
+      voice.connected,
+      voice.connecting,
+      voice.error,
+      voice.paused,
+      voice.phase,
+    ]
   );
   const primaryAction = speakPrimaryAction(voice);
 
@@ -150,14 +166,14 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
 
       event.preventDefault();
       if (shortcut === "primary") onPrimary();
-      else if (shortcut === "toggle-mute") setMuted((m) => !m);
+      else if (shortcut === "toggle-mute") toggleMute();
       else setPanelOpen((open) => !open);
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modalities.text, onPrimary, showVisuals, voice.connected, voice.connecting]);
+  }, [modalities.text, onPrimary, showVisuals, toggleMute, voice.connected, voice.connecting]);
 
   const turn = voice.personaTurn;
   // The assistant's visual follows the call: listening, deciding, speaking, else at rest.
@@ -233,7 +249,16 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
       startedAt={voice.startedAt}
       status={status}
       statusExtra={
-        personaActive ? (
+        background ? (
+          <div className="mt-stack-sm flex flex-col items-center gap-stack-xs">
+            <VoiceBackgroundButton control={background} />
+            <span className="text-2xs text-muted-foreground">
+              {background.state === "off"
+                ? "Wake with a phrase you teach this device."
+                : "Voice minutes still count"}
+            </span>
+          </div>
+        ) : personaActive ? (
           voice.connected ? (
             <p aria-live="polite" className="min-h-4 text-2xs text-muted-foreground" role="status">
               {turn && turn.state !== "listening" ? turn.label : ""}
@@ -262,7 +287,7 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
       onPrimary={onPrimary}
       onStartNew={() => voice.startNew(continuity ? { continuity } : undefined)}
       onSwitchToReadAloud={onExit}
-      onToggleMute={() => setMuted((m) => !m)}
+      onToggleMute={toggleMute}
     />
   );
 }

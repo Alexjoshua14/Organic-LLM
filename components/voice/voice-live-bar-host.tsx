@@ -40,6 +40,7 @@ export function VoiceLiveBarHost({
     connected,
     connecting,
     paused,
+    background,
     error,
     phase,
     startedAt,
@@ -73,6 +74,7 @@ export function VoiceLiveBarHost({
           }}
         >
           <VoiceLiveBar
+            background={background}
             connecting={connecting}
             localStream={localStream}
             paused={paused}

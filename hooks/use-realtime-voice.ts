@@ -9,11 +9,19 @@ import type { SpeakBudgetSnapshot } from "@/lib/speak/types";
 import type { SpeakToolClientEffect } from "@/lib/speak/types";
 import type { VoiceTransport, VoiceTransportFactory } from "@/lib/speak/transport/voice-transport";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DEFAULT_COMPOSER_MEMORIES } from "@/lib/chat/composer-tool-defaults";
 import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
 import { DEFAULT_SPEAK_THREAD_POLICY } from "@/lib/schemas/speak-thread";
+import { reportSpeakBackgroundTiming } from "@/lib/perf/report";
+import { backgroundToolMetric } from "@/lib/speak/background-metrics";
+import {
+  createBackgroundListener,
+  needsManualResume,
+  type BackgroundControl,
+  type BackgroundState,
+} from "@/lib/speak/background-listening";
 import { isAmbientClientEvent } from "@/lib/speak/ambient-item";
 import {
   classifyRealtimeEvent,
@@ -203,6 +211,9 @@ export function useRealtimeVoice({
    * mic is released and the server session is settled.
    */
   const [paused, setPaused] = useState(false);
+  const [backgroundState, setBackgroundState] = useState<BackgroundState>("off");
+  const [muted, setMuted] = useState(false);
+  const listenerRef = useRef<ReturnType<typeof createBackgroundListener> | null>(null);
   /**
    * Epoch ms the user started talking, carried across reloads by the server. The live bar's
    * elapsed clock reads this, so a refresh mid-call does not restart the timer at zero.
@@ -388,12 +399,12 @@ export function useRealtimeVoice({
       });
 
       // 4xx means the session or thread is gone; retrying would not help.
-      if (!res.ok && res.status >= 500) {
+      if (sessionIdRef.current === sid && !res.ok && res.status >= 500) {
         turnBufferRef.current.unshift(...batch);
       }
     } catch {
-      // Network blip: keep the turns for the next heartbeat or the final flush.
-      turnBufferRef.current.unshift(...batch);
+      // A late retry must never put the previous call's turns in a new conversation.
+      if (sessionIdRef.current === sid) turnBufferRef.current.unshift(...batch);
     }
   }, []);
 
@@ -409,6 +420,10 @@ export function useRealtimeVoice({
   const teardown = useCallback(
     async (opts?: { notifyServer?: boolean; connectFailure?: ConnectFailure }) => {
       connectionGenerationRef.current++;
+      listenerRef.current?.close();
+      listenerRef.current = null;
+      setBackgroundState("off");
+      setMuted(false);
       connectingRef.current = false;
       stopHeartbeat();
       personaTurns.reset();
@@ -431,6 +446,7 @@ export function useRealtimeVoice({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionId: sid, usage, connectFailure: opts?.connectFailure }),
+          keepalive: true,
         }).catch(() => undefined);
       }
 
@@ -478,6 +494,8 @@ export function useRealtimeVoice({
       });
       const data = (await res.json()) as HeartbeatResponse;
 
+      if (sessionIdRef.current !== sid) return;
+
       applyBudget(data.budget);
 
       if (!res.ok || data.shouldClose) {
@@ -490,7 +508,9 @@ export function useRealtimeVoice({
       }
     } catch {
       // Transient: carry the unbilled usage into the next tick rather than dropping it.
-      pendingUsageRef.current = sumRealtimeUsage(usage, pendingUsageRef.current);
+      if (sessionIdRef.current === sid) {
+        pendingUsageRef.current = sumRealtimeUsage(usage, pendingUsageRef.current);
+      }
     }
   }, [applyBudget, flushTurns, onCaptionChange, teardown]);
 
@@ -501,6 +521,103 @@ export function useRealtimeVoice({
     }, 30_000);
   }, [sendHeartbeat, stopHeartbeat]);
 
+  const pauseBackground = useCallback(() => {
+    pausedThreadIdRef.current = threadIdRef.current;
+    setPaused(true);
+    setError("Background listening stopped. Resume to use the live microphone.");
+    void teardown({ notifyServer: true });
+  }, [teardown]);
+
+  const setMicrophoneMuted = useCallback(
+    (value: boolean) => {
+      const mic = transportRef.current?.localStream?.getAudioTracks()[0];
+
+      if (!mic) return;
+      if (listenerRef.current) {
+        listenerRef.current.setMuted(value);
+        if (value) idleTimer.end("background-mode");
+        else idleTimer.begin("background-mode");
+      } else {
+        mic.enabled = !value;
+      }
+      setMuted(value);
+    },
+    [idleTimer]
+  );
+
+  const toggleBackground = useCallback(async () => {
+    const transport = transportRef.current;
+    const current = listenerRef.current;
+
+    if (
+      !transport?.replaceMicrophoneTrack ||
+      !transport.localStream?.getAudioTracks()[0] ||
+      startedAt === null ||
+      current?.switching ||
+      !connectedRef.current
+    )
+      return;
+    if (current) {
+      if ((await current.restore()) && listenerRef.current === current) {
+        listenerRef.current = null;
+        idleTimer.end("background-mode");
+        setBackgroundState("off");
+      }
+
+      return;
+    }
+
+    const listener = createBackgroundListener({
+      transport,
+      startedAt,
+      onState: setBackgroundState,
+      onFailure: pauseBackground,
+    });
+
+    listenerRef.current = listener;
+    idleTimer.begin("background-mode");
+    void listener.start();
+    // Drop the unfinished live turn and any already queued playback before teaching the phrase.
+    if (listenerRef.current !== listener) return;
+    try {
+      transport.send({ type: "input_audio_buffer.clear" });
+      if (idleTimer.isActive("response")) transport.send({ type: "response.cancel" });
+      if (idleTimer.isActive("playback")) transport.send({ type: "output_audio_buffer.clear" });
+    } catch {
+      pauseBackground();
+
+      return;
+    }
+    idleTimer.end("user-speech");
+    userSpeakingRef.current = false;
+    syncPhase();
+  }, [idleTimer, pauseBackground, startedAt, syncPhase]);
+
+  const background = useMemo<BackgroundControl | undefined>(() => {
+    if (
+      !connected ||
+      !transportRef.current?.replaceMicrophoneTrack ||
+      !transportRef.current.localStream?.getAudioTracks()[0] ||
+      callPersonaRef.current
+    )
+      return;
+
+    return {
+      state: backgroundState,
+      toggle: toggleBackground,
+      muted,
+      setMuted: setMicrophoneMuted,
+    };
+  }, [backgroundState, connected, muted, setMicrophoneMuted, toggleBackground]);
+
+  useEffect(() => {
+    if (backgroundState === "off") return;
+    // This document owns both the microphone and the in-memory phrase.
+    window.addEventListener("pagehide", pauseBackground);
+
+    return () => window.removeEventListener("pagehide", pauseBackground);
+  }, [backgroundState, pauseBackground]);
+
   const handleToolCall = useCallback(
     async (call: { call_id?: string; name?: string; arguments?: string }) => {
       const sid = sessionIdRef.current;
@@ -509,6 +626,10 @@ export function useRealtimeVoice({
 
       // A slow tool is the model working, not silence; see `lib/speak/voice-idle.ts`.
       const activity = `tool:${call.call_id}` as const;
+
+      const listener = listenerRef.current;
+      const forTurn = listener?.turn;
+      const toolStartedAt = performance.now();
 
       idleTimer.begin(activity);
 
@@ -524,6 +645,8 @@ export function useRealtimeVoice({
           }),
         });
         const data = (await res.json()) as ToolResponse;
+
+        if (sessionIdRef.current !== sid) return;
 
         if (data.clientEffects?.length) {
           onClientEffects?.(data.clientEffects);
@@ -547,12 +670,25 @@ export function useRealtimeVoice({
               output: JSON.stringify(data.modelResult ?? { ok: data.ok }),
             },
           });
-          transport.send({ type: "response.create" });
+          if (
+            listenerRef.current === listener &&
+            (!listener || listener.expectToolReply(forTurn!))
+          ) {
+            transport.send({ type: "response.create" });
+          }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Tool call failed");
+        if (sessionIdRef.current === sid) {
+          setError(err instanceof Error ? err.message : "Tool call failed");
+        }
       } finally {
-        idleTimer.end(activity);
+        if (listener) {
+          reportSpeakBackgroundTiming(
+            backgroundToolMetric(call.name),
+            performance.now() - toolStartedAt
+          );
+        }
+        if (sessionIdRef.current === sid) idleTimer.end(activity);
       }
     },
     [idleTimer, onClientEffects, teardown]
@@ -569,9 +705,12 @@ export function useRealtimeVoice({
       }
 
       const ev = classifyRealtimeEvent(event);
+      const listener = listenerRef.current;
 
       switch (ev.kind) {
         case "user_speech_started":
+          if (listener && !listener.canRespond) return;
+          listener?.speechStarted();
           if (callPersonaRef.current) {
             personaTurns.speechStarted();
             markPersonaTurn("listening", "Listening");
@@ -585,6 +724,7 @@ export function useRealtimeVoice({
 
           return;
         case "user_speech_stopped":
+          listener?.speechStopped();
           if (callPersonaRef.current) {
             // The instant receipt: the user hears nothing back for a held turn, so they see it.
             personaTurns.speechStopped();
@@ -596,6 +736,17 @@ export function useRealtimeVoice({
 
           return;
         case "assistant_started":
+          // A live turn already queued on the server may race the local mode switch.
+          if (listener && !listener.canRespond) {
+            if (event.type === "response.created")
+              transportRef.current?.send({ type: "response.cancel" });
+
+            return;
+          }
+          if (listener && !idleTimer.isActive("response")) {
+            listener.block(true);
+            listener.responseStarted();
+          }
           personaTurns.responseStarted();
           idleTimer.begin("response");
           assistantSpeakingRef.current = true;
@@ -606,6 +757,8 @@ export function useRealtimeVoice({
         case "assistant_finished":
           personaTurns.responseFinished();
           idleTimer.end("response");
+          listener?.responseFinished();
+          if (!idleTimer.isActive("playback")) listener?.block(false);
           assistantSpeakingRef.current = false;
           pendingUsageRef.current = sumRealtimeUsage(pendingUsageRef.current, ev.usage);
           syncPhase();
@@ -617,11 +770,20 @@ export function useRealtimeVoice({
 
           return;
         case "assistant_playback_started":
+          if (listener && !listener.canPlay) {
+            transportRef.current?.send({ type: "output_audio_buffer.clear" });
+
+            return;
+          }
           idleTimer.begin("playback");
+          listener?.block(true);
+          listener?.playbackStarted();
 
           return;
         case "assistant_playback_stopped":
+          listener?.playbackStopped();
           idleTimer.end("playback");
+          if (!idleTimer.isActive("response")) listener?.block(false);
           assistantSpeakingRef.current = false;
           syncPhase();
 
@@ -675,6 +837,7 @@ export function useRealtimeVoice({
           return;
         }
         case "tool_call":
+          if (listener && !listener.canRespond) return;
           if (ev.name === "search_memories") {
             // Locked principle 2 (docs/speak/tool-behavior.md): a caption, never a spoken
             // "let me check" — and shown at call start so it costs no round-trip.
@@ -961,6 +1124,7 @@ export function useRealtimeVoice({
       // A manual Start or End while discovery was pending owns the user's intent now.
       if (!data.session || connectionGenerationRef.current !== generation) return false;
 
+      if (needsManualResume(data.session.startedAt)) return false;
       await connect({ resumeSessionId: data.session.sessionId });
 
       return true;
@@ -1028,7 +1192,7 @@ export function useRealtimeVoice({
       const sid = sessionIdRef.current;
       const transport = transportRef.current;
 
-      if (!sid || !transport || !connectedRef.current) return false;
+      if (!sid || !transport || !connectedRef.current || listenerRef.current) return false;
 
       try {
         const res = await fetch("/api/ai/speak/realtime/milestone", {
@@ -1042,7 +1206,12 @@ export function useRealtimeVoice({
         const data = (await res.json()) as { body?: string };
         const item = buildSubagentMilestoneItem(data.body ?? "");
 
-        if (item && transportRef.current === transport && connectedRef.current) {
+        if (
+          item &&
+          transportRef.current === transport &&
+          connectedRef.current &&
+          !listenerRef.current
+        ) {
           transport.send(item);
           transport.send({ type: "response.create" });
 
@@ -1084,7 +1253,7 @@ export function useRealtimeVoice({
       const transport = transportRef.current;
       const trimmed = text.trim();
 
-      if (!transport || !connectedRef.current || !trimmed) return false;
+      if (!transport || !connectedRef.current || !trimmed || listenerRef.current) return false;
 
       const created = transport.send({
         type: "conversation.item.create",
@@ -1184,6 +1353,7 @@ export function useRealtimeVoice({
     connecting,
     /** Ended by the idle timer; `resume` continues it. See `lib/speak/voice-idle.ts`. */
     paused,
+    background,
     error,
     sessionId,
     threadId,

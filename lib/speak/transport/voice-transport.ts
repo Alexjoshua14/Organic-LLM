@@ -39,6 +39,12 @@ export interface VoiceTransport {
   connect(args: VoiceTransportConnectArgs, events: VoiceTransportEvents): Promise<void>;
   /** Client event up to the model. Returns `false` when the channel is not open. */
   send(event: Record<string, unknown>): boolean;
+  /**
+   * Swap the live outbound mic track on the peer connection without touching
+   * {@link localStream}. Pass `null` to detach, a processed track to send processed audio, or
+   * the original capture track to restore. Does not stop externally supplied tracks.
+   */
+  replaceMicrophoneTrack?(track: MediaStreamTrack | null): Promise<void>;
   close(): void;
 }
 
@@ -77,6 +83,7 @@ const REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
 export function createWebRtcVoiceTransport(): VoiceTransport {
   let pc: RTCPeerConnection | null = null;
   let dc: RTCDataChannel | null = null;
+  let sender: RTCRtpSender | null = null;
   let local: MediaStream | null = null;
   let remote: MediaStream | null = null;
   let closedByUs = false;
@@ -91,7 +98,9 @@ export function createWebRtcVoiceTransport(): VoiceTransport {
     let stream: MediaStream;
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
     } catch (error) {
       throw microphoneError(error);
     }
@@ -135,7 +144,7 @@ export function createWebRtcVoiceTransport(): VoiceTransport {
         }
       };
 
-      pc.addTrack(local!.getAudioTracks()[0]!);
+      sender = pc.addTrack(local!.getAudioTracks()[0]!);
 
       dc = pc.createDataChannel("oai-events");
       dc.addEventListener("message", (ev) => {
@@ -172,6 +181,12 @@ export function createWebRtcVoiceTransport(): VoiceTransport {
       return true;
     },
 
+    async replaceMicrophoneTrack(track) {
+      if (!sender) throw new Error("The microphone sender is unavailable.");
+
+      await sender.replaceTrack(track);
+    },
+
     close() {
       closedByUs = true;
       captureGeneration++;
@@ -189,6 +204,7 @@ export function createWebRtcVoiceTransport(): VoiceTransport {
         /* already gone */
       }
       pc = null;
+      sender = null;
 
       local?.getTracks().forEach((t) => t.stop());
       local = null;

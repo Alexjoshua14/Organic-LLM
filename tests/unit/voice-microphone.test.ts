@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
 import { installVoiceBrowser } from "../helpers/voice-browser";
@@ -82,7 +82,9 @@ describe("voice microphone preparation", () => {
     await transport.connect({ clientSecret: "test-secret" }, events);
 
     expect(browser.getUserMedia).toHaveBeenCalledTimes(1);
-    expect(browser.getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(browser.getUserMedia).toHaveBeenCalledWith({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
     expect(browser.peers[0]!.addTrack).toHaveBeenCalledWith(browser.track);
     expect(transport.localStream).toBe(browser.stream);
     transport.close();
@@ -120,6 +122,77 @@ describe("voice microphone preparation", () => {
     );
     expect(browser.getUserMedia).toHaveBeenCalledTimes(1);
     expect(browser.peers).toHaveLength(0);
+  });
+});
+
+describe("voice microphone sender seam", () => {
+  async function connectedTransport() {
+    const transport = createWebRtcVoiceTransport();
+
+    await transport.connect({ clientSecret: "test-secret" }, events);
+
+    return transport;
+  }
+
+  test("replaceMicrophoneTrack detaches, swaps a processed track, and restores the original", async () => {
+    const transport = await connectedTransport();
+    const sender = browser.senders[0]!;
+    const processedStop = mock(() => {});
+    const processed = { stop: processedStop } as unknown as MediaStreamTrack;
+
+    await transport.replaceMicrophoneTrack!(null);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(null);
+    expect(sender.track).toBeNull();
+    expect(transport.localStream).toBe(browser.stream);
+    expect(browser.stop).not.toHaveBeenCalled();
+
+    await transport.replaceMicrophoneTrack!(processed);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(processed);
+    expect(sender.track).toBe(processed);
+    expect(transport.localStream).toBe(browser.stream);
+    expect(processedStop).not.toHaveBeenCalled();
+    expect(browser.stop).not.toHaveBeenCalled();
+
+    await transport.replaceMicrophoneTrack!(browser.track);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(browser.track);
+    expect(sender.track).toBe(browser.track);
+    expect(transport.localStream).toBe(browser.stream);
+    expect(browser.stop).not.toHaveBeenCalled();
+  });
+
+  test("replaceMicrophoneTrack throws when the sender was never connected", async () => {
+    const transport = createWebRtcVoiceTransport();
+
+    await expect(transport.replaceMicrophoneTrack!(null)).rejects.toThrow(
+      "microphone sender is unavailable"
+    );
+  });
+
+  test("replaceMicrophoneTrack throws after close and keeps the original stream stopped only by close", async () => {
+    const transport = await connectedTransport();
+    const processedStop = mock(() => {});
+    const processed = { stop: processedStop } as unknown as MediaStreamTrack;
+
+    await transport.replaceMicrophoneTrack!(processed);
+    transport.close();
+
+    await expect(transport.replaceMicrophoneTrack!(null)).rejects.toThrow(
+      "microphone sender is unavailable"
+    );
+    expect(browser.stop).toHaveBeenCalledTimes(1);
+    expect(processedStop).not.toHaveBeenCalled();
+    expect(transport.localStream).toBeNull();
+  });
+
+  test("replaceMicrophoneTrack awaits a failing replaceTrack and surfaces the error", async () => {
+    const transport = await connectedTransport();
+    const sender = browser.senders[0]!;
+
+    sender.replaceTrack.mockRejectedValueOnce(new Error("sender closed"));
+
+    await expect(transport.replaceMicrophoneTrack!(null)).rejects.toThrow("sender closed");
+    expect(transport.localStream).toBe(browser.stream);
+    expect(browser.stop).not.toHaveBeenCalled();
   });
 });
 
