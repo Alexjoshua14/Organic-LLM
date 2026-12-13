@@ -131,9 +131,24 @@ export function costBreakdown(usage: ContextBudgetUsage | null): MessageDissecti
     };
   }
   const cached = usage.cachedInputTokens ?? null;
+  // A cache write is its own input category. Do not count it again as fresh input.
+  // Older snapshots may lack the provider's no-cache count and/or the full split.
+  const writes = usage.cacheWriteTokens;
   const uncached =
-    usage.inputTokens != null ? Math.max(0, usage.inputTokens - (cached ?? 0)) : null;
-  const gateway = usage.costSource === "gateway";
+    usage.uncachedInputTokens ??
+    (usage.inputTokens != null &&
+    cached != null &&
+    writes != null &&
+    cached + writes <= usage.inputTokens
+      ? usage.inputTokens - cached - writes
+      : null);
+  const gateway =
+    usage.complete &&
+    usage.modelCalls > 0 &&
+    usage.costSource === "gateway" &&
+    usage.costUsd != null &&
+    Number.isFinite(usage.costUsd) &&
+    usage.costUsd >= 0;
 
   return {
     uncachedInput: { tokens: uncached },

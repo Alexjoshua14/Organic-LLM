@@ -43,7 +43,10 @@ import {
 import { summarizeContextMemories, type ContextMemoryReference } from "@/lib/chat/context-memory";
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { createLogger } from "@/lib/logger";
-import { readActivatedMemories, type ActivatedMemory } from "@/lib/memory/activated-thread-memories";
+import {
+  readActivatedMemories,
+  type ActivatedMemory,
+} from "@/lib/memory/activated-thread-memories";
 
 const THREAD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const logger = createLogger("tests/integration/chat-stream-resume-server.test");
@@ -71,8 +74,8 @@ const saveChatMock = mock(async (args: Parameters<typeof chatStore.saveChat>[0])
 
   return { ok: true, error: null };
 });
-const updateChatMessageMock = mock(async (_args: Parameters<typeof chatStore.updateChatMessage>[0]) =>
-  ({ ok: true, error: null })
+const updateChatMessageMock = mock(
+  async (_args: Parameters<typeof chatStore.updateChatMessage>[0]) => ({ ok: true, error: null })
 );
 
 beforeEach(() => {
@@ -286,10 +289,12 @@ describe("server-backed chat stream resumption", () => {
     });
     installPostFixture({ model, activatedMemories: [{ id: "meeting-time", text: fact }] });
     const send = async (message: UIMessage) => {
-      const response = await POST(new Request("http://test/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ id: THREAD_ID, message, memory: false }),
-      }));
+      const response = await POST(
+        new Request("http://test/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ id: THREAD_ID, message, memory: false }),
+        })
+      );
       await response.text();
       await Promise.all(lifetimePromises);
     };
@@ -301,7 +306,11 @@ describe("server-backed chat stream resumption", () => {
     expect(persisted.parts.filter((part) => part.type === "text")).toEqual(user.parts);
 
     installPostFixture({ model, history: [persisted], activatedMemories: [] });
-    await send({ id: "follow-up", role: "user", parts: [{ type: "text", text: "What time suits me?" }] });
+    await send({
+      id: "follow-up",
+      role: "user",
+      parts: [{ type: "text", text: "What time suits me?" }],
+    });
 
     expect(model.doStreamCalls).toHaveLength(2);
     expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain(fact);
@@ -451,7 +460,9 @@ describe("server-backed chat stream resumption", () => {
     ]);
     expect(streamed.lastTurn?.usage).toEqual({
       inputTokens: 250,
+      uncachedInputTokens: 90,
       cachedInputTokens: 160,
+      cacheWriteTokens: 0,
       outputTokens: 40,
       costUsd: 0.003,
       costSource: "gateway",

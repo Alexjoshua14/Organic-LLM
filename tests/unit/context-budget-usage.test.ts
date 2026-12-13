@@ -14,7 +14,7 @@ function usage(
     outputTokens: output,
     totalTokens: input + output,
     inputTokenDetails: {
-      noCacheTokens: undefined,
+      noCacheTokens: cached != null && cacheWrite != null ? input - cached - cacheWrite : undefined,
       cacheReadTokens: cached,
       cacheWriteTokens: cacheWrite,
     },
@@ -35,6 +35,7 @@ describe("last-send provider usage", () => {
       )
     ).toEqual({
       inputTokens: 250,
+      uncachedInputTokens: 78,
       cachedInputTokens: 160,
       cacheWriteTokens: 12,
       outputTokens: 40,
@@ -52,6 +53,7 @@ describe("last-send provider usage", () => {
     ]);
 
     expect(result.inputTokens).toBe(250);
+    expect(result.uncachedInputTokens).toBeUndefined();
     expect(result.cachedInputTokens).toBeUndefined();
     expect(result.cacheWriteTokens).toBeUndefined();
     expect(result.costUsd).toBeUndefined();

@@ -6,7 +6,7 @@ import type { ToolOutputBreakdown, ToolOutputRow } from "@/lib/dissection/tool-b
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useRef, type ReactNode, type Touch, type TouchEvent } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
@@ -321,11 +321,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
         ) : null}
 
         {dissection.budget ? (
-          <Section
-            aside="Tokenizer estimate · before send"
-            index={0}
-            title="Context estimate"
-          >
+          <Section aside="Tokenizer estimate · before send" index={0} title="Context estimate">
             <div className="flex items-center gap-inline-lg">
               <ContextDonut budget={dissection.budget} size="lg" />
               <div className="min-w-0 flex-1 space-y-stack-xs">
@@ -345,12 +341,9 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             {toolOutputs.rows.length > 0 ? <ToolOutputList breakdown={toolOutputs} /> : null}
             {estimateDiffers ? (
               <p className="text-xs text-muted-foreground">
-                Estimated {formatTokens(estimatedInput)} before send; the provider later reported{" "}
+                Estimated {formatTokens(estimatedInput)} before send. The provider later reported{" "}
                 {formatTokens(providerInput)} input
-                {usage && usage.modelCalls > 1
-                  ? ` across ${usage.modelCalls} model calls`
-                  : ""}
-                .
+                {usage && usage.modelCalls > 1 ? ` across ${usage.modelCalls} model calls` : ""}.
               </p>
             ) : null}
           </Section>
@@ -366,7 +359,8 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             index={1}
             title="Measured tokens and cost"
           >
-            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-3 lg:grid-cols-5">
+              <UsageCell label="Total input" tokens={usage.inputTokens ?? null} />
               <UsageCell label="Fresh input" tokens={cost.uncachedInput.tokens} />
               <UsageCell
                 label="Cache reads"
@@ -383,9 +377,10 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             <div className="space-y-stack-xs">
               <p className="text-xs text-muted-foreground">
                 Gateway cost
-                {usage.modelCalls > 1
-                  ? ` · complete billed total across ${usage.modelCalls} model calls`
-                  : " · complete billed total for this reply"}
+                {cost.totalSource === "gateway" &&
+                  (usage.modelCalls > 1
+                    ? ` · complete billed total across ${usage.modelCalls} model calls`
+                    : " · complete billed total for this reply")}
               </p>
               {cost.totalSource === "gateway" && cost.totalUsd != null ? (
                 <p className="text-sm font-medium tabular-nums text-foreground">
@@ -393,14 +388,15 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Unavailable — the Gateway did not report a billed amount for this reply. No
-                  estimated dollar figure is shown.
+                  {usage.complete
+                    ? "Unavailable — the Gateway did not report a billed amount for every call."
+                    : "Unavailable until all calls have reported their cost."}
                 </p>
               )}
             </div>
             {!usage.complete ? (
               <p className="text-xs text-muted-foreground">
-                The reply stopped early; these totals cover what ran.
+                These token counts cover only the calls reported so far.
               </p>
             ) : null}
           </Section>

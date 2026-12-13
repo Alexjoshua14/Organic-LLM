@@ -161,6 +161,8 @@ export type ContextBudgetLastTurn = {
 
 export type ContextBudgetUsage = {
   inputTokens?: number;
+  /** Fresh tokens as reported by the provider, excluding both reads and writes. */
+  uncachedInputTokens?: number;
   /** Provider cache reads (subset of input). */
   cachedInputTokens?: number;
   /** Provider cache writes when reported; not a subset of input the same way reads are. */

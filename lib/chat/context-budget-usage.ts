@@ -24,6 +24,7 @@ export function summarizeContextBudgetUsage(
   }
 
   const inputTokens = sumReported((step) => step.usage.inputTokens);
+  const uncachedInputTokens = sumReported((step) => step.usage.inputTokenDetails.noCacheTokens);
   const cachedInputTokens = sumReported((step) => step.usage.inputTokenDetails.cacheReadTokens);
   const cacheWriteTokens = sumReported((step) => step.usage.inputTokenDetails.cacheWriteTokens);
   const outputTokens = sumReported((step) => step.usage.outputTokens);
@@ -36,6 +37,7 @@ export function summarizeContextBudgetUsage(
 
   return {
     inputTokens,
+    uncachedInputTokens,
     cachedInputTokens,
     cacheWriteTokens,
     outputTokens,

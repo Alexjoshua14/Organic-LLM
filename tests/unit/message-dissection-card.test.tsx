@@ -164,6 +164,7 @@ describe("dissection card", () => {
     expect(getByText(/Estimated 18.8k before send/)).toBeTruthy();
     expect(getByText(/51.4k input/)).toBeTruthy();
     expect(getByText("Measured tokens and cost")).toBeTruthy();
+    expect(getByText("Total input")).toBeTruthy();
     expect(getByText("Fresh input")).toBeTruthy();
     expect(getByText("Cache reads")).toBeTruthy();
     expect(getByText("Cache writes")).toBeTruthy();

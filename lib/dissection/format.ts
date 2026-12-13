@@ -22,18 +22,15 @@ export function formatUsd(value: number | null | undefined): string {
   return `$${value.toFixed(2)}`;
 }
 
-/**
- * Official Gateway billed USD: keep as many fractional digits as the number carries (up to 6),
- * strip only trailing zeros. Never invents a cost when the value is missing.
- */
+// Suppress binary addition noise across steps without rounding small nonzero charges to zero.
+const gatewayAmount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 15 });
+
 export function formatGatewayUsd(value: number | null | undefined): string {
   if (value == null) return "—";
   if (value === 0) return "$0";
   if (!Number.isFinite(value) || value < 0) return "—";
 
-  const fixed = value.toFixed(6).replace(/\.?0+$/, "");
-
-  return `$${fixed}`;
+  return "$" + gatewayAmount.format(value);
 }
 
 export function formatPercent(ratio: number | null | undefined): string {

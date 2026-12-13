@@ -62,7 +62,10 @@ const budget = (overrides: Partial<ContextBudgetEstimate> = {}): ContextBudgetEs
 describe("dissection title", () => {
   test("a reply that fits on one line is its own title, no model needed", () => {
     expect(fitsOneLine("Yes, ship it.")).toBe(true);
-    expect(heuristicTitle("**Yes**, ship it.")).toEqual({ title: "Yes, ship it", source: "verbatim" });
+    expect(heuristicTitle("**Yes**, ship it.")).toEqual({
+      title: "Yes, ship it",
+      source: "verbatim",
+    });
     expect(fitsOneLine("First line\nSecond line")).toBe(false);
   });
 
@@ -258,7 +261,7 @@ describe("cost breakdown", () => {
       complete: true,
     });
 
-    expect(cost.uncachedInput.tokens).toBe(600_000);
+    expect(cost.uncachedInput.tokens).toBe(588_000);
     expect(cost.cachedInput.tokens).toBe(400_000);
     expect(cost.cacheWrite.tokens).toBe(12_000);
     expect(cost.output.tokens).toBe(100_000);
@@ -278,7 +281,7 @@ describe("cost breakdown", () => {
       complete: true,
     });
 
-    expect(cost.uncachedInput.tokens).toBe(600_000);
+    expect(cost.uncachedInput.tokens).toBeNull();
     expect(cost.totalUsd).toBeNull();
     expect(cost.totalSource).toBeNull();
   });
@@ -315,7 +318,25 @@ describe("cost breakdown", () => {
 
     expect(cost.cachedInput.tokens).toBeNull();
     expect(cost.cacheWrite.tokens).toBeNull();
-    expect(cost.uncachedInput.tokens).toBe(1000);
+    expect(cost.uncachedInput.tokens).toBeNull();
+  });
+
+  test("never shows an interrupted or malformed Gateway total", () => {
+    const incomplete = {
+      costSource: "gateway" as const,
+      costUsd: 0.23,
+      modelCalls: 2,
+      complete: false,
+      uncachedInputTokens: 58,
+    };
+    expect(costBreakdown(incomplete)).toMatchObject({
+      totalUsd: null,
+      totalSource: null,
+      uncachedInput: { tokens: 58 },
+    });
+    for (const costUsd of [undefined, Number.NaN, -1]) {
+      expect(costBreakdown({ ...incomplete, complete: true, costUsd }).totalSource).toBeNull();
+    }
   });
 
   test("formats compact and Gateway amounts without inventing precision", () => {
@@ -323,6 +344,8 @@ describe("cost breakdown", () => {
     expect(formatUsd(0.0234)).toBe("$0.023");
     expect(formatUsd(null)).toBe("—");
     expect(formatGatewayUsd(0.1304)).toBe("$0.1304");
+    expect(formatGatewayUsd(0.00000012)).toBe("$0.00000012");
+    expect(formatGatewayUsd(0.1 + 0.2)).toBe("$0.3");
     expect(formatGatewayUsd(0)).toBe("$0");
     expect(formatGatewayUsd(null)).toBe("—");
     expect(formatTokens(12_345)).toBe("12.3k");
