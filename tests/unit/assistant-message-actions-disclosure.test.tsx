@@ -1,94 +1,30 @@
-import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ComponentProps, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { cleanup } from "@testing-library/react";
 
 import { render } from "../helpers/render";
 
-mock.module("@/lib/context/tts-context", () => ({
-  useTTSContext: () => ({
-    speak: () => {},
-    play: () => {},
-    pause: () => {},
-    stop: () => {},
-    status: "ready" as const,
-    currentText: null as string | null,
-    audioRef: { current: null },
-    deferPlaybackToUserGesture: false,
-  }),
-  TTSDockBar: () => null,
-}));
-
-mock.module("@/lib/user-settings", () => ({
-  USER_SETTINGS_STORAGE_KEY: "organic-llm-user-settings",
-  getSettings: () => ({
-    fontId: "satoshi",
-    ttsWholeMessage: true,
-    zeroDataRetention: false,
-    coalescenceMode: false,
-    experimentalArcadiaMarkdownPreview: false,
-    experimentalContextEffort: false,
-    experimentalKnowledgeCapsuleTitles: false,
-    contextEffortLevel: "quick",
-  }),
-  setSettings: () => ({}),
-}));
-
-mock.module("@/lib/tts/pinned-to-speak", () => ({
-  addPinnedFromChat: async () => {},
-}));
-
-mock.module("sonner", () => ({
-  toast: { success: () => {}, error: () => {} },
-}));
-
-mock.module("@heroui/button", () => ({
-  Button: ({
-    children,
-    onPress,
-    isDisabled,
-    isIconOnly: _isIconOnly,
-    variant: _variant,
-    size: _size,
-    onClick: triggerOnClick,
-    ...rest
-  }: {
-    children: ReactNode;
-    onPress?: () => void;
-    isDisabled?: boolean;
-    isIconOnly?: boolean;
-    variant?: string;
-    size?: string;
-  } & ComponentProps<"button">) => (
-    <button
-      disabled={isDisabled}
-      type="button"
-      {...rest}
-      onClick={(e) => {
-        triggerOnClick?.(e);
-        onPress?.();
-      }}
-    >
-      {children}
-    </button>
-  ),
-}));
-
-type AssistantMessageActionsProps = {
-  text: string;
-  showPinAndCopy: boolean;
-  onDissect?: () => void;
-};
-let AssistantMessageActions: (props: AssistantMessageActionsProps) => ReactNode;
+import { AssistantMessageActions } from "@/components/chat/assistant-message-actions";
+import * as speech from "@/hooks/use-assistant-tts-action";
 
 describe("AssistantMessageActions progressive disclosure (COA-907)", () => {
-  beforeAll(async () => {
-    const mod = await import("@/components/chat/assistant-message-actions");
-    AssistantMessageActions = mod.AssistantMessageActions;
+  let restoreSpeech: () => void;
+
+  beforeEach(() => {
+    const stub = spyOn(speech, "useAssistantTtsAction").mockImplementation((text) => ({
+      handleSpeak: () => {},
+      isProcessingThisClip: false,
+      isThisClip: false,
+      showOverlay: false,
+      showTapNativePlayHint: false,
+      status: "ready" as const,
+      textToPlay: text,
+    }));
+    restoreSpeech = () => stub.mockRestore();
   });
 
   afterEach(() => {
     cleanup();
-    document.body.innerHTML = "";
+    restoreSpeech();
   });
 
   test("records tier-1 read-aloud and tier-2 pin/copy metadata", () => {
@@ -108,11 +44,7 @@ describe("AssistantMessageActions progressive disclosure (COA-907)", () => {
 
   test("keeps reserved h-8 height with tier-2 present (no layout shift class collapse)", () => {
     const view = render(
-      <AssistantMessageActions
-        showPinAndCopy
-        text="Height reserved"
-        onDissect={() => undefined}
-      />
+      <AssistantMessageActions showPinAndCopy text="Height reserved" onDissect={() => undefined} />
     );
     const row = view.container.querySelector("[data-message-actions]");
     const tier2 = view.container.querySelectorAll("[data-message-action-tier='2']");

@@ -1,31 +1,37 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { cleanup } from "@testing-library/react";
 
 import { render } from "../helpers/render";
 
-mock.module("@/components/chat/core-input", () => ({
-  CoreInput: ({
-    className,
-    submitVariant,
-    initialDraft,
-  }: {
-    className?: string;
-    submitVariant?: string;
-    initialDraft?: string;
-  }) => (
-    <div
-      data-testid="core-input-stub"
-      data-submit-variant={submitVariant ?? "default"}
-      data-draft={initialDraft ?? ""}
-      className={className}
-    />
-  ),
-}));
+import * as composer from "@/components/chat/core-input";
+
+const renderComposer = ({
+  className,
+  submitVariant,
+  initialDraft,
+}: {
+  className?: string;
+  submitVariant?: string;
+  initialDraft?: string;
+}) => (
+  <div
+    data-testid="core-input-stub"
+    data-submit-variant={submitVariant ?? "default"}
+    data-draft={initialDraft ?? ""}
+    className={className}
+  />
+);
+
+let restoreComposer: () => void;
+beforeEach(() => {
+  const stub = spyOn(composer, "CoreInput").mockImplementation(renderComposer);
+  restoreComposer = () => stub.mockRestore();
+});
 
 describe("CurrentCoreInputPreview Next elevation (COA-906)", () => {
   afterEach(() => {
     cleanup();
-    document.body.innerHTML = "";
+    restoreComposer();
   });
 
   test("current variant has no Next marker and default submit", async () => {
