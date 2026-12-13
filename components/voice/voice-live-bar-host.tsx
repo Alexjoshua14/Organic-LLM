@@ -40,6 +40,9 @@ export function VoiceLiveBarHost({
     connected,
     connecting,
     paused,
+    background,
+    muted,
+    setMuted,
     error,
     phase,
     startedAt,
@@ -73,8 +76,10 @@ export function VoiceLiveBarHost({
           }}
         >
           <VoiceLiveBar
+            background={background}
             connecting={connecting}
             localStream={localStream}
+            muted={muted}
             paused={paused}
             personaTurn={personaTurn}
             phase={phase}
@@ -84,6 +89,7 @@ export function VoiceLiveBarHost({
             startedAt={startedAt}
             onEnd={disconnect}
             onResume={resume}
+            onUnmute={() => setMuted(false)}
           />
         </motion.div>
       ) : null}

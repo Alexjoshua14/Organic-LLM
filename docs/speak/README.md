@@ -54,7 +54,8 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Screen context | `hooks/use-voice-screen-context.ts`, `hooks/use-chat-voice-surface.ts`, `lib/speak/ambient-context.ts`, `lib/speak/ambient-item.ts` |
 | "Sees:" chip (dev only) | `components/voice/voice-sees-chip.tsx` |
 | Idle auto-pause | `lib/speak/voice-idle.ts` |
-| Reload resume | `app/api/ai/speak/realtime/active/route.ts` |
+| Reload resume | `app/api/ai/speak/realtime/active/route.ts`, `lib/speak/mic-intent.ts` |
+| Background listening | `lib/speak/background-listening.ts`, `public/audio/speak-background.js` |
 | Voice visual state | `lib/speak/voice-visual-state.ts` |
 | Perf lab | `app/sandbox/prototypes/voice-bar/` |
 | Shell | `app/speak/_components/SpeakShell.tsx` |
@@ -121,13 +122,16 @@ Verified against the session route and hook on 2026-09-17. Design rationale is i
    and the instructions tell the model how to use it; a chat sends its title, latest messages and
    summary, re-pushed after each finished exchange. See
    [screen context delivery](./decisions/20260923-screen-context-delivery.md).
-9. **Idle auto-pause.** After 20s with nobody speaking, no response in flight, no audio playing
+9. **Idle auto-pause.** In regular live mode, after 20s with nobody speaking, no response in flight, no audio playing
    and no tool running, the call ends itself: the session is settled and the mic released. The
    bar stays up, paused, and **Resume** continues the same thread. See
    [idle auto-pause](./decisions/20260922-idle-auto-pause.md).
 10. **Arcadia multitask Speak-to.** A subagent session passes `voice` + `subagentSeed` at mint.
     Work updates use distinct routes: `/progress` (silent) vs `/milestone` (announce). See
     [multitask Speak ADR](./decisions/20260925-multitask-subagent-speak.md).
+11. **Background listening, mute and rejoin.** Only a live, unmuted call rejoins after a reload;
+    a muted or background call waits for an explicit resume. See
+    [media path, mute, rejoin and telemetry](./decisions/20261213-background-listening.md).
 
 Memory is a per-session opt-in sent by the client, mirroring chat's composer toggle. It is
 captured on the session record, so the tool gate and the ingest path read one value.

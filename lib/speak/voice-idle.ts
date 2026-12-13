@@ -36,9 +36,15 @@ export const SPEAK_IDLE_PAUSE_MS = 20_000;
  */
 export const PERSONA_IDLE_PAUSE_MS = 2 * 60_000;
 
-export type VoiceActivity = "user-speech" | "response" | "playback" | `tool:${string}`;
+export type VoiceActivity =
+  | "user-speech"
+  | "response"
+  | "playback"
+  | "background-mode"
+  | `tool:${string}`;
 
 export type VoiceIdleTimer = {
+  isActive(activity: VoiceActivity): boolean;
   /** Something started; the countdown is suspended until every activity has ended. */
   begin(activity: VoiceActivity): void;
   /** Ending an activity that never began is ignored, so duplicate end events are harmless. */
@@ -78,6 +84,9 @@ export function createVoiceIdleTimer({
   };
 
   return {
+    isActive(activity) {
+      return active.has(activity);
+    },
     begin(activity) {
       active.add(activity);
       disarm();

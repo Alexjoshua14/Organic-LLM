@@ -1,3 +1,4 @@
+import type { BackgroundState } from "./background-listening";
 import type { LiveVoicePhase } from "@/hooks/use-realtime-voice";
 import type { SpeakBudgetSnapshot } from "@/lib/speak/types";
 
@@ -14,6 +15,7 @@ export type SpeakStageConnection = {
   error: string | null;
   phase: LiveVoicePhase;
   muted: boolean;
+  background?: BackgroundState;
 };
 
 export type SpeakStageStatusKind =
@@ -25,6 +27,21 @@ export type SpeakStageStatusKind =
   | "muted"
   | "paused"
   | "error";
+
+const BACKGROUND_STATUS = {
+  starting: ["Starting background listening", "Wait for the microphone to be ready."],
+  learning: [
+    "Teach a wake phrase",
+    "Say “Hey Organic” once, then pause. The sample stays on this device.",
+  ],
+  retry: ["Try again", "Say “Hey Organic” clearly, then pause."],
+  waiting: [
+    "Listening locally",
+    "Start each question with “Hey Organic”. Similar voices can also trigger a reply.",
+  ],
+  sending: ["Sending speech", "Organic is listening to this turn."],
+  returning: ["Returning to live voice", ""],
+} as const;
 
 export type SpeakStageStatus = {
   kind: SpeakStageStatusKind;
@@ -44,7 +61,7 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
   if (state.error && !state.connected) {
     return {
       kind: "error",
-      label: "Couldn't connect",
+      label: state.paused ? "Voice paused" : "Couldn't connect",
       detail: state.error,
       live: false,
     };
@@ -64,9 +81,19 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
       return {
         kind: "muted",
         label: "Muted",
-        detail: "Organic can't hear you. A long quiet stretch still pauses the call.",
+        detail: `Organic can't hear you. ${
+          state.background && state.background !== "off"
+            ? "Unmuting returns to local listening"
+            : "Unmuting opens the live mic"
+        }; a long quiet stretch still pauses the call.`,
         live: true,
       };
+    }
+
+    if (state.background && state.background !== "off" && state.phase === "idle") {
+      const [label, detail] = BACKGROUND_STATUS[state.background];
+
+      return { kind: "listening", label, detail, live: true };
     }
 
     switch (state.phase) {
@@ -98,7 +125,7 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
     return {
       kind: "paused",
       label: "Paused",
-      detail: "Paused after a quiet stretch so silence isn't billed. Resume where you left off.",
+      detail: "The mic is off. Resume turns the live mic back on where you left off.",
       live: false,
     };
   }
@@ -125,7 +152,7 @@ export function speakPrimaryAction(
 
 export const SPEAK_PRIMARY_ACTION_LABEL: Record<SpeakPrimaryAction, string> = {
   start: "Start voice call",
-  resume: "Resume voice call",
+  resume: "Resume voice call with live mic",
   end: "End voice call",
   connecting: "Connecting voice call",
 };

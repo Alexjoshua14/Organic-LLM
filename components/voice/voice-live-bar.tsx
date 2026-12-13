@@ -1,10 +1,12 @@
 "use client";
 
+import type { BackgroundControl } from "@/lib/speak/background-listening";
 import type { PersonaVoiceTurn } from "@/hooks/use-realtime-voice";
 import type { VoiceScreenContextSnapshot } from "@/lib/speak/screen-context-delivery";
 
-import { Mic, PhoneOff, X } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X } from "lucide-react";
 
+import { VoiceBackgroundButton } from "./voice-background-button";
 import { VoiceBarSurface } from "./voice-bar-surface";
 import { VoiceElapsed } from "./voice-elapsed";
 import { VOICE_BAR_HEIGHT_PX } from "./voice-live-bar-timing";
@@ -21,6 +23,9 @@ export type VoiceLiveBarProps = {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   onEnd: () => void;
+  background?: BackgroundControl;
+  muted?: boolean;
+  onUnmute?: () => void;
   /** The call ended itself after a quiet stretch: mic off, nothing live, `onResume` reconnects. */
   paused?: boolean;
   /** Last resume attempt failed, so the bar should not claim to be merely paused. */
@@ -75,6 +80,9 @@ export function VoiceLiveBar({
   localStream,
   remoteStream,
   onEnd,
+  background,
+  muted = false,
+  onUnmute,
   paused = false,
   resumeError = null,
   onResume,
@@ -83,6 +91,7 @@ export function VoiceLiveBar({
 }: VoiceLiveBarProps) {
   // A resume in flight looks like any other connect; paused is only the resting state.
   const resting = paused && !connecting;
+  const local = background && background.state !== "off";
 
   return (
     <div
@@ -106,7 +115,11 @@ export function VoiceLiveBar({
           ? "Connecting voice session"
           : resting
             ? "Voice paused — microphone off"
-            : `${PHASE_LABEL[phase]} — voice session active`}
+            : muted
+              ? "Microphone muted"
+              : local
+                ? "Background listening. Say Hey Organic before your question."
+                : `${PHASE_LABEL[phase]} — voice session active`}
       </span>
 
       <span
@@ -137,7 +150,26 @@ export function VoiceLiveBar({
         </div>
       )}
 
-      {sees !== undefined && !resting && !connecting ? <VoiceSeesChip context={sees} /> : null}
+      {/* Muted, unmuting is the one mic action: it says what it opens. */}
+      {muted && !resting && !connecting ? (
+        <button
+          aria-label={local ? "Unmute, keep listening locally" : "Unmute live mic"}
+          className="organic-focus relative flex h-full shrink-0 items-center gap-1 rounded-full px-2 text-2xs text-foreground"
+          type="button"
+          onClick={onUnmute}
+        >
+          <MicOff aria-hidden className="size-3.5" />
+          {local ? "Unmute" : "Unmute live mic"}
+        </button>
+      ) : null}
+
+      {background && !muted && !resting && !connecting ? (
+        <VoiceBackgroundButton compact control={background} />
+      ) : null}
+
+      {sees !== undefined && !local && !resting && !connecting ? (
+        <VoiceSeesChip context={sees} />
+      ) : null}
 
       {personaTurn && !resting && !connecting ? (
         <span className="relative flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">
@@ -158,14 +190,14 @@ export function VoiceLiveBar({
 
       {resting ? (
         <button
-          aria-label="Resume voice session"
+          aria-label="Resume live mic"
           className="relative flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs text-foreground transition-colors hover:text-lumen"
-          title={resumeError ?? "Resume voice session"}
+          title={resumeError ?? "Resume the call with the microphone on"}
           type="button"
           onClick={onResume}
         >
           <Mic className="size-3.5" />
-          Resume
+          Resume live mic
         </button>
       ) : null}
 

@@ -18,6 +18,9 @@ import {
   type PerfSummaryRow,
 } from "@/lib/perf/summary-core";
 
+// Speak reports independent spans, with its own breakdown in Voice performance.
+const NAVIGATION_JOURNEYS = PERF_JOURNEYS.filter((journey) => journey !== "speak-background");
+
 const ms = (value: number) => `${Math.round(value)} ms`;
 
 function Percentile({ value, reliable, need }: { value: number; reliable: boolean; need: number }) {
@@ -163,7 +166,7 @@ export function PerfSummaryTable({
           Daily p95 trend
         </h2>
         <ul className="divide-y divide-border/60 rounded-lg border border-border">
-          {PERF_JOURNEYS.map((journey) => (
+          {NAVIGATION_JOURNEYS.map((journey) => (
             <li key={journey} className="flex items-center justify-between gap-4 px-3 py-2">
               <span className="text-xs">{PERF_JOURNEY_LABELS[journey]}</span>
               <PerfSparkline
@@ -184,7 +187,7 @@ export function PerfSummaryTable({
           fonts, scripts, the main thread). They overlap, so they do not add up to the total.{" "}
           <em>Milestones</em> are when something happened, counted from the start of the action.
         </p>
-        {PERF_JOURNEYS.map((journey) => {
+        {NAVIGATION_JOURNEYS.map((journey) => {
           const steps = rows.filter((r) => r.kind === "phase" && r.journey === journey);
           const spent = steps.filter((r) => isPerfDuration(r.phase)).sort((a, b) => b.p50 - a.p50);
           const milestones = steps
