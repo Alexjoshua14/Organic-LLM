@@ -38,21 +38,37 @@ const NOTE = GITHUB_UNTRUSTED_NOTE;
 /** When GitHub was read, so a claim built on the result can cite it. */
 const readAt = () => new Date().toISOString();
 
-function failure(error: unknown): GithubToolFailure {
-  if (error instanceof GithubApiError) {
-    return { ok: false, code: "github_error", error: error.message };
-  }
+/** Transport and API errors must never echo the deployment token back to the model. */
+export function redactGithubError(message: string, token?: string | null): string {
+  let text = message;
 
-  const message = error instanceof Error ? error.message : "GitHub read failed";
+  if (token) text = text.split(token).join("[REDACTED]");
 
-  return { ok: false, code: "github_error", error: message.slice(0, 300) };
+  return text
+    .replace(/Bearer\s+[^\s"'<>]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED]")
+    .slice(0, 300);
+}
+
+function failure(error: unknown, token?: string | null): GithubToolFailure {
+  const raw =
+    error instanceof GithubApiError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "GitHub read failed";
+
+  return { ok: false, code: "github_error", error: redactGithubError(raw, token) };
 }
 
 async function openClient(
   deps: GithubExecuteDeps,
   ownerRaw: string,
   repoRaw: string
-): Promise<{ client: GithubReadClient; owner: string; repo: string } | GithubToolFailure> {
+): Promise<
+  | { client: GithubReadClient; owner: string; repo: string; token: string | null }
+  | GithubToolFailure
+> {
   const owner = parseGithubName(ownerRaw);
   const repo = parseGithubName(repoRaw);
 
@@ -88,7 +104,12 @@ async function openClient(
     };
   }
 
-  return { client: deps.createClient(settings.token), owner, repo };
+  return {
+    client: deps.createClient(settings.token),
+    owner,
+    repo,
+    token: settings.token,
+  };
 }
 
 function refOrFailure(ref: string | undefined): string | undefined | GithubToolFailure {
@@ -154,7 +175,7 @@ export async function executeGithubRepoOverview(
       note: NOTE,
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -218,7 +239,7 @@ export async function executeGithubRecentCommits(
       ...publicPresentation(presentation),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -345,7 +366,7 @@ export async function executeGithubPullRequests(
       ...(presentation ? publicPresentation(presentation) : { note: NOTE }),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -425,7 +446,7 @@ export async function executeGithubReadFile(
       ...publicPresentation(presentation),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -547,7 +568,7 @@ export async function executeGithubPrStatus(
       note: NOTE,
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 

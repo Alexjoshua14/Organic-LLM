@@ -325,12 +325,19 @@ async function compileBaseChatTools({
   }
 
   const ergonAgentTools = useErgonAgent
-    ? await createErgonAgentTools(sbUserId, { connectionSnapshot: ergonSnapshot })
+    ? await createErgonAgentTools(sbUserId, {
+        connectionSnapshot: ergonSnapshot,
+        userTimeZone,
+      })
     : {};
 
   if (Object.keys(ergonAgentTools).length > 0) {
     Object.assign(tools, ergonAgentTools);
     toolInstructions += `${ERGON_AGENT_INSTRUCTIONS}\n`;
+    // Mira's toolset includes ticket reminders and checkpoints; keep their instructions too.
+    if ("ergon_resume_checkpoint" in ergonAgentTools || "ergon_list_reminders" in ergonAgentTools) {
+      toolInstructions += `${ERGON_CHECKPOINT_INSTRUCTIONS}\n${reminderTimeInstructions(userTimeZone)}\n`;
+    }
   }
 
   if (useGetMoreMessages && chatId != null && initialMessageCount != null) {

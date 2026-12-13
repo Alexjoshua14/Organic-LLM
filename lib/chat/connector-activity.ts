@@ -195,6 +195,8 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     action = { verb: "Reading", past: "Read", failure: "read", subject: `the ${read}` };
     if (toolName === "ergon_get_issue" || toolName === "ergon_get_issue_brief") {
       ticket = readTicket(output, ticketId(input.id));
+    } else if (toolName === "ergon_resume_checkpoint") {
+      ticket = readTicket(output, ticketId(input.issue) ?? ticketId(output.issue));
     }
   } else if (toolName === "ergon_save_issue") {
     if (textValue(input.id)) {

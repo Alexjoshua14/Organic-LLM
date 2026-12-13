@@ -54,6 +54,10 @@ describe("Mira's Ergon tools", () => {
 
     expect(tools.ergon_save_issue).toBeUndefined();
     expect(tools.ergon_save_comment).toBeUndefined();
+    expect(tools.ergon_set_reminder).toBeUndefined();
+    expect(tools.ergon_save_checkpoint).toBeUndefined();
+    expect(tools.ergon_list_reminders).toBeDefined();
+    expect(tools.ergon_resume_checkpoint).toBeDefined();
     expect(tools.ergon_list_documents).toBeUndefined();
 
     await tools.ergon_list_projects!.execute!({}, options);
@@ -67,6 +71,31 @@ describe("Mira's Ergon tools", () => {
         input: { project: "Organic LLM", query: "voice", limit: 25 },
       },
     ]);
+  });
+
+  test("passes the browser time zone into Mira's reminder tools", async () => {
+    const { callTool, calls } = recordingErgonCalls((_name, input) => ({
+      id: "rem-1",
+      issue: (input as { issue: string }).issue,
+      remindAt: (input as { remindAt: string }).remindAt,
+      status: "pending",
+      message: null,
+    }));
+    const tools = await createErgonAgentTools(ERGON_TEST_OWNER, {
+      callTool,
+      userTimeZone: "America/Los_Angeles",
+      now: () => Date.parse("2026-12-13T08:00:00.000Z"),
+    });
+    const result = await tools.ergon_set_reminder!.execute!(
+      { issue: "COA-914", at: "2026-12-14T16:00" },
+      options
+    );
+
+    expect(calls[0]).toMatchObject({
+      name: "save_issue_reminder",
+      input: { issue: "COA-914", remindAt: "2026-12-15T00:00:00.000Z" },
+    });
+    expect(result).toMatchObject({ ok: true, timeZone: "America/Los_Angeles" });
   });
 
   test("ticket writes require write scope when executed even if the turn had it", async () => {

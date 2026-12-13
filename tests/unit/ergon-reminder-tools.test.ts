@@ -204,4 +204,23 @@ describe("Ergon reminder tools", () => {
       ["cancel_issue_reminder", { id: "rem-1" }],
     ]);
   });
+
+  test("reschedules a pending reminder by id", async () => {
+    const { calls, tools } = await connect((_, input) => saved(input, { id: "rem-9" }));
+    const result = await tools.ergon_set_reminder!.execute!(
+      { issue: "COA-914", inMinutes: 30, reminderId: "rem-9", message: "Ping" },
+      options
+    );
+
+    expect(calls[0]).toMatchObject({
+      name: "save_issue_reminder",
+      input: {
+        issue: "COA-914",
+        id: "rem-9",
+        message: "Ping",
+        remindAt: "2026-12-13T08:30:00.000Z",
+      },
+    });
+    expect(result).toMatchObject({ ok: true, reminderId: "rem-9" });
+  });
 });

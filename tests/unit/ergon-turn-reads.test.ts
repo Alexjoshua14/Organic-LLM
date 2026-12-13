@@ -77,13 +77,24 @@ describe("per-turn read budget", () => {
   test("Mira gets every main-chat ticket tool and her specialist tools with one Ergon read", async () => {
     const mainChat = await compile();
     ergonRepo.log.length = 0;
-    const mira = await compile(undefined, true);
+    const mira = await compileChatTools({
+      useSearch: false,
+      useMemory: false,
+      experience: "arcadia",
+      sbUserId: ERGON_TEST_OWNER,
+      useErgonAgent: true,
+      userTimeZone: "America/Los_Angeles",
+    });
     const ticketTools = Object.keys(mainChat.tools).filter((name) => name.startsWith("ergon_"));
 
     expect(ticketTools).toContain("ergon_save_issue");
+    expect(ticketTools).toContain("ergon_set_reminder");
+    expect(ticketTools).toContain("ergon_save_checkpoint");
     expect(Object.keys(mira.tools)).toEqual(
       expect.arrayContaining([...ticketTools, "ergon_list_documents", "ergon_start_agent_run"])
     );
+    expect(mira.toolInstructions).toContain("ergon_save_checkpoint");
+    expect(mira.toolInstructions).toContain("America/Los_Angeles");
     expect(gets(ergonRepo.log)).toBe(1);
   });
 

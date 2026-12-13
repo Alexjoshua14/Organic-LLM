@@ -164,12 +164,64 @@ describe("resuming from a ticket", () => {
     ).toMatchObject({ ok: true, checkpoint: null, reminders: "unavailable" });
   });
 
+  test("surfaces pending reminders on resume and omits canceled ones", async () => {
+    const body = composeCheckpoint({ done: ["one"], next: ["two"] }, AT);
+    expect(body.ok).toBe(true);
+    const { tools } = await connect((name) =>
+      name === "list_comments"
+        ? {
+            comments: [
+              {
+                id: "c1",
+                body: body.ok ? body.body : "",
+                createdAt: AT.toISOString(),
+                author: "organic",
+              },
+            ],
+          }
+        : [
+            {
+              id: "rem-1",
+              issue: "COA-916",
+              remindAt: "2026-12-15T00:00:00.000Z",
+              status: "pending",
+              message: "Continue",
+            },
+            {
+              id: "rem-2",
+              issue: "COA-916",
+              remindAt: "2026-12-14T00:00:00.000Z",
+              status: "canceled",
+            },
+          ]
+    );
+
+    expect(
+      await tools.ergon_resume_checkpoint!.execute!({ issue: "COA-916" }, options)
+    ).toMatchObject({
+      ok: true,
+      reminders: [{ reminderId: "rem-1", status: "pending", message: "Continue" }],
+    });
+  });
+
   test("fails rather than reporting an empty ticket when comments cannot be read", async () => {
     const { tools } = await connect(() => ({ error: "Error: Issue not found" }));
 
     expect(
       await tools.ergon_resume_checkpoint!.execute!({ issue: "COA-1" }, options)
     ).toMatchObject({ ok: false });
+  });
+
+  test("makes no request for an empty ticket id", async () => {
+    const { calls, tools } = await connect(() => ({}));
+
+    expect(
+      await tools.ergon_save_checkpoint!.execute!({ issue: "  ", done: ["one"] }, options)
+    ).toMatchObject({ ok: false });
+    expect(
+      await tools.ergon_resume_checkpoint!.execute!({ issue: " " }, options)
+    ).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(0);
   });
 
   test("writes nothing when the checkpoint is refused, and does not claim an unconfirmed one", async () => {

@@ -6,6 +6,7 @@ import { summarizeChecks, summarizeReviews } from "@/lib/github/pr-status";
 import { createGithubReadClient, GithubApiError } from "@/lib/github/read-client";
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { createGithubReadTools } from "@/lib/llm/github-tools";
+import { redactGithubError } from "@/lib/llm/github/execute";
 
 const options = { toolCallId: "test", messages: [] };
 const SHA = "a".repeat(40);
@@ -189,6 +190,45 @@ describe("github_pr_status", () => {
       code: "github_error",
       error: "Not Found",
     });
+  });
+
+  test("rejects an invalid pull request number without calling GitHub", async () => {
+    const github = fakeGithub();
+
+    expect(
+      await statusTool(github).execute!({ ...repo, number: 0 }, options)
+    ).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(github.paths).toEqual([]);
+  });
+
+  test("never returns the deployment token in an error", async () => {
+    const token = "ghp_" + "leak".repeat(9);
+    const tools = createGithubReadTools({
+      sbUserId: "user-1",
+      deps: {
+        loadSettings: () => ({
+          enabled: true,
+          token,
+          allowAny: true,
+          repos: new Set(),
+        }),
+        checkRateLimit: async () => ({ success: true }),
+        createClient: () =>
+          ({
+            pull: async () => {
+              throw new GithubApiError(401, `Bad credentials for Bearer ${token}`);
+            },
+          }) as never,
+      },
+    });
+    const result = await tools.github_pr_status!.execute!({ ...repo, number: 1 }, options);
+
+    expect(result).toMatchObject({ ok: false, code: "github_error" });
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(JSON.stringify(result)).toContain("[REDACTED]");
+    expect(redactGithubError(`Authorization: Bearer ${token}`, token)).toBe(
+      "Authorization: Bearer [REDACTED]"
+    );
   });
 });
 
