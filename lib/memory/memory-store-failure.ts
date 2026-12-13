@@ -2,7 +2,14 @@ import { OLLAMA_EMBED_MODEL, OLLAMA_URL, isLocalOllamaUrl } from "./ollama-confi
 
 import { models, providerModelSlug } from "@/lib/schemas/chat-models";
 
-export type MemoryStoreFailureKind = "embedder" | "qdrant" | "sqlite" | "mem0_llm" | "unknown";
+export type MemoryStoreFailureKind =
+  | "embedder"
+  | "qdrant"
+  | "network"
+  | "encryption"
+  | "sqlite"
+  | "mem0_llm"
+  | "unknown";
 
 export type MemoryStoreFailureDiagnosis = {
   kind: MemoryStoreFailureKind;
@@ -10,6 +17,24 @@ export type MemoryStoreFailureDiagnosis = {
   hint: string;
   detail?: string;
 };
+
+/** Fixed, host-free wording: these reach the model, the chat UI and saved messages. */
+const UNAVAILABLE_REASONS: Record<MemoryStoreFailureKind, string> = {
+  embedder: "the embedding service failed",
+  qdrant: "the memory store failed",
+  network: "a memory service couldn't be reached",
+  encryption: "memory decryption isn't set up correctly",
+  sqlite: "local history storage failed",
+  mem0_llm: "the memory model failed",
+  unknown: "memory search failed",
+};
+
+export class MemoryUnavailableError extends Error {
+  constructor(readonly kind: MemoryStoreFailureKind) {
+    super(`Memory isn't available on this instance: ${UNAVAILABLE_REASONS[kind]}.`);
+    this.name = "MemoryUnavailableError";
+  }
+}
 
 function errorText(error: unknown): string {
   if (!(error instanceof Error)) {
@@ -42,6 +67,22 @@ function matchesAny(text: string, patterns: RegExp[]): boolean {
 export function diagnoseMemoryStoreFailure(error: unknown): MemoryStoreFailureDiagnosis {
   const text = errorText(error);
   const lower = text.toLowerCase();
+
+  if (
+    matchesAny(lower, [
+      /memorykeynotfounderror/,
+      /memory_encryption_/,
+      /memory encryption key/,
+      /memory decryption failed/,
+      /memory encrypted payload/,
+    ])
+  ) {
+    return {
+      kind: "encryption",
+      hint: "Stored memories could not be decrypted — verify MEMORY_ENCRYPTION_CURRENT_KEY and every MEMORY_ENCRYPTION_KEY_K<n> used by stored memories are set on this instance.",
+      detail: text,
+    };
+  }
 
   if (matchesAny(lower, [/sqlite_cantopen/, /unable to open database file/, /readonly database/])) {
     return {
@@ -110,6 +151,26 @@ export function diagnoseMemoryStoreFailure(error: unknown): MemoryStoreFailureDi
     return {
       kind: "embedder",
       hint: `Mem0 Ollama embedder unreachable — verify OLLAMA_URL (${OLLAMA_URL}), OLLAMA_EMBED_MODEL (${OLLAMA_EMBED_MODEL}), and ${authHint}`,
+      detail: text,
+    };
+  }
+
+  if (
+    matchesAny(lower, [
+      /fetch failed/,
+      /enotfound/,
+      /eai_again/,
+      /econnrefused/,
+      /econnreset/,
+      /etimedout/,
+      /ehostunreach/,
+      /enetunreach/,
+    ]) &&
+    !lower.includes("openai")
+  ) {
+    return {
+      kind: "network",
+      hint: "A memory dependency could not be reached — verify MEMORY_API_HOST and OLLAMA_URL resolve and accept connections from this instance (tailnet-only addresses do not from serverless hosts).",
       detail: text,
     };
   }

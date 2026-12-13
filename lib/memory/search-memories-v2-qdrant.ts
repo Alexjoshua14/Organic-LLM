@@ -5,6 +5,7 @@ import type { MemoryItemType } from "@/lib/schemas/memory";
 import { getMemoryQdrantClient } from "@/config/memory-qdrant-client";
 import { decryptMemory, isEncrypted } from "@/lib/crypto/memory-encryption";
 import { OLLAMA_URL, ollamaHeaders } from "@/lib/memory/ollama-config";
+import { readOllamaEmbedResponse } from "@/lib/memory/ollama-embed-response";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
 const OLLAMA_EMBED_MODEL = process.env.OLLAMA_EMBED_MODEL ?? "nomic-embed-text";
@@ -45,11 +46,7 @@ async function probeEmbeddingDims(model: string): Promise<number> {
     headers: ollamaHeaders(),
     body: JSON.stringify({ model, input: "probe" }),
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
+  const data = await readOllamaEmbedResponse(res);
 
   if (!res.ok || data.error) {
     throw new Error(`Ollama embed probe failed: ${data.error ?? res.statusText}`);
@@ -73,11 +70,7 @@ async function embedQuery(model: string, text: string): Promise<number[]> {
     headers: ollamaHeaders(),
     body: JSON.stringify({ model, input: text }),
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
+  const data = await readOllamaEmbedResponse(res);
 
   if (!res.ok || data.error) {
     throw new Error(data.error ?? res.statusText);

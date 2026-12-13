@@ -16,6 +16,7 @@ import {
 import { getMemoryQdrantClient } from "@/config/memory-qdrant-client";
 import { decryptMemory, isEncrypted } from "@/lib/crypto/memory-encryption";
 import { OLLAMA_URL, ollamaHeaders } from "@/lib/memory/ollama-config";
+import { readOllamaEmbedResponse } from "@/lib/memory/ollama-embed-response";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
 function payloadUserId(payload: Record<string, unknown>): string | undefined {
@@ -41,11 +42,7 @@ async function embedLegacyQuery(text: string): Promise<number[]> {
     headers: ollamaHeaders(),
     body: JSON.stringify({ model: MEMORY_LEGACY_EMBEDDER_MODEL, input: text }),
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
+  const data = await readOllamaEmbedResponse(res);
 
   if (!res.ok || data.error) {
     throw new Error(data.error ?? res.statusText);

@@ -15,7 +15,10 @@ import { getMemory } from "./client";
 
 import { createLogger } from "@/lib/logger";
 import { isRedactPIIInMemoryEnabled, redactPII, redactUIMessages } from "@/lib/pii/redact";
-import { diagnoseMemoryStoreFailure } from "@/lib/memory/memory-store-failure";
+import {
+  diagnoseMemoryStoreFailure,
+  MemoryUnavailableError,
+} from "@/lib/memory/memory-store-failure";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
 const logger = createLogger("lib/memory/store.ts");
@@ -29,7 +32,7 @@ export const MEM0_GET_ALL_LIMIT = 2000;
  * Searches for memories based on a query. Low-level: expects Mem0 user id
  * (Supabase user id in this app), not Clerk id.
  * By default grabs top 3 relevant memories.
- * On Qdrant/mem0 failure, throws a simple Error so callers can return Result.
+ * On Qdrant/mem0 failure, throws {@link MemoryUnavailableError} so callers can return Result.
  */
 export async function searchMemories(
   query: string,
@@ -74,7 +77,7 @@ export async function searchMemories(
       },
       error
     );
-    throw new Error("Memory service may be unavailable.");
+    throw new MemoryUnavailableError(diagnosis.kind);
   }
 }
 

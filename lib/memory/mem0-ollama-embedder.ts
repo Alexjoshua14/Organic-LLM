@@ -1,6 +1,7 @@
 import "server-only";
 
 import { OLLAMA_EMBED_MODEL, OLLAMA_URL, isLocalOllamaUrl, ollamaHeaders } from "./ollama-config";
+import { readOllamaEmbedResponse, type OllamaEmbedResponse } from "./ollama-embed-response";
 
 import { createLogger } from "@/lib/logger";
 
@@ -26,12 +27,6 @@ type Mem0OllamaEmbedderConfig = {
   model?: string;
   url?: string;
   embeddingDims?: number;
-};
-
-type OllamaEmbedResponse = {
-  embeddings?: number[][];
-  embedding?: number[];
-  error?: string;
 };
 
 type OllamaTagsResponse = {
@@ -131,7 +126,13 @@ export class Mem0OllamaEmbedder {
       throw this.embedderError("Ollama /api/embed request failed — embedder unreachable", error);
     }
 
-    const data = (await res.json()) as OllamaEmbedResponse;
+    let data: OllamaEmbedResponse;
+
+    try {
+      data = await readOllamaEmbedResponse(res);
+    } catch (error) {
+      throw this.embedderError(error instanceof Error ? error.message : String(error), error);
+    }
 
     if (!res.ok || data.error) {
       throw this.embedderError(`Ollama embed failed: ${data.error ?? res.statusText}`);
