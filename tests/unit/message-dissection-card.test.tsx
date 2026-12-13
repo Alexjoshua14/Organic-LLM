@@ -1,14 +1,28 @@
 import type { UIMessage } from "ai";
 
-import { describe, expect, test, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { cleanup } from "@testing-library/react";
+
+import * as admin from "@/hooks/use-is-admin";
 
 let adminFlag: boolean | null = false;
 
-mock.module("@/hooks/use-is-admin", () => ({
-  useIsAdmin: () => adminFlag,
-}));
+let restoreAdmin: () => void;
 
-const { MessageDissectionCard } = await import("@/components/chat/dissection/message-dissection-card");
+beforeEach(() => {
+  const stub = spyOn(admin, "useIsAdmin").mockImplementation(() => adminFlag);
+  restoreAdmin = () => stub.mockRestore();
+});
+
+afterEach(() => {
+  cleanup();
+  restoreAdmin();
+  adminFlag = false;
+});
+
+const { MessageDissectionCard } = await import(
+  "@/components/chat/dissection/message-dissection-card"
+);
 const { buildMessageDissection } = await import("@/lib/dissection/model");
 const { render } = await import("@/tests/helpers/render");
 
