@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { HelpCircle } from "lucide-react";
 
 import { AdaptiveSandboxInput } from "./AdaptiveSandboxInput";
@@ -48,12 +48,38 @@ const DEBUG_PANEL_TOOLTIP =
 const INPUT_TOOLTIP =
   "Run the current scenario: type and send (chat) or pick options and click Generate (hybrid). Results appear in the center stage and in Debug / trace.";
 
-export function SandboxShell() {
-  const [activeScenarioId, setActiveScenarioId] = useState<string>(SCENARIO_IDS[0] ?? "");
+function resolveScenarioId(candidate: string | undefined): string {
+  if (candidate && SCENARIO_IDS.includes(candidate)) return candidate;
+
+  return SCENARIO_IDS[0] ?? "";
+}
+
+export type SandboxShellProps = {
+  /** Optional scenario id from Platform Explorer deep links. */
+  initialScenarioId?: string;
+};
+
+export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
+  const [activeScenarioId, setActiveScenarioId] = useState<string>(() =>
+    resolveScenarioId(initialScenarioId)
+  );
   const [environment, setEnvironment] = useState<SandboxEnvironment>(DEFAULT_ENVIRONMENT);
   const [runState, setRunState] = useState<unknown>(null);
   const [lastInput, setLastInput] = useState<unknown>(null);
   const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
+
+  useEffect(() => {
+    const nextId = resolveScenarioId(initialScenarioId);
+
+    if (!nextId) return;
+    setActiveScenarioId((prev) => (prev === nextId ? prev : nextId));
+  }, [initialScenarioId]);
+
+  useEffect(() => {
+    setRunState(null);
+    setLastInput(null);
+    setSelectedFixtureIndex(0);
+  }, [activeScenarioId]);
 
   const activeScenario = useMemo(
     () => SANDBOX_SCENARIO_REGISTRY.find((s) => s.id === activeScenarioId) ?? null,
