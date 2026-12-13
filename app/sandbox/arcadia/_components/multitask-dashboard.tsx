@@ -17,6 +17,7 @@ import {
   MULTITASK_PANEL_EXIT_MS,
 } from "./multitask-panel-timing";
 import { useArcadiaMultitask } from "./multitask-provider";
+import { OrchestratorSpeakControl } from "./orchestrator-speak-control";
 import { runAnchoredLayoutChange } from "./multitask-scroll-anchor";
 import { SendTargetPicker } from "./send-target-picker";
 import { SubagentCard } from "./subagent-card";
@@ -25,6 +26,7 @@ import { SubagentSwipeRow } from "./subagent-swipe-row";
 import { useVisibleSubagents } from "./use-visible-subagents";
 import { useMultitaskCondensed } from "./use-multitask-condensed";
 
+import { ARCADIA_ORCHESTRATOR_SPEAK_ID } from "@/lib/arcadia/multitask/orchestrator-speak";
 import { glass } from "@/components/design-system/primitives";
 import { FeatureTip } from "@/components/onboarding/feature-tip";
 import { KeyboardShortcutKbd } from "@/components/onboarding/keyboard-shortcut-kbd";
@@ -80,6 +82,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
     setShellOpen,
     selectAgent,
     speakTo,
+    speakToOrchestrator,
     endSpeak,
     sendTarget,
     setSendTarget,
@@ -108,9 +111,12 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const voicePhase = voice?.phase ?? "idle";
   const voiceConnecting = Boolean(voice?.connecting);
   const voiceConnected = Boolean(voice?.connected);
+  const voicePaused = Boolean(voice?.paused);
+  const voiceError = voice?.error ?? null;
   const startedAt = voice?.startedAt ?? null;
   const localStream = voice?.localStream ?? null;
   const remoteStream = voice?.remoteStream ?? null;
+  const orchestratorOwnsVoice = liveSpeakAgentId === ARCADIA_ORCHESTRATOR_SPEAK_ID;
 
   const shares = useMemo(
     () =>
@@ -219,15 +225,17 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const mobileAgentsActive = enabled && condensed && !chatOpen;
   // Condensed with chat open: the board becomes the swipe row above CoreInput.
   const swipeRowActive = enabled && condensed && bothOpen;
+  const speakVoiceConnected = voiceConnected || voicePaused;
   const speakPhaseFor = (agentId: string) =>
     resolveSpeakBarPhase({
       agentId,
       liveAgentId: liveSpeakAgentId,
       closingAgentId: closingSpeakAgentId,
       voiceConnecting,
-      voiceConnected,
+      voiceConnected: speakVoiceConnected,
     });
   const orchestratorHref = `/sandbox/arcadia/${orchestratorThreadId}`;
+  const resumeVoice = () => voice?.resume();
   // Clicking the active subagent leaves it: unselect and hand the composer back to the orchestrator.
   const returnToOrchestrator = () => {
     selectAgent(null);
@@ -357,6 +365,21 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                   {toggleBlockedReason}
                 </p>
               ) : null}
+              <OrchestratorSpeakControl
+                className="mt-2 max-w-md"
+                error={orchestratorOwnsVoice ? voiceError : null}
+                localStream={orchestratorOwnsVoice ? localStream : null}
+                paused={orchestratorOwnsVoice ? voicePaused : false}
+                remoteStream={orchestratorOwnsVoice ? remoteStream : null}
+                resumeError={orchestratorOwnsVoice && voicePaused ? voiceError : null}
+                speakDisabled={speakDisabled}
+                speakPhase={speakPhaseFor(ARCADIA_ORCHESTRATOR_SPEAK_ID)}
+                startedAt={orchestratorOwnsVoice ? startedAt : null}
+                voicePhase={voicePhase}
+                onEndSpeak={endSpeak}
+                onResume={resumeVoice}
+                onSpeakTo={() => void speakToOrchestrator()}
+              />
             </div>
           </FeatureTip>
           <div className="flex shrink-0 items-center justify-end gap-2">
@@ -417,7 +440,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
               aria-label="Exit multiagent view"
               className={cn(
                 glass({ opaque: true }),
-                "inline-flex items-center justify-center gap-1 rounded-full border border-border/60 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                "inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-border/60 text-xs font-medium organic-focus organic-lumen-interactive transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none",
                 condensed ? "size-11" : "min-h-10 px-2.5"
               )}
               type="button"

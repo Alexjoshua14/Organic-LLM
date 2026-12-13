@@ -55,17 +55,21 @@ activity appears at the end of the thread. Older rows with no matching live snap
 loop or transcript fetch. Rendering lives in `components/chat/subagent-activity.tsx` and
 `chat-thread.tsx`; dispatch validation lives in `lib/arcadia/multitask/inline-dispatches.ts`.
 
-**Layout.** Multiagent view is a **per-thread toggle** (default off). Working sandbox agents
-do not force the dashboard. When on: chat shares the ordinary Arcadia canvas, without a
-separate glass frame or thread-style badge. The header shows the current message recipient
-instead of a dashboard title. Clicking that name fans out the orchestrator and subagents
+**Layout.** Multiagent view is a **per-thread toggle**. The per-user Quick Settings switch
+**Arcadia multiagent** (default on) opens Multiagent for threads that have never been
+toggled in this browser; Exit and the floating Multiagent control still opt a thread into
+ordinary chat. Working sandbox agents do not force the dashboard. When on: chat shares the
+ordinary Arcadia canvas, without a separate glass frame or thread-style badge. The header
+shows the current message recipient instead of a dashboard title, plus an easy-to-find
+**Speak with orchestrator** control (realtime voice on the current thread; subagent Speak
+lines stay available). Clicking the recipient name fans out the orchestrator and subagents
 as pills in roster order; choosing a recipient collapses the pills to the same left edge.
 Selection changes styling without reordering the expanded slots. Mobile keeps that picker
-in a horizontally scrollable row. The board shows condensed cards, with one board scroll
-region and a docked composer stack so layers
-do not paint over each other. Wide screens (`lg` / `MULTITASK_DASHBOARD_WIDE_MIN_PX`) keep
-board + chat side by side at the original 70% chat / 30% board split. Focusing or selecting
-an agent keeps both column widths stable.
+in a horizontally scrollable row. The board shows condensed cards with distinct seeded
+OrganicAgent presence and live states, with one board scroll region and a docked composer
+stack so layers do not paint over each other. Wide screens (`lg` /
+`MULTITASK_DASHBOARD_WIDE_MIN_PX`) keep board + chat side by side at the original 70% chat /
+30% board split. Focusing or selecting an agent keeps both column widths stable.
 
 **Thread viewport — Locked 2026-10-11.** Multiagent reuses Arcadia's `Chat` and the shared
 `Conversation` component, including its instant bottom positioning on initial render.
