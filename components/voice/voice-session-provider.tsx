@@ -56,6 +56,7 @@ export type VoiceSessionValue = {
    * but the bar stays up so `resume` is one tap away. See `lib/speak/voice-idle.ts`.
    */
   paused: boolean;
+  background?: ReturnType<typeof useRealtimeVoice>["background"];
   error: string | null;
   sessionId: string | null;
   threadId: string | null;
@@ -245,6 +246,7 @@ export function VoiceSessionProvider({
       connected: voice.connected,
       connecting: voice.connecting,
       paused: voice.paused,
+      background: voice.background,
       error: voice.error,
       sessionId: voice.sessionId,
       threadId: voice.threadId,
@@ -283,6 +285,7 @@ export function VoiceSessionProvider({
       voice.connected,
       voice.connecting,
       voice.paused,
+      voice.background,
       voice.error,
       voice.sessionId,
       voice.threadId,

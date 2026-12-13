@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { PERF_DURATIONS, PERF_JOURNEYS, PERF_PHASES } from "./journeys";
+import { PERF_DURATIONS, PERF_JOURNEYS, PERF_PHASES, SPEAK_TOOL_METRICS } from "./journeys";
 
 /**
  * The only shape a performance measurement can take on its way to storage.
@@ -58,6 +58,7 @@ export type PerfConnection = (typeof PERF_CONNECTIONS)[number];
 export const PERF_REPORTABLE_PHASES: readonly string[] = [
   ...Object.values(PERF_PHASES),
   ...Object.values(PERF_DURATIONS),
+  ...SPEAK_TOOL_METRICS,
 ];
 
 export const PERF_EVENT_KINDS = ["journey", "phase"] as const;
@@ -83,7 +84,12 @@ export const PerfEventSchema = z
     build: z.string().regex(PERF_BUILD_PATTERN),
     ms: z.number().int().min(0).max(PERF_MAX_MS),
   })
-  .strict();
+  .strict()
+  .refine((event) =>
+    event.journey === "speak-background"
+      ? event.kind === "phase" && event.phase.startsWith("speak:")
+      : !event.phase.startsWith("speak:")
+  );
 export type PerfEvent = z.infer<typeof PerfEventSchema>;
 
 export const PerfBatchSchema = z
@@ -100,12 +106,12 @@ export const PERF_DISCLOSURE: ReadonlyArray<{ field: string; label: string; exam
   {
     field: "journey",
     label: "Which action",
-    example: "opening a chat, loading the home page, opening ⌘K",
+    example: "opening a chat, loading the home page, background listening",
   },
   {
     field: "phase",
     label: "Which step of that action, or what it spent time on",
-    example: "composer ready, loading fonts, waiting for the server",
+    example: "composer ready, voice playback delay, voice tool name",
   },
   { field: "kind", label: "Whole action or one step", example: "step" },
   { field: "route", label: "The kind of page, never which one", example: "a chat page" },

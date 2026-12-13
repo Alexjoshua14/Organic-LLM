@@ -1,3 +1,4 @@
+import type { SpeakToolName } from "@/lib/schemas/speak-tool-name";
 import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 
 import { z } from "zod";
@@ -187,21 +188,7 @@ export function compileSpeakRealtimeTools(
   return tools;
 }
 
-export const SpeakToolNameSchema = z.enum([
-  "read_ergon",
-  "stage_turn",
-  "read_stage",
-  "update_display_text",
-  "render_gen_ui",
-  "refresh_component",
-  "upsert_ui_state",
-  "show_web_preview",
-  "search_memories",
-  "update_thread_title",
-  "summarize_thread",
-]);
-
-export type SpeakToolName = z.infer<typeof SpeakToolNameSchema>;
+export { SpeakToolNameSchema, type SpeakToolName } from "@/lib/schemas/speak-tool-name";
 
 /** Modality ceiling only; `search_memories` is not a presentation channel so it passes here. */
 export function isToolAllowedForModalities(

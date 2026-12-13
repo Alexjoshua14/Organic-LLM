@@ -1,10 +1,12 @@
 "use client";
 
+import type { BackgroundControl } from "@/lib/speak/background-listening";
 import type { PersonaVoiceTurn } from "@/hooks/use-realtime-voice";
 import type { VoiceScreenContextSnapshot } from "@/lib/speak/screen-context-delivery";
 
 import { Mic, PhoneOff, X } from "lucide-react";
 
+import { VoiceBackgroundButton } from "./voice-background-button";
 import { VoiceBarSurface } from "./voice-bar-surface";
 import { VoiceElapsed } from "./voice-elapsed";
 import { VOICE_BAR_HEIGHT_PX } from "./voice-live-bar-timing";
@@ -21,6 +23,7 @@ export type VoiceLiveBarProps = {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   onEnd: () => void;
+  background?: BackgroundControl;
   /** The call ended itself after a quiet stretch: mic off, nothing live, `onResume` reconnects. */
   paused?: boolean;
   /** Last resume attempt failed, so the bar should not claim to be merely paused. */
@@ -75,6 +78,7 @@ export function VoiceLiveBar({
   localStream,
   remoteStream,
   onEnd,
+  background,
   paused = false,
   resumeError = null,
   onResume,
@@ -83,6 +87,7 @@ export function VoiceLiveBar({
 }: VoiceLiveBarProps) {
   // A resume in flight looks like any other connect; paused is only the resting state.
   const resting = paused && !connecting;
+  const local = background && background.state !== "off";
 
   return (
     <div
@@ -106,7 +111,11 @@ export function VoiceLiveBar({
           ? "Connecting voice session"
           : resting
             ? "Voice paused — microphone off"
-            : `${PHASE_LABEL[phase]} — voice session active`}
+            : background?.muted
+              ? "Microphone muted"
+              : local
+                ? "Background listening. Say Hey Organic before your question."
+                : `${PHASE_LABEL[phase]} — voice session active`}
       </span>
 
       <span
@@ -137,7 +146,13 @@ export function VoiceLiveBar({
         </div>
       )}
 
-      {sees !== undefined && !resting && !connecting ? <VoiceSeesChip context={sees} /> : null}
+      {background && !resting && !connecting ? (
+        <VoiceBackgroundButton compact control={background} />
+      ) : null}
+
+      {sees !== undefined && !local && !resting && !connecting ? (
+        <VoiceSeesChip context={sees} />
+      ) : null}
 
       {personaTurn && !resting && !connecting ? (
         <span className="relative flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">

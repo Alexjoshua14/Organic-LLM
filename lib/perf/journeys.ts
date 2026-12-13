@@ -1,3 +1,5 @@
+import { SpeakToolNameSchema } from "@/lib/schemas/speak-tool-name";
+
 /** Canonical journey ids — single source of truth for instrumentation and docs. */
 export const PERF_JOURNEYS = [
   "load",
@@ -5,6 +7,7 @@ export const PERF_JOURNEYS = [
   "to-arcadia",
   "thread-switch",
   "launcher-open",
+  "speak-background",
 ] as const;
 
 export type PerfJourneyId = (typeof PERF_JOURNEYS)[number];
@@ -33,6 +36,11 @@ export const PERF_PHASES = {
 
   // ⌘K launcher: keydown to the frame after the surface has painted
   launcherReady: "launcher:ready",
+
+  speakCaptured: "speak:captured",
+  speakRejected: "speak:rejected",
+  speakFailed: "speak:failed",
+  speakInterrupted: "speak:interrupted",
 
   // Fonts: when every font the page asked for has loaded (an offset, like the other marks)
   fontsReady: "fonts:ready",
@@ -86,6 +94,16 @@ export const PERF_DURATIONS = {
   apiOther: "api:other",
   netBusy: "net:busy",
 
+  speakSetup: "speak:setup",
+  speakWorklet: "speak:worklet",
+  speakAttach: "speak:attach",
+  speakRestore: "speak:restore",
+  speakLearn: "speak:learn",
+  speakHandoff: "speak:handoff",
+  speakResponse: "speak:response",
+  speakPlayback: "speak:playback",
+  speakTool: "speak:tool",
+
   // Main thread (Chromium only).
   mainBlocking: "main:blocking",
   mainLongest: "main:longest",
@@ -93,7 +111,14 @@ export const PERF_DURATIONS = {
 
 export type PerfDurationName = (typeof PERF_DURATIONS)[keyof typeof PERF_DURATIONS];
 
-const DURATION_VALUES: readonly string[] = Object.values(PERF_DURATIONS);
+export const SPEAK_TOOL_METRICS = SpeakToolNameSchema.options.map(
+  (name) => `speak:tool:${name}` as const
+);
+
+const DURATION_VALUES: readonly string[] = [
+  ...Object.values(PERF_DURATIONS),
+  ...SPEAK_TOOL_METRICS,
+];
 const SERVER_PHASE_NAMES: readonly string[] = [
   PERF_PHASES.serverCreateChat,
   PERF_PHASES.serverUpdateThreadRouting,
@@ -113,6 +138,7 @@ export const PERF_JOURNEY_LABELS: Record<PerfJourneyId, string> = {
   "to-arcadia": "Home → Arcadia",
   "thread-switch": "Switch thread",
   "launcher-open": "Open ⌘K launcher",
+  "speak-background": "Speak background listening",
 };
 
 export const PERF_PHASE_LABELS: Record<string, string> = {
@@ -131,6 +157,22 @@ export const PERF_PHASE_LABELS: Record<string, string> = {
   [PERF_PHASES.chatLoadingShown]: "Loading spinner shown",
   [PERF_PHASES.chatReady]: "Chat composer ready",
   [PERF_PHASES.launcherReady]: "Launcher ready",
+  [PERF_PHASES.speakCaptured]: "Wake phrase matched",
+  [PERF_PHASES.speakRejected]: "Rejected activity",
+  [PERF_PHASES.speakFailed]: "Handoff timeout",
+  [PERF_PHASES.speakInterrupted]: "Capture interrupted",
+  [PERF_DURATIONS.speakWorklet]: "Load audio worklet",
+  [PERF_DURATIONS.speakAttach]: "Attach filtered track",
+  [PERF_DURATIONS.speakRestore]: "Restore live microphone",
+  [PERF_DURATIONS.speakSetup]: "Set up background capture",
+  [PERF_DURATIONS.speakLearn]: "Learn wake phrase",
+  [PERF_DURATIONS.speakHandoff]: "Wake to server speech",
+  [PERF_DURATIONS.speakResponse]: "Speech end to response",
+  [PERF_DURATIONS.speakPlayback]: "Speech end to playback",
+  [PERF_DURATIONS.speakTool]: "Other voice tool",
+  ...Object.fromEntries(
+    SPEAK_TOOL_METRICS.map((metric) => [metric, metric.slice("speak:tool:".length)])
+  ),
   [PERF_PHASES.serverCreateChat]: "createChat (server)",
   [PERF_PHASES.serverUpdateThreadRouting]: "updateThreadRouting (server)",
   [PERF_PHASES.serverLoadChat]: "loadChat (server)",

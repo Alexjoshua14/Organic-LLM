@@ -1,3 +1,4 @@
+import type { BackgroundState } from "./background-listening";
 import type { LiveVoicePhase } from "@/hooks/use-realtime-voice";
 import type { SpeakBudgetSnapshot } from "@/lib/speak/types";
 
@@ -14,6 +15,7 @@ export type SpeakStageConnection = {
   error: string | null;
   phase: LiveVoicePhase;
   muted: boolean;
+  background?: BackgroundState;
 };
 
 export type SpeakStageStatusKind =
@@ -25,6 +27,21 @@ export type SpeakStageStatusKind =
   | "muted"
   | "paused"
   | "error";
+
+const BACKGROUND_STATUS = {
+  starting: ["Starting background listening", "Wait for the microphone to be ready."],
+  learning: [
+    "Teach a wake phrase",
+    "Say “Hey Organic” once, then pause. The sample stays on this device.",
+  ],
+  retry: ["Try again", "Say “Hey Organic” clearly, then pause."],
+  waiting: [
+    "Listening locally",
+    "Start each question with “Hey Organic”. Similar voices can also trigger a reply.",
+  ],
+  sending: ["Sending speech", "Organic is listening to this turn."],
+  returning: ["Returning to live voice", ""],
+} as const;
 
 export type SpeakStageStatus = {
   kind: SpeakStageStatusKind;
@@ -44,7 +61,7 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
   if (state.error && !state.connected) {
     return {
       kind: "error",
-      label: "Couldn't connect",
+      label: state.paused ? "Voice paused" : "Couldn't connect",
       detail: state.error,
       live: false,
     };
@@ -67,6 +84,12 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
         detail: "Organic can't hear you. A long quiet stretch still pauses the call.",
         live: true,
       };
+    }
+
+    if (state.background && state.background !== "off" && state.phase === "idle") {
+      const [label, detail] = BACKGROUND_STATUS[state.background];
+
+      return { kind: "listening", label, detail, live: true };
     }
 
     switch (state.phase) {
