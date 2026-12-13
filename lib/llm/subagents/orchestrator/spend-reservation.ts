@@ -30,4 +30,5 @@ export type SubagentSpendReservationPort = {
 
 export type SubagentSpendReservationReport =
   | { status: "unavailable" | "would_reserve"; ceilingUsd: number }
+  | { status: "refused"; ceilingUsd: number }
   | { status: "reserved"; ceilingUsd: number; reservationId: string; reservedUsd: number };

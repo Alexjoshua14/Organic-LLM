@@ -5,10 +5,7 @@ import type {
   PrepareMultitaskTurnResult,
 } from "@/lib/llm/subagents/orchestrator/prepare-multitask-turn";
 import type { SubagentThreadRow } from "@/lib/llm/subagents/threads/snapshot";
-import type {
-  SubagentSpendReservationPort,
-  SubagentSpendReservationReport,
-} from "@/lib/llm/subagents/orchestrator/spend-reservation";
+import type { SubagentSpendReservationReport } from "@/lib/llm/subagents/orchestrator/spend-reservation";
 import type { WorktableSession } from "@/lib/llm/subagents/worktable/session";
 import type {
   BundleSelection,
@@ -1053,11 +1050,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         : [];
 
       availableHistory = loaded.length;
-      selectedHistory = selectWorkerHistory(
-        loaded,
-        args.history,
-        args.historyMessageIds
-      );
+      selectedHistory = selectWorkerHistory(loaded, args.history, args.historyMessageIds);
     } catch (error) {
       return {
         success: false,
@@ -1304,7 +1297,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
           success: false,
           ok: false,
           agentId,
-          call: assemble(unreserved),
+          call: assemble({ status: "refused", ceilingUsd }),
           error: held.error,
         };
       }
@@ -1373,9 +1366,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         zeroDataRetention: input.zeroDataRetention,
         ...(effort.effort !== "auto" ? { effort: effort.effort } : {}),
         ...(args.tools ? { tools: args.tools } : {}),
-        ...(reservation.status === "reserved"
-          ? { reservationId: reservation.reservationId }
-          : {}),
+        ...(reservation.status === "reserved" ? { reservationId: reservation.reservationId } : {}),
       });
       queued = true;
     } finally {
