@@ -11,6 +11,8 @@ export const COST_RETARGET_MS = 500;
 export const COST_COUNT_MS = 420;
 /** Width of the request waterfall. */
 export const TIMELINE_WINDOW_MS = 6_000;
+/** Latency strip scale ceiling rounds up to this step, so it rescales rarely. */
+export const LATENCY_SCALE_STEP_MS = 250;
 /** Latency strip: how many recent answered decisions it plots. */
 export const LATENCY_STRIP_SAMPLES = 120;
 

@@ -124,7 +124,11 @@ export function JevTypingExperiment() {
                     <ComposerStage onTextChange={onTextChange} />
                   </div>
                 </div>
-                <DecisionPanel store={session.decisions} textRef={session.textRef} />
+                <DecisionPanel
+                  preset={config.preset}
+                  store={session.decisions}
+                  textRef={session.textRef}
+                />
                 <TipsPanel
                   enabled={enabledTips}
                   engine={tips}
@@ -139,7 +143,7 @@ export function JevTypingExperiment() {
                     })
                   }
                 />
-                <RequestTimeline now={now} snapshot={snapshot} />
+                <RequestTimeline lanes={config.maxInFlight} now={now} snapshot={snapshot} />
               </div>
 
               <aside className="lg:sticky lg:top-2">

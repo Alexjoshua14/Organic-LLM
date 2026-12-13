@@ -1,13 +1,21 @@
 "use client";
 
 import type { RefObject } from "react";
-import type { TypingAnswer } from "@/lib/experiments/jev-typing/questions";
+import type { JevTypingPreset, TypingAnswer } from "@/lib/experiments/jev-typing/questions";
 import type { DecisionStore } from "../_lib/use-jev-typing-session";
 
 import { useAppliedDecision } from "../_lib/use-jev-typing-session";
 
 import { glass } from "@/components/design-system/primitives";
+import { normalizeTypingAnswers } from "@/lib/experiments/jev-typing/questions";
 import { cn } from "@/lib/utils";
+
+function placeholderAnswers(preset: JevTypingPreset): TypingAnswer[] {
+  return normalizeTypingAnswers(preset, {}).map((answer) => ({
+    ...answer,
+    options: answer.options.map((option) => ({ ...option, probability: 0 })),
+  }));
+}
 
 function OptionBars({ answer }: { answer: TypingAnswer }) {
   const options =
@@ -58,11 +66,15 @@ function OptionBars({ answer }: { answer: TypingAnswer }) {
 export function DecisionPanel({
   store,
   textRef,
+  preset,
 }: {
   store: DecisionStore;
   textRef: RefObject<string>;
+  preset: JevTypingPreset;
 }) {
   const decision = useAppliedDecision(store);
+  // Before the first decision, the same rows at zero, so the panel never changes height.
+  const answers = decision?.answers ?? placeholderAnswers(preset);
   const lagChars = decision ? (textRef.current ?? "").length - decision.text.length : null;
 
   return (
@@ -77,24 +89,25 @@ export function DecisionPanel({
           decision ? "opacity-100" : "opacity-40"
         )}
       >
-        {(decision?.answers ?? []).map((answer) => (
+        {answers.map((answer) => (
           <div key={answer.id} className="flex items-start gap-inline-md">
             <div className="w-20 shrink-0">
               <div className="text-2xs uppercase tracking-wide text-muted-foreground">
                 {answer.label}
               </div>
               <div className="font-mono text-sm text-foreground">
-                {answer.kind === "boolean"
-                  ? answer.value === "true"
-                    ? "yes"
-                    : "no"
-                  : answer.value}
+                {!decision
+                  ? "—"
+                  : answer.kind === "boolean"
+                    ? answer.value === "true"
+                      ? "yes"
+                      : "no"
+                    : answer.value}
               </div>
             </div>
             <OptionBars answer={answer} />
           </div>
         ))}
-        {!decision ? <div className="h-16" /> : null}
       </div>
     </div>
   );

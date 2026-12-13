@@ -45,11 +45,11 @@ export function TipsPanel({
       className={cn(glass({ border: "all" }), "flex flex-col gap-stack-sm rounded-2xl p-inset-md")}
     >
       <div className="overflow-x-auto">
-        <table className="w-full font-mono text-2xs tabular-nums">
+        <table className="w-full table-fixed font-mono text-2xs tabular-nums">
           <thead className="text-muted-foreground">
             <tr className="text-left">
-              <th className="py-1 pr-2 font-normal" />
-              <th className="py-1 pr-2 font-normal">Tip</th>
+              <th className="w-14 py-1 pr-2 font-normal" />
+              <th className="w-32 py-1 pr-2 font-normal">Tip</th>
               {COLUMNS.map((column) => (
                 <th key={column} className="py-1 pr-2 text-right font-normal">
                   {COLUMN_LABEL[column]}
@@ -57,7 +57,7 @@ export function TipsPanel({
               ))}
               <th className="py-1 pr-2 text-right font-normal">conf</th>
               <th className="py-1 pr-2 text-right font-normal">ms</th>
-              <th className="py-1 text-right font-normal">$</th>
+              <th className="w-20 py-1 text-right font-normal">$</th>
             </tr>
           </thead>
           <tbody>
