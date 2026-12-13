@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { ChevronDown } from "lucide-react";
 
 import { glass } from "@/components/design-system/primitives";
@@ -18,6 +20,8 @@ import { cn } from "@/lib/utils";
 export type ChoicePickerOption = {
   value: string;
   label: string;
+  /** Optional non-interactive display, e.g. keycaps. The plain label is used for typeahead. */
+  labelContent?: ReactNode;
   description?: string;
   disabled?: boolean;
 };
@@ -59,16 +63,17 @@ export function ChoicePicker({
         disabled={option.disabled}
         textValue={option.label}
         className={cn(
-          "min-h-11 cursor-pointer items-start rounded-lg py-2.5 pl-8 pr-3 outline-none",
-          "data-[state=checked]:bg-muted/60 data-[state=checked]:font-medium",
-          "focus:bg-primary focus:text-primary-foreground data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground",
-          "[&>span:first-child]:top-3.5 data-[disabled]:cursor-not-allowed"
+          "min-h-11 items-center rounded-lg py-inset-sm pl-8 pr-inset-md text-foreground",
+          "data-[state=checked]:font-medium data-[highlighted]:text-foreground",
+          "data-[disabled]:cursor-not-allowed"
         )}
       >
-        <span className="min-w-0 space-y-0.5">
-          <span className="block text-sm leading-5">{option.label}</span>
+        <span className="min-w-0 space-y-stack-xs">
+          <span className="block text-sm leading-5">{option.labelContent ?? option.label}</span>
           {option.description ? (
-            <span className="block text-xs font-normal leading-relaxed">{option.description}</span>
+            <span className="block text-xs font-normal leading-relaxed text-foreground/80">
+              {option.description}
+            </span>
           ) : null}
         </span>
       </DropdownMenuRadioItem>
@@ -83,18 +88,16 @@ export function ChoicePicker({
           aria-label={`${label}: ${selected?.label ?? "Choose"}`}
           disabled={disabled || choices.length === 0}
           className={cn(
-            "group inline-flex min-h-11 min-w-0 max-w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-foreground outline-none",
-            "hover:bg-muted/60 data-[state=open]:bg-muted/60 focus-visible:bg-primary focus-visible:text-primary-foreground",
+            "organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-0 max-w-full items-center gap-inline-md rounded-xl border border-border/60 bg-background px-inset-md py-inset-sm text-left text-foreground",
+            "data-[state=open]:border-foreground/30",
             "disabled:cursor-not-allowed disabled:text-muted-foreground",
             className
           )}
         >
           <span className="min-w-0 flex-1">
-            <span className="block text-2xs leading-4 text-muted-foreground group-focus-visible:text-primary-foreground">
-              {label}
-            </span>
+            <span className="block text-2xs leading-4 text-muted-foreground">{label}</span>
             <span className="block truncate text-sm font-medium leading-5">
-              {selected?.label ?? "Choose"}
+              {selected?.labelContent ?? selected?.label ?? "Choose"}
             </span>
           </span>
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />

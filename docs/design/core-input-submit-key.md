@@ -7,7 +7,7 @@ Enter adds a line. Other CoreInput surfaces keep Enter until they opt in (COA-85
 
 - Model, validation and matching: [`submit-binding.ts`](../../lib/core-input/submit-binding.ts)
 - The composer's key handler and timeout: [`submit-keys.ts`](../../components/chat/core-input/editor/submit-keys.ts)
-- Hint beside Send: [`submit-key-hint.tsx`](../../components/chat/core-input/submit/submit-key-hint.tsx)
+- Send button and sequence hint: [`submit-key-hint.tsx`](../../components/chat/core-input/submit/submit-key-hint.tsx)
 - Setting (Settings → Chats): [`submit-key-setting.tsx`](../../components/settings/submit-key-setting.tsx)
 
 ## Choices
@@ -43,10 +43,9 @@ A custom key must never fire while someone types or take a key the browser keeps
 A modifier pressed on its own between the steps keeps the sequence waiting without extending it.
 A held key's repeats never advance a step. Leaving the draft drops a waiting sequence.
 
-## The hint
+## Shortcut help
 
-The desktop footer shows the key in small muted text beside Send ("Shift+Enter to send"). While a
-sequence waits for its second step the hint names that step in foreground text, and a polite live
-region announces it. The compact row has no room for it: the send button's title and
-`aria-keyshortcuts` carry the key, and the announcement still plays. Touch-only devices show no
-hint and keep every key for editing.
+The introductory tip teaches the shortcut. After that, the button title and
+`aria-keyshortcuts` keep it discoverable. The desktop footer only shows a key while a
+two-step shortcut is waiting for its second combination. A polite live region announces
+this step even in compact mode. Touch-only devices keep every key for editing.

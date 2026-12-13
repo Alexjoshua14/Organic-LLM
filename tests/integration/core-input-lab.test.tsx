@@ -210,11 +210,7 @@ const chatContextValue = {
 } satisfies ChatContextValue;
 
 function Providers({ children }: { children: ReactNode }) {
-  return (
-    <ChatContext.Provider value={chatContextValue}>
-      {children}
-    </ChatContext.Provider>
-  );
+  return <ChatContext.Provider value={chatContextValue}>{children}</ChatContext.Provider>;
 }
 
 async function renderLab() {
@@ -1046,14 +1042,14 @@ describe("CoreInput send key", () => {
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
   });
 
-  test("the desktop footer names the send key beside the send button", () => {
+  test("the send button exposes the shortcut without a permanent footer hint", () => {
     const rect = withShellWidth(900);
 
     try {
       const view = renderWithBinding(mock(async () => {}));
       const submit = view.getByRole("button", { name: "Submit" });
 
-      expect(view.getByText("Shift+Enter to send")).toBeTruthy();
+      expect(view.queryByText("Shift+Enter to send")).toBeNull();
       expect(submit.getAttribute("aria-keyshortcuts")).toBe("Shift+Enter");
       expect(submit.getAttribute("title")).toBe("Send (Shift+Enter)");
     } finally {
@@ -1075,7 +1071,7 @@ describe("CoreInput send key", () => {
       const user = userEvent.setup();
 
       expect(binding.userSet).toBe(true);
-      expect(view.getByText("Ctrl+X then Ctrl+S to send")).toBeTruthy();
+      expect(view.queryByText("Ctrl+X then Ctrl+S to send")).toBeNull();
       await user.type(textarea, "Ship it");
       await user.keyboard("{Enter}");
       expect(sendMessage).not.toHaveBeenCalled();

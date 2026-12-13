@@ -23,11 +23,7 @@ export function useSubmitKeyButtonProps(binding: SubmitBinding | undefined) {
   };
 }
 
-/**
- * The send key, in small text beside the send button, so the way to send is never a guess.
- * While a sequence waits for its second step it names that step, and announces it politely.
- * Hidden on touch-only devices, where the send button is how you send.
- */
+/** Only a pending two-key shortcut needs a visible reminder beside Send. */
 export function SubmitKeyHint({
   binding,
   pending,
@@ -46,17 +42,15 @@ export function SubmitKeyHint({
 
   return (
     <>
-      <span
-        aria-hidden
-        className={cn(
-          "select-none whitespace-nowrap text-2xs text-muted-foreground",
-          waiting && "text-foreground",
-          className
-        )}
-        data-submit-key-hint={waiting ? "waiting" : "idle"}
-      >
-        {waiting ? `${waiting} to send` : `${formatSubmitBinding(binding, apple)} to send`}
-      </span>
+      {waiting ? (
+        <span
+          aria-hidden
+          className={cn("select-none whitespace-nowrap text-2xs text-foreground", className)}
+          data-submit-key-hint="waiting"
+        >
+          {waiting} to send
+        </span>
+      ) : null}
       <span aria-live="polite" className="sr-only">
         {waiting ? `Press ${waiting} to send` : ""}
       </span>

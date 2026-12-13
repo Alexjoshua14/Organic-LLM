@@ -2,6 +2,7 @@
 
 import type { KeyboardEvent } from "react";
 
+import { RotateCcw } from "lucide-react";
 import { Fragment, useId, useState } from "react";
 
 import { ChoicePicker } from "@/components/design-system/choice-picker";
@@ -79,13 +80,17 @@ export function SubmitKeySetting() {
     ...SUBMIT_PRESETS.map((preset) => ({
       value: preset,
       label: presetLabel(preset, apple),
+      labelContent: (
+        <Keys steps={resolveSubmitBinding({ kind: "preset", preset }).steps} apple={apple} />
+      ),
       description: PRESET_DESCRIPTIONS[preset],
     })),
     {
       value: CUSTOM,
-      label:
-        binding.id === "custom" ? `Custom: ${formatSubmitBinding(binding, apple)}` : "Custom",
-      description: `Record your own key, or two in a row like ${example}.`,
+      label: binding.id === "custom" ? `Custom: ${formatSubmitBinding(binding, apple)}` : "Custom",
+      labelContent:
+        binding.id === "custom" ? <Keys steps={binding.steps} apple={apple} /> : undefined,
+      description: "Record a shortcut or a two-step sequence.",
     },
   ];
 
@@ -167,14 +172,14 @@ export function SubmitKeySetting() {
   return (
     <section className="space-y-stack-sm">
       <div className="space-y-stack-xs">
-        <h3 className="text-sm font-medium text-foreground">Send key</h3>
+        <h3 className="text-sm font-medium text-foreground">Arcadia send key</h3>
         <p className="text-sm text-muted-foreground" id={descriptionId}>
-          The key that sends a message in Arcadia. The send button always works too.
+          Choose a shortcut for sending messages. You can always use the send button.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-inline-sm">
         <ChoicePicker
-          className="w-full sm:max-w-xs"
+          className="w-full max-w-xs"
           label="Send with"
           options={options}
           value={draft ? CUSTOM : binding.id}
@@ -186,8 +191,14 @@ export function SubmitKeySetting() {
           </Button>
         ) : null}
         {binding.userSet ? (
-          <Button className="min-h-11" type="button" variant="ghost" onClick={reset}>
-            Reset to default
+          <Button
+            aria-label="Reset to default"
+            className="min-h-11 gap-inline-xs text-muted-foreground"
+            type="button"
+            variant="ghost"
+            onClick={reset}
+          >
+            <RotateCcw aria-hidden className="size-3.5" /> Reset
           </Button>
         ) : null}
       </div>
