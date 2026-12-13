@@ -15,6 +15,8 @@ export type DecisionRecord = {
   costUsd?: number;
   /** Server time spent on auth and the plan gate. */
   gateMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
   /** Server time spent inside Jev's decide call. */
   modelMs?: number;
   /** Full server handler time; client round trip minus this is network. */
@@ -41,6 +43,10 @@ export type TelemetrySnapshot = {
   costPerSecUsd: number | null;
   /** Mean split of the round trip, over answered decisions with server timings. */
   split: { networkMs: number; gateMs: number; modelMs: number } | null;
+  /** Mean billed cost of one decision that reported a cost. */
+  costPerDecisionUsd: number | null;
+  /** Mean tokens per decision that reported usage. */
+  tokens: { input: number; output: number } | null;
   outcomes: Record<DecisionOutcome, number>;
   /** Records still worth drawing (newest last). */
   recent: DecisionRecord[];
@@ -77,6 +83,8 @@ export class TypingTelemetry {
   private outcomes: Record<DecisionOutcome, number> = { ok: 0, stale: 0, error: 0, aborted: 0 };
   private splitSums = { network: 0, gate: 0, model: 0, n: 0 };
   private inFlight = 0;
+  private costed = 0;
+  private tokenSums = { input: 0, output: 0, n: 0 };
 
   /** Accrue active time: gaps up to the grace window count, longer gaps are idle. */
   touch(now: number): void {
@@ -114,7 +122,14 @@ export class TypingTelemetry {
     now: number,
     result: Pick<
       DecisionRecord,
-      "outcome" | "costUsd" | "gateMs" | "modelMs" | "serverMs" | "error"
+      | "outcome"
+      | "costUsd"
+      | "gateMs"
+      | "modelMs"
+      | "serverMs"
+      | "error"
+      | "inputTokens"
+      | "outputTokens"
     >
   ): void {
     const record = this.bySeq.get(seq);
@@ -127,7 +142,15 @@ export class TypingTelemetry {
     this.counts.completed += 1;
     this.outcomes[result.outcome ?? "error"] += 1;
 
-    if (result.costUsd) this.totalCost += result.costUsd;
+    if (result.costUsd) {
+      this.totalCost += result.costUsd;
+      this.costed += 1;
+    }
+    if (result.inputTokens != null || result.outputTokens != null) {
+      this.tokenSums.input += result.inputTokens ?? 0;
+      this.tokenSums.output += result.outputTokens ?? 0;
+      this.tokenSums.n += 1;
+    }
 
     if (result.outcome === "ok" || result.outcome === "stale") {
       const rtt = now - record.startedAt;
@@ -186,6 +209,13 @@ export class TypingTelemetry {
             networkMs: this.splitSums.network / n,
             gateMs: this.splitSums.gate / n,
             modelMs: this.splitSums.model / n,
+          }
+        : null,
+      costPerDecisionUsd: this.costed ? this.totalCost / this.costed : null,
+      tokens: this.tokenSums.n
+        ? {
+            input: this.tokenSums.input / this.tokenSums.n,
+            output: this.tokenSums.output / this.tokenSums.n,
           }
         : null,
       outcomes: { ...this.outcomes },

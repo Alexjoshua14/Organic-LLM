@@ -78,6 +78,8 @@ async function sendDraft(
     value: body.answers,
     costUsd: body.costUsd ?? undefined,
     gateMs: body.timings.gateMs,
+    inputTokens: body.tokens?.input,
+    outputTokens: body.tokens?.output,
     modelMs: body.timings.modelMs,
     serverMs: body.timings.serverMs,
   };

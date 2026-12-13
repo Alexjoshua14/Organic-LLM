@@ -8,7 +8,16 @@
 import type { DecisionOutcome, TypingTelemetry } from "./telemetry";
 
 export type SchedulerSendResult<T> =
-  | { ok: true; value: T; costUsd?: number; gateMs?: number; modelMs?: number; serverMs?: number }
+  | {
+      ok: true;
+      value: T;
+      costUsd?: number;
+      gateMs?: number;
+      modelMs?: number;
+      serverMs?: number;
+      inputTokens?: number;
+      outputTokens?: number;
+    }
   | { ok: false; error: string; costUsd?: number };
 
 export type SchedulerOptions = {
@@ -178,6 +187,8 @@ export class DecisionScheduler<T> {
       outcome,
       costUsd: result.costUsd,
       gateMs: result.gateMs,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
       modelMs: result.modelMs,
       serverMs: result.serverMs,
     });

@@ -74,6 +74,20 @@ describe("TypingTelemetry", () => {
     expect(snap.costPerSecUsd).toBeCloseTo(0.001 / ((500 + ACTIVE_GRACE_MS + 200) / 1000), 10);
   });
 
+  test("cost per decision and mean tokens", () => {
+    const t = new TypingTelemetry();
+
+    t.dispatch(1, 1, 0);
+    t.dispatch(2, 1, 0);
+    t.settle(1, 100, { outcome: "ok", costUsd: 0.00002, inputTokens: 300, outputTokens: 4 });
+    t.settle(2, 100, { outcome: "ok", costUsd: 0.00004, inputTokens: 500, outputTokens: 6 });
+
+    const snap = t.snapshot(200);
+
+    expect(snap.costPerDecisionUsd).toBeCloseTo(0.00003, 10);
+    expect(snap.tokens).toEqual({ input: 400, output: 5 });
+  });
+
   test("a late settle for an unknown or settled seq is ignored", () => {
     const t = new TypingTelemetry();
 

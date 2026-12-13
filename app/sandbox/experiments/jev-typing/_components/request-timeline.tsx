@@ -50,6 +50,7 @@ function tooltip(r: Record_, now: number): string {
       `net ${Math.max(0, Math.round(rtt - r.serverMs))} · gate ${r.gateMs} · jev ${r.modelMs}`
     );
   }
+  if (r.inputTokens != null) parts.push(`${r.inputTokens} in · ${r.outputTokens ?? 0} out tok`);
   if (r.costUsd != null) parts.push(formatUsd(r.costUsd));
   if (r.error) parts.push(r.error);
 

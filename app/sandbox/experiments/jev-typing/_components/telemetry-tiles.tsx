@@ -112,7 +112,17 @@ export function TelemetryTiles({
       />
       <Tile
         label="Cost"
-        sub={s ? `${(s.activeMs / 1000).toFixed(1)}s active` : null}
+        sub={
+          s?.costPerDecisionUsd == null
+            ? s
+              ? `${(s.activeMs / 1000).toFixed(1)}s active`
+              : null
+            : `${formatUsd(s.costPerDecisionUsd)}/dec${
+                s.tokens
+                  ? ` · ${Math.round(s.tokens.input)}+${Math.round(s.tokens.output)} tok`
+                  : ""
+              }`
+        }
         value={<CostCounter usd={s?.totalCostUsd ?? 0} />}
       />
       <Tile
