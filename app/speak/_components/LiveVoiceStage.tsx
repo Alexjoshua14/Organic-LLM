@@ -266,6 +266,9 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
       onPrimary={onPrimary}
       onStartNew={() => voice.startNew(continuity ? { continuity } : undefined)}
       onSwitchToReadAloud={onExit}
+      unmuteLabel={
+        background && background.state !== "off" ? "Unmute, keep listening locally" : undefined
+      }
       onToggleMute={toggleMute}
     />
   );

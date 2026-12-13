@@ -131,7 +131,7 @@ Verified against the session route and hook on 2026-09-17. Design rationale is i
     [multitask Speak ADR](./decisions/20260925-multitask-subagent-speak.md).
 11. **Background listening, mute and rejoin.** Only a live, unmuted call rejoins after a reload;
     a muted or background call waits for an explicit resume. See
-    [mic mute and rejoin](./decisions/20261213-mic-mute-and-rejoin.md).
+    [media path, mute, rejoin and telemetry](./decisions/20261213-background-listening.md).
 
 Memory is a per-session opt-in sent by the client, mirroring chat's composer toggle. It is
 captured on the session record, so the tool gate and the ingest path read one value.

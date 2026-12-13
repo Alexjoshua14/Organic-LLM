@@ -110,14 +110,20 @@ describe("rejoining after a reload", () => {
     expect(readMicIntent(startedAt)).toBe("live");
   });
 
-  test("a call this browser has no record of stays closed", async () => {
+  test("a call this browser has no record of stays closed but can be released", async () => {
     const harness = server();
     const next = page(harness);
 
     await next.run(() => next.result.current.resumeIfActive());
     expect(next.mics).toHaveLength(0);
     expect(harness.callsTo("session")).toHaveLength(0);
-    expect(next.result.current.paused).toBe(false);
+    expect(next.result.current.paused).toBe(true);
+
+    await next.run(() => next.result.current.startNew());
+    expect(harness.calls.map((call) => call.route).filter((r) => r !== "active")).toEqual([
+      "end",
+      "session",
+    ]);
   });
 
   test("unreadable storage stays closed", async () => {
@@ -138,6 +144,7 @@ describe("rejoining after a reload", () => {
 
       await next.run(() => next.result.current.resumeIfActive());
       expect(next.mics).toHaveLength(0);
+      expect(next.result.current.paused).toBe(true);
     } finally {
       Object.defineProperty(globalThis, "localStorage", original);
     }

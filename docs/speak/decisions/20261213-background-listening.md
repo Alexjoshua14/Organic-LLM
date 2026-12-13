@@ -1,4 +1,4 @@
-# Mic mute, background listening and reload rejoin
+# Background listening, mic mute and reload rejoin
 
 **Status:** Accepted for owner review · 2026-12-13 · COA-891
 
@@ -10,10 +10,11 @@ microphone. A muted user would be heard again without doing anything.
 ## Decision
 
 - **Only a live, unmuted call rejoins on its own.** `lib/speak/mic-intent.ts` records this per
-  call in local storage. A muted or background-listening call, a call this browser never ran
-  (including one running on another device) and unreadable storage all stay closed.
-- **A held call shows as paused.** "Resume live mic" rejoins it; End settles it. Discovery alone
-  never ends the server session, because another tab may still be on it.
+  call in local storage. A muted or background-listening call, a call this browser has no record
+  of (including one running on another device) and unreadable storage all stay closed.
+- **Any call that stays closed shows as paused.** "Resume live mic" rejoins it; End or a new call
+  settles it, which frees the one session slot. Discovery alone never ends the server session,
+  because another tab or device may still be on it.
 - **Leaving the page ends a muted or background call**, so it does not stay billed while waiting
   for a page that will not rejoin it.
 - **Mute belongs to the call.** Navigating away from `/speak` no longer lifts it.

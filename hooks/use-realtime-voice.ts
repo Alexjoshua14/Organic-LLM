@@ -256,7 +256,7 @@ export function useRealtimeVoice({
   const threadIdRef = useRef<string | null>(null);
   /** Thread a paused call was writing to, so `resume` lands on it rather than the latest. */
   const pausedThreadIdRef = useRef<string | null>(null);
-  /** A muted or background call found after a reload: not rejoined, still holding the slot. */
+  /** A call found after a reload that may not rejoin by itself; it still holds the only slot. */
   const heldSessionRef = useRef<string | null>(null);
   const pauseForIdleRef = useRef<() => void>(() => undefined);
   /** What the user is looking at, delivered to the call; see `lib/speak/screen-context-delivery.ts`. */
@@ -1148,9 +1148,9 @@ export function useRealtimeVoice({
    * second of dead air while ICE completes, and no new mic permission prompt.
    *
    * Rejoining opens a live mic with no gesture, so it happens only for a call this browser last
-   * saw live and unmuted (`lib/speak/mic-intent.ts`). A muted or background call stays closed and
-   * shows as paused until the user resumes or ends it; the server session is left alone, because
-   * another tab may still be on it.
+   * saw live and unmuted (`lib/speak/mic-intent.ts`). Any other active call stays closed and shows
+   * as paused, so the user can resume or end it and free its slot. Discovery alone never ends the
+   * server session, because another tab or device may still be on it.
    *
    * Returns whether a rejoin was attempted.
    */
@@ -1168,14 +1168,13 @@ export function useRealtimeVoice({
       // A manual Start or End while discovery was pending owns the user's intent now.
       if (!data.session || connectionGenerationRef.current !== generation) return false;
 
-      const intent = readMicIntent(data.session.startedAt);
-
-      if (intent === "held") {
+      if (readMicIntent(data.session.startedAt) !== "live") {
         heldSessionRef.current = data.session.sessionId;
         pausedThreadIdRef.current = data.session.threadId;
         setPaused(true);
+
+        return false;
       }
-      if (intent !== "live") return false;
       await connect({ resumeSessionId: data.session.sessionId });
 
       return true;
