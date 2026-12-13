@@ -170,6 +170,7 @@ export async function renderDispatchContext(args: {
       agentId: resolved.agentId,
       sourceMessageId: resolved.sourceMessageId,
       sourceOffset: resolved.sourceOffset,
+      ...(resolved.sourceRef ? { sourceRef: resolved.sourceRef } : {}),
       bundleId,
       bundleItemId,
     };
@@ -196,7 +197,11 @@ export async function renderDispatchContext(args: {
       return "";
     }
     seen.set(key, snapshot.itemId);
-    const rendered = `[${itemHeading(item)}]\n${frameContextData({ itemId: snapshot.itemId, content: preview.content })}`;
+    const rendered = `[${itemHeading(item)}]\n${frameContextData({
+      itemId: snapshot.itemId,
+      ...(snapshot.sourceRef ? { ref: snapshot.sourceRef } : {}),
+      content: preview.content,
+    })}`;
 
     manifest.push({ ...preview.manifest, estimatedTokens: estimateTokenCountSync(rendered) });
 

@@ -10,6 +10,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
+import { AssembledCallDiagnostics } from "@/components/chat/assembled-call-summary";
 import {
   ContextCompositionBar,
   ContextDonut,
@@ -195,13 +196,20 @@ export type MessageDissectionCardProps = {
   dissection: MessageDissection;
   title: DissectionTitle;
   onClose: () => void;
+  /** Admin-only diagnostics. Never an authorization check. */
+  isAdmin?: boolean;
 };
 
 /**
  * What went into one reply, in the space the thread used: the window it was sent with, the
  * model that answered, what it cost, and which messages, memories and tools were in play.
  */
-export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
+export function MessageDissectionCard({
+  dissection,
+  title,
+  onClose,
+  isAdmin = false,
+}: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const { cost, context, tools, memories, model, usage, toolOutputs } = dissection;
@@ -468,6 +476,27 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             ) : null}
           </div>
         </Section>
+
+        {isAdmin && dissection.dispatchCalls.length > 0 ? (
+          <Section index={4} title="Subagent calls">
+            <Disclosure
+              meta={`${dissection.dispatchCalls.length}`}
+              summary="Assembled worker calls · counts and refs only"
+            >
+              <ul aria-label="Assembled worker calls" className="space-y-stack-md">
+                {dissection.dispatchCalls.map((row) => (
+                  <li key={row.id}>
+                    <AssembledCallDiagnostics
+                      call={row.call}
+                      dryRun={row.dryRun}
+                      specialist={row.specialist ?? undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          </Section>
+        ) : null}
       </div>
     </article>
   );

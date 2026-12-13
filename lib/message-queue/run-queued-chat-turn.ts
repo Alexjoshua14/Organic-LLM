@@ -280,6 +280,7 @@ export async function runQueuedChatTurn(args: {
         deps: createMultitaskTurnDeps({ ownerId: sbUserId, clerkUserId, route: "/api/chat/queue" }),
         modelId: selectedModel.id,
         zeroDataRetention: payload.zeroDataRetention === true,
+        memoryEnabled: shellAgent?.tools.memory ?? payload.memory ?? false,
         autonomous: isHeartbeat,
         currentUserMessage: isHeartbeat
           ? null

@@ -12,6 +12,9 @@ into a card showing what went into it. The card covers:
 - memories
 - the tools that were armed and called
 - any other models it delegated to
+- **admins only:** assembled subagent calls (model, effort, tool and memory counts, refs,
+  reservation status). Never assignment bodies, memory text or other private context. Closed when
+  the card opens, like the other drill-downs. Hidden for everyone else.
 
 ## Layout and layers
 

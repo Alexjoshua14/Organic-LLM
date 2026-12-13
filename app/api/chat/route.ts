@@ -582,6 +582,7 @@ export async function POST(req: Request) {
           deps: multitaskDeps,
           modelId: selectedModel.id,
           zeroDataRetention: isZeroDataRetention,
+          memoryEnabled: shellAgent?.tools.memory ?? parseResult.data.memory ?? false,
           autonomous: false,
           currentUserMessage: { id: message.id, text: getLastUserMessageText(messageForLlm) },
           writer,

@@ -47,6 +47,21 @@ export function subagentRunLimits(research: boolean) {
   };
 }
 
+/**
+ * A run whose full first step could already cross its ceiling is told to answer without tools
+ * (see `prepareSubagentStep`).
+ */
+export function subagentToolsCallable(modelId: string, research: boolean): boolean {
+  const limits = subagentRunLimits(research);
+
+  return (
+    computeUsageCostUsd(modelId, {
+      inputTokens: limits.maxInputTokens,
+      outputTokens: limits.maxOutputTokens,
+    }) < limits.maxRunCostUsd
+  );
+}
+
 function estimateStepInputTokens(
   instructions: string,
   toolSchemaText: string,

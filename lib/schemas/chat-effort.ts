@@ -240,6 +240,17 @@ export function getEffortCapabilityForModel(modelId: string): EffortCapability {
   return NO_EFFORT;
 }
 
+/** True when the provider receives this level as asked, with no clamp or stand-in. */
+export function isEffortHonored(modelId: string, effort: ChatEffortLevel): boolean {
+  if (effort === "auto") return true;
+  if (!getEffortCapabilityForModel(modelId).levels.includes(effort)) return false;
+  if (effort !== "none" || providerOf(modelId) !== "anthropic") return true;
+  const slug = stripProviderPrefix(modelId).toLowerCase();
+
+  // Always-thinking models get low effort in place of "none".
+  return anthropicCanDisableThinking(slug) || anthropicSlugUsesBudgetTokens(slug);
+}
+
 /** Rows for the effort selector (always includes Auto). */
 export function getEffortLevelsForModel(modelId: string): ChatEffortLevelRow[] {
   const capability = getEffortCapabilityForModel(modelId);
@@ -299,7 +310,7 @@ export function clampEffortForModel(
   return best;
 }
 
-type EffortProviderOptions = {
+export type EffortProviderOptions = {
   openai?: OpenAIResponsesProviderOptions;
   /** SDK types may lag gateway fields; JSONValue keeps streamText providerOptions assignable. */
   anthropic?: AnthropicProviderOptions | Record<string, JSONValue>;
