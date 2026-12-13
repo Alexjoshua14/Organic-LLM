@@ -67,15 +67,15 @@ export function HeartbeatSelectors({
 
   return (
     <section aria-label="Heartbeat filters" className="space-y-stack-xs">
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0 space-y-stack-xs">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <div className="min-w-0 flex-1 space-y-stack-xs">
           <span className="text-xs font-medium text-muted-foreground">Time window</span>
           <div
             role="radiogroup"
             tabIndex={-1}
             aria-label="Time window"
             onKeyDown={handleWindowKeyDown}
-            className="organic-focus-scope grid grid-cols-4 gap-1 rounded-2xl border border-border/60 bg-muted/30 p-1 backdrop-blur-md"
+            className="organic-focus-scope grid min-h-14 grid-cols-4 gap-1 rounded-2xl border border-border/60 bg-background/50 p-1 backdrop-blur-md"
           >
             {HEARTBEAT_WINDOW_OPTIONS.map((option) => {
               const value = String(option.hours);
@@ -95,7 +95,7 @@ export function HeartbeatSelectors({
                   className={cn(
                     "organic-focus organic-lumen-interactive min-h-11 cursor-pointer rounded-xl border px-1 text-sm font-medium tabular-nums sm:px-3",
                     selected
-                      ? "border-border/70 bg-background/90 text-foreground shadow-sm"
+                      ? "border-foreground/10 bg-foreground/10 text-foreground shadow-sm"
                       : "border-transparent text-muted-foreground"
                   )}
                 >
@@ -106,15 +106,14 @@ export function HeartbeatSelectors({
             })}
           </div>
         </div>
-        <div className="flex min-w-0 items-end gap-2 md:min-w-72">
-          <div className="min-w-0 flex-1 space-y-stack-xs">
-            <span className="block text-xs font-medium text-muted-foreground">Outcome</span>
+        <div className="flex min-w-0 items-end gap-2 lg:w-80">
+          <div className="min-w-0 flex-1">
             <ChoicePicker
               label="Outcome"
               value={status}
               onValueChange={onStatusChange}
               options={outcomeOptions}
-              className="organic-focus organic-lumen-interactive min-h-13 w-full cursor-pointer justify-between rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md hover:bg-background/60 focus-visible:bg-background/60 focus-visible:text-foreground"
+              className="organic-focus organic-lumen-interactive h-14 w-full cursor-pointer justify-between rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md hover:bg-background/60 focus-visible:bg-background/60 focus-visible:text-foreground"
             />
           </div>
           <button
@@ -123,7 +122,7 @@ export function HeartbeatSelectors({
             title="Refresh"
             disabled={isValidating}
             onClick={onRefresh}
-            className="organic-focus organic-lumen-interactive flex size-13 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md disabled:cursor-progress"
+            className="organic-focus organic-lumen-interactive flex size-14 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md disabled:cursor-progress"
           >
             <RefreshCw
               aria-hidden
