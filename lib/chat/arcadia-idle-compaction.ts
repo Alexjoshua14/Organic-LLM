@@ -41,12 +41,26 @@ export function stampTrustedMessageCreatedAt(message: UIMessage, createdAt: unkn
   return { ...message, createdAt: ms };
 }
 
-export function lastTrustedThreadActivityMs(
+export type ArcadiaIdleThreadParams = {
+  messages: readonly UIMessage[];
+  nowMs: number;
+  excludeIds?: Iterable<string>;
+  idleAfterMs?: number;
+};
+
+/** Latest idle gap in loaded server history, including the open gap to `nowMs`. */
+export type ArcadiaIdleGap = {
+  compact: boolean;
+  /** Last trusted activity before that gap. Messages after this are post-gap. */
+  preGapLastMs: number | null;
+};
+
+function trustedActivitySamples(
   messages: readonly UIMessage[],
-  options: { excludeIds?: Iterable<string> } = {}
-): number | null {
-  const excluded = new Set(options.excludeIds ?? []);
-  let latest: number | null = null;
+  excludeIds?: Iterable<string>
+): number[] {
+  const excluded = new Set(excludeIds ?? []);
+  const samples: number[] = [];
 
   for (const message of messages) {
     if (message.id && excluded.has(message.id)) continue;
@@ -54,31 +68,79 @@ export function lastTrustedThreadActivityMs(
     const ms = trustedCreatedAtMs(message.createdAt);
 
     if (ms === null) continue;
-    if (latest === null || ms > latest) latest = ms;
+    samples.push(ms);
   }
 
-  return latest;
+  samples.sort((left, right) => left - right);
+
+  return samples;
+}
+
+export function lastTrustedThreadActivityMs(
+  messages: readonly UIMessage[],
+  options: { excludeIds?: Iterable<string> } = {}
+): number | null {
+  const samples = trustedActivitySamples(messages, options.excludeIds);
+
+  return samples.length === 0 ? null : samples[samples.length - 1]!;
+}
+
+function latestIdleGapBefore(samples: readonly number[], idleAfterMs: number): number | null {
+  let preGapLastMs: number | null = null;
+
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = samples[index - 1]!;
+    const current = samples[index]!;
+
+    if (current - previous > idleAfterMs) preGapLastMs = previous;
+  }
+
+  return preGapLastMs;
 }
 
 /**
- * True only when this thread's last trusted activity is **more than** 10 hours before `nowMs`.
+ * The latest trusted idle gap in already-loaded history, including absence through `nowMs`.
  * Missing timestamps do not compact (fail closed: keep the usual window).
  */
-export function shouldCompactArcadiaIdleThread(params: {
-  messages: readonly UIMessage[];
-  nowMs: number;
-  excludeIds?: Iterable<string>;
-  idleAfterMs?: number;
-}): boolean {
-  const lastActivityMs = lastTrustedThreadActivityMs(params.messages, {
-    excludeIds: params.excludeIds,
-  });
-
-  if (lastActivityMs === null) return false;
-
+export function findLatestArcadiaIdleGap(params: ArcadiaIdleThreadParams): ArcadiaIdleGap {
   const idleAfterMs = params.idleAfterMs ?? ARCADIA_IDLE_COMPACTION_AFTER_MS;
+  const samples = trustedActivitySamples(params.messages, params.excludeIds);
 
-  return params.nowMs - lastActivityMs > idleAfterMs;
+  if (samples.length === 0) {
+    return { compact: false, preGapLastMs: null };
+  }
+
+  let preGapLastMs = latestIdleGapBefore(samples, idleAfterMs);
+  const lastActivityMs = samples[samples.length - 1]!;
+
+  if (params.nowMs - lastActivityMs > idleAfterMs) {
+    preGapLastMs = lastActivityMs;
+  }
+
+  return {
+    compact: preGapLastMs !== null,
+    preGapLastMs,
+  };
+}
+
+export function arcadiaIdleCompactOptions(params: ArcadiaIdleThreadParams): {
+  idleCompact: boolean;
+  idlePreGapLastMs: number | null;
+} {
+  const gap = findLatestArcadiaIdleGap(params);
+
+  return {
+    idleCompact: gap.compact,
+    idlePreGapLastMs: gap.preGapLastMs,
+  };
+}
+
+/**
+ * True when loaded history has a trusted gap of **more than** 10 hours, including
+ * the open gap from last activity to `nowMs`.
+ */
+export function shouldCompactArcadiaIdleThread(params: ArcadiaIdleThreadParams): boolean {
+  return findLatestArcadiaIdleGap(params).compact;
 }
 
 export function isPendingToolInteractionMessage(message: UIMessage): boolean {

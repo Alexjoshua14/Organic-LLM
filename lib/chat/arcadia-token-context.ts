@@ -1,6 +1,9 @@
 import type { UIMessage } from "ai";
 
-import { isPendingToolInteractionMessage } from "@/lib/chat/arcadia-idle-compaction";
+import {
+  isPendingToolInteractionMessage,
+  trustedCreatedAtMs,
+} from "@/lib/chat/arcadia-idle-compaction";
 
 /** Max tokens of thread message history sent to the model (Arcadia token-window prototype). */
 export const ARCADIA_MESSAGE_TOKEN_BUDGET = 50_000;
@@ -52,7 +55,8 @@ export function sumMessagesTokens(messages: UIMessage[], countTokens: MessageTok
  * - pinned messages (newest-first trim, capped at 20% of budget)
  * - pending tool interactions (always kept)
  * - recent tail (at least {@link ARCADIA_MIN_RECENT_MESSAGES}; fills remaining budget unless idle)
- * - idle compact: keep that set only, omit older turns (summary + get_more_chat_history pointers)
+ * - idle compact: keep all post-gap turns up to budget, plus pins / pending / a short pre-gap
+ *   tail; omit older pre-gap turns (summary + get_more_chat_history pointers)
  * - older non-kept messages are candidates for condensation when over the token budget
  *
  * Each message is counted once per call. The composer runs this on every message change, so it
@@ -67,6 +71,8 @@ export function selectArcadiaContextMessages(
     minRecentCount?: number;
     /** After a long absence: do not fill the 50k window with older turns. */
     idleCompact?: boolean;
+    /** Last trusted activity before the idle gap; later messages stay in the window. */
+    idlePreGapLastMs?: number | null;
     /** Always keep these ids (current request). */
     keepMessageIds?: Iterable<string>;
   }
@@ -77,7 +83,15 @@ export function selectArcadiaContextMessages(
   );
   const minRecentCount = options.minRecentCount ?? ARCADIA_MIN_RECENT_MESSAGES;
   const idleCompact = options.idleCompact === true;
+  const idlePreGapLastMs = options.idlePreGapLastMs ?? null;
   const extraKeepIds = new Set(options.keepMessageIds ?? []);
+  const isPostIdleGap = (message: UIMessage): boolean => {
+    if (idlePreGapLastMs === null) return false;
+
+    const createdAtMs = trustedCreatedAtMs(message.createdAt);
+
+    return createdAtMs !== null && createdAtMs > idlePreGapLastMs;
+  };
 
   const { countTokens } = options;
   const tokensByMessage = new Map<UIMessage, number>();
@@ -152,9 +166,14 @@ export function selectArcadiaContextMessages(
     const message = recentCandidates[index]!;
     const tokens = tokensFor(message);
     const isBelowMinRecent = recentTail.length < minRecentCount;
+    const isPostGap = isPostIdleGap(message);
 
     if (idleCompact) {
-      if (!isBelowMinRecent) break;
+      if (isPostGap) {
+        if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) break;
+      } else if (!isBelowMinRecent) {
+        break;
+      }
     } else if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) {
       break;
     }

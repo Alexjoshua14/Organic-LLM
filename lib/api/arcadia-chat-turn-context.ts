@@ -10,8 +10,8 @@ import { mainChatSystemPromptWhenContextFailed } from "./chat-context-fallbacks"
 
 import { getMessages } from "@/data/supabase/chat";
 import {
+  arcadiaIdleCompactOptions,
   arcadiaIdleContextWindowLabel,
-  shouldCompactArcadiaIdleThread,
 } from "@/lib/chat/arcadia-idle-compaction";
 import {
   ARCADIA_MESSAGE_TOKEN_BUDGET,
@@ -67,14 +67,14 @@ export async function loadArcadiaChatTurnContext(
 
     const allMessages = allMessagesResult.data;
     const currentMessageId = message.id;
-    const idleCompact = shouldCompactArcadiaIdleThread({
+    const idleCompactOptions = arcadiaIdleCompactOptions({
       messages: allMessages,
       nowMs: Date.now(),
       excludeIds: currentMessageId ? [currentMessageId] : [],
     });
     const selection = selectArcadiaContextMessages(allMessages, {
       countTokens: messageTextTokenCountSync,
-      idleCompact,
+      ...idleCompactOptions,
       keepMessageIds: currentMessageId ? [currentMessageId] : [],
     });
 
@@ -95,7 +95,7 @@ export async function loadArcadiaChatTurnContext(
       experience: "arcadia",
       messagesOverride: selection.contextMessages,
       totalThreadMessagesOverride: selection.totalThreadMessages,
-      contextWindowLabel: idleCompact
+      contextWindowLabel: idleCompactOptions.idleCompact
         ? arcadiaIdleContextWindowLabel({
             keptCount: selection.contextMessages.length,
             omittedCount: selection.messagesToCondense.length,

@@ -4,7 +4,9 @@ import type { UIMessage } from "ai";
 
 import {
   ARCADIA_IDLE_COMPACTION_AFTER_MS,
+  arcadiaIdleCompactOptions,
   arcadiaIdleContextWindowLabel,
+  findLatestArcadiaIdleGap,
   isPendingToolInteractionMessage,
   lastTrustedThreadActivityMs,
   shouldCompactArcadiaIdleThread,
@@ -82,7 +84,7 @@ describe("trusted Arcadia idle timestamps", () => {
     expect(shouldCompactArcadiaIdleThread({ messages: justOver, nowMs: now })).toBe(true);
   });
 
-  test("ignores the current request when measuring absence", () => {
+  test("ignores the current request when measuring the open gap to now", () => {
     const now = Date.parse("2026-12-13T18:00:00.000Z");
     const messages = [
       userMessage("old", "hello", now - TEN_HOURS - HOUR),
@@ -96,7 +98,38 @@ describe("trusted Arcadia idle timestamps", () => {
         excludeIds: ["current"],
       })
     ).toBe(true);
-    expect(shouldCompactArcadiaIdleThread({ messages, nowMs: now })).toBe(false);
+    expect(findLatestArcadiaIdleGap({ messages, nowMs: now, excludeIds: ["current"] })).toEqual({
+      compact: true,
+      preGapLastMs: now - TEN_HOURS - HOUR,
+    });
+    expect(shouldCompactArcadiaIdleThread({ messages, nowMs: now })).toBe(true);
+  });
+
+  test("keeps the latest history gap after a follow-up minutes later", () => {
+    const returnedAt = Date.parse("2026-12-13T18:00:00.000Z");
+    const followUpAt = returnedAt + 20 * 60 * 1000;
+    const oldAt = returnedAt - TEN_HOURS - HOUR;
+    const messages = [
+      userMessage("ancient-1", "drop 1", oldAt),
+      userMessage("ancient-2", "drop 2", oldAt),
+      userMessage("return", "I am back", returnedAt),
+      userMessage("follow-up", "and another thing", followUpAt),
+    ];
+
+    expect(
+      shouldCompactArcadiaIdleThread({
+        messages,
+        nowMs: followUpAt,
+        excludeIds: ["follow-up"],
+      })
+    ).toBe(true);
+    expect(
+      findLatestArcadiaIdleGap({
+        messages,
+        nowMs: followUpAt,
+        excludeIds: ["follow-up"],
+      }).preGapLastMs
+    ).toBe(oldAt);
   });
 
   test("does not compact when no trusted timestamps exist", () => {
@@ -128,7 +161,11 @@ describe("idle-compacted Arcadia selection", () => {
     ];
 
     const selection = select(messages, {
-      idleCompact: true,
+      ...arcadiaIdleCompactOptions({
+        messages,
+        nowMs: now,
+        excludeIds: ["current"],
+      }),
       keepMessageIds: ["current"],
       tokenBudget: 50_000,
     });
@@ -148,7 +185,7 @@ describe("idle-compacted Arcadia selection", () => {
     expect(isPendingToolInteractionMessage(messages[3]!)).toBe(true);
   });
 
-  test("a later in-session turn uses the full window again", () => {
+  test("a later in-session turn without an idle gap uses the full window", () => {
     const later = Date.parse("2026-12-13T18:20:00.000Z");
     const messages = Array.from({ length: 12 }, (_, index) =>
       userMessage(`m${index}`, `turn ${index} with enough text to keep`, later - (12 - index) * 1_000)
@@ -162,11 +199,83 @@ describe("idle-compacted Arcadia selection", () => {
       })
     ).toBe(false);
 
-    const selection = select(messages, { idleCompact: false, tokenBudget: 50_000 });
+    const selection = select(messages, {
+      ...arcadiaIdleCompactOptions({ messages, nowMs: later, excludeIds: ["m11"] }),
+      tokenBudget: 50_000,
+    });
 
     expect(selection.idleCompacted).toBe(false);
     expect(selection.contextMessages).toHaveLength(12);
     expect(selection.messagesToCondense).toHaveLength(0);
+  });
+
+  test("a follow-up minutes later keeps post-gap turns and omits the pre-gap 50k", () => {
+    const returnedAt = Date.parse("2026-12-13T18:00:00.000Z");
+    const followUpAt = returnedAt + 12 * 60 * 1000;
+    const oldAt = returnedAt - TEN_HOURS - HOUR;
+    const preGap = [
+      userMessage("pin", "keep me", oldAt, true),
+      userMessage("ancient-1", "drop 1 ".repeat(200), oldAt),
+      userMessage("ancient-2", "drop 2 ".repeat(200), oldAt),
+      pendingToolMessage("pending", oldAt),
+      ...Array.from({ length: 20 }, (_, index) =>
+        userMessage(`old-${index}`, `old turn ${index} `.repeat(80), oldAt)
+      ),
+    ];
+    const postGap = [
+      userMessage("return", "I am back", returnedAt),
+      userMessage("after-1", "still here", returnedAt + 60_000),
+      userMessage("after-2", "another beat", returnedAt + 120_000),
+      userMessage("after-3", "and more", returnedAt + 180_000),
+      userMessage("after-4", "kept too", returnedAt + 240_000),
+      userMessage("follow-up", "minutes later", followUpAt),
+    ];
+    const messages = [...preGap, ...postGap];
+    const idle = arcadiaIdleCompactOptions({
+      messages,
+      nowMs: followUpAt,
+      excludeIds: ["follow-up"],
+    });
+
+    expect(idle.idleCompact).toBe(true);
+
+    const selection = select(messages, {
+      ...idle,
+      keepMessageIds: ["follow-up"],
+      tokenBudget: 50_000,
+    });
+    const ids = selection.contextMessages.map((message) => message.id);
+
+    expect(selection.idleCompacted).toBe(true);
+    expect(ids).toContain("pin");
+    expect(ids).toContain("pending");
+    expect(ids).toEqual(expect.arrayContaining(postGap.map((message) => message.id)));
+    expect(ids.filter((id) => id?.startsWith("old-")).length).toBeLessThanOrEqual(
+      ARCADIA_MIN_RECENT_MESSAGES
+    );
+    expect(ids).not.toContain("ancient-1");
+    expect(selection.messagesToCondense.map((message) => message.id)).toContain("ancient-1");
+  });
+
+  test("HUD packing without excluding the current turn still uses the loaded history gap", () => {
+    const returnedAt = Date.parse("2026-12-13T18:00:00.000Z");
+    const now = returnedAt + 8 * 60 * 1000;
+    const oldAt = returnedAt - TEN_HOURS - HOUR;
+    const messages = [
+      ...Array.from({ length: 16 }, (_, index) =>
+        userMessage(`old-${index}`, `old turn ${index}`, oldAt)
+      ),
+      userMessage("return", "I am back", returnedAt),
+      userMessage("follow-up", "queued next", now),
+    ];
+    const idle = arcadiaIdleCompactOptions({ messages, nowMs: now });
+    const selection = select(messages, { ...idle, tokenBudget: 50_000 });
+    const ids = selection.contextMessages.map((message) => message.id);
+
+    expect(idle.idleCompact).toBe(true);
+    expect(ids).toContain("return");
+    expect(ids).toContain("follow-up");
+    expect(ids).not.toContain("old-0");
   });
 
   test("ordinary chat history limits stay at 10", () => {
