@@ -66,6 +66,10 @@ export default async function ChatPage({
     readCoreInputInitialSettings(coreInputScopes.thread("chat", id))
   );
 
+  // Observe a rejection immediately, even if the thread fails first. A successful
+  // thread still awaits the original promise, preserving Next's request errors.
+  void settingsPromise.catch(() => undefined);
+
   let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
 
   try {

@@ -62,6 +62,10 @@ export default async function ArcadiaChatPage({ params }: { params: Promise<{ sl
     readCoreInputInitialSettings(coreInputScopes.thread("arcadia", id))
   );
 
+  // Observe a rejection immediately, even if the thread fails first. A successful
+  // thread still awaits the original promise, preserving Next's request errors.
+  void settingsPromise.catch(() => undefined);
+
   let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
 
   try {

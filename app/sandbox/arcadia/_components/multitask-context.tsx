@@ -18,7 +18,7 @@ import type { UIMessage } from "ai";
 
 import { createContext, useContext } from "react";
 
-type HeartbeatNoticeListener = (message: UIMessage) => void;
+export type HeartbeatNoticeListener = (message: UIMessage) => void;
 
 export type ArcadiaMultitaskValue = {
   /** Thread on screen — the orchestrator's or one subagent's. */

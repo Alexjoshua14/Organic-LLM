@@ -1,6 +1,6 @@
 "use client";
 
-import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
+import type { ArcadiaMultitaskSpeakBinding, ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { ArcadiaMultitaskSendTarget } from "@/lib/arcadia/multitask/layout-mode";
 import type { MultitaskInboundDispatch } from "@/lib/schemas/thought-routing";
 import type { WorkerAwarenessEvent } from "@/lib/schemas/subagent-runtime";
@@ -8,7 +8,11 @@ import type { UIMessage } from "ai";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { ArcadiaMultitaskContext, type ArcadiaMultitaskValue } from "./multitask-context";
+import {
+  ArcadiaMultitaskContext,
+  type ArcadiaMultitaskValue,
+  type HeartbeatNoticeListener,
+} from "./multitask-context";
 import { SPEAK_BAR_HANDOFF_CLOSING_MS } from "./subagent-speak-bar-timing";
 
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
