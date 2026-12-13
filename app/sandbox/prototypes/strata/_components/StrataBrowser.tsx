@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 
 import { StrataCreatePageForm } from "./StrataCreatePageForm";
 import { StrataPageCard } from "./StrataPageCard";
-import { StrataContour } from "./StrataContour";
 
 import { Button } from "@/components/third-party/ui/button";
 import {
@@ -224,24 +223,26 @@ export function StrataBrowser({
   }
 
   return (
-    <div className={cn(strataBrowserChrome.root, "space-y-stack-3xl sm:space-y-stack-4xl")}>
-      <header className="relative isolate flex flex-col justify-center gap-stack-2xl py-inset-lg @3xl:min-h-64">
-        <StrataContour className="absolute top-0 right-0 -z-10 h-24 w-1/2 opacity-80 @3xl:h-full @3xl:w-3/5" />
-        <div className="space-y-stack-md">
-          <h1 className="font-commissioner text-6xl leading-none font-light tracking-tight @3xl:text-7xl">
-            Strata
-          </h1>
-          <p
-            className={cn(
-              "max-w-sm text-base leading-relaxed text-muted-foreground",
-              strataBrowserChrome.hideOnShortViewport
-            )}
-          >
-            Gather notes, links and files. Shape them into a draft you can read, listen to or share.
-          </p>
+    <div className={cn(strataBrowserChrome.root, "space-y-stack-2xl sm:space-y-stack-3xl")}>
+      <header className="space-y-stack-lg">
+        <div className="flex flex-wrap items-end justify-between gap-inline-md gap-y-stack-sm">
+          <div className="min-w-0 space-y-stack-xs">
+            <h1 className="font-commissioner text-3xl leading-none font-medium tracking-tight text-foreground @3xl:text-4xl">
+              Strata
+            </h1>
+            <p
+              className={cn(
+                "max-w-md text-sm leading-relaxed text-muted-foreground",
+                strataBrowserChrome.hideOnShortViewport
+              )}
+            >
+              Open a page, start a new one, or find one by title.
+            </p>
+          </div>
         </div>
         <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
       </header>
+
       <section aria-labelledby="strata-library" className="min-w-0 space-y-stack-md">
         {!dbAvailable && (
           <p role="status" className="text-sm leading-relaxed text-muted-foreground">
@@ -253,12 +254,13 @@ export function StrataBrowser({
             Couldn’t read device pages. Check browser storage and reload.
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-inline-md">
+
+        <div className="flex flex-wrap items-center justify-between gap-inline-md gap-y-stack-sm">
           <h2
             id="strata-library"
-            className="flex items-center gap-inline-md text-xl font-medium tracking-tight"
+            className="flex items-baseline gap-inline-sm text-lg font-medium tracking-tight text-foreground"
           >
-            Pages{" "}
+            Pages
             <span className="text-sm font-normal tabular-nums text-muted-foreground">
               {visible.length}
             </span>
@@ -268,14 +270,17 @@ export function StrataBrowser({
               {untitled.length > 1 && !progress && (
                 <Dialog open={confirming} onOpenChange={setConfirming}>
                   <DialogTrigger asChild>
-                    <Button variant="ghost" className="min-h-11 rounded-full text-sm">
+                    <Button
+                      variant="ghost"
+                      className="organic-lumen-interactive min-h-11 rounded-full text-sm"
+                    >
                       <Sparkles aria-hidden />
-                      Name untitled pages
+                      Name untitled
                     </Button>
                   </DialogTrigger>
                   <DialogContent>
                     <DialogHeader>
-                      <DialogTitle>Generate {untitled.length} titles?</DialogTitle>
+                      <DialogTitle>Name {untitled.length} untitled pages?</DialogTitle>
                       <DialogDescription>
                         Strata reuses existing headings. For pages without headings, it sends an
                         excerpt for title generation, including device pages. This uses your model
@@ -286,12 +291,18 @@ export function StrataBrowser({
                       <Button variant="outline" onClick={() => setConfirming(false)}>
                         Cancel
                       </Button>
-                      <Button onClick={() => void namePages(untitled)}>Generate titles</Button>
+                      <Button onClick={() => void namePages(untitled)}>Name pages</Button>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
               )}
-              <label className="organic-focus flex min-h-11 min-w-0 max-w-64 flex-1 items-center gap-inline-sm rounded-full bg-foreground/5 px-inset-md focus-within:bg-foreground/10">
+              <label
+                className={cn(
+                  "organic-focus organic-lumen-interactive",
+                  "flex min-h-11 min-w-0 max-w-72 flex-1 items-center gap-inline-sm rounded-full",
+                  "border border-border/60 px-inset-md"
+                )}
+              >
                 <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <input
                   type="search"
@@ -301,14 +312,14 @@ export function StrataBrowser({
                     setLimit(PAGE_BATCH_SIZE);
                     setQuery(event.target.value);
                   }}
-                  className="organic-focus min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground @lg:text-sm"
+                  className="organic-focus min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground @lg:text-sm"
                   placeholder="Find a page"
                 />
               </label>
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-11 rounded-full"
+                className="organic-lumen-interactive size-11 rounded-full"
                 onClick={() => setAlphabetical((value) => !value)}
                 aria-label={alphabetical ? "Sort by most recent" : "Sort by title"}
                 title={alphabetical ? "Sort by most recent" : "Sort by title"}
@@ -318,10 +329,11 @@ export function StrataBrowser({
             </div>
           )}
         </div>
+
         {progress && (
           <div
             role="status"
-            className="flex items-center gap-inline-sm text-sm text-muted-foreground"
+            className="flex flex-wrap items-center gap-inline-sm text-sm text-muted-foreground"
           >
             {progress.label}
             <Button
@@ -339,9 +351,10 @@ export function StrataBrowser({
             {message}
           </p>
         )}
+
         {visible.length ? (
           <>
-            <ul className="min-w-0">
+            <ul className="min-w-0 rounded-xl border border-border/50 bg-background/55 px-inset-sm py-inset-xs backdrop-blur-sm dark:bg-background/40">
               {visible.slice(0, limit).map((entry) => (
                 <StrataPageCard
                   key={entry.page.id}
@@ -355,7 +368,7 @@ export function StrataBrowser({
             {limit < visible.length && (
               <Button
                 variant="outline"
-                className="mx-auto flex min-h-11 rounded-full"
+                className="organic-lumen-interactive mx-auto flex min-h-11 rounded-full"
                 onClick={() => setLimit((count) => count + PAGE_BATCH_SIZE)}
               >
                 Show more pages ({visible.length - limit} remaining)
@@ -371,7 +384,7 @@ export function StrataBrowser({
                 No pages match your search.
                 <Button
                   variant="ghost"
-                  className="min-h-11 rounded-full"
+                  className="organic-lumen-interactive min-h-11 rounded-full"
                   onClick={() => setQuery("")}
                 >
                   Clear search

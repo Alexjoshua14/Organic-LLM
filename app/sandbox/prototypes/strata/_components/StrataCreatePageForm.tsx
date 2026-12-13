@@ -55,7 +55,7 @@ export function StrataCreatePageForm({
 
   return (
     <form
-      className="relative w-full max-w-md space-y-stack-sm"
+      className="relative w-full max-w-xl space-y-stack-sm"
       onSubmit={(event) => {
         event.preventDefault();
         void create(new FormData(event.currentTarget));
@@ -64,14 +64,14 @@ export function StrataCreatePageForm({
       <div
         className={cn(
           glass({ opaque: true }),
-          "flex min-w-0 items-center gap-inline-sm rounded-full p-1"
+          "organic-lumen-interactive flex min-w-0 items-center gap-inline-sm rounded-full p-1"
         )}
       >
         <input
           name="title"
           aria-label="Page title"
           maxLength={255}
-          className="organic-focus min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base placeholder:text-muted-foreground focus-visible:bg-foreground/5"
+          className="organic-focus min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base text-foreground placeholder:text-muted-foreground"
           type="text"
           autoComplete="off"
           placeholder="Optional page title"

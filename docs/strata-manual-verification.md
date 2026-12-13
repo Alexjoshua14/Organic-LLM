@@ -4,7 +4,7 @@ Use synthetic pages and test profiles. Generation, web search and narration can 
 
 ## Library and editor
 
-1. Open `/sandbox/prototypes/strata` with prototype access. Create a page, rename it, search by part of the title and switch the sort order. Opening the library should not request title generation or a chat thread.
+1. Open `/sandbox/prototypes/strata` with prototype access. Confirm the library reads as a workspace (create + search first, no hero wave or gold row squiggles), text stays clear in light and dark, and dates align. Create a page, rename it, search by part of the title and switch the sort order. Untitled rows offer an icon-only name control; bulk naming uses “Name untitled”. Opening the library should not request title generation or a chat thread.
 2. Add a note, a second note and a small Markdown file. Paste text into a note. Reorder a source and cancel a removal. Switch to Settings and back. The selected note and edits should survive.
 3. Save with Command or Control + S. Refresh, then compare the source order, text, blocks and instructions. Check another page for isolation.
 4. Simulate a failed save. Check the status, restore connectivity and retry. Verify the latest edit after refresh. Pause sync in Settings and confirm that edits stay on the device. Resume and verify the cloud copy.

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, CloudOff, Sparkles } from "lucide-react";
+import { ArrowUpRight, Sparkles } from "lucide-react";
 
-import { StrataContour } from "./StrataContour";
+import { StrataPageMark } from "./StrataPageMark";
 
 import { Button } from "@/components/third-party/ui/button";
 import { isUntitledStrataTitle, type StrataPage } from "@/lib/schemas/strata";
-import { formatRecentCalendarDate } from "@/lib/format/stringFormatting";
+import { formatStrataLibraryDate } from "@/lib/strata/library-presentation";
+import { cn } from "@/lib/utils";
 
 export function StrataPageCard({
   page,
@@ -22,58 +23,68 @@ export function StrataPageCard({
   disabled: boolean;
   onGenerateTitle: () => void;
 }) {
+  const untitled = isUntitledStrataTitle(page.title);
+  const dateLabel = formatStrataLibraryDate(page.updated_at);
+
   return (
-    <li className="flex min-w-0 items-center gap-inline-sm border-t border-border/50 py-inset-sm">
-      <Link
-        prefetch={false}
-        className="organic-focus organic-lumen-interactive group flex min-w-0 flex-1 items-center gap-inline-md rounded-xl py-inset-md pr-inset-sm @lg:gap-inline-lg @lg:px-inset-md"
-        href={`/sandbox/prototypes/strata/${page.id}`}
-      >
-        <StrataContour
-          seed={page.id}
-          small
-          className="h-8 w-12 shrink-0 opacity-80 group-hover:opacity-100 @lg:h-10 @lg:w-20"
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-stack-xs @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-inline-lg">
-          <h3
-            className="min-w-0 truncate text-base font-medium tracking-tight @lg:text-lg"
-            title={page.title}
-          >
-            {page.title}
-          </h3>
-          <span className="flex shrink-0 flex-wrap items-center gap-inline-sm text-xs text-muted-foreground @lg:text-sm">
-            {deviceOnly && (
-              <span className="inline-flex items-center gap-inline-sm">
-                <CloudOff className="size-4" aria-hidden />
-                On device
-              </span>
-            )}
-            <time suppressHydrationWarning dateTime={page.updated_at}>
-              {formatRecentCalendarDate(page.updated_at)}
-            </time>
-          </span>
-        </div>
-        <ArrowUpRight
-          className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
-          aria-hidden
-        />
-      </Link>
-      {isUntitledStrataTitle(page.title) && (
-        <Button
-          type="button"
-          disabled={disabled}
-          onClick={onGenerateTitle}
-          variant="outline"
-          className="min-h-11 min-w-11 rounded-full"
-          aria-label="Generate title"
-          title="Generate title"
+    <li className="border-t border-border/50 first:border-t-0">
+      <div className="flex min-w-0 items-stretch gap-inline-xs @lg:gap-inline-sm">
+        <Link
+          prefetch={false}
+          href={`/sandbox/prototypes/strata/${page.id}`}
+          className={cn(
+            "organic-focus organic-lumen-interactive group",
+            "grid min-h-11 min-w-0 flex-1 items-center gap-inline-md rounded-xl py-inset-md pl-inset-sm pr-inset-md",
+            "grid-cols-[auto_minmax(0,1fr)] @3xl:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
+          )}
         >
-          <Sparkles aria-hidden />
-          <span className="hidden @lg:inline">
-            {isGeneratingTitle ? "Naming…" : "Generate title"}
+          <StrataPageMark title={page.title} deviceOnly={deviceOnly} />
+          <div className="min-w-0 space-y-stack-xs">
+            <h3
+              className="truncate text-base font-medium tracking-tight text-foreground @lg:text-lg"
+              title={page.title}
+            >
+              {page.title}
+            </h3>
+            <p className="flex flex-wrap items-center gap-inline-sm text-xs text-muted-foreground @3xl:hidden">
+              {deviceOnly && <span>On device</span>}
+              <time suppressHydrationWarning dateTime={page.updated_at}>
+                {dateLabel}
+              </time>
+            </p>
+          </div>
+          <time
+            suppressHydrationWarning
+            dateTime={page.updated_at}
+            className="hidden w-40 truncate text-right text-sm tabular-nums text-muted-foreground @3xl:block"
+          >
+            {dateLabel}
+          </time>
+          <span className="hidden items-center justify-end gap-inline-sm @3xl:flex">
+            {deviceOnly && (
+              <span className="text-xs tracking-wide text-muted-foreground uppercase">Device</span>
+            )}
+            <ArrowUpRight
+              className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground group-focus-visible:text-foreground"
+              aria-hidden
+            />
           </span>
-        </Button>
-      )}
+        </Link>
+        {untitled && (
+          <Button
+            type="button"
+            disabled={disabled}
+            onClick={onGenerateTitle}
+            variant="ghost"
+            size="icon"
+            className="organic-lumen-interactive my-auto size-11 shrink-0 rounded-xl"
+            aria-label={isGeneratingTitle ? "Naming page" : "Generate title"}
+            title={isGeneratingTitle ? "Naming…" : "Generate title"}
+          >
+            <Sparkles aria-hidden className={cn(isGeneratingTitle && "animate-pulse")} />
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

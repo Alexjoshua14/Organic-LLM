@@ -30,7 +30,7 @@ export default async function StrataBrowserPage() {
         transparentBackground
         className="items-stretch justify-start overflow-hidden"
       >
-        <AdaptiveLiquidChrome dimIntensity={0.45} />
+        <AdaptiveLiquidChrome dimIntensity={0.78} />
         <div className="relative z-10 h-full min-h-0 w-full min-w-0 overflow-x-hidden overflow-y-auto">
           <PageContentFrame>
             <PageNavBack href="/sandbox/prototypes">← Prototypes</PageNavBack>
@@ -50,7 +50,7 @@ export default async function StrataBrowserPage() {
         transparentBackground
         className="items-stretch justify-start overflow-hidden"
       >
-        <AdaptiveLiquidChrome dimIntensity={0.45} />
+        <AdaptiveLiquidChrome dimIntensity={0.78} />
         <div className="relative z-10 h-full min-h-0 w-full min-w-0 overflow-x-hidden overflow-y-auto">
           <PageContentFrame>
             <PageNavBack href="/sandbox/prototypes">← Prototypes</PageNavBack>
@@ -75,7 +75,7 @@ export default async function StrataBrowserPage() {
 
   return (
     <LiquidChromePage transparentBackground className="items-stretch justify-start overflow-hidden">
-      <AdaptiveLiquidChrome dimIntensity={0.45} />
+      <AdaptiveLiquidChrome dimIntensity={0.78} />
       <StrataWorkspace
         enabled={dbAvailable}
         agentPanelTitle="Strata hub"

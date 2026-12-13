@@ -63,7 +63,7 @@ export const strataWorkspaceChrome = {
  * {@link STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX}.
  */
 export const strataBrowserChrome = {
-  root: "w-full min-w-0 max-w-full space-y-8 overflow-x-hidden pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:space-y-10",
+  root: "w-full min-w-0 max-w-full overflow-x-hidden pb-[max(1rem,env(safe-area-inset-bottom,0px))]",
   /** Hide long blurb on short landscape so list + create stay on-screen. */
   hideOnShortViewport: "[@media(max-height:500px)]:hidden",
 } as const;
