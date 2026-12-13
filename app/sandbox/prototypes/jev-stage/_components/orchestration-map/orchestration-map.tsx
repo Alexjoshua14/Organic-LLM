@@ -66,7 +66,7 @@ export function OrchestrationMapToggle({
       onClick={() => onOpenChange(!open)}
     >
       <MapIcon aria-hidden size={15} />
-      <span className="hidden @md:inline">Map</span>
+      <span className="hidden md:inline">Map</span>
     </button>
   );
 }

@@ -201,7 +201,7 @@ export function JevStageLab() {
                     setMapOpen(next);
                   }}
                   attention={!!pendingApproval || needsAction}
-                  className="w-11 justify-center @md:w-auto @md:px-inset-sm"
+                  className="w-11 justify-center md:w-auto md:px-inset-sm"
                 />
                 <div className="md:hidden">
                   <Dialog.Trigger
