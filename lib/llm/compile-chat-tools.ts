@@ -18,6 +18,8 @@ import { KANBAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/kanban";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
+import { ERGON_CHECKPOINT_INSTRUCTIONS } from "@/lib/llm/ergon-checkpoint-tools";
+import { reminderTimeInstructions } from "@/lib/ergon/reminder-time";
 import { createChronosTools, CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
 import { MANAGE_TASKS_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/ergon";
@@ -34,6 +36,7 @@ import {
 } from "@/lib/llm/delphi-memory-tools";
 import { createRenderGenUiTool } from "@/lib/llm/gen-ui-tool";
 import { createGithubReadTools } from "@/lib/llm/github-tools";
+import { githubMainChatAccess, githubMainChatInstructions } from "@/lib/github/access";
 import { createGatherRestaurantTool } from "@/lib/llm/restaurant-tool";
 import {
   createGetFullChatHistoryTool,
@@ -118,6 +121,8 @@ export type CompileChatToolsParams = {
    * `startErgonConnectionSnapshot`). When omitted, compilation starts its own single read.
    */
   ergonConnection?: Promise<ErgonConnectionRecord | null>;
+  /** The browser's IANA time zone, used to resolve and echo reminder times. */
+  userTimeZone?: string;
 };
 
 /**
@@ -147,6 +152,7 @@ async function compileBaseChatTools({
   rabbitHoleNodes,
   multitaskOrchestrator,
   ergonConnection,
+  userTimeZone,
 }: CompileChatToolsParams): Promise<{ tools: ToolSet; toolInstructions: string }> {
   if (experience === "rabbit_hole" && (rabbitHoleSessionId || multitaskOrchestrator)) {
     const rhTools = createRabbitHoleAssistantTools({
@@ -299,11 +305,15 @@ async function compileBaseChatTools({
   // Mira's toolset already includes the ticket tools permitted by her connector.
   const ticketTools = useErgonAgent
     ? {}
-    : await createErgonTicketTools(sbUserId, { connectionSnapshot: ergonSnapshot });
+    : await createErgonTicketTools(sbUserId, {
+        connectionSnapshot: ergonSnapshot,
+        userTimeZone,
+      });
 
   if (Object.keys(ticketTools).length > 0) {
     Object.assign(tools, ticketTools);
     toolInstructions += `${ERGON_TICKET_INSTRUCTIONS}\n`;
+    toolInstructions += `${ERGON_CHECKPOINT_INSTRUCTIONS}\n${reminderTimeInstructions(userTimeZone)}\n`;
   }
 
   // Owner-gated connections to Coalescence apps; each returns {} unless configured for sbUserId.
@@ -376,6 +386,17 @@ async function compileBaseChatTools({
   if (experience === undefined) {
     tools["render_gen_ui"] = createRenderGenUiTool("choice-only");
     toolInstructions += `${GEN_UI_CHOICE_GUIDANCE}\n`;
+  }
+
+  // Main chat (no experience token). The GitHub token is shared by the deployment, so this is
+  // gated far more tightly than the connector setting alone; see lib/github/access.ts.
+  if (!experience) {
+    const access = await githubMainChatAccess(sbUserId);
+
+    if (access) {
+      Object.assign(tools, createGithubReadTools({ sbUserId }));
+      toolInstructions += `${GITHUB_TOOL_INSTRUCTIONS}\n${githubMainChatInstructions(access)}\n`;
+    }
   }
 
   if (experience === "strata_hub") {

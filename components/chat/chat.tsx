@@ -98,6 +98,7 @@ import { getStrataAssistantPersona } from "@/lib/personas/strata-assistant";
 import { ChatAIActionEnum } from "@/types/ai";
 import { getChatErrorMessage } from "@/lib/chat/error-messages";
 import { getChatStyle } from "@/lib/chat/chat-style-store";
+import { browserTimeZone } from "@/lib/chat/browser-time-zone";
 import { applyKanbanCommand } from "@/lib/kanban/store";
 import { safeParseKanbanCommand } from "@/lib/schemas/kanban";
 import { applyMiseCommand } from "@/lib/mise/store";
@@ -464,6 +465,7 @@ export const Chat: React.FC<ChatProps> = ({
                 ? { personaSessionId: unifiedPersonaRef.current.session.id }
                 : {}),
               experience: requestedExperience,
+              timeZone: browserTimeZone(),
               ...(experience === "arcadia" ? { chatStyle: getChatStyle(id) } : {}),
               ...(strataPageId ? { strataPageId } : {}),
               zeroDataRetention: settings.zeroDataRetention,

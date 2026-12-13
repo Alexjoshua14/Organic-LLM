@@ -23,6 +23,7 @@ describe("Mira's Ergon tools", () => {
     expect(await createErgonAgentTools(ERGON_TEST_STRANGER)).toEqual({});
 
     expect(Object.keys(await createErgonAgentTools(ERGON_TEST_OWNER)).sort()).toEqual([
+      "ergon_cancel_reminder",
       "ergon_get_agent_run",
       "ergon_get_clause",
       "ergon_get_document",
@@ -36,8 +37,12 @@ describe("Mira's Ergon tools", () => {
       "ergon_list_issues",
       "ergon_list_open_questions",
       "ergon_list_projects",
+      "ergon_list_reminders",
+      "ergon_resume_checkpoint",
+      "ergon_save_checkpoint",
       "ergon_save_comment",
       "ergon_save_issue",
+      "ergon_set_reminder",
       "ergon_start_agent_run",
     ]);
   });
