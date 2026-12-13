@@ -15,6 +15,7 @@ import {
   decryptFromStorage,
   encryptForStorage,
 } from "@/lib/crypto/message-encryption";
+import { stampTrustedMessageCreatedAt } from "@/lib/chat/arcadia-idle-compaction";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
 import { threadHrefFromRow, type ThreadListRow } from "@/lib/chat/thread-routing-candidates";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
@@ -79,9 +80,17 @@ function decryptMessageRowContent(message: Message, ownerId: string): Message {
   };
 }
 
+function rowCreatedAt(message: Message): unknown {
+  return (message as Message & { created_at?: string }).created_at;
+}
+
 function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[] {
   const uiMessages = messages
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null);
 
   if (uiMessages.length !== messages.length) {
@@ -94,7 +103,11 @@ function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[]
 /** Newest-first rows (as queried) → chronological `UIMessage`s, decrypted for `ownerId`. */
 function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] {
   return rows
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null)
     .reverse();
 }

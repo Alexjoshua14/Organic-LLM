@@ -1,5 +1,7 @@
 import type { UIMessage } from "ai";
 
+import { isPendingToolInteractionMessage } from "@/lib/chat/arcadia-idle-compaction";
+
 /** Max tokens of thread message history sent to the model (Arcadia token-window prototype). */
 export const ARCADIA_MESSAGE_TOKEN_BUDGET = 50_000;
 
@@ -25,6 +27,7 @@ export type ArcadiaMessageSelection = {
   recentCount: number;
   totalThreadMessages: number;
   needsCondensation: boolean;
+  idleCompacted: boolean;
 };
 
 export function isPinnedContextMessage(message: UIMessage): boolean {
@@ -47,8 +50,10 @@ export function sumMessagesTokens(messages: UIMessage[], countTokens: MessageTok
 /**
  * Select Arcadia history for the next turn:
  * - pinned messages (newest-first trim, capped at 20% of budget)
- * - recent tail (at least {@link ARCADIA_MIN_RECENT_MESSAGES}, fills remaining budget)
- * - older non-kept messages are candidates for condensation
+ * - pending tool interactions (always kept)
+ * - recent tail (at least {@link ARCADIA_MIN_RECENT_MESSAGES}; fills remaining budget unless idle)
+ * - idle compact: keep that set only, omit older turns (summary + get_more_chat_history pointers)
+ * - older non-kept messages are candidates for condensation when over the token budget
  *
  * Each message is counted once per call. The composer runs this on every message change, so it
  * passes counts cached per message object.
@@ -60,6 +65,10 @@ export function selectArcadiaContextMessages(
     tokenBudget?: number;
     pinnedBudgetRatio?: number;
     minRecentCount?: number;
+    /** After a long absence: do not fill the 50k window with older turns. */
+    idleCompact?: boolean;
+    /** Always keep these ids (current request). */
+    keepMessageIds?: Iterable<string>;
   }
 ): ArcadiaMessageSelection {
   const tokenBudget = options.tokenBudget ?? ARCADIA_MESSAGE_TOKEN_BUDGET;
@@ -67,6 +76,8 @@ export function selectArcadiaContextMessages(
     tokenBudget * (options.pinnedBudgetRatio ?? ARCADIA_PINNED_BUDGET_RATIO)
   );
   const minRecentCount = options.minRecentCount ?? ARCADIA_MIN_RECENT_MESSAGES;
+  const idleCompact = options.idleCompact === true;
+  const extraKeepIds = new Set(options.keepMessageIds ?? []);
 
   const { countTokens } = options;
   const tokensByMessage = new Map<UIMessage, number>();
@@ -89,6 +100,7 @@ export function selectArcadiaContextMessages(
       recentCount: 0,
       totalThreadMessages: 0,
       needsCondensation: false,
+      idleCompacted: idleCompact,
     };
   }
 
@@ -116,18 +128,34 @@ export function selectArcadiaContextMessages(
   keptPinned.reverse();
 
   const keptPinnedIds = new Set(keptPinned.map((message) => message.id));
-  const nonPinned = allMessages.filter((message) => !keptPinnedIds.has(message.id));
+  const mustKeepNonPinned = allMessages.filter((message) => {
+    if (keptPinnedIds.has(message.id)) return false;
 
-  let remainingBudget = Math.max(0, tokenBudget - pinnedTokens);
+    return (
+      isPendingToolInteractionMessage(message) ||
+      (message.id !== undefined && extraKeepIds.has(message.id))
+    );
+  });
+  const mustKeepIds = new Set(mustKeepNonPinned.map((message) => message.id));
+  const recentCandidates = allMessages.filter(
+    (message) => !keptPinnedIds.has(message.id) && !mustKeepIds.has(message.id)
+  );
+
+  let remainingBudget = Math.max(
+    0,
+    tokenBudget - pinnedTokens - sumMessagesTokens(mustKeepNonPinned, tokensFor)
+  );
   const recentTail: UIMessage[] = [];
   let recentTokens = 0;
 
-  for (let index = nonPinned.length - 1; index >= 0; index -= 1) {
-    const message = nonPinned[index]!;
+  for (let index = recentCandidates.length - 1; index >= 0; index -= 1) {
+    const message = recentCandidates[index]!;
     const tokens = tokensFor(message);
     const isBelowMinRecent = recentTail.length < minRecentCount;
 
-    if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) {
+    if (idleCompact) {
+      if (!isBelowMinRecent) break;
+    } else if (!isBelowMinRecent && recentTokens + tokens > remainingBudget) {
       break;
     }
 
@@ -135,8 +163,12 @@ export function selectArcadiaContextMessages(
     recentTokens += tokens;
   }
 
-  const contextMessages = [...keptPinned, ...recentTail];
-  const contextMessageTokens = pinnedTokens + recentTokens;
+  const recentTailIds = new Set(recentTail.map((message) => message.id));
+  const recentAndRequired = allMessages.filter(
+    (message) => mustKeepIds.has(message.id) || recentTailIds.has(message.id)
+  );
+  const contextMessages = [...keptPinned, ...recentAndRequired];
+  const contextMessageTokens = pinnedTokens + sumMessagesTokens(recentAndRequired, tokensFor);
   const keptIds = new Set(contextMessages.map((message) => message.id));
   const messagesToCondense = allMessages.filter((message) => !keptIds.has(message.id));
 
@@ -148,8 +180,9 @@ export function selectArcadiaContextMessages(
     messagesToCondense,
     pinnedCount: keptPinned.length,
     pinnedTokens,
-    recentCount: recentTail.length,
+    recentCount: recentAndRequired.length,
     totalThreadMessages,
     needsCondensation,
+    idleCompacted: idleCompact,
   };
 }

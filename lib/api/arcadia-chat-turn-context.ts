@@ -10,6 +10,10 @@ import { mainChatSystemPromptWhenContextFailed } from "./chat-context-fallbacks"
 
 import { getMessages } from "@/data/supabase/chat";
 import {
+  arcadiaIdleContextWindowLabel,
+  shouldCompactArcadiaIdleThread,
+} from "@/lib/chat/arcadia-idle-compaction";
+import {
   ARCADIA_MESSAGE_TOKEN_BUDGET,
   selectArcadiaContextMessages,
 } from "@/lib/chat/arcadia-token-context";
@@ -62,8 +66,16 @@ export async function loadArcadiaChatTurnContext(
     }
 
     const allMessages = allMessagesResult.data;
+    const currentMessageId = message.id;
+    const idleCompact = shouldCompactArcadiaIdleThread({
+      messages: allMessages,
+      nowMs: Date.now(),
+      excludeIds: currentMessageId ? [currentMessageId] : [],
+    });
     const selection = selectArcadiaContextMessages(allMessages, {
       countTokens: messageTextTokenCountSync,
+      idleCompact,
+      keepMessageIds: currentMessageId ? [currentMessageId] : [],
     });
 
     scheduleBackgroundCondensation =
@@ -83,7 +95,15 @@ export async function loadArcadiaChatTurnContext(
       experience: "arcadia",
       messagesOverride: selection.contextMessages,
       totalThreadMessagesOverride: selection.totalThreadMessages,
-      contextWindowLabel: `${ARCADIA_MESSAGE_TOKEN_BUDGET.toLocaleString()}-token window`,
+      contextWindowLabel: idleCompact
+        ? arcadiaIdleContextWindowLabel({
+            keptCount: selection.contextMessages.length,
+            omittedCount: selection.messagesToCondense.length,
+            olderPointerIds: selection.messagesToCondense
+              .map((older) => older.id)
+              .filter((id): id is string => Boolean(id)),
+          })
+        : `${ARCADIA_MESSAGE_TOKEN_BUDGET.toLocaleString()}-token window`,
       contextEffort,
     });
 
@@ -110,6 +130,7 @@ export async function loadArcadiaChatTurnContext(
         pinnedCount: selection.pinnedCount,
         recentCount: selection.recentCount,
         condensedCandidates: selection.messagesToCondense.length,
+        idleCompacted: selection.idleCompacted,
         contextLength: chatContextResult.data?.context?.length ?? 0,
         scheduleBackgroundCondensation,
       });

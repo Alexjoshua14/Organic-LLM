@@ -1,0 +1,189 @@
+import { describe, expect, test } from "bun:test";
+
+import type { UIMessage } from "ai";
+
+import {
+  ARCADIA_IDLE_COMPACTION_AFTER_MS,
+  arcadiaIdleContextWindowLabel,
+  isPendingToolInteractionMessage,
+  lastTrustedThreadActivityMs,
+  shouldCompactArcadiaIdleThread,
+  stampTrustedMessageCreatedAt,
+  trustedCreatedAtMs,
+} from "@/lib/chat/arcadia-idle-compaction";
+import {
+  ARCADIA_MIN_RECENT_MESSAGES,
+  selectArcadiaContextMessages,
+} from "@/lib/chat/arcadia-token-context";
+import { getContextMessageLimit } from "@/lib/api/chat-turn-context";
+import { messageTextTokenCountSync } from "@/lib/chat/token-count";
+
+const HOUR = 60 * 60 * 1000;
+const TEN_HOURS = ARCADIA_IDLE_COMPACTION_AFTER_MS;
+
+function userMessage(id: string, text: string, createdAt?: number, pinned = false): UIMessage {
+  return {
+    id,
+    role: "user",
+    createdAt,
+    metadata: pinned ? { pinned: true } : undefined,
+    parts: [{ type: "text", text }],
+  };
+}
+
+function pendingToolMessage(id: string, createdAt?: number): UIMessage {
+  return {
+    id,
+    role: "assistant",
+    createdAt,
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocationId: `call-${id}`,
+        toolName: "web_search",
+        state: "call",
+        args: { query: "still running" },
+      } as UIMessage["parts"][number],
+    ],
+  };
+}
+
+function select(
+  messages: UIMessage[],
+  options: Partial<Parameters<typeof selectArcadiaContextMessages>[1]> = {}
+) {
+  return selectArcadiaContextMessages(messages, {
+    countTokens: messageTextTokenCountSync,
+    ...options,
+  });
+}
+
+describe("trusted Arcadia idle timestamps", () => {
+  test("parses database ISO timestamps and finite epoch ms", () => {
+    expect(trustedCreatedAtMs("2026-01-01T00:00:00.000Z")).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+    expect(trustedCreatedAtMs(1_700_000_000_000)).toBe(1_700_000_000_000);
+    expect(trustedCreatedAtMs("not-a-date")).toBeNull();
+    expect(trustedCreatedAtMs(undefined)).toBeNull();
+  });
+
+  test("stamps the row created_at over a client payload timestamp", () => {
+    const spoofed = userMessage("m1", "hi", Date.parse("2099-01-01T00:00:00.000Z"));
+    const stamped = stampTrustedMessageCreatedAt(spoofed, "2026-06-01T12:00:00.000Z");
+
+    expect(stamped.createdAt).toBe(Date.parse("2026-06-01T12:00:00.000Z"));
+  });
+
+  test("does not compact at exactly 10 hours, does compact after more than 10 hours", () => {
+    const now = Date.parse("2026-12-13T18:00:00.000Z");
+    const atBoundary = [userMessage("old", "hello", now - TEN_HOURS)];
+    const justOver = [userMessage("old", "hello", now - TEN_HOURS - 1)];
+
+    expect(shouldCompactArcadiaIdleThread({ messages: atBoundary, nowMs: now })).toBe(false);
+    expect(shouldCompactArcadiaIdleThread({ messages: justOver, nowMs: now })).toBe(true);
+  });
+
+  test("ignores the current request when measuring absence", () => {
+    const now = Date.parse("2026-12-13T18:00:00.000Z");
+    const messages = [
+      userMessage("old", "hello", now - TEN_HOURS - HOUR),
+      userMessage("current", "I am back", now),
+    ];
+
+    expect(
+      shouldCompactArcadiaIdleThread({
+        messages,
+        nowMs: now,
+        excludeIds: ["current"],
+      })
+    ).toBe(true);
+    expect(shouldCompactArcadiaIdleThread({ messages, nowMs: now })).toBe(false);
+  });
+
+  test("does not compact when no trusted timestamps exist", () => {
+    const messages = [userMessage("a", "no clock"), userMessage("b", "still none")];
+
+    expect(
+      shouldCompactArcadiaIdleThread({
+        messages,
+        nowMs: Date.parse("2026-12-13T18:00:00.000Z"),
+      })
+    ).toBe(false);
+    expect(lastTrustedThreadActivityMs(messages)).toBeNull();
+  });
+});
+
+describe("idle-compacted Arcadia selection", () => {
+  test("keeps pins, pending tools, the current request, and a recent tail instead of filling the budget", () => {
+    const now = Date.parse("2026-12-13T18:00:00.000Z");
+    const old = now - TEN_HOURS - HOUR;
+    const messages = [
+      userMessage("pin", "keep me", old, true),
+      userMessage("ancient-1", "drop 1", old),
+      userMessage("ancient-2", "drop 2", old),
+      pendingToolMessage("pending", old),
+      ...Array.from({ length: 8 }, (_, index) =>
+        userMessage(`old-${index}`, `old turn ${index}`, old)
+      ),
+      userMessage("current", "I am back", now),
+    ];
+
+    const selection = select(messages, {
+      idleCompact: true,
+      keepMessageIds: ["current"],
+      tokenBudget: 50_000,
+    });
+
+    const ids = selection.contextMessages.map((message) => message.id);
+
+    expect(selection.idleCompacted).toBe(true);
+    expect(selection.needsCondensation).toBe(false);
+    expect(ids).toContain("pin");
+    expect(ids).toContain("pending");
+    expect(ids).toContain("current");
+    expect(ids.filter((id) => id?.startsWith("old-")).length).toBeLessThanOrEqual(
+      ARCADIA_MIN_RECENT_MESSAGES
+    );
+    expect(ids).not.toContain("ancient-1");
+    expect(selection.messagesToCondense.map((message) => message.id)).toContain("ancient-1");
+    expect(isPendingToolInteractionMessage(messages[3]!)).toBe(true);
+  });
+
+  test("a later in-session turn uses the full window again", () => {
+    const later = Date.parse("2026-12-13T18:20:00.000Z");
+    const messages = Array.from({ length: 12 }, (_, index) =>
+      userMessage(`m${index}`, `turn ${index} with enough text to keep`, later - (12 - index) * 1_000)
+    );
+
+    expect(
+      shouldCompactArcadiaIdleThread({
+        messages,
+        nowMs: later,
+        excludeIds: ["m11"],
+      })
+    ).toBe(false);
+
+    const selection = select(messages, { idleCompact: false, tokenBudget: 50_000 });
+
+    expect(selection.idleCompacted).toBe(false);
+    expect(selection.contextMessages).toHaveLength(12);
+    expect(selection.messagesToCondense).toHaveLength(0);
+  });
+
+  test("ordinary chat history limits stay at 10", () => {
+    expect(getContextMessageLimit(undefined)).toBe(10);
+    expect(getContextMessageLimit("topic_explore")).toBe(10);
+  });
+
+  test("idle window label points at omitted ids without copying their text", () => {
+    const label = arcadiaIdleContextWindowLabel({
+      keptCount: 5,
+      omittedCount: 3,
+      olderPointerIds: ["a", "b", "c"],
+    });
+
+    expect(label).toContain("conversation summary");
+    expect(label).toContain("a…c");
+    expect(label).toContain("get_more_chat_history");
+    expect(label).not.toContain("secret body");
+  });
+});

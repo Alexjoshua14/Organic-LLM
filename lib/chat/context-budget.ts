@@ -13,6 +13,7 @@ import {
   formatActivatedMemoriesBlock,
   readActivatedMemories,
 } from "@/lib/memory/activated-thread-memories";
+import { shouldCompactArcadiaIdleThread } from "@/lib/chat/arcadia-idle-compaction";
 import { selectArcadiaContextMessages } from "@/lib/chat/arcadia-token-context";
 import { approximateTokenCount } from "@/lib/chat/approximate-token-count";
 import {
@@ -376,8 +377,15 @@ function packContextMessages(input: ContextMessageCountInput): UIMessage[] {
   const { threadMessages, experience, contextMessageLimit: limit } = input;
 
   if (experience === "arcadia") {
-    return selectArcadiaContextMessages(threadMessages, { countTokens: cachedMessageTextTokens })
-      .contextMessages;
+    const idleCompact = shouldCompactArcadiaIdleThread({
+      messages: threadMessages,
+      nowMs: Date.now(),
+    });
+
+    return selectArcadiaContextMessages(threadMessages, {
+      countTokens: cachedMessageTextTokens,
+      idleCompact,
+    }).contextMessages;
   }
 
   return limit == null || limit <= 0 ? threadMessages : threadMessages.slice(-limit);
