@@ -14,20 +14,27 @@ import {
 } from "./heartbeat-format";
 
 import { CompositionBar, CompositionBarDetail } from "@/components/design-system/composition-bar";
+import { HEARTBEAT_STATUS_LABELS } from "@/lib/admin/heartbeat-telemetry";
 
 type HeartbeatStatus = HeartbeatDashboardData["statuses"][number]["status"];
 
 const outcomes: Record<HeartbeatStatus, { label: string; color: string }> = {
-  unchanged: { label: "Unchanged", color: "var(--muted-foreground)" },
-  notable: { label: "Notable", color: "var(--cl-lumen-deep-oklch)" },
-  quiet: { label: "Quiet", color: "var(--chart-2)" },
-  error: { label: "Error", color: "var(--destructive)" },
-  "no-subagents": { label: "No subagents", color: "var(--chart-3)" },
-  unavailable: { label: "Unavailable", color: "var(--chart-5)" },
-  "too-soon": { label: "Too soon", color: "var(--chart-4)" },
-  "claimed-elsewhere": { label: "Claimed elsewhere", color: "var(--chart-1)" },
-  "blocked-budget": { label: "Budget blocked", color: "var(--chart-5)" },
-  "invalid-target": { label: "Invalid target", color: "var(--destructive)" },
+  unchanged: { label: HEARTBEAT_STATUS_LABELS.unchanged, color: "var(--muted-foreground)" },
+  notable: { label: HEARTBEAT_STATUS_LABELS.notable, color: "var(--cl-lumen-deep-oklch)" },
+  quiet: { label: HEARTBEAT_STATUS_LABELS.quiet, color: "var(--chart-2)" },
+  error: { label: HEARTBEAT_STATUS_LABELS.error, color: "var(--destructive)" },
+  "no-subagents": { label: HEARTBEAT_STATUS_LABELS["no-subagents"], color: "var(--chart-3)" },
+  unavailable: { label: HEARTBEAT_STATUS_LABELS.unavailable, color: "var(--chart-5)" },
+  "too-soon": { label: HEARTBEAT_STATUS_LABELS["too-soon"], color: "var(--chart-4)" },
+  "claimed-elsewhere": {
+    label: HEARTBEAT_STATUS_LABELS["claimed-elsewhere"],
+    color: "var(--chart-1)",
+  },
+  "blocked-budget": { label: HEARTBEAT_STATUS_LABELS["blocked-budget"], color: "var(--chart-5)" },
+  "invalid-target": {
+    label: HEARTBEAT_STATUS_LABELS["invalid-target"],
+    color: "var(--destructive)",
+  },
 };
 
 function MetricNumber({ children, title }: { children: ReactNode; title?: string }) {

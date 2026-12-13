@@ -13,6 +13,41 @@ export const HEARTBEAT_STATUSES = [
   "invalid-target",
 ] as const;
 export const HEARTBEAT_PAGE_SIZE = 50;
+
+/** Raw `heartbeat_runs` retention before hourly compaction. All time uses this full window. */
+export const HEARTBEAT_RAW_RETENTION_HOURS = 240;
+export const HEARTBEAT_WINDOW_HOURS = [1, 24, 168, HEARTBEAT_RAW_RETENTION_HOURS] as const;
+export type HeartbeatWindowHours = (typeof HEARTBEAT_WINDOW_HOURS)[number];
+
+export const HEARTBEAT_WINDOW_OPTIONS = [
+  { hours: 1, label: "Last hour", description: "Polls from the past hour" },
+  { hours: 24, label: "Last 24 hours", description: "Polls from the past day" },
+  { hours: 168, label: "Last 7 days", description: "Polls from the past week" },
+  {
+    hours: HEARTBEAT_RAW_RETENTION_HOURS,
+    label: "All time",
+    description: "Every retained raw poll (10 days)",
+  },
+] as const satisfies ReadonlyArray<{
+  hours: HeartbeatWindowHours;
+  label: string;
+  description: string;
+}>;
+
+export const HEARTBEAT_STATUS_LABELS: Record<(typeof HEARTBEAT_STATUSES)[number] | "all", string> =
+  {
+    all: "All outcomes",
+    unchanged: "Unchanged",
+    notable: "Notable",
+    quiet: "Quiet",
+    error: "Error",
+    "no-subagents": "No subagents",
+    unavailable: "Unavailable",
+    "too-soon": "Too soon",
+    "claimed-elsewhere": "Claimed elsewhere",
+    "blocked-budget": "Budget blocked",
+    "invalid-target": "Invalid target",
+  };
 const metric = z.number().finite().nonnegative().nullable();
 const count = z.number().int().nonnegative();
 

@@ -113,9 +113,10 @@ REVOKE ALL ON FUNCTION public.cleanup_heartbeat_runs(INTEGER) FROM PUBLIC, anon,
 GRANT EXECUTE ON FUNCTION public.cleanup_heartbeat_runs(INTEGER) TO service_role;
 
 -- Invoker-security: only service_role may read via the application's fresh admin check.
--- Bounded raw window stays within the 10-day compaction boundary; no misleading
--- percentile calculations from hourly averages and no browser table grants.
-CREATE FUNCTION public.read_admin_heartbeat_telemetry(
+-- Bounded raw window stays within the 10-day compaction boundary (1 / 24 / 168 / 240 hours);
+-- All time (240) is the full retained raw span. No misleading percentile calculations from
+-- hourly averages and no browser table grants.
+CREATE OR REPLACE FUNCTION public.read_admin_heartbeat_telemetry(
   p_hours INTEGER DEFAULT 24,
   p_status TEXT DEFAULT 'all',
   p_offset INTEGER DEFAULT 0,
@@ -127,7 +128,7 @@ SET statement_timeout = '8s'
 AS $$
 DECLARE result JSONB;
 BEGIN
-  IF p_hours IS NULL OR p_hours NOT IN (1, 24, 168)
+  IF p_hours IS NULL OR p_hours NOT IN (1, 24, 168, 240)
     OR p_offset IS NULL OR p_offset < 0 OR p_offset > 10000
     OR p_until IS NULL OR p_until > CURRENT_TIMESTAMP + INTERVAL '1 minute'
     OR p_until < CURRENT_TIMESTAMP - INTERVAL '1 day'

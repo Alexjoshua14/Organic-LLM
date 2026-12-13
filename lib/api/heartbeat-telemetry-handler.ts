@@ -4,13 +4,20 @@ import { z } from "zod";
 
 import {
   HEARTBEAT_STATUSES,
+  HEARTBEAT_WINDOW_HOURS,
   HeartbeatDashboardSchema,
   type HeartbeatDashboardQuery,
 } from "@/lib/admin/heartbeat-telemetry";
 
+const windowHoursParam = (() => {
+  const [first, ...rest] = HEARTBEAT_WINDOW_HOURS.map(String);
+
+  return z.enum([first, ...rest] as [string, ...string[]]);
+})();
+
 const QuerySchema = z
   .object({
-    hours: z.enum(["1", "24", "168"]).default("24"),
+    hours: windowHoursParam.default("24"),
     status: z.enum(["all", ...HEARTBEAT_STATUSES]).default("all"),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
     until: z.iso.datetime({ offset: true }).optional(),

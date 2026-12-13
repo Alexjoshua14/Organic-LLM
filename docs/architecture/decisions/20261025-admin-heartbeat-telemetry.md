@@ -19,12 +19,16 @@ owner IDs, thread IDs, generation IDs, snapshot text, raw errors, and provider p
 excluded. Database table access and the reporting RPC remain service-role-only; admin browser
 sessions cannot query the tables or RPC directly. Failures deny access or report unavailable.
 
-The dashboard queries 1-hour, 24-hour, or 7-day raw windows. SQL computes summary percentiles
-across the whole filtered window, not just a page. Individual polls use 50-row pages, ordered
-by timestamp and run UUID, anchored to the same window end while paging, up to offset 10,000.
-The end may be at most one day old, keeping the entire window inside 10-day raw retention.
-Hourly history remains stored but is not displayed here; exact percentiles are unavailable
-once raw runs compact. Concurrent late inserts or thread deletion can still shift pages.
+The dashboard queries 1-hour, 24-hour, 7-day, or All time (240-hour) raw windows. All time is
+the full retained raw span before hourly compaction — not compacted hourly buckets — so
+percentiles stay honest. SQL computes summary percentiles across the whole filtered window,
+not just a page. Individual polls use 50-row pages, ordered by timestamp and run UUID,
+anchored to the same window end while paging, up to offset 10,000. The end may be at most
+one day old, keeping every allowed window inside 10-day raw retention. Hourly history remains
+stored but is not displayed here; exact percentiles are unavailable once raw runs compact.
+Concurrent late inserts or thread deletion can still shift pages. Apply
+`docs/migrations/heartbeat_admin_all_time.sql` on databases that already have the reporting
+RPC so All time is accepted.
 
 Reported evaluation cost and a separate Jev estimate are overlapping diagnostics, never
 additive. The supplied Jev rate is $0.04 per million input tokens and zero output cost; it

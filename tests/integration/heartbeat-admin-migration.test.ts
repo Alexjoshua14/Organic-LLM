@@ -62,9 +62,22 @@ databaseTest(
       `
           )
           .simple();
-        const read = async (status = "all", offset = 0) => {
+        await tx
+          .unsafe(
+            `
+        INSERT INTO ${schema}.heartbeat_runs (
+          id, owner_id, thread_id, started_at, duration_ms, status, stage,
+          subagent_count, working_subagent_count, snapshot_chars, snapshot_duration_ms,
+          evaluation_attempted, evaluation_duration_ms, event_count, model_id,
+          input_tokens, output_tokens, cost_usd
+        ) VALUES
+          ('00000000-0000-4000-8000-000000000005', '${OWNER}', '${THREAD}', CURRENT_TIMESTAMP - INTERVAL '9 days', 120, 'quiet', 'finished', 2, 1, 500, 20, true, 40, 0, 'typesafe-ai/jev', 500, 0, NULL);
+      `
+          )
+          .simple();
+        const read = async (hours = 24, status = "all", offset = 0) => {
           const [row] = await tx.unsafe(
-            `SELECT ${schema}.read_admin_heartbeat_telemetry(24, '${status}', ${offset}) AS data`
+            `SELECT ${schema}.read_admin_heartbeat_telemetry(${hours}, '${status}', ${offset}) AS data`
           );
           return row.data;
         };
@@ -90,8 +103,17 @@ databaseTest(
         expect(result.runs[0].status).toBe("notable");
         expect(JSON.stringify(result)).not.toContain(OWNER);
         expect(JSON.stringify(result)).not.toContain(THREAD);
-        expect((await read("notable")).summary.runs).toBe(1);
-        expect((await read("all", 50)).runs).toHaveLength(0);
+        expect((await read(24, "notable")).summary.runs).toBe(1);
+        expect((await read(24, "all", 50)).runs).toHaveLength(0);
+        const allTime = await read(240);
+        expect(allTime.summary.runs).toBe(4);
+        expect(allTime.summary.token_samples).toBe(3);
+        expect(allTime.summary.input_tokens).toBe(4500);
+        expect(allTime.runs).toHaveLength(4);
+        const allTimePage = await read(240, "all", 50);
+        expect(allTimePage.summary.runs).toBe(4);
+        expect(allTimePage.runs).toHaveLength(0);
+        expect((await read(240, "quiet")).summary.runs).toBe(2);
         await tx.unsafe(`SELECT ${schema}.cleanup_heartbeat_runs(100)`);
         const [aggregate] = await tx.unsafe(`SELECT * FROM ${schema}.heartbeat_runs_hourly`);
         expect(aggregate).toMatchObject({ working_subagent_max: 2 });
