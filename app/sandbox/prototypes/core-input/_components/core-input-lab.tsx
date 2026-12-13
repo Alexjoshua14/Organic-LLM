@@ -27,7 +27,7 @@ const EditorStage = dynamic(() => import("./editor-prototype/editor-stage"));
 /** Intro line per view; the product view has none. */
 const VIEW_COPY: Partial<Record<LabView, string>> = {
   editor:
-    "Formatted editing, Markdown source, and slash commands. An independent prototype alongside the shipped composer.",
+    "Next (lab): formatted editing, Markdown source, and slash commands. Elevated beside Product — production CoreInput stays unchanged.",
   focus:
     "Footer controls in isolation, driven by lab state instead of CoreInput. Pinned cells hold a state so you can compare without clicking.",
 };
@@ -190,7 +190,7 @@ function ViewSwitch({ value, onChange }: { value: LabView; onChange: (view: LabV
   const views: Array<{ id: LabView; label: string }> = [
     { id: "product", label: "Product" },
     { id: "focus", label: "Focus" },
-    { id: "editor", label: "Editor" },
+    { id: "editor", label: "Next" },
   ];
 
   return (
