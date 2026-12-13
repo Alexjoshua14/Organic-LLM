@@ -78,7 +78,13 @@ export function useTipEngine(config: TipConfig, stageRef: RefObject<HTMLElement 
         askTip,
         configRef.current,
         typeof window === "undefined" ? [] : readDismissed(),
-        (dismissed) => localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed))
+        (dismissed) => {
+          try {
+            localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed));
+          } catch {
+            // Full storage: the dismissal still holds for this session.
+          }
+        }
       )
   );
 
