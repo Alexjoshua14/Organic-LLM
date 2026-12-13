@@ -8,10 +8,7 @@ afterEach(cleanup);
 
 test("turns ticket mentions into pills in prose and bold, including several ids", () => {
   const view = render(
-    <ChatMessageMarkdown
-      id="msg"
-      content={"Check **COA-902** with COA-914 before closing."}
-    />
+    <ChatMessageMarkdown id="msg" content={"Check **COA-902** with COA-914 before closing."} />
   );
 
   expect(view.getByRole("button", { name: "Open Ergon ticket COA-902" })).toBeTruthy();
@@ -22,7 +19,7 @@ test("skips ticket-looking text inside code and links", () => {
   const view = render(
     <ChatMessageMarkdown
       id="msg"
-      content={"Use `COA-111` and [COA-222](https://example.com/COA-222) only."}
+      content={"Use `COA-111` and [**COA-222**](https://example.com/COA-222) only."}
     />
   );
 

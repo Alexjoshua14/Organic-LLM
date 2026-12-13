@@ -31,6 +31,12 @@ describe("splitErgonTicketMentions", () => {
     ]);
   });
 
+  test("model names, technical references, URLs and ordinary words are not tickets", () => {
+    const plain = "GPT-6.3, COVID-19, UTF-8, SHA-256, abc-12 and https://example.com/COA-432";
+    expect(splitErgonTicketMentions(plain)).toEqual([{ kind: "text", value: plain }]);
+    expect(splitErgonTicketMentions("coa-42")).toEqual([{ kind: "ticket", id: "COA-42" }]);
+  });
+
   test("leaves ordinary text alone", () => {
     expect(splitErgonTicketMentions("No tickets here.")).toEqual([
       { kind: "text", value: "No tickets here." },

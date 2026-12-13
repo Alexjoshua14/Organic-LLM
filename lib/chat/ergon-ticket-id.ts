@@ -1,6 +1,10 @@
 /** Ergon ticket identifiers like `COA-902` or `ATLAS-4`. */
 
-const TICKET_ID = /\b([A-Za-z][A-Za-z0-9]+-\d+)\b/g;
+// API lookup accepts normalised keys. Automatic prose detection is deliberately
+// stricter so model names, dates, standards and URL paths stay as written.
+const TICKET_ID = /\b((?:[A-Z][A-Z0-9]+|[Cc][Oo][Aa])-\d+)\b/g;
+const NON_TICKET_PREFIX =
+  /^(?:GPT|COVID|UTF|ISO|SHA|CVE|HTTP|RFC|TLS|AES|HMAC|IP|ISBN|SOC|WCAG|CSS|HTML|ARIA|IEC|SD|DALL|PCI)-/;
 const TICKET_ID_EXACT = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 
 /** Normalize a candidate; returns null when it is not a ticket identifier. */
@@ -29,7 +33,8 @@ export function splitErgonTicketMentions(text: string): TicketTextSegment[] {
     const id = parseErgonTicketId(match[1]);
     const index = match.index ?? 0;
 
-    if (!id) continue;
+    if (!id || NON_TICKET_PREFIX.test(id)) continue;
+    if (index && /[/@#=?&-]/.test(text[index - 1])) continue;
     if (index > last) segments.push({ kind: "text", value: text.slice(last, index) });
     segments.push({ kind: "ticket", id });
     last = index + match[0].length;
