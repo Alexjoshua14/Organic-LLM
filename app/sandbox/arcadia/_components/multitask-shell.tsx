@@ -25,8 +25,8 @@ export function ArcadiaMultitaskShell() {
       <button
         className={cn(
           glass({ tone: "brown", opaque: true }),
-          "flex items-center gap-2 rounded-full border border-border/60 px-3 py-2 text-xs font-medium shadow-lg",
-          "hover:bg-background-secondary transition-colors"
+          "flex cursor-pointer items-center gap-2 rounded-full border border-border/60 px-3 py-2 text-xs font-medium shadow-lg",
+          "organic-focus organic-lumen-interactive transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none"
         )}
         type="button"
         onClick={() => void toggleMultitaskView()}

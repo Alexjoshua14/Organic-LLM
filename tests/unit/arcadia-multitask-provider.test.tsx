@@ -17,8 +17,11 @@ import {
   multitaskViewStorageKey,
   writeMultitaskViewLocal,
 } from "@/lib/arcadia/multitask/view-sync";
+import { defaultUserSettings } from "@/lib/schemas/userSettings";
+import * as userSettings from "@/lib/user-settings";
 
 const THREAD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+let settingsSpy: ReturnType<typeof spyOn<typeof userSettings, "getSettings">> | null = null;
 
 function View() {
   const { layoutMode, toggleMultitaskView, hasSubagentThreads } = useArcadiaMultitask();
@@ -67,12 +70,20 @@ function poll() {
 beforeEach(() => {
   window.localStorage.removeItem(multitaskViewStorageKey(THREAD_ID));
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  // These cases assert per-thread toggle behaviour without the Quick Settings default opening
+  // Multiagent on first visit.
+  settingsSpy = spyOn(userSettings, "getSettings").mockReturnValue({
+    ...defaultUserSettings(),
+    arcadiaMultiagentDefault: false,
+  });
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async () => viewResponse(false));
 });
 
 afterEach(() => {
   cleanup();
   fetchSpy.mockRestore();
+  settingsSpy?.mockRestore();
+  settingsSpy = null;
   if (originalVisibility) Object.defineProperty(document, "visibilityState", originalVisibility);
   else Reflect.deleteProperty(document, "visibilityState");
   window.localStorage.removeItem(multitaskViewStorageKey(THREAD_ID));

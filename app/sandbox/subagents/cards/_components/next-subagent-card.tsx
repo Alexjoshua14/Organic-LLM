@@ -31,22 +31,16 @@ type SubagentCardProps = {
 };
 
 /*
- * Hover motion. The mark travels furthest, so it gets the longest ease (400ms); fill and text
- * follow in 300ms. Both sit inside the 250-400ms standard-enter range in
- * docs/design/motion-and-text-timing.md, on the same curve as the Speak bar, and stop under
- * reduced motion.
+ * Hover motion. The mark travels furthest (200ms); text follows. Short organic easing, no fill
+ * change — Lumen carries attention. Stops under reduced motion.
  */
-const HOVER_EASE = "ease-[cubic-bezier(0.25,0.46,0.45,0.94)] motion-reduce:transition-none";
-const MARK_MOTION = `transition-transform duration-400 ${HOVER_EASE}`;
-const TEXT_MOTION = `duration-300 ${HOVER_EASE}`;
+const HOVER_EASE = "ease-out motion-reduce:transition-none";
+const MARK_MOTION = `transition-transform duration-200 ${HOVER_EASE}`;
+const TEXT_MOTION = `duration-200 ${HOVER_EASE}`;
 
-/*
- * Lumen: the app's warm glow colour as a soft halo, with no ring or outline. Keyboard focus gets
- * the stronger halo; selection holds the softer one.
- */
-const LUMEN_FOCUS =
-  "focus-visible:outline-none focus-visible:shadow-[0_0_16px_2px_rgb(var(--cl-lumen)/0.42)]";
-const LUMEN_SELECTED = "shadow-[0_0_12px_1px_rgb(var(--cl-lumen)/0.2)]";
+/** Selection and keyboard focus use restrained Lumen, never a ring or hover fill. */
+const LUMEN_FOCUS = "organic-focus";
+const LUMEN_SELECTED = "organic-lumen-interactive";
 
 /**
  * NEXT version, the working fork. Design changes land here first; "promote" copies this over the
@@ -91,16 +85,9 @@ export function NextSubagentCard({
     <article
       className={cn(
         glass({ border: "none" }),
-        "group/card relative isolate cursor-pointer select-none rounded-xl p-3 pb-2 transition-[background-color,box-shadow]",
+        "group/card relative isolate cursor-pointer select-none rounded-xl p-3 pb-2 transition-[box-shadow,opacity]",
         TEXT_MOTION,
-        // The mark grows to most of the card's height on hover, press, selection and live call.
-        // Full height would be (p-3 top + 50px mark + pb-2 bottom) / 50px = 1.4; 1.3 stays inside.
-        // The mark sits 2px below the card's centre (12px top padding, 8px bottom), so it scales
-        // about 63% down: that origin puts the grown mark's centre on the card's centre at 1.3.
-        // Hover and press also lift the card's glass fill, and the name and type respond. All
-        // colour, weight and scale, so no layout shift. Speak opts out of all of it.
-        "hover:not-has-[[data-speak-glass-bar]:hover]:bg-background/45",
-        "active:not-has-[[data-speak-glass-bar]:active]:bg-background/60",
+        // Mark scale and type weight carry hover; no background fill. Speak opts out of scale.
         selected && LUMEN_SELECTED
       )}
     >
@@ -129,7 +116,7 @@ export function NextSubagentCard({
           <div className="flex items-start gap-3">
             <SubagentIdentityMark
               className={cn(
-                "size-[50px] origin-[50%_63%]",
+                "size-16 origin-[50%_63%] lg:size-[50px]",
                 MARK_MOTION,
                 "group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:scale-[1.3] group-[:active:not(:has([data-speak-glass-bar]:active))]/card:scale-[1.3]",
                 (selected || speaking) && "scale-[1.3]"

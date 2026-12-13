@@ -12,6 +12,8 @@ afterEach(() => {
 });
 
 test("lab controls keep both versions and device previews in the same agent state", () => {
+  // Four FluidGlass Speak bars remount under Call active; give the Pi suite room.
+  jest.setTimeout(15_000);
   const app = render(<SubagentCardLab />);
 
   fireEvent.click(app.getByRole("radio", { name: "Blocked" }));
