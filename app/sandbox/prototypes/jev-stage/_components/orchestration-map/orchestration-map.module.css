@@ -1,0 +1,194 @@
+.panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  box-shadow: var(--cl-lumen-rest, none);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-inline-sm);
+  padding: var(--spacing-inset-md) var(--spacing-inset-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.body {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(var(--spacing-stack-5xl), 1fr) auto;
+}
+
+@media (min-width: 48rem) {
+  .body {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--spacing-stack-5xl), 36%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+.field {
+  position: relative;
+  min-height: var(--spacing-stack-5xl);
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in oklab, var(--primary) 8%, transparent),
+      transparent 42%
+    ),
+    color-mix(in oklab, var(--muted) 35%, transparent);
+}
+
+.canvasHost,
+.fallbackHost {
+  position: absolute;
+  inset: 0;
+}
+
+.canvasHost {
+  touch-action: none;
+}
+
+.sidebar {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--spacing-stack-sm);
+  border-top: 1px solid var(--border);
+  padding: var(--spacing-inset-md);
+  background: color-mix(in oklab, var(--background) 72%, transparent);
+}
+
+@media (min-width: 48rem) {
+  .sidebar {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+}
+
+.focusCard,
+.traceList,
+.emptyNote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-stack-xs);
+}
+
+.traceList {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.traceItem {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--spacing-inline-sm);
+  padding-block: var(--spacing-stack-xs);
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+}
+
+.fallbackGrid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-inset-lg);
+}
+
+.fallbackBoard {
+  position: relative;
+  width: min(100%, calc(var(--spacing-stack-5xl) * 5.5));
+  aspect-ratio: 4 / 3;
+  transform: rotateX(58deg) rotateZ(-32deg);
+  transform-style: preserve-3d;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--border) 55%, transparent) 0 1px,
+      transparent 1px var(--spacing-stack-3xl)
+    ),
+    repeating-linear-gradient(
+      0deg,
+      color-mix(in oklab, var(--border) 55%, transparent) 0 1px,
+      transparent 1px var(--spacing-stack-3xl)
+    ),
+    color-mix(in oklab, var(--card) 80%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fallbackBoard {
+    transform: none;
+  }
+}
+
+.fallbackToken {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-stack-xs);
+  min-width: calc(var(--spacing-stack-3xl) * 2.25);
+  padding: var(--spacing-inset-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--background) 86%, transparent);
+  color: var(--foreground);
+  transform: rotateZ(32deg) rotateX(-58deg);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fallbackToken {
+    transform: none;
+  }
+}
+
+.fallbackToken[data-focused="true"] {
+  border-color: var(--foreground);
+}
+
+.fallbackToken[data-needs-input="true"] {
+  border-color: var(--destructive);
+}
+
+.fallbackPath {
+  position: absolute;
+  height: 1px;
+  background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.markerHtml {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-stack-xs);
+  min-width: calc(var(--spacing-stack-3xl) * 2.25);
+  padding: var(--spacing-inset-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--background) 78%, transparent);
+  color: var(--foreground);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.markerHtml[data-focused="true"] {
+  border-color: var(--foreground);
+}
+
+.markerHtml[data-needs-input="true"] {
+  border-color: var(--destructive);
+}

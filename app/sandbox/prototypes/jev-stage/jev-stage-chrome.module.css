@@ -1,0 +1,97 @@
+/*
+ * Static Stage content keeps the arrow rather than the text cursor; text stays selectable.
+ * Fields take the text cursor here, and enabled controls take the pointer from globals.css.
+ */
+.surface {
+  cursor: default;
+}
+.surface
+  :global(
+    :is(
+        input:not([type="button"], [type="checkbox"], [type="radio"], [type="range"], [type="submit"]),
+        textarea,
+        [contenteditable]:not([contenteditable="false"])
+      )
+  ) {
+  cursor: text;
+}
+
+/* Stage ordinarily paints paper. Let this lab's glass show through its grid. */
+.surface :global(.organic-stage) {
+  background: transparent;
+}
+
+/*
+ * Lumen carries hover in this lab (organic-lumen-scope), so Stage's hover fills step aside here.
+ * A pressed or open tool keeps its fill: that marks state, not hover. /stage keeps its own.
+ */
+.surface :global(.stage-tool:hover:not([aria-pressed="true"], [aria-expanded="true"])) {
+  background: transparent;
+  border-color: transparent;
+}
+.surface :global(.stage-icon-button:hover),
+.surface :global(.stage-subagent-stop:hover) {
+  background: transparent;
+}
+
+/* Give frequent pointer passes a quick rise and softer release. Pulses keep Lumen's own timing. */
+.surface
+  :global(
+    :is(
+      .organic-lumen-surface,
+      .organic-lumen-interactive,
+      .organic-lumen-scope :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"])
+    ):not(
+      .organic-lumen-attention,
+      .composer-tool-chip,
+      .home-composer-lumen-host *,
+      :is(p, li, dd, td) a
+    )
+  ) {
+  --jev-hover-duration: calc(var(--cl-lumen-duration) * 0.7);
+
+  &:hover {
+    --jev-hover-duration: calc(var(--cl-lumen-duration) / 2);
+  }
+
+  &::before {
+    transition-duration: var(--jev-hover-duration);
+    transition-timing-function: var(--ease-out);
+  }
+
+  /* Match Lumen's layer so the tools tray keeps its own opacity and transform transitions. */
+  @layer components {
+    &:not(:focus-visible) {
+      transition-duration: var(--jev-hover-duration);
+      transition-timing-function: var(--ease-out);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      transition: none;
+    }
+
+    @layer components {
+      &:not(:focus-visible) {
+        transition: none;
+      }
+    }
+  }
+}
+
+/* An error above the composer is something to act on: give it a surface for the attention Lumen. */
+.surface :global(.stage-error.organic-lumen-attention) {
+  margin-bottom: var(--spacing-stack-sm);
+  padding: var(--spacing-inset-sm) var(--spacing-inset-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .background > div {
+    transition: none !important;
+  }
+}

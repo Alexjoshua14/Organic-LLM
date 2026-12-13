@@ -73,7 +73,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Turn persistence | `app/api/ai/speak/realtime/transcript/route.ts`, `lib/speak/persist-voice-turns.ts`, `lib/speak/voice-turns.ts` |
 | Tool compile | `lib/llm/compile-speak-tools.ts` |
 | Tool execution | `lib/speak/execute-speak-tool.ts` |
-| Realtime instructions | `lib/system-prompt/speak-realtime.ts` |
+| Realtime instructions | `lib/system-prompt/speak-realtime.ts` (shared pieces in `speak-voice-shared.ts`; Jev Stage voice layers `jev-voice.ts`) |
 | Modality schema | `lib/schemas/speak-modalities.ts` |
 
 ## Session behavior today
