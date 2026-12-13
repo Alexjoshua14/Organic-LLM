@@ -1,27 +1,25 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { Suspense } from "react";
 
 import Page from "@/components/layout/page";
-import { SandboxShell } from "@/components/sandbox/SandboxShell";
+import { PlatformExplorer } from "@/components/sandbox/platform-explorer";
+
+function PlatformExplorerFallback() {
+  return (
+    <div className="flex h-full items-center justify-center p-inset-xl text-sm text-muted-foreground">
+      Loading platform explorer…
+    </div>
+  );
+}
 
 export default function SandboxPlatformPage() {
   return (
     <Page className="!items-stretch !justify-stretch h-full">
-      <div className="flex flex-col w-full h-full max-w-full overflow-hidden">
-        <div className="shrink-0 px-4 pt-4">
-          <Link
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-            href="/sandbox"
-          >
-            <ArrowLeft className="size-4" />
-            Sandbox
-          </Link>
-        </div>
-        <div className="flex-1 min-h-0 overflow-hidden">
-          <SandboxShell />
-        </div>
+      <div className="flex h-full w-full max-w-full flex-col overflow-hidden">
+        <Suspense fallback={<PlatformExplorerFallback />}>
+          <PlatformExplorer />
+        </Suspense>
       </div>
     </Page>
   );
