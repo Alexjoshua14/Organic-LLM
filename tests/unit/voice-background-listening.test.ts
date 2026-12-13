@@ -251,7 +251,11 @@ describe("background voice", () => {
       harness.transport.emit({ type: "response.done" });
     });
     expect(harness.callsTo("tool")).toHaveLength(1);
-    expect(harness.transport.sent.at(-1)).toEqual({ type: "response.create" });
+    // The shared response gate may also attach a correlation event_id.
+    expect(harness.transport.sent.filter((event) => event.type === "response.create")).toHaveLength(
+      1
+    );
+    expect(harness.transport.sent.at(-1)).toMatchObject({ type: "response.create" });
     emit("response.created");
     expect(result.current.phase).toBe("speaking");
   });

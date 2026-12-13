@@ -15,6 +15,7 @@ import {
   type PerfEvent,
 } from "./events";
 import { isPerfReportingAllowed } from "./enabled";
+import { addVoiceSpan } from "./voice-trace";
 
 import { type SpeakBackgroundMetric } from "@/lib/speak/background-metrics";
 
@@ -211,7 +212,8 @@ function enqueue(events: PerfEvent[]): void {
 /** Independent voice spans can overlap navigation and can run with the tab hidden. */
 export function reportSpeakBackgroundTiming(phase: SpeakBackgroundMetric, ms: number): void {
   try {
-    if (!isPerfReportingAllowed()) return;
+    if (!isPerfReportingAllowed() || !Number.isFinite(ms) || ms < 0) return;
+    addVoiceSpan(phase, clampMs(ms));
 
     const ctx = readContext();
 

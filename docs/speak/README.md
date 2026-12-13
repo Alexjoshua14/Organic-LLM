@@ -55,6 +55,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | "Sees:" chip (dev only) | `components/voice/voice-sees-chip.tsx` |
 | Idle auto-pause | `lib/speak/voice-idle.ts` |
 | Reload resume | `app/api/ai/speak/realtime/active/route.ts`, `lib/speak/mic-intent.ts` |
+| Voice timings | Admin → Voice performance. Aggregate metrics and an optional two-minute capture in this tab. |
 | Background listening | `lib/speak/background-listening.ts`, `public/audio/speak-background.js` |
 | Voice visual state | `lib/speak/voice-visual-state.ts` |
 | Perf lab | `app/sandbox/prototypes/voice-bar/` |

@@ -2,6 +2,7 @@
 
 import { setPerfConsentOn } from "./enabled";
 import { clearPerfReportQueue } from "./report";
+import { clearVoiceTrace } from "./voice-trace";
 
 /**
  * The signed-in account's choice to share anonymous performance timings.
@@ -52,6 +53,8 @@ export function subscribePerfConsent(listener: () => void): () => void {
 /** Called as soon as a signed-in user is known, before the server answers. */
 export function primePerfConsent(userId: string) {
   if (currentUserId === userId) return;
+  clearVoiceTrace();
+  clearPerfReportQueue();
   currentUserId = userId;
   state = "loading";
   let hinted = false;
@@ -61,7 +64,7 @@ export function primePerfConsent(userId: string) {
   } catch {
     hinted = false;
   }
-  setPerfConsentOn(hinted);
+  setPerfConsentOn(hinted, false);
 }
 
 /** Fetches the account's server-held choice. Fails closed: any error means "do not collect". */
@@ -124,6 +127,7 @@ export async function setPerfConsent(enabled: boolean): Promise<boolean> {
 
 /** Sign-out: forget everything account-specific. */
 export function resetPerfConsent() {
+  clearVoiceTrace();
   currentUserId = null;
   apply("loading");
 }
