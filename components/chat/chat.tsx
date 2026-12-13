@@ -69,6 +69,7 @@ import { coreInputScopes } from "@/lib/core-input/scopes";
 import { useBtwSession } from "@/hooks/use-btw-session";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
+import { useSubmitBinding } from "@/hooks/use-submit-binding";
 import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
 import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
@@ -273,6 +274,8 @@ export const Chat: React.FC<ChatProps> = ({
   const threadTuningEnabled =
     threadTuningFlag && requestedExperience === "arcadia" && Boolean(threadId);
   const tuning = useThreadTuningSession({ threadId, enabled: threadTuningEnabled });
+  // Arcadia's send key (Settings → Chats; Shift+Enter by default). Aion keeps Enter.
+  const arcadiaSubmitBinding = useSubmitBinding();
 
   useMorphFlip(
     composerAnchorRef,
@@ -1251,6 +1254,9 @@ export const Chat: React.FC<ChatProps> = ({
                   contextEffortRef={contextEffortRef}
                   slashCommands={slashCommands}
                   sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
+                  submitBinding={
+                    requestedExperience === "arcadia" ? arcadiaSubmitBinding : undefined
+                  }
                   placeholder={
                     tuningOpen
                       ? tuningMode === "persona"

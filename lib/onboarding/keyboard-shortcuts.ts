@@ -83,9 +83,9 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcutDefinition[] = [
     id: "send-message",
     keys: ["Enter"],
     label: "Send",
-    hint: "Shift+Enter adds a new line",
+    hint: "Shift+Enter adds a line. Arcadia swaps them by default; pick yours in Settings → Chats",
     scope: "chat",
-    handler: "components/third-party/ai-elements/prompt-input.tsx",
+    handler: "components/chat/core-input/editor/composer-editor.tsx",
   },
   {
     id: "arcadia-chat-settings",

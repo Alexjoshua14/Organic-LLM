@@ -8,6 +8,7 @@ import type { ContextEffortLevel } from "@/lib/memory/context-effort";
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
 import type { CoreInputScope } from "@/lib/core-input/scopes";
 import type { CoreInputSettings, CoreInputSettingField } from "@/lib/core-input/settings";
+import type { SubmitBinding } from "@/lib/core-input/submit-binding";
 import type { SteerAction } from "./footer/steer-action";
 
 import {
@@ -66,6 +67,7 @@ import { ComposerMicButton } from "./controls/mic-button";
 import "./compact.css";
 import { organicGlassSubmitClassName, PromptInputSubmit } from "./submit/submit-button";
 import { SubmitGlyph } from "./submit/submit-glyph";
+import { SubmitKeyHint, useSubmitKeyButtonProps } from "./submit/submit-key-hint";
 import { useCoreInputLayout } from "./use-core-input-layout";
 
 import { PersonaSpark } from "@/components/personas/persona-spark";
@@ -231,6 +233,11 @@ type CoreInputProps = {
   sideThreadKey?: string | null;
   placeholder?: string;
   /**
+   * The user's send key (Arcadia: `useSubmitBinding`). Replaces "Enter sends" and shows the
+   * key beside the send button. Omit to keep Enter.
+   */
+  submitBinding?: SubmitBinding;
+  /**
    * Thread tuning (experimental, Arcadia): shows the edit control beside Auto, and while an
    * intent is pinned the Auto pill and context budget show the pinned model.
    */
@@ -338,6 +345,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   slashCommands,
   sideThreadKey = null,
   placeholder,
+  submitBinding,
   threadTuning,
 }) => {
   const { refreshSidebarChats } = useSharedChatContext();
@@ -406,6 +414,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   }, [chatId, sideThreadKey]);
   const toolsRef = useRef<HTMLDivElement | null>(null);
   const [composerEditor, setComposerEditor] = useState<Editor | null>(null);
+  // A send sequence's first step was pressed; the hint names the second.
+  const [submitPending, setSubmitPending] = useState(false);
+  const submitKeyButtonProps = useSubmitKeyButtonProps(submitBinding);
   const { showLabels, isCondensed } = useCoreInputLayout(toolsRef);
   const { enabled: experimentalContextEffort, level: savedContextEffort } =
     useContextEffortSettings(
@@ -1138,6 +1149,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {...(placeholder ? { placeholder } : {})}
         onChange={handleInputChange}
         onModEnter={onSecondarySubmit ? runSecondarySubmit : undefined}
+        submitBinding={submitBinding}
+        onSubmitPendingChange={setSubmitPending}
         onPasteCapture={(event) => {
           const id = parseThreadPointer(event.clipboardData.getData("text/plain"));
 
@@ -1260,6 +1273,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         : personaActive && status === "ready"
           ? { "aria-label": "Send to Artist assistant" }
           : {})}
+      {...submitKeyButtonProps}
       className={cn(
         submitVariant === "organic-glass" &&
           variant !== "stage-beta" &&
@@ -1420,6 +1434,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
                 ) : null)}
             </div>
             <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-send")} data-reflow="send">
+              {/* No room for the hint here (the send button's title names the key), but a
+                  sequence's second step is still announced. */}
+              {submitBinding ? (
+                <SubmitKeyHint
+                  binding={submitBinding}
+                  className="sr-only"
+                  pending={submitPending}
+                />
+              ) : null}
               {submitControl}
             </div>
           </>
@@ -1432,7 +1455,16 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           settingsReady={settingsReady}
           featureTip={featureHints && status === "ready" && text.trim().length === 0}
           steer={steer}
-          submit={submitControl}
+          submit={
+            submitBinding ? (
+              <>
+                <SubmitKeyHint binding={submitBinding} pending={submitPending} />
+                {submitControl}
+              </>
+            ) : (
+              submitControl
+            )
+          }
           textareaRef={textareaRef}
           toolsRef={toolsRef}
           voiceControl={voiceControl}

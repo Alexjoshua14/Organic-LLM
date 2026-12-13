@@ -26,6 +26,7 @@ import { DangerZone } from "@/components/settings/DangerZone";
 import { QuickSettingRow } from "@/components/settings/quick-setting-row";
 import { SettingsHelp } from "@/components/settings/settings-help";
 import { SettingsRow } from "@/components/settings/SettingsRow";
+import { SubmitKeySetting } from "@/components/settings/submit-key-setting";
 import { ThemeSwitch } from "@/components/shared/theme-switch";
 import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
@@ -187,9 +188,11 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <h2 className="text-xl font-semibold text-foreground">Chats</h2>
                 <p className={caption({ className: "max-w-md" })}>
-                  Your chat threads: filter by archive state, open a row for summary and actions.
+                  How you send, and your chat threads: filter by archive state, open a row for
+                  summary and actions.
                 </p>
               </div>
+              <SubmitKeySetting />
               <ChatsSettings />
             </div>
           </TabsContent>
