@@ -47,21 +47,28 @@ export function HeartbeatDashboard() {
   const setHours = (hours: string) => setQuery({ ...query, hours, offset: 0, until: "" });
   const setStatus = (status: string) => setQuery({ ...query, status, offset: 0, until: "" });
 
+  const individual = data?.history?.individual ?? data?.summary.runs ?? 0;
+  const since = data?.history?.since;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-stack-lg">
       <div className="space-y-1">
-        <h2 className="text-lg font-medium">Multiagent heartbeats</h2>
+        <h2 className="font-commissioner text-2xl font-medium tracking-tight">
+          Multiagent heartbeats
+        </h2>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Observed heartbeat polls across all accounts. Best-effort telemetry; snapshot contents and
-          account identifiers are excluded. All time covers every retained raw poll; summaries use
-          the full filtered window even while the poll list pages.
+          Polls across all accounts. Snapshot content and account identifiers stay private.
         </p>
       </div>
       <HeartbeatSelectors
         hours={query.hours}
         status={query.status}
         isValidating={isValidating}
-        untilLabel={data ? `Window ending ${new Date(data.until).toLocaleString()}` : ""}
+        untilLabel={
+          data
+            ? `${since ? "Since " + new Date(since).toLocaleDateString() + " · " : ""}Through ${new Date(data.until).toLocaleString()}`
+            : ""
+        }
         onHoursChange={setHours}
         onStatusChange={setStatus}
         onRefresh={refresh}
@@ -73,6 +80,13 @@ export function HeartbeatDashboard() {
       ) : null}
       {data ? (
         <>
+          {data.history && data.history.archived > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Totals include {number(data.history.archived)} older polls preserved as hourly
+              summaries. Percentiles, peak input and individual details cover the{" "}
+              {number(individual)} polls with full measurements.
+            </p>
+          ) : null}
           <HeartbeatSummary data={data} />
           <section aria-labelledby="runs-heading" className="space-y-3">
             <h3 id="runs-heading" className="text-sm font-medium">
@@ -153,7 +167,9 @@ export function HeartbeatDashboard() {
               </table>
               {!data.runs.length ? (
                 <p className="p-4 text-sm text-muted-foreground">
-                  No polls on this page. Try a wider window or another outcome.
+                  {data.history?.archived
+                    ? "Only hourly summaries remain for these polls."
+                    : "No polls in this selection. Try a wider window or another outcome."}
                 </p>
               ) : null}
             </div>
@@ -174,14 +190,14 @@ export function HeartbeatDashboard() {
               </Button>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {data.runs.length ? `${query.offset + 1}–${query.offset + data.runs.length}` : "0"}{" "}
-                of {number(data.summary.runs)}
+                of {number(individual)}
               </span>
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={
                   isValidating ||
-                  query.offset + HEARTBEAT_PAGE_SIZE >= data.summary.runs ||
+                  query.offset + HEARTBEAT_PAGE_SIZE >= individual ||
                   query.offset >= 10_000
                 }
                 onClick={() =>

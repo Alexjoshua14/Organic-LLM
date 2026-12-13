@@ -2,8 +2,9 @@
 
 import type { KeyboardEvent } from "react";
 
+import { RefreshCw } from "lucide-react";
+
 import { ChoicePicker } from "@/components/design-system/choice-picker";
-import { Button } from "@/components/third-party/ui/button";
 import {
   HEARTBEAT_STATUS_LABELS,
   HEARTBEAT_STATUSES,
@@ -29,14 +30,6 @@ type HeartbeatSelectorsProps = {
   onRefresh: () => void;
 };
 
-function focusWindowOption(index: number) {
-  const options = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('[data-heartbeat-window-option="true"]')
-  );
-
-  options[index]?.focus();
-}
-
 export function HeartbeatSelectors({
   hours,
   status,
@@ -46,54 +39,43 @@ export function HeartbeatSelectors({
   onStatusChange,
   onRefresh,
 }: HeartbeatSelectorsProps) {
-  const selectedWindow =
-    HEARTBEAT_WINDOW_OPTIONS.find((option) => String(option.hours) === hours) ??
-    HEARTBEAT_WINDOW_OPTIONS[1];
-
   function handleWindowKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const current = HEARTBEAT_WINDOW_OPTIONS.findIndex((option) => String(option.hours) === hours);
+    const options = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    );
+    const current = options.findIndex((option) => option === event.target);
+    const start =
+      current < 0
+        ? HEARTBEAT_WINDOW_OPTIONS.findIndex((option) => String(option.hours) === hours)
+        : current;
+    const last = options.length - 1;
+    const targets: Record<string, number> = {
+      ArrowRight: (start + 1) % options.length,
+      ArrowDown: (start + 1) % options.length,
+      ArrowLeft: (start + last) % options.length,
+      ArrowUp: (start + last) % options.length,
+      Home: 0,
+      End: last,
+    };
+    const next = targets[event.key];
 
-    if (current < 0) return;
-
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      const next = (current + 1) % HEARTBEAT_WINDOW_OPTIONS.length;
-
-      onHoursChange(String(HEARTBEAT_WINDOW_OPTIONS[next].hours));
-      focusWindowOption(next);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next =
-        (current - 1 + HEARTBEAT_WINDOW_OPTIONS.length) % HEARTBEAT_WINDOW_OPTIONS.length;
-
-      onHoursChange(String(HEARTBEAT_WINDOW_OPTIONS[next].hours));
-      focusWindowOption(next);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      onHoursChange(String(HEARTBEAT_WINDOW_OPTIONS[0].hours));
-      focusWindowOption(0);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      const last = HEARTBEAT_WINDOW_OPTIONS.length - 1;
-
-      onHoursChange(String(HEARTBEAT_WINDOW_OPTIONS[last].hours));
-      focusWindowOption(last);
-    }
+    if (!Number.isInteger(next) || !options[next]) return;
+    event.preventDefault();
+    options[next].focus();
+    onHoursChange(options[next].value);
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="space-y-2">
-          <p id="heartbeat-window-label" className="text-xs text-muted-foreground">
-            Time window
-          </p>
+    <section aria-label="Heartbeat filters" className="space-y-stack-xs">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0 space-y-stack-xs">
+          <span className="text-xs font-medium text-muted-foreground">Time window</span>
           <div
             role="radiogroup"
-            aria-labelledby="heartbeat-window-label"
             tabIndex={-1}
-            className="organic-focus-scope flex flex-wrap gap-1.5"
+            aria-label="Time window"
             onKeyDown={handleWindowKeyDown}
+            className="organic-focus-scope grid grid-cols-4 gap-1 rounded-2xl border border-border/60 bg-muted/30 p-1 backdrop-blur-md"
           >
             {HEARTBEAT_WINDOW_OPTIONS.map((option) => {
               const value = String(option.hours);
@@ -101,48 +83,58 @@ export function HeartbeatSelectors({
 
               return (
                 <button
-                  key={option.hours}
+                  key={value}
                   type="button"
                   role="radio"
-                  data-heartbeat-window-option="true"
+                  value={value}
                   aria-checked={selected}
-                  aria-label={`${option.label}. ${option.description}`}
+                  aria-label={option.label}
                   title={option.description}
                   tabIndex={selected ? 0 : -1}
-                  disabled={isValidating}
                   onClick={() => onHoursChange(value)}
                   className={cn(
-                    "organic-focus organic-lumen-interactive min-h-11 rounded-lg border px-3 py-2 text-sm transition-colors",
+                    "organic-focus organic-lumen-interactive min-h-11 cursor-pointer rounded-xl border px-1 text-sm font-medium tabular-nums sm:px-3",
                     selected
-                      ? "border-border bg-foreground/8 font-medium text-foreground"
-                      : "border-transparent bg-muted/30 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                      ? "border-border/70 bg-background/90 text-foreground shadow-sm"
+                      : "border-transparent text-muted-foreground"
                   )}
                 >
-                  {option.label}
+                  <span className="hidden sm:inline">{option.label}</span>
+                  <span className="sm:hidden">{option.short}</span>
                 </button>
               );
             })}
           </div>
-          <p className="text-xs text-muted-foreground">{selectedWindow.description}</p>
         </div>
-
-        <div className="flex flex-wrap items-end gap-2">
-          <ChoicePicker
-            label="Outcome"
-            value={status}
+        <div className="flex min-w-0 items-end gap-2 md:min-w-72">
+          <div className="min-w-0 flex-1 space-y-stack-xs">
+            <span className="block text-xs font-medium text-muted-foreground">Outcome</span>
+            <ChoicePicker
+              label="Outcome"
+              value={status}
+              onValueChange={onStatusChange}
+              options={outcomeOptions}
+              className="organic-focus organic-lumen-interactive min-h-13 w-full cursor-pointer justify-between rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md hover:bg-background/60 focus-visible:bg-background/60 focus-visible:text-foreground"
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Refresh"
+            title="Refresh"
             disabled={isValidating}
-            onValueChange={onStatusChange}
-            options={outcomeOptions}
-            className="min-w-44 border border-border/60 bg-background/60"
-          />
-          <Button variant="secondary" disabled={isValidating} onClick={onRefresh}>
-            Refresh
-          </Button>
+            onClick={onRefresh}
+            className="organic-focus organic-lumen-interactive flex size-13 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-background/60 backdrop-blur-md disabled:cursor-progress"
+          >
+            <RefreshCw
+              aria-hidden
+              className={cn("size-4", isValidating && "motion-safe:animate-spin")}
+            />
+          </button>
         </div>
       </div>
-      <p role="status" className="text-xs text-muted-foreground">
-        {isValidating ? "Loading heartbeats…" : untilLabel}
+      <p role="status" className="min-h-5 text-xs leading-5 text-muted-foreground">
+        {isValidating ? "Updating heartbeats…" : untilLabel}
       </p>
-    </div>
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, within } from "@testing-library/react";
 
 import { HeartbeatSelectors } from "@/app/admin/heartbeats/_components/HeartbeatSelectors";
 import {
-  HEARTBEAT_RAW_RETENTION_HOURS,
+  HEARTBEAT_ALL_TIME,
   HEARTBEAT_STATUS_LABELS,
   HEARTBEAT_WINDOW_OPTIONS,
 } from "@/lib/admin/heartbeat-telemetry";
@@ -27,12 +27,10 @@ test("time window radios expose All time with Lumen focus and keyboard movement"
   const group = within(view.getByRole("radiogroup", { name: "Time window" }));
   const options = group.getAllByRole("radio");
 
-  expect(options.map((option) => option.textContent)).toEqual(
+  expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(
     HEARTBEAT_WINDOW_OPTIONS.map((option) => option.label)
   );
-  expect(group.getByRole("radio", { name: /All time/ }).getAttribute("aria-checked")).toBe(
-    "false"
-  );
+  expect(group.getByRole("radio", { name: /All time/ }).getAttribute("aria-checked")).toBe("false");
   expect(group.getByRole("radio", { name: /Last 24 hours/ }).getAttribute("aria-checked")).toBe(
     "true"
   );
@@ -42,7 +40,7 @@ test("time window radios expose All time with Lumen focus and keyboard movement"
   );
 
   fireEvent.click(group.getByRole("radio", { name: /All time/ }));
-  expect(onHoursChange).toHaveBeenCalledWith(String(HEARTBEAT_RAW_RETENTION_HOURS));
+  expect(onHoursChange).toHaveBeenCalledWith(String(HEARTBEAT_ALL_TIME));
 
   fireEvent.keyDown(view.getByRole("radiogroup", { name: "Time window" }), {
     key: "ArrowRight",

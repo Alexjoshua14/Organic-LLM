@@ -3,14 +3,14 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 
 import { HeartbeatDashboard } from "@/app/admin/heartbeats/_components/HeartbeatDashboard";
-import {
-  HEARTBEAT_PAGE_SIZE,
-  HEARTBEAT_RAW_RETENTION_HOURS,
-} from "@/lib/admin/heartbeat-telemetry";
+import { HEARTBEAT_PAGE_SIZE, HEARTBEAT_ALL_TIME } from "@/lib/admin/heartbeat-telemetry";
 import { heartbeatDashboardFixture } from "../fixtures/heartbeat-dashboard";
 import { render } from "../helpers/render";
 
+const originalFetch = globalThis.fetch;
+
 afterEach(() => {
+  globalThis.fetch = originalFetch;
   cleanup();
   mock.restore();
 });
@@ -44,7 +44,7 @@ test("dashboard requests All time while preserving outcome and paging from full 
       jsonResponse({
         ...heartbeatDashboardFixture,
         runs: page,
-        hours: Number(params.get("hours")),
+        hours: params.get("hours") === "all" ? "all" : Number(params.get("hours")),
         status: params.get("status"),
         offset,
         until: "2026-10-25T12:00:00.000Z",
@@ -64,9 +64,7 @@ test("dashboard requests All time while preserving outcome and paging from full 
   notable.focus();
   fireEvent.keyDown(notable, { key: "Enter" });
   await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=notable"))).toBe(
-      true
-    )
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=notable"))).toBe(true)
   );
 
   fireEvent.click(view.getByRole("radio", { name: /All time/ }));
@@ -74,7 +72,7 @@ test("dashboard requests All time while preserving outcome and paging from full 
     expect(
       fetchMock.mock.calls.some(
         ([url]) =>
-          String(url).includes(`hours=${HEARTBEAT_RAW_RETENTION_HOURS}`) &&
+          String(url).includes(`hours=${HEARTBEAT_ALL_TIME}`) &&
           String(url).includes("status=notable")
       )
     ).toBe(true)
@@ -87,7 +85,7 @@ test("dashboard requests All time while preserving outcome and paging from full 
       fetchMock.mock.calls.some(
         ([url]) =>
           String(url).includes(`offset=${HEARTBEAT_PAGE_SIZE}`) &&
-          String(url).includes(`hours=${HEARTBEAT_RAW_RETENTION_HOURS}`) &&
+          String(url).includes(`hours=${HEARTBEAT_ALL_TIME}`) &&
           String(url).includes("status=notable")
       )
     ).toBe(true)

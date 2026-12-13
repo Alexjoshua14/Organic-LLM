@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { createHeartbeatTelemetryHandler } from "@/lib/api/heartbeat-telemetry-handler";
 import {
-  HEARTBEAT_RAW_RETENTION_HOURS,
+  HEARTBEAT_ALL_TIME,
   HEARTBEAT_WINDOW_HOURS,
   HEARTBEAT_WINDOW_OPTIONS,
   HeartbeatDashboardSchema,
@@ -87,25 +87,23 @@ describe("admin heartbeat telemetry", () => {
     });
   });
 
-  test("All time uses the full raw retention window and keeps prior filters", async () => {
-    expect(HEARTBEAT_WINDOW_HOURS).toEqual([1, 24, 168, HEARTBEAT_RAW_RETENTION_HOURS]);
+  test("All time includes hourly history and keeps prior filters", async () => {
+    expect(HEARTBEAT_WINDOW_HOURS).toEqual([1, 24, 168, HEARTBEAT_ALL_TIME]);
     expect(HEARTBEAT_WINDOW_OPTIONS.at(-1)).toMatchObject({
-      hours: HEARTBEAT_RAW_RETENTION_HOURS,
+      hours: HEARTBEAT_ALL_TIME,
       label: "All time",
     });
     const { handler, read } = fixture();
-    const response = await handler(
-      request(`?hours=${HEARTBEAT_RAW_RETENTION_HOURS}&status=quiet&offset=100`)
-    );
+    const response = await handler(request(`?hours=${HEARTBEAT_ALL_TIME}&status=quiet&offset=100`));
     expect(response.status).toBe(200);
     expect(read).toHaveBeenCalledWith({
-      hours: HEARTBEAT_RAW_RETENTION_HOURS,
+      hours: HEARTBEAT_ALL_TIME,
       status: "quiet",
       offset: 100,
       until: new Date(now).toISOString(),
     });
     const body = await response.json();
-    expect(body.hours).toBe(HEARTBEAT_RAW_RETENTION_HOURS);
+    expect(body.hours).toBe(HEARTBEAT_ALL_TIME);
     expect(body.status).toBe("quiet");
   });
 

@@ -298,14 +298,14 @@ export function HeartbeatSummary({ data }: { data: HeartbeatDashboardData }) {
         <div className="min-w-0 space-y-3">
           <PollOutcomes data={data} />
           <details className="rounded-lg border border-border px-4 py-3 text-xs">
-            <summary className="cursor-pointer rounded-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="organic-focus organic-lumen-interactive cursor-pointer rounded-sm font-medium">
               Measurement notes
             </summary>
             <div className="mt-3 space-y-2 leading-relaxed text-muted-foreground">
               <p className="text-xs leading-relaxed">
-                p50 is the median; p95 is the 95th percentile. Latencies use seconds; hover a value
-                for exact milliseconds. A dash means a measurement is unavailable. Counts and
-                percentiles cover observed polls, not just the page below.
+                p50 is the median and p95 is the 95th percentile. Hover over a duration for exact
+                milliseconds. A dash means a measurement is unavailable. Percentiles cover all
+                individual polls in the selected window.
               </p>
               <p className="text-xs leading-relaxed">
                 Working agents are counted per orchestrator poll, not globally distinct agents.

@@ -14,22 +14,23 @@ export const HEARTBEAT_STATUSES = [
 ] as const;
 export const HEARTBEAT_PAGE_SIZE = 50;
 
-/** Raw `heartbeat_runs` retention before hourly compaction. All time uses this full window. */
-export const HEARTBEAT_RAW_RETENTION_HOURS = 240;
-export const HEARTBEAT_WINDOW_HOURS = [1, 24, 168, HEARTBEAT_RAW_RETENTION_HOURS] as const;
+export const HEARTBEAT_ALL_TIME = "all" as const;
+export const HEARTBEAT_WINDOW_HOURS = [1, 24, 168, HEARTBEAT_ALL_TIME] as const;
 export type HeartbeatWindowHours = (typeof HEARTBEAT_WINDOW_HOURS)[number];
 
 export const HEARTBEAT_WINDOW_OPTIONS = [
-  { hours: 1, label: "Last hour", description: "Polls from the past hour" },
-  { hours: 24, label: "Last 24 hours", description: "Polls from the past day" },
-  { hours: 168, label: "Last 7 days", description: "Polls from the past week" },
+  { hours: 1, short: "1h", label: "Last hour", description: "Polls from the past hour" },
+  { hours: 24, short: "24h", label: "Last 24 hours", description: "Polls from the past day" },
+  { hours: 168, short: "7d", label: "Last 7 days", description: "Polls from the past week" },
   {
-    hours: HEARTBEAT_RAW_RETENTION_HOURS,
+    hours: HEARTBEAT_ALL_TIME,
+    short: "All time",
     label: "All time",
-    description: "Every retained raw poll (10 days)",
+    description: "All retained polls, including hourly totals",
   },
 ] as const satisfies ReadonlyArray<{
   hours: HeartbeatWindowHours;
+  short: string;
   label: string;
   description: string;
 }>;
@@ -79,6 +80,9 @@ export const HeartbeatDashboardSchema = z.object({
     jev_estimated_cost: metric,
     jev_estimate_samples: count,
   }),
+  history: z
+    .object({ individual: count, archived: count, since: z.string().nullable() })
+    .optional(),
   statuses: z.array(z.object({ status: z.enum(HEARTBEAT_STATUSES), runs: count })),
   runs: z
     .array(
@@ -106,7 +110,7 @@ export const HeartbeatDashboardSchema = z.object({
 });
 export type HeartbeatDashboardData = z.infer<typeof HeartbeatDashboardSchema>;
 export type HeartbeatDashboardQuery = {
-  hours: number;
+  hours: HeartbeatWindowHours;
   status: (typeof HEARTBEAT_STATUSES)[number] | "all";
   offset: number;
   until: string;
