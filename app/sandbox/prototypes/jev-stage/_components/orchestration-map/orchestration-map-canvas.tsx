@@ -7,15 +7,10 @@ import type { ExpeditionPalette } from "./orchestration-map-theme";
 import type { ExpeditionParty, PartyMember } from "./orchestration-party";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Html, OrthographicCamera } from "@react-three/drei";
+import { Canvas } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 
-import {
-  ORCHESTRATION_CELL_SPAN,
-  ORCHESTRATION_FRAME_MS,
-  ORCHESTRATION_FRUSTUM,
-  ORCHESTRATION_MAX_DPR,
-} from "./orchestration-map-motion";
+import { ORCHESTRATION_CELL_SPAN, ORCHESTRATION_MAX_DPR } from "./orchestration-map-motion";
 import { readExpeditionPalette } from "./orchestration-map-theme";
 import styles from "./orchestration-map.module.css";
 
@@ -114,7 +109,7 @@ function AgentMarker({
         <circleGeometry args={[0.42, 24]} />
         <meshStandardMaterial color={pad} transparent opacity={0.28} />
       </mesh>
-      <Html center distanceFactor={6.5} zIndexRange={[20, 0]} style={{ pointerEvents: "auto" }}>
+      <Html center zIndexRange={[20, 0]} style={{ pointerEvents: "auto" }}>
         <button
           type="button"
           className={cn(styles.markerHtml, "organic-focus organic-lumen-interactive")}
@@ -145,33 +140,17 @@ function SceneBody({
   focusedId,
   onFocus,
   palette,
-  paused,
 }: {
   party: ExpeditionParty;
   focusedId: string | null;
   onFocus: (id: string) => void;
   palette: ExpeditionPalette;
-  paused: boolean;
 }) {
-  const last = useRef(0);
   const byId = useMemo(() => new Map(party.members.map((m) => [m.id, m])), [party.members]);
-
-  useFrame((state) => {
-    if (paused) {
-      state.invalidate();
-
-      return;
-    }
-    const now = state.clock.elapsedTime * 1000;
-
-    if (now - last.current < ORCHESTRATION_FRAME_MS) return;
-    last.current = now;
-    state.invalidate();
-  });
 
   return (
     <>
-      <color attach="background" args={[palette.fog]} />
+      <color attach="background" args={palette.fog} />
       <ambientLight intensity={0.7} />
       <directionalLight position={[4, 8, 3]} intensity={0.85} />
       <Ground palette={palette} />
@@ -217,7 +196,6 @@ export default function OrchestrationMapCanvas({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [palette, setPalette] = useState(() => readExpeditionPalette());
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const sync = () => setPalette(readExpeditionPalette(host.current));
@@ -231,20 +209,6 @@ export default function OrchestrationMapCanvas({
     });
 
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setPaused(reduced.matches || document.hidden);
-
-    sync();
-    reduced.addEventListener("change", sync);
-    document.addEventListener("visibilitychange", sync);
-
-    return () => {
-      reduced.removeEventListener("change", sync);
-      document.removeEventListener("visibilitychange", sync);
-    };
   }, []);
 
   return (
@@ -275,24 +239,7 @@ export default function OrchestrationMapCanvas({
           far: 80,
         }}
       >
-        <OrthographicCamera
-          makeDefault
-          position={[6.5, 7.5, 6.5]}
-          zoom={42}
-          near={0.1}
-          far={80}
-          left={-ORCHESTRATION_FRUSTUM}
-          right={ORCHESTRATION_FRUSTUM}
-          top={ORCHESTRATION_FRUSTUM}
-          bottom={-ORCHESTRATION_FRUSTUM}
-        />
-        <SceneBody
-          party={party}
-          focusedId={focusedId}
-          onFocus={onFocus}
-          palette={palette}
-          paused={paused}
-        />
+        <SceneBody party={party} focusedId={focusedId} onFocus={onFocus} palette={palette} />
       </Canvas>
     </div>
   );

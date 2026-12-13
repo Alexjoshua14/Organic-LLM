@@ -31,7 +31,7 @@ export function OrchestrationMapFallback({
   return (
     <div className={styles.fallbackHost}>
       <div className={styles.fallbackGrid}>
-        <div aria-hidden className={styles.fallbackBoard}>
+        <div className={styles.fallbackBoard}>
           {party.handoffs.map((hand) => {
             const from = byId.get(hand.fromId);
             const to = byId.get(hand.toId);
