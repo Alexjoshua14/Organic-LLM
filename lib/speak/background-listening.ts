@@ -1,11 +1,12 @@
 import type { VoiceTransport } from "./transport/voice-transport";
 
+import { recordMicIntent } from "./mic-intent";
+
 import { PERF_DURATIONS, PERF_PHASES } from "@/lib/perf/journeys";
 import { reportSpeakBackgroundTiming } from "@/lib/perf/report";
 
 const SAMPLE_RATE = 24_000;
 const SETUP_TIMEOUT_MS = 8_000;
-const MANUAL_RESUME_KEY = "ol:speak:background-start";
 const WAKE_TIMEOUT_MS = 5_000;
 
 export type BackgroundState =
@@ -29,16 +30,6 @@ type GateEvent = {
   ms: number;
   revision: number;
 };
-
-// A new document cannot recover the in-memory wake phrase. Never reopen its raw mic
-// automatically after a reload, including when a sibling tab discovers the same call.
-export function needsManualResume(startedAt: number) {
-  try {
-    return localStorage.getItem(MANUAL_RESUME_KEY) === String(startedAt);
-  } catch {
-    return true;
-  }
-}
 
 export function createBackgroundListener({
   transport,
@@ -116,7 +107,6 @@ export function createBackgroundListener({
         reportSpeakBackgroundTiming(PERF_PHASES.speakRejected, data.ms);
         break;
       case "accepted":
-        onState("sending");
         acceptedAt = performance.now();
         stoppedAt = null;
         turn++;
@@ -133,6 +123,7 @@ export function createBackgroundListener({
           playingAllowed = false;
           resetGate();
         }, WAKE_TIMEOUT_MS);
+        onState("sending");
         break;
       case "closed":
         onState("waiting");
@@ -163,7 +154,8 @@ export function createBackgroundListener({
     mic.enabled = false;
     timer = setTimeout(fail, SETUP_TIMEOUT_MS);
     try {
-      localStorage.setItem(MANUAL_RESUME_KEY, String(startedAt));
+      // A new document cannot recover the in-memory wake phrase, so no reload may rejoin.
+      recordMicIntent(startedAt, "held");
       context = new AudioContext({ sampleRate: SAMPLE_RATE });
       mic.addEventListener("ended", fail);
       mic.addEventListener("mute", fail);
@@ -240,7 +232,7 @@ export function createBackgroundListener({
       try {
         await timeOperation(PERF_DURATIONS.speakRestore, transport.replaceMicrophoneTrack!(mic));
         if (closed) return false;
-        if (needsManualResume(startedAt)) localStorage.removeItem(MANUAL_RESUME_KEY);
+        recordMicIntent(startedAt, muted ? "held" : "live");
         close();
         mic.enabled = !muted;
 
@@ -252,7 +244,16 @@ export function createBackgroundListener({
       }
     },
     setMuted(value: boolean) {
+      if (muted === value) return;
       muted = value;
+      // Mute cancels an unacknowledged wake, even if its first audio is already queued.
+      // Leave an acknowledged turn alone so the user can still hear the answer.
+      if (muted && !switching && acceptedAt !== null) {
+        clearTimeout(timer);
+        acceptedAt = null;
+        awaitingReply = false;
+        playingAllowed = false;
+      }
       mic.enabled = !switching && !muted;
       if (!switching) resetGate();
     },

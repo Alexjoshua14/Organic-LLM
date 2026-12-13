@@ -18,10 +18,10 @@ import { reportSpeakBackgroundTiming } from "@/lib/perf/report";
 import { backgroundToolMetric } from "@/lib/speak/background-metrics";
 import {
   createBackgroundListener,
-  needsManualResume,
   type BackgroundControl,
   type BackgroundState,
 } from "@/lib/speak/background-listening";
+import { readMicIntent, recordMicIntent } from "@/lib/speak/mic-intent";
 import { isAmbientClientEvent } from "@/lib/speak/ambient-item";
 import {
   classifyRealtimeEvent,
@@ -256,6 +256,8 @@ export function useRealtimeVoice({
   const threadIdRef = useRef<string | null>(null);
   /** Thread a paused call was writing to, so `resume` lands on it rather than the latest. */
   const pausedThreadIdRef = useRef<string | null>(null);
+  /** A muted or background call found after a reload: not rejoined, still holding the slot. */
+  const heldSessionRef = useRef<string | null>(null);
   const pauseForIdleRef = useRef<() => void>(() => undefined);
   /** What the user is looking at, delivered to the call; see `lib/speak/screen-context-delivery.ts`. */
   const [screenDelivery] = useState(() =>
@@ -533,6 +535,9 @@ export function useRealtimeVoice({
       const mic = transportRef.current?.localStream?.getAudioTracks()[0];
 
       if (!mic) return;
+      if (startedAt !== null) {
+        recordMicIntent(startedAt, value || listenerRef.current ? "held" : "live");
+      }
       if (listenerRef.current) {
         listenerRef.current.setMuted(value);
         if (value) idleTimer.end("background-mode");
@@ -542,7 +547,7 @@ export function useRealtimeVoice({
       }
       setMuted(value);
     },
-    [idleTimer]
+    [idleTimer, startedAt]
   );
 
   const toggleBackground = useCallback(async () => {
@@ -610,13 +615,36 @@ export function useRealtimeVoice({
     };
   }, [backgroundState, connected, muted, setMicrophoneMuted, toggleBackground]);
 
-  useEffect(() => {
-    if (backgroundState === "off") return;
-    // This document owns both the microphone and the in-memory phrase.
-    window.addEventListener("pagehide", pauseBackground);
+  // A muted call ends with its page rather than waiting, billed, for a page that must not rejoin it.
+  const pauseMuted = useCallback(() => {
+    pausedThreadIdRef.current = threadIdRef.current;
+    setPaused(true);
+    setError(null);
+    void teardown({ notifyServer: true });
+  }, [teardown]);
 
-    return () => window.removeEventListener("pagehide", pauseBackground);
-  }, [backgroundState, pauseBackground]);
+  useEffect(() => {
+    if (backgroundState === "off" && !muted) return;
+    // This document owns the microphone, its mute and the in-memory phrase.
+    const onPageHide = backgroundState === "off" ? pauseMuted : pauseBackground;
+
+    window.addEventListener("pagehide", onPageHide);
+
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [backgroundState, muted, pauseBackground, pauseMuted]);
+
+  const releaseHeldSession = useCallback(async () => {
+    const sessionId = heldSessionRef.current;
+
+    if (!sessionId) return;
+    heldSessionRef.current = null;
+    await fetch("/api/ai/speak/realtime/end", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, []);
 
   const handleToolCall = useCallback(
     async (call: { call_id?: string; name?: string; arguments?: string }) => {
@@ -895,6 +923,7 @@ export function useRealtimeVoice({
       // slot it holds, and keeps its thread and clock.
       let resumeSessionId = options?.resumeSessionId;
       let retryFailure: ConnectFailure | null = null;
+      let callStartedAt = 0;
 
       try {
         let mint: SessionMintResponse;
@@ -910,6 +939,11 @@ export function useRealtimeVoice({
           // Unsupported origins and denied microphones must not mint or reserve a session.
           await transport.prepare?.();
           if (!isCurrentAttempt()) return;
+          // A resume settles the held call through the mint; anything else must end it first.
+          if (!resumeSessionId && heldSessionRef.current) {
+            await releaseHeldSession();
+            if (!isCurrentAttempt()) return;
+          }
 
           const mintRes = await fetch("/api/ai/speak/realtime/session", {
             method: "POST",
@@ -970,7 +1004,9 @@ export function useRealtimeVoice({
           setSessionId(mint.sessionId);
           threadIdRef.current = mint.threadId;
           setThreadId(mint.threadId);
-          setStartedAt(mint.startedAt ?? Date.now());
+          callStartedAt = mint.startedAt ?? Date.now();
+          setStartedAt(callStartedAt);
+          heldSessionRef.current = null;
           setResumedThread(
             mint.resumed && mint.threadId
               ? { threadId: mint.threadId, title: mint.threadTitle ?? null }
@@ -1021,6 +1057,8 @@ export function useRealtimeVoice({
 
         setStreams({ local: transport.localStream, remote: transport.remoteStream });
 
+        // The mic is open and unmuted: only now may a reload of this call rejoin it.
+        recordMicIntent(callStartedAt, "live");
         connectedRef.current = true;
         connectingRef.current = false;
         setConnected(true);
@@ -1057,6 +1095,7 @@ export function useRealtimeVoice({
       idleTimer,
       onCaptionChange,
       personaTurns,
+      releaseHeldSession,
       screenDelivery,
       setPhaseSafe,
       startHeartbeat,
@@ -1091,6 +1130,7 @@ export function useRealtimeVoice({
   const resume = useCallback(
     () =>
       connect({
+        resumeSessionId: heldSessionRef.current ?? undefined,
         threadId: pausedThreadIdRef.current ?? undefined,
         stage: stageRef.current,
         stageSettings: stageSettingsRef.current,
@@ -1107,8 +1147,12 @@ export function useRealtimeVoice({
    * still ticking. Mints a *new* call against the same thread and clock; there is roughly a
    * second of dead air while ICE completes, and no new mic permission prompt.
    *
-   * Returns whether a session was found, so the caller can distinguish "nothing to do" from
-   * "tried and failed".
+   * Rejoining opens a live mic with no gesture, so it happens only for a call this browser last
+   * saw live and unmuted (`lib/speak/mic-intent.ts`). A muted or background call stays closed and
+   * shows as paused until the user resumes or ends it; the server session is left alone, because
+   * another tab may still be on it.
+   *
+   * Returns whether a rejoin was attempted.
    */
   const resumeIfActive = useCallback(async (): Promise<boolean> => {
     if (connectedRef.current || connectingRef.current) return false;
@@ -1124,7 +1168,14 @@ export function useRealtimeVoice({
       // A manual Start or End while discovery was pending owns the user's intent now.
       if (!data.session || connectionGenerationRef.current !== generation) return false;
 
-      if (needsManualResume(data.session.startedAt)) return false;
+      const intent = readMicIntent(data.session.startedAt);
+
+      if (intent === "held") {
+        heldSessionRef.current = data.session.sessionId;
+        pausedThreadIdRef.current = data.session.threadId;
+        setPaused(true);
+      }
+      if (intent !== "live") return false;
       await connect({ resumeSessionId: data.session.sessionId });
 
       return true;
@@ -1228,12 +1279,14 @@ export function useRealtimeVoice({
 
   const disconnect = useCallback(async () => {
     setPaused(false);
+    void releaseHeldSession();
     await teardown({ notifyServer: true });
     onCaptionChange?.({ role: "system", text: "Session ended." });
-  }, [onCaptionChange, teardown]);
+  }, [onCaptionChange, releaseHeldSession, teardown]);
 
   const resetSession = useCallback(async () => {
     setPaused(false);
+    void releaseHeldSession();
     await teardown({ notifyServer: true });
     turnBufferRef.current = [];
     setTranscript([]);
@@ -1242,7 +1295,7 @@ export function useRealtimeVoice({
     setBudget(null);
     onBudgetChange?.(null);
     onCaptionChange?.({ role: "system", text: "" });
-  }, [onBudgetChange, onCaptionChange, teardown]);
+  }, [onBudgetChange, onCaptionChange, releaseHeldSession, teardown]);
 
   /**
    * Inject a typed/UI text event into the live Realtime conversation (stretch for
@@ -1354,6 +1407,9 @@ export function useRealtimeVoice({
     /** Ended by the idle timer; `resume` continues it. See `lib/speak/voice-idle.ts`. */
     paused,
     background,
+    /** Mute belongs to the call, not to a page: only `setMuted(false)` or a new call lifts it. */
+    muted,
+    setMuted: setMicrophoneMuted,
     error,
     sessionId,
     threadId,

@@ -55,16 +55,11 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   const personaActive = Boolean(persona?.session);
   const { caption, modalities, setModalities, memoryEnabled, setMemoryEnabled, visual } = voice;
   const { displayText, genUiBlocks, webPreview, uiStateBySurface } = visual;
-  const { setSuppressHostBar, localStream, connected } = voice;
+  const { setSuppressHostBar } = voice;
 
   const [continuity, setContinuity] = useState<ContinuitySelection>();
-  const [pageMuted, setPageMuted] = useState(false);
-  const { background } = voice;
-  const muted = background?.muted ?? pageMuted;
-  const toggleMute = useCallback(() => {
-    if (background) background.setMuted(!muted);
-    else setPageMuted((current) => !current);
-  }, [background, muted]);
+  const { background, muted, setMuted } = voice;
+  const toggleMute = useCallback(() => setMuted(!muted), [muted, setMuted]);
   const [panelOpen, setPanelOpen] = useState(false);
 
   const sessionLocked = voice.connected || voice.connecting;
@@ -82,22 +77,6 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   useEffect(() => {
     if (voice.threadId) refreshSidebarChats();
   }, [refreshSidebarChats, voice.threadId]);
-
-  // Transports without background capture only have a mute control on this page.
-  // A gated microphone owns mute across navigation, including its delayed audio.
-  useEffect(() => {
-    if (!localStream || background) return;
-
-    for (const track of localStream.getAudioTracks()) track.enabled = !muted;
-
-    return () => {
-      for (const track of localStream.getAudioTracks()) track.enabled = true;
-    };
-  }, [background, localStream, muted]);
-
-  useEffect(() => {
-    if (!connected) setPageMuted(false);
-  }, [connected]);
 
   const status = useMemo(
     () =>

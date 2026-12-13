@@ -7,6 +7,7 @@ import { installVoiceBrowser } from "../helpers/voice-browser";
 import { useRealtimeVoice } from "@/hooks/use-realtime-voice";
 import { SPEAK_IDLE_PAUSE_MS } from "@/lib/speak/voice-idle";
 import { backgroundToolMetric } from "@/lib/speak/background-metrics";
+import { readMicIntent } from "@/lib/speak/mic-intent";
 
 const startedAt = 12_345;
 let browser: ReturnType<typeof installVoiceBrowser>;
@@ -21,7 +22,7 @@ afterEach(() => {
   cleanup();
   restoreFetch();
   browser.restore();
-  localStorage.removeItem("ol:speak:background-start");
+  localStorage.removeItem("ol:speak:mic-intent");
   jest.useRealTimers();
 });
 
@@ -138,7 +139,7 @@ describe("background voice", () => {
   });
 
   test("mute silences both tracks immediately and discards delayed events on unmute", async () => {
-    const { result, mic, filtered, worklet, gate, toggle } = await liveCall();
+    const { result, mic, filtered, worklet, gate, toggle, emit, harness } = await liveCall();
     await toggle();
     gate("ready");
     gate("accepted");
@@ -149,8 +150,24 @@ describe("background voice", () => {
     expect(filtered.enabled).toBe(false);
     act(() => result.current.background!.setMuted(false));
     gate("accepted", previous);
+    emit("response.created");
+    expect(harness.transport.sent.at(-1)).toEqual({ type: "response.cancel" });
     expect(result.current.background?.state).toBe("waiting");
     expect(filtered.enabled).toBe(true);
+  });
+
+  test("only an unmuted return to the live mic may rejoin after a reload", async () => {
+    const { result, mic, toggle } = await liveCall();
+    await toggle();
+    expect(readMicIntent(startedAt)).toBe("held");
+    await toggle();
+    expect(readMicIntent(startedAt)).toBe("live");
+
+    await toggle();
+    act(() => result.current.background!.setMuted(true));
+    await toggle();
+    expect(mic.enabled).toBe(false);
+    expect(readMicIntent(startedAt)).toBe("held");
   });
 
   test("End during setup closes capture before a late worklet can attach", async () => {

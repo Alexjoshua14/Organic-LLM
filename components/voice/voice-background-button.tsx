@@ -2,7 +2,7 @@
 
 import type { BackgroundControl } from "@/lib/speak/background-listening";
 
-import { AudioLines, Ear, MicOff, Radio } from "lucide-react";
+import { AudioLines, Ear, Mic, Radio } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -23,32 +23,21 @@ export function VoiceBackgroundButton({
   control: BackgroundControl;
   compact?: boolean;
 }) {
-  const { state, muted, setMuted, toggle } = control;
+  const { state, muted, toggle } = control;
   const active = state !== "off";
   const busy = state === "starting" || state === "returning";
-  const Icon = state === "sending" ? Radio : active ? Ear : AudioLines;
+  // In the compact bar, the way back to an open mic is its own words, beside the state.
+  const liveMic = compact && active && !busy;
+  const Icon = liveMic ? Mic : state === "sending" ? Radio : active ? Ear : AudioLines;
+  // Returning keeps mute, so a muted call must not be promised a live mic.
+  const exit = muted ? "Stop background listening" : "Return to live mic";
   const hint = active
-    ? "Return to live microphone"
+    ? exit
     : "Listen for a wake phrase on this device. Voice minutes still count.";
 
-  if (compact && muted) {
-    return (
-      <button
-        aria-label="Unmute microphone"
-        className="organic-focus relative flex h-full shrink-0 items-center gap-1 rounded-full px-2 text-2xs text-foreground"
-        type="button"
-        onClick={() => setMuted(false)}
-      >
-        <MicOff aria-hidden className="size-3.5" />
-        Muted
-      </button>
-    );
-  }
-
-  return (
+  const button = (
     <button
-      aria-label="Background listening"
-      aria-pressed={active}
+      aria-label={liveMic ? "Use live mic, stop background listening" : undefined}
       className={cn(
         "organic-focus organic-lumen-interactive relative inline-flex shrink-0 items-center justify-center rounded-full text-foreground transition-colors disabled:opacity-60",
         compact
@@ -62,7 +51,24 @@ export function VoiceBackgroundButton({
       onClick={toggle}
     >
       <Icon aria-hidden className={compact ? "size-3.5" : "size-4"} />
-      {compact || busy ? LABELS[state] : active ? "Return to live mic" : "Listen in background"}
+      {liveMic
+        ? "Use live mic"
+        : compact || busy
+          ? LABELS[state]
+          : active
+            ? exit
+            : "Listen in background"}
     </button>
+  );
+
+  if (!liveMic) return button;
+
+  return (
+    <>
+      <span className="relative min-w-0 truncate text-2xs text-muted-foreground">
+        {LABELS[state]}
+      </span>
+      {button}
+    </>
   );
 }

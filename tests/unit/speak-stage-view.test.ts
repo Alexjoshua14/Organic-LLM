@@ -64,11 +64,11 @@ describe("deriveSpeakStageStatus", () => {
     );
   });
 
-  test("paused explains why", () => {
+  test("paused says the mic is off and what resuming opens", () => {
     const status = deriveSpeakStageStatus({ ...idle, paused: true });
 
     expect(status.kind).toBe("paused");
-    expect(status.detail).toContain("silence");
+    expect(status.detail).toContain("Resume turns the live mic back on");
   });
 });
 

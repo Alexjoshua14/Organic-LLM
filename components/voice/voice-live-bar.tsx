@@ -4,7 +4,7 @@ import type { BackgroundControl } from "@/lib/speak/background-listening";
 import type { PersonaVoiceTurn } from "@/hooks/use-realtime-voice";
 import type { VoiceScreenContextSnapshot } from "@/lib/speak/screen-context-delivery";
 
-import { Mic, PhoneOff, X } from "lucide-react";
+import { Mic, MicOff, PhoneOff, X } from "lucide-react";
 
 import { VoiceBackgroundButton } from "./voice-background-button";
 import { VoiceBarSurface } from "./voice-bar-surface";
@@ -24,6 +24,8 @@ export type VoiceLiveBarProps = {
   remoteStream: MediaStream | null;
   onEnd: () => void;
   background?: BackgroundControl;
+  muted?: boolean;
+  onUnmute?: () => void;
   /** The call ended itself after a quiet stretch: mic off, nothing live, `onResume` reconnects. */
   paused?: boolean;
   /** Last resume attempt failed, so the bar should not claim to be merely paused. */
@@ -79,6 +81,8 @@ export function VoiceLiveBar({
   remoteStream,
   onEnd,
   background,
+  muted = false,
+  onUnmute,
   paused = false,
   resumeError = null,
   onResume,
@@ -111,7 +115,7 @@ export function VoiceLiveBar({
           ? "Connecting voice session"
           : resting
             ? "Voice paused — microphone off"
-            : background?.muted
+            : muted
               ? "Microphone muted"
               : local
                 ? "Background listening. Say Hey Organic before your question."
@@ -146,7 +150,20 @@ export function VoiceLiveBar({
         </div>
       )}
 
-      {background && !resting && !connecting ? (
+      {/* Muted, unmuting is the one mic action: it says what it opens. */}
+      {muted && !resting && !connecting ? (
+        <button
+          aria-label={local ? "Unmute, keep listening locally" : "Unmute live mic"}
+          className="organic-focus relative flex h-full shrink-0 items-center gap-1 rounded-full px-2 text-2xs text-foreground"
+          type="button"
+          onClick={onUnmute}
+        >
+          <MicOff aria-hidden className="size-3.5" />
+          {local ? "Unmute" : "Unmute live mic"}
+        </button>
+      ) : null}
+
+      {background && !muted && !resting && !connecting ? (
         <VoiceBackgroundButton compact control={background} />
       ) : null}
 
@@ -173,14 +190,14 @@ export function VoiceLiveBar({
 
       {resting ? (
         <button
-          aria-label="Resume voice session"
+          aria-label="Resume live mic"
           className="relative flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs text-foreground transition-colors hover:text-lumen"
-          title={resumeError ?? "Resume voice session"}
+          title={resumeError ?? "Resume the call with the microphone on"}
           type="button"
           onClick={onResume}
         >
           <Mic className="size-3.5" />
-          Resume
+          Resume live mic
         </button>
       ) : null}
 

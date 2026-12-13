@@ -57,6 +57,9 @@ export type VoiceSessionValue = {
    */
   paused: boolean;
   background?: ReturnType<typeof useRealtimeVoice>["background"];
+  /** Mute belongs to the call, so it follows the user across pages. */
+  muted: boolean;
+  setMuted: (muted: boolean) => void;
   error: string | null;
   sessionId: string | null;
   threadId: string | null;
@@ -247,6 +250,8 @@ export function VoiceSessionProvider({
       connecting: voice.connecting,
       paused: voice.paused,
       background: voice.background,
+      muted: voice.muted,
+      setMuted: voice.setMuted,
       error: voice.error,
       sessionId: voice.sessionId,
       threadId: voice.threadId,
@@ -286,6 +291,8 @@ export function VoiceSessionProvider({
       voice.connecting,
       voice.paused,
       voice.background,
+      voice.muted,
+      voice.setMuted,
       voice.error,
       voice.sessionId,
       voice.threadId,

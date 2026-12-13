@@ -317,7 +317,7 @@ describe("CoreInput lab", () => {
     // Paused shows the real Resume button, and pressing it goes live, as the real bar would.
     // The drawer slot is aria-hidden unless connected (or Stage), so query hidden elements.
     await user.click(voiceBar.getByRole("radio", { name: "Paused" }));
-    await user.click(await findByRole("button", { name: "Resume voice session", hidden: true }));
+    await user.click(await findByRole("button", { name: "Resume live mic", hidden: true }));
     expect(await findByRole("button", { name: "End voice session" })).toBeTruthy();
 
     // The bar's own End button turns the toggle back off.

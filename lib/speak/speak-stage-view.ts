@@ -81,7 +81,11 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
       return {
         kind: "muted",
         label: "Muted",
-        detail: "Organic can't hear you. A long quiet stretch still pauses the call.",
+        detail: `Organic can't hear you. ${
+          state.background && state.background !== "off"
+            ? "Unmuting returns to local listening"
+            : "Unmuting opens the live mic"
+        }; a long quiet stretch still pauses the call.`,
         live: true,
       };
     }
@@ -121,7 +125,7 @@ export function deriveSpeakStageStatus(state: SpeakStageConnection): SpeakStageS
     return {
       kind: "paused",
       label: "Paused",
-      detail: "Paused after a quiet stretch so silence isn't billed. Resume where you left off.",
+      detail: "The mic is off. Resume turns the live mic back on where you left off.",
       live: false,
     };
   }
@@ -148,7 +152,7 @@ export function speakPrimaryAction(
 
 export const SPEAK_PRIMARY_ACTION_LABEL: Record<SpeakPrimaryAction, string> = {
   start: "Start voice call",
-  resume: "Resume voice call",
+  resume: "Resume voice call with live mic",
   end: "End voice call",
   connecting: "Connecting voice call",
 };
