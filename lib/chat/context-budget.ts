@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextEffortLevel } from "@/lib/memory/context-effort";
+import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 
 import { resolveChatModelId } from "@/lib/api/resolve-chat-model";
 import { CHAT_RESPONSE_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
@@ -139,6 +140,11 @@ export type ContextBudgetEstimate = {
    * so the HUD can show what actually went into that window.
    */
   lastTurn?: ContextBudgetLastTurn;
+  /**
+   * Server runtime snapshot for this send (COA-431). Attached for admin diagnostics only;
+   * never trust client-supplied deployment/model fields here.
+   */
+  runtime?: RuntimeSnapshot;
   /** `server` when built from context assembly; `default` for new-thread baseline; `client` for local compose. */
   source?: "server" | "default" | "client";
   /**
@@ -212,6 +218,7 @@ export type FinalizeContextBudgetParams = {
   lastTurn?: ContextBudgetLastTurn;
   memoryContext?: ContextMemoryReference[];
   lastSummarizedMessageId?: string | null;
+  runtime?: RuntimeSnapshot;
   source?: ContextBudgetEstimate["source"];
 };
 
@@ -234,6 +241,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     lastTurn,
     memoryContext,
     lastSummarizedMessageId,
+    runtime,
     source,
   } = params;
 
@@ -272,6 +280,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     lastTurn,
     memoryContext,
     lastSummarizedMessageId,
+    runtime,
     source,
   };
 }
