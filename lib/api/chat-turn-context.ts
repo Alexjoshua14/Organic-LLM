@@ -36,6 +36,8 @@ export type LoadMainChatTurnContextResult = {
   activatedMemories?: ActivatedMemory[];
   /** Arcadia: condensation queued for after-response (not blocking this turn). */
   scheduleBackgroundCondensation?: boolean;
+  /** Arcadia: persisted sticky compact marker for HUD / stream budget continuity. */
+  lastSummarizedMessageId?: string | null;
 };
 
 function isStrataExperience(experience: ChatExperience | undefined): boolean {

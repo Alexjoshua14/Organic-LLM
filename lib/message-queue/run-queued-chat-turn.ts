@@ -204,6 +204,7 @@ export async function runQueuedChatTurn(args: {
         memoriesInjected,
         memoryContext,
         activatedMemories,
+        lastSummarizedMessageId,
       } = await loadTurnContext();
 
       if (!isHeartbeat) {
@@ -344,6 +345,7 @@ export async function runQueuedChatTurn(args: {
           experience === "arcadia" ? undefined : getContextMessageLimit(experience),
         memoriesInjected,
         memoryContext,
+        lastSummarizedMessageId: lastSummarizedMessageId ?? null,
         recordLastTurn: true,
       });
 

@@ -16,6 +16,7 @@ import {
 import {
   arcadiaManualContextWindowLabel,
   combineArcadiaCompactBoundaries,
+  isSummarizedMarkerLoaded,
   summarizedCompactThroughMs,
 } from "@/lib/chat/arcadia-manual-compaction";
 import {
@@ -53,9 +54,13 @@ export async function loadArcadiaChatTurnContext(
   let memoryContext: ContextMemoryReference[] | undefined;
   let activatedMemories: LoadMainChatTurnContextResult["activatedMemories"];
   let scheduleBackgroundCondensation = false;
+  let lastSummarizedMessageId: string | null = null;
 
   try {
-    const allMessagesResult = await getMessages(chatId);
+    const [allMessagesResult, marker] = await Promise.all([
+      getMessages(chatId),
+      getLastSummarizedMessageId(chatId),
+    ]);
 
     if (allMessagesResult.error || allMessagesResult.data === null) {
       logger.error("POST", "Error loading Arcadia thread messages", {
@@ -78,14 +83,18 @@ export async function loadArcadiaChatTurnContext(
       nowMs: Date.now(),
       excludeIds: currentMessageId ? [currentMessageId] : [],
     });
-    const lastSummarizedMessageId = await getLastSummarizedMessageId(chatId);
+
+    lastSummarizedMessageId = marker;
+
     const compactOptions = combineArcadiaCompactBoundaries({
       ...idleCompactOptions,
       summarizedThroughMs: summarizedCompactThroughMs(allMessages, lastSummarizedMessageId),
+      hasSummarizedMarker: isSummarizedMarkerLoaded(allMessages, lastSummarizedMessageId),
     });
     const selection = selectArcadiaContextMessages(allMessages, {
       countTokens: messageTextTokenCountSync,
       ...compactOptions,
+      summarizedThroughMessageId: lastSummarizedMessageId,
       keepMessageIds: currentMessageId ? [currentMessageId] : [],
     });
 
@@ -108,7 +117,7 @@ export async function loadArcadiaChatTurnContext(
           omittedCount: selection.messagesToCondense.length,
           olderPointerIds: omittedPointerIds,
         })
-      : compactOptions.idleCompact
+      : selection.idleCompacted
         ? arcadiaManualContextWindowLabel({
             keptCount: selection.contextMessages.length,
             omittedCount: selection.messagesToCondense.length,
@@ -175,5 +184,6 @@ export async function loadArcadiaChatTurnContext(
     memoryContext,
     activatedMemories,
     scheduleBackgroundCondensation,
+    lastSummarizedMessageId,
   };
 }

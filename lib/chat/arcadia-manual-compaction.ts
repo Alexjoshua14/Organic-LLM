@@ -60,6 +60,19 @@ export function summarizedCompactThroughMs(
 }
 
 /**
+ * True only when the summarized marker is in `messages`. History loads newest-first, so a
+ * marker outside the loaded page is older than every loaded turn: none of them are folded yet.
+ */
+export function isSummarizedMarkerLoaded(
+  messages: readonly UIMessage[],
+  lastSummarizedMessageId: string | null | undefined
+): boolean {
+  if (!lastSummarizedMessageId) return false;
+
+  return messages.some((message) => message.id === lastSummarizedMessageId);
+}
+
+/**
  * Combine automatic idle gap with an existing summary boundary. The later timestamp wins so
  * the more aggressive omission applies; either source alone is enough to compact.
  *
@@ -71,15 +84,31 @@ export function combineArcadiaCompactBoundaries(params: {
   idleCompact: boolean;
   idlePreGapLastMs: number | null;
   summarizedThroughMs: number | null;
+  /**
+   * The sticky marker is in the loaded messages but lacks a row clock (HUD compose).
+   * Selection then omits by thread order via `summarizedThroughMessageId`. Pass false when
+   * the marker is not loaded (see {@link isSummarizedMarkerLoaded}); a short newer page
+   * must keep its usual tail.
+   */
+  hasSummarizedMarker?: boolean;
 }): {
   idleCompact: boolean;
   idlePreGapLastMs: number | null;
   idleAllowPreGapTail: boolean;
 } {
-  const { idleCompact, idlePreGapLastMs, summarizedThroughMs } = params;
+  const { idleCompact, idlePreGapLastMs, summarizedThroughMs, hasSummarizedMarker } = params;
   const hadIdleGap = idleCompact && idlePreGapLastMs !== null;
 
   if (summarizedThroughMs === null) {
+    if (hasSummarizedMarker) {
+      return {
+        idleCompact: true,
+        idlePreGapLastMs: hadIdleGap ? idlePreGapLastMs : null,
+        // Never refill already-folded turns; index fallback uses the server marker.
+        idleAllowPreGapTail: false,
+      };
+    }
+
     return {
       idleCompact,
       idlePreGapLastMs,

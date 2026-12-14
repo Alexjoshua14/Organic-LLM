@@ -79,6 +79,11 @@ export function selectArcadiaContextMessages(
      * summary boundaries so already-folded turns do not refill the window.
      */
     idleAllowPreGapTail?: boolean;
+    /**
+     * Persisted `thread_summaries.last_summarized_message_id` from the server. Used as an
+     * opaque order marker when trusted timestamps are absent (client HUD compose).
+     */
+    summarizedThroughMessageId?: string | null;
     /** Always keep these ids (current request). */
     keepMessageIds?: Iterable<string>;
   }
@@ -88,11 +93,23 @@ export function selectArcadiaContextMessages(
     tokenBudget * (options.pinnedBudgetRatio ?? ARCADIA_PINNED_BUDGET_RATIO)
   );
   const minRecentCount = options.minRecentCount ?? ARCADIA_MIN_RECENT_MESSAGES;
-  const idleCompact = options.idleCompact === true;
   const idlePreGapLastMs = options.idlePreGapLastMs ?? null;
   const idleAllowPreGapTail = options.idleAllowPreGapTail !== false;
+  const summarizedThroughMessageId = options.summarizedThroughMessageId ?? null;
+  const summarizedMarkerIndex = summarizedThroughMessageId
+    ? allMessages.findIndex((message) => message.id === summarizedThroughMessageId)
+    : -1;
+  // A paged client may have only newer messages. A marker outside that page is
+  // never evidence that the entire page was already summarized.
+  const idleCompact =
+    options.idleCompact === true &&
+    (!summarizedThroughMessageId || summarizedMarkerIndex >= 0 || idlePreGapLastMs !== null);
+  const summarized =
+    summarizedMarkerIndex >= 0 ? new Set(allMessages.slice(0, summarizedMarkerIndex + 1)) : null;
   const extraKeepIds = new Set(options.keepMessageIds ?? []);
   const isPostIdleGap = (message: StampedUIMessage): boolean => {
+    // Thread order disambiguates equal timestamps and client messages without row clocks.
+    if (summarized && !idleAllowPreGapTail) return !summarized.has(message);
     if (idlePreGapLastMs === null) return false;
 
     const createdAtMs = trustedCreatedAtMs(message.serverCreatedAtMs);
@@ -177,11 +194,11 @@ export function selectArcadiaContextMessages(
     const message = recentCandidates[index]!;
     const tokens = tokensFor(message);
     const isBelowMinRecent = recentTail.length < minRecentCount;
-    const isPostGap = isPostIdleGap(message);
 
     if (idleCompact) {
       if (recentTokens + tokens > remainingBudget) break;
-      if (!isPostGap) {
+      if (summarized?.has(message)) break;
+      if (!isPostIdleGap(message)) {
         if (!idleAllowPreGapTail) break;
         if (idleTailCount >= minRecentCount || idleTailTokens + tokens > idleTailBudget) break;
         idleTailCount++;

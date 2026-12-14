@@ -446,6 +446,7 @@ export async function POST(req: Request) {
           memoriesInjected,
           memoryContext,
           activatedMemories,
+          lastSummarizedMessageId,
         } = await loadTurnContext();
 
         validatedMessages = await stampTurnWithActivatedMemories({
@@ -765,6 +766,7 @@ export async function POST(req: Request) {
             experience === "arcadia" ? undefined : getContextMessageLimit(experience),
           memoriesInjected,
           memoryContext,
+          lastSummarizedMessageId: lastSummarizedMessageId ?? null,
           recordLastTurn: true,
         });
 

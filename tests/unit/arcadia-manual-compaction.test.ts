@@ -158,6 +158,19 @@ describe("sticky summarized compact boundary", () => {
 
     expect(
       combineArcadiaCompactBoundaries({
+        idleCompact: false,
+        idlePreGapLastMs: null,
+        summarizedThroughMs: null,
+        hasSummarizedMarker: true,
+      })
+    ).toEqual({
+      idleCompact: true,
+      idlePreGapLastMs: null,
+      idleAllowPreGapTail: false,
+    });
+
+    expect(
+      combineArcadiaCompactBoundaries({
         idleCompact: true,
         idlePreGapLastMs: now - 5_000,
         summarizedThroughMs: now - 10_000,
@@ -212,28 +225,56 @@ describe("sticky summarized compact boundary", () => {
   });
 });
 
-describe("manual compaction concurrency helpers", () => {
-  test("claimArcadiaCompaction reports busy when already held in-process", async () => {
-    const { claimArcadiaCompaction } = await import("@/lib/chat/arcadia-compaction-lock");
+describe("manual compact window", () => {
+  test("a marker outside the loaded page leaves its newer messages intact", () => {
+    const messages = [userMessage("latest", "today", 900)];
+    const selection = selectArcadiaContextMessages(messages, {
+      countTokens: messageTextTokenCountSync,
+      idleCompact: true,
+      idlePreGapLastMs: null,
+      idleAllowPreGapTail: false,
+      summarizedThroughMessageId: "outside",
+    });
 
-    // Avoid hitting Supabase: use a unique id and stub by claiming twice before release.
-    // The first claim may talk to the DB; if that fails open we still have the in-process set.
-    const chatId = `test-compact-lock-${Date.now()}`;
-    const first = await claimArcadiaCompaction(chatId);
+    expect(selection.contextMessages).toEqual(messages);
+    expect(selection.idleCompacted).toBe(false);
+  });
 
-    if (!first.ok) {
-      // Environment without DB — still assert the pure busy path via a second overlapping claim
-      // after a successful in-process add is impossible. Skip soft when claim cannot start.
-      expect(first.reason).toBe("busy");
+  test("order breaks timestamp ties and a later idle gap never refills already folded turns", () => {
+    const messages = [userMessage("old", "old", 10), userMessage("fresh", "fresh", 10)];
 
-      return;
+    for (const idleAllowPreGapTail of [false, true]) {
+      const selection = selectArcadiaContextMessages(messages, {
+        countTokens: messageTextTokenCountSync,
+        idleCompact: true,
+        idlePreGapLastMs: idleAllowPreGapTail ? 20 : 10,
+        idleAllowPreGapTail,
+        summarizedThroughMessageId: "old",
+      });
+
+      expect(selection.contextMessages.map((m) => m.id)).toEqual(["fresh"]);
     }
+  });
 
-    const second = await claimArcadiaCompaction(chatId);
+  test("unstamped selection still omits through the server summarized marker", () => {
+    const messages: UIMessage[] = Array.from({ length: 8 }, (_, index) => ({
+      id: `u${index}`,
+      role: "user",
+      parts: [{ type: "text", text: `turn ${index}` }],
+    }));
 
-    expect(second.ok).toBe(false);
-    if (!second.ok) expect(second.reason).toBe("busy");
+    const selection = selectArcadiaContextMessages(messages, {
+      countTokens: messageTextTokenCountSync,
+      idleCompact: true,
+      idlePreGapLastMs: null,
+      idleAllowPreGapTail: false,
+      summarizedThroughMessageId: "u2",
+    });
+    const ids = selection.contextMessages.map((message) => message.id);
 
-    await first.release();
+    expect(selection.idleCompacted).toBe(true);
+    expect(ids).not.toContain("u0");
+    expect(ids).not.toContain("u2");
+    expect(ids).toEqual(expect.arrayContaining(["u3", "u4", "u5", "u6", "u7"]));
   });
 });
