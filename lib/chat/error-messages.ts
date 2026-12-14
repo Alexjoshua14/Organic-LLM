@@ -1,3 +1,4 @@
+import { parseSpendLimitNotice } from "@/lib/chat/spend-limit-client";
 import { formatResetCountdown } from "@/lib/plans/budget-cycle";
 
 /**
@@ -62,6 +63,9 @@ export function getChatErrorMessage(error: unknown, now: Date = new Date()): str
 
     parsedBody = typeof parsed === "object" && parsed !== null;
     if (parsed && typeof parsed.status === "number") status = parsed.status;
+    const spend = parseSpendLimitNotice(error);
+
+    if (spend) return spend.title;
     if (parsed?.code === "plan_limit") return planLimitMessage(parsed, now);
     const codeMessage = parsed?.code ? CHAT_ERROR_CODE_MESSAGES[parsed.code] : undefined;
 

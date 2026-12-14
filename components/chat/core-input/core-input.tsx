@@ -118,6 +118,7 @@ import { shouldEnqueueInsteadOfSend } from "@/lib/message-queue/dispatch-gates";
 import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
+
 import type { Editor } from "@tiptap/core";
 
 type CoreInputProps = {
@@ -494,6 +495,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
     if (hasError && toRestore && text.trim() === "") {
       setText(toRestore);
+      onComposerTextChange?.(toRestore);
       setRecentlySentText("");
       recentlySentTextRef.current = "";
       // Sync into the actual textarea (PromptInput internal state) so the user sees it
@@ -505,7 +507,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       clearError?.();
       onErrorCleared?.();
     }
-  }, [status, error, recentlySentText, text.trim(), clearError, onErrorCleared]);
+  }, [
+    status,
+    error,
+    recentlySentText,
+    text.trim(),
+    clearError,
+    onErrorCleared,
+    onComposerTextChange,
+  ]);
 
   // Clear preserved sent text when the round-trip completes (mirrors AiInputForm).
   useEffect(() => {

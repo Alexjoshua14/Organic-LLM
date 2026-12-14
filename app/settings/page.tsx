@@ -48,6 +48,7 @@ export default function SettingsPage() {
   const [experimentalThreadTuning, setExperimentalThreadTuning] = useState(false);
   const [experimentalKnowledgeCapsuleTitles, setExperimentalKnowledgeCapsuleTitles] =
     useState(false);
+  const [autoResumeSpendLimits, setAutoResumeSpendLimits] = useState(false);
   const { userId } = useAuth();
   const { user } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress ?? null;
@@ -77,6 +78,7 @@ export default function SettingsPage() {
       setExperimentalContextEffort(getSettings().experimentalContextEffort);
       setExperimentalThreadTuning(getSettings().experimentalThreadTuning);
       setExperimentalKnowledgeCapsuleTitles(getSettings().experimentalKnowledgeCapsuleTitles);
+      setAutoResumeSpendLimits(getSettings().autoResumeSpendLimits);
     }
   }, []);
 
@@ -306,6 +308,19 @@ export default function SettingsPage() {
           <TabsContent className="mt-0" value="ai">
             <div className="flex flex-col gap-8">
               <h2 className="text-xl font-semibold text-foreground">AI</h2>
+              <QuickSettingRow
+                caption="When a usage limit pauses a send, wait until it lifts and continue that same unchanged message. Off keeps the wait on the composer until you try again."
+                label="Auto-resume after usage limits"
+              >
+                <Switch
+                  aria-label="Auto-resume after usage limits"
+                  isSelected={autoResumeSpendLimits}
+                  onValueChange={(enabled) => {
+                    setAutoResumeSpendLimits(enabled);
+                    setSettings({ autoResumeSpendLimits: enabled });
+                  }}
+                />
+              </QuickSettingRow>
               <BackgroundActivitySetting />
             </div>
           </TabsContent>
