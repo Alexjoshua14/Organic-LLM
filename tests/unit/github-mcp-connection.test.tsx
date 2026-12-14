@@ -359,3 +359,23 @@ test("status errors never imply a disconnected account", async () => {
   expect(view.queryByText("No agent token")).toBeNull();
   expect(view.queryByRole("button", { name: "Connect GitHub agent access" })).toBeNull();
 });
+
+test("the owner can remove an unreadable connection without re-entering a credential", async () => {
+  const methods: string[] = [];
+  const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    methods.push(init?.method ?? "GET");
+    return init?.method === "DELETE"
+      ? mcpResponse({ ok: true, connection: null })
+      : mcpResponse({ ok: false, code: "unavailable" }, 503);
+  }) as typeof fetch;
+  const view = render(<GithubMcpConnection fetchImpl={fetchImpl} />);
+  await expandAgentAccess(view);
+  expect(view.queryByRole("button", { name: "Replace GitHub agent access token" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Disconnect GitHub agent access" }));
+  });
+  expect(methods).toEqual(["GET", "DELETE"]);
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByText("No agent token")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Connect GitHub agent access" })).toBeTruthy();
+});

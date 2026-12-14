@@ -161,6 +161,7 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
   }, [clearToken]);
 
   const applyConnection = useCallback((next: GithubMcpConnectionRecord | null) => {
+    setLoadFailed(false);
     setConnection(next);
     setReposText(next?.repos?.length ? next.repos.join("\n") : "");
   }, []);
@@ -389,14 +390,16 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
 
       {!expanded ? (
         <p className="text-xs text-muted-foreground">
-          Connect GitHub MCP to let agents read code, pull requests and checks in selected
-          repositories.
+          Let Arcadia read code, pull requests and checks in repositories you select. Main chat also
+          supports these reads for admins.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
           {statusLoading ? (
             <span>Checking…</span>
-          ) : loadFailed ? null : connected ? (
+          ) : loadFailed ? (
+            <span>Connection status unknown. Disconnect here or revoke your token on GitHub.</span>
+          ) : connected ? (
             <span className="inline-flex items-center gap-2 break-all text-foreground">
               <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
               Connected · @{connection?.login}
@@ -428,7 +431,7 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
 
           {!statusLoading && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-              {(!connected || formOpen) && (
+              {!loadFailed && (!connected || formOpen) && (
                 <a
                   className="inline-flex min-h-10 items-center gap-1 rounded-lg font-medium text-foreground underline underline-offset-4 organic-focus"
                   href={PAT_CREATE_URL}
@@ -525,20 +528,22 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
             </div>
           )}
 
-          {!loadFailed && !statusLoading && !formOpen && (
+          {!statusLoading && !formOpen && (
             <div className="flex flex-col gap-inline-sm sm:flex-row sm:flex-wrap">
-              {connected ? (
+              {connected || loadFailed ? (
                 <>
-                  <button
-                    aria-label="Replace GitHub agent access token"
-                    className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
-                    disabled={busy || statusLoading}
-                    type="button"
-                    onClick={openConnectForm}
-                  >
-                    <KeyRound aria-hidden="true" className="size-3.5" />
-                    Replace token
-                  </button>
+                  {connected && (
+                    <button
+                      aria-label="Replace GitHub agent access token"
+                      className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
+                      disabled={busy || statusLoading}
+                      type="button"
+                      onClick={openConnectForm}
+                    >
+                      <KeyRound aria-hidden="true" className="size-3.5" />
+                      Replace token
+                    </button>
+                  )}
                   <button
                     aria-label="Disconnect GitHub agent access"
                     className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"

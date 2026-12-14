@@ -43,13 +43,12 @@ export async function githubMcpSession<T>(
   read: (call: Call) => Promise<T>,
   fetchImpl: typeof fetch = fetch
 ): Promise<T> {
-  const signal = AbortSignal.timeout(deadlineMs);
-  let status = 502;
+  let postStatus = 502;
 
   try {
     const client = await createMCPClient({
       protocolVersionDiscovery: false,
-      initializationOptions: { signal },
+      initializationOptions: { signal: AbortSignal.timeout(deadlineMs) },
       clientName: "organic-llm",
       maxRetries: 0,
       onUncaughtError: () => {}, // Raw upstream errors can include request headers.
@@ -63,6 +62,7 @@ export async function githubMcpSession<T>(
         },
         fetch: (async (url, init) => {
           if (String(url) !== endpoint) throw new Error("Unexpected destination");
+          const signal = AbortSignal.timeout(deadlineMs);
           const response = await fetchImpl(endpoint, {
             ...init,
             redirect: "error",
@@ -71,8 +71,11 @@ export async function githubMcpSession<T>(
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
           });
 
+          // Streamable HTTP permits a 405 on the optional inbound event stream.
+          // Neither it nor a best-effort session close can describe the tool POST.
+          if (!response.ok && init?.method !== "POST") return response;
           if (!response.ok) {
-            status = response.status;
+            postStatus = response.status;
             await response.body?.cancel();
             throw new Error("Connection failed");
           }
@@ -85,7 +88,14 @@ export async function githubMcpSession<T>(
     try {
       return await read(async (name, args) => {
         if (!toolNames.includes(name)) throw new Error("Unsupported tool");
-        const result = await client.callTool({ name, arguments: args, options: { signal } });
+        // A ten-repository verification can take many successful round trips.
+        // Give each one its own deadline independent of session initialization.
+        postStatus = 502;
+        const result = await client.callTool({
+          name,
+          arguments: args,
+          options: { signal: AbortSignal.timeout(deadlineMs) },
+        });
 
         if (result.isError || JSON.stringify(result).includes(token)) {
           throw new Error("Read failed");
@@ -96,10 +106,13 @@ export async function githubMcpSession<T>(
     } finally {
       await client.close().catch(() => {});
     }
-  } catch {
+  } catch (err) {
+    // REST verification has its own status. Never forward the upstream response body.
     throw new GithubApiError(
-      status,
-      "GitHub MCP read failed. Check the connection and repository access in Settings."
+      err instanceof GithubApiError ? err.status : postStatus,
+      err instanceof GithubApiError && err.status === 422
+        ? "The file was not returned inline. Try a smaller file."
+        : "GitHub MCP read failed. Check the connection and repository access in Settings."
     );
   }
 }

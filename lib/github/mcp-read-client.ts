@@ -95,9 +95,12 @@ export function createGithubMcpReadClient(
         path: safePath,
         ...(ref ? { ref } : {}),
       });
-      const file = (Array.isArray(result.content) ? result.content : []).find(
-        (item) => item.type === "resource"
-      );
+      const parts = Array.isArray(result.content) ? result.content : [];
+      const file = parts.find((item) => item.type === "resource");
+
+      if (!file && parts.some((item) => item.type === "resource_link")) {
+        throw new GithubApiError(422, "GitHub returned a link instead of inline contents.");
+      }
 
       if (file?.type === "resource") {
         const resource = file.resource;

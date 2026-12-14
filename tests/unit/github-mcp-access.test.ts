@@ -151,17 +151,32 @@ describe("GitHub account connection", () => {
   });
 });
 
-function githubMock(options: { bad?: boolean; echo?: boolean } = {}) {
+function githubMock(
+  options: {
+    bad?: boolean;
+    echo?: boolean;
+    link?: boolean;
+    repoStatus?: number;
+    toolStatus?: number;
+    inbound?: number;
+  } = {}
+) {
   const calls: string[] = [];
   const destinations: string[] = [];
   const requests: RequestInit[] = [];
   const transport = (async (url: URL | RequestInfo, init?: RequestInit) => {
     destinations.push(String(url));
     requests.push(init ?? {});
-    if (String(url) === "https://api.github.com/repos/acme/book") {
-      return Response.json({ full_name: "acme/book", pushed_at: "2026-09-01" });
+    const prefix = "https://api.github.com/repos/";
+    if (String(url).startsWith(prefix)) {
+      if (options.repoStatus)
+        return Response.json({ message: input.token }, { status: options.repoStatus });
+      return Response.json({
+        full_name: String(url).slice(prefix.length),
+        pushed_at: "2026-09-01",
+      });
     }
-    if (init?.method === "GET") return new Response(null, { status: 405 });
+    if (init?.method === "GET") return new Response(null, { status: options.inbound ?? 405 });
     if (init?.method === "DELETE") return new Response(null, { status: 204 });
     const frame = JSON.parse(String(init?.body));
     const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: frame.id, result });
@@ -176,6 +191,13 @@ function githubMock(options: { bad?: boolean; echo?: boolean } = {}) {
     if (frame.method !== "tools/call") return new Response(null, { status: 400 });
     const { name, arguments: args } = frame.params;
     calls.push(name);
+    if (options.toolStatus) return new Response(null, { status: options.toolStatus });
+    if (options.link && name === "get_file_contents")
+      return reply({
+        content: [
+          { type: "resource_link", name: "large", uri: "https://not-followed.invalid/large" },
+        ],
+      });
     if (options.bad && name === "list_pull_requests")
       return reply({ isError: true, content: [{ type: "text", text: input.token }] });
     if (options.echo)
@@ -238,6 +260,42 @@ describe("GitHub read-only MCP with the installed SDK", () => {
       }
     }
   });
+  test("an optional inbound stream never masks the status of the read", async () => {
+    for (const repoStatus of [403, 404, 429]) {
+      const mock = githubMock({ repoStatus });
+      const failure = await verifyGithubConnection(input, mock.transport).catch((e) => e);
+      expect(failure.status).toBe(repoStatus);
+      expect(failure.message).not.toContain(input.token);
+    }
+    const mock = githubMock({ bad: true, inbound: 404 });
+    await expect(verifyGithubConnection(input, mock.transport)).rejects.toMatchObject({
+      status: 502,
+    });
+    const denied = githubMock({ toolStatus: 403 });
+    await expect(verifyGithubConnection(input, denied.transport)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
+  test("checking ten selected repositories completes every read within the per-call budget", async () => {
+    const mock = githubMock();
+    const repos = Array.from({ length: 10 }, (_, i) => "acme/book" + i);
+    expect((await verifyGithubConnection({ ...input, repos }, mock.transport)).repos).toEqual(
+      repos
+    );
+    expect(mock.calls.filter((name) => name === "list_commits")).toHaveLength(10);
+    expect(mock.calls.filter((name) => name === "list_pull_requests")).toHaveLength(10);
+  });
+
+  test("a resource link alone is a file error and no secondary fetch is attempted", async () => {
+    const mock = githubMock({ link: true });
+    const client = createGithubMcpReadClient(account, mock.transport);
+    await expect(client.contents("acme", "book", "README.md", "main")).rejects.toMatchObject({
+      status: 422,
+    });
+    expect(mock.destinations.some((url) => url.includes("not-followed"))).toBe(false);
+  });
+
   test("unverified access and echoing responses do not expose the credential", async () => {
     for (const options of [{ bad: true }, { echo: true }]) {
       await expect(verifyGithubConnection(input, githubMock(options).transport)).rejects.toThrow(
