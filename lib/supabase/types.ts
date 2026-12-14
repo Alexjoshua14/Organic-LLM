@@ -2368,6 +2368,42 @@ export type Database = {
         }
         Returns: string
       }
+      admin_usage_analytics: {
+        Args: { p_owner: string | null; p_since: string; p_until: string }
+        Returns: {
+          cached: number
+          calls: number
+          cost_micros: number
+          day: string
+          input: number
+          model: string
+          operation: string
+          output: number
+          reasoning: number
+          surface: string
+          uncached: number
+          unknown: number
+        }[]
+      }
+      admin_usage_profiles: {
+        Args: {
+          p_model: string | null
+          p_since: string
+          p_surface: string | null
+          p_until: string
+        }
+        Returns: {
+          calls: number
+          cost_micros: number
+          input: number
+          output: number
+          owner_id: string
+        }[]
+      }
+      admin_usage_surface: {
+        Args: { p_operation: string | null; p_route: string | null; p_surface: string | null }
+        Returns: string
+      }
       admin_token_analytics: {
         Args: { p_owner: string; p_since: string; p_until: string }
         Returns: {

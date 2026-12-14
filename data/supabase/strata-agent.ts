@@ -1,5 +1,3 @@
-"use server";
-
 import { supabaseServer } from "@/lib/supabase/server";
 import {
   getStrataAgentThreadId,
@@ -27,7 +25,7 @@ export async function ensureStrataAgentThread(
       path,
       title,
     },
-    { onConflict: "id" }
+    { onConflict: "id", ignoreDuplicates: true }
   );
 
   if (error) {

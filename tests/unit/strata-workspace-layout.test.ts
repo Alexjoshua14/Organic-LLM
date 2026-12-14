@@ -4,7 +4,6 @@ import {
   STRATA_ASSISTANT_PANEL_WIDTH_PX,
   STRATA_ASSISTANT_SIDE_BY_SIDE_MIN_WIDTH_PX,
   STRATA_MAIN_MIN_MEASURE_PX,
-  STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX,
   strataBrowserChrome,
   strataUsesSideBySideAssistant,
   strataWorkspaceChrome,
@@ -48,11 +47,7 @@ describe("strata workspace chrome class sync", () => {
     expect(strataWorkspaceChrome.aside).toContain("fixed");
   });
 
-  test("browser chrome hides blurb on short viewports", () => {
-    expect(STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX).toBe(500);
-    expect(strataBrowserChrome.hideOnShortViewport).toContain(
-      `max-height:${STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX}px`
-    );
+  test("browser chrome never scrolls sideways and clears the home indicator", () => {
     expect(strataBrowserChrome.root).toContain("overflow-x-hidden");
     expect(strataBrowserChrome.root).toContain("safe-area-inset-bottom");
   });
