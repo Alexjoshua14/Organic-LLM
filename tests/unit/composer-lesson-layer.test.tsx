@@ -143,13 +143,18 @@ async function replyLands() {
   await waitFor(() => expect(lessonTab()).not.toBeNull());
 }
 
+const originalMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+const originalFrame = window.requestAnimationFrame;
+const originalCancel = window.cancelAnimationFrame;
+
 beforeEach(() => {
   window.requestAnimationFrame ??= globalThis.requestAnimationFrame;
   window.cancelAnimationFrame ??= globalThis.cancelAnimationFrame;
   Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
   // A fine pointer: keyboard lessons apply.
   window.matchMedia = ((query: string) => ({
-    matches: true,
+    matches: query.includes("pointer: fine") || query.includes("hover: hover"),
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -165,6 +170,12 @@ afterEach(() => {
   cleanup();
   resetLessonHostsForTests();
   resetOnboardingStoreForTests();
+  if (originalMedia) Object.defineProperty(window, "matchMedia", originalMedia);
+  else Reflect.deleteProperty(window, "matchMedia");
+  if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
+  else Reflect.deleteProperty(document, "hidden");
+  window.requestAnimationFrame = originalFrame;
+  window.cancelAnimationFrame = originalCancel;
 });
 
 describe("ComposerLessonLayer", () => {
