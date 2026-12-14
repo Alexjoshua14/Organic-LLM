@@ -145,3 +145,55 @@ Structured UI (render_gen_ui):
 - Never use a block for soft-commit acknowledgments ("Filed.", "Noted."), greetings, single questions, or anything a sentence covers.
 - Keep blocks small: the delivery slot is a caption band, not a document. answer-card: ≤4 key points and no sections. decision-matrix: 2–8 options and 2–6 criteria. plan-timeline: ≤20 steps.
 `.trim();
+
+/**
+ * One type's `- {type}: …` bullet (with its `Not for:` / `Example:` / `How:` lines) from
+ * `GEN_UI_TOOL_INSTRUCTIONS`, without the leading "- ". Surfaces that offer a subset of types
+ * (Speak, the Gen UI Lab) read the shared wording from here instead of restating it.
+ */
+export function genUiToolInstructionFor(type: string): string | null {
+  const lines = GEN_UI_TOOL_INSTRUCTIONS.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(`- ${type}:`));
+
+  if (start < 0) return null;
+
+  const collected: string[] = [lines[start]!.slice(2)];
+
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+
+    if (/^- [a-z0-9-]+:/i.test(line) || line.startsWith("When NOT to use")) break;
+    collected.push(line);
+  }
+
+  return collected.join("\n").trim();
+}
+
+/**
+ * Block types Speak's `render_gen_ui` offers. Display-only types whose data a voice session can
+ * supply: no `choice` / `prompt-field` (they need a chat composer to answer into), no Ergon
+ * blocks (their guidance names chat's ticket tools), no tool-built types (restaurant, research).
+ */
+export const SPEAK_GEN_UI_TYPES = [
+  "answer-card",
+  "decision-matrix",
+  "plan-timeline",
+  "code-diff",
+  "measure",
+  "progress-track",
+  "state-diagram",
+  "recipe-card",
+  "shopping-list",
+] as const;
+
+/** Speak's `render_gen_ui` appendix: voice rules, then the shared per-type bullets. */
+export const SPEAK_GEN_UI_TOOL_INSTRUCTIONS = [
+  `Structured UI (render_gen_ui):
+- The block appears in the side panel. Speak one short sentence of gist; never read the block aloud.
+- At most once per reply. Pass \`{ block: { type, version: 1, ...fields } }\` using only the types below and their exact field names.
+- If the result has an error, fix the listed fields and call again once; otherwise say it could not be shown.
+- Text to copy (a prompt, command, snippet or code) is never a block: use show_copyable_text.`,
+  "",
+  "Types:",
+  ...SPEAK_GEN_UI_TYPES.map((type) => `- ${genUiToolInstructionFor(type) ?? type}`),
+].join("\n");

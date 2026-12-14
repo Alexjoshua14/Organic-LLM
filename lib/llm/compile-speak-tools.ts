@@ -26,6 +26,21 @@ const UpdateDisplayTextSchema = z.object({
   text: z.string().min(1).max(2_000),
 });
 
+/**
+ * Text the user will paste somewhere else. Rendered with the shared `CodeBlock` (copy button) in
+ * the Speak panel; the stage caption is plain, truncated and not a copy target.
+ */
+const ShowCopyableTextSchema = z.object({
+  text: z.string().min(1).max(12_000).describe("The exact text to copy, complete and unabridged."),
+  title: z.string().trim().max(120).optional().describe('Short label, e.g. "Ergon voice prompt".'),
+  language: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9+#-]{1,24}$/i)
+    .optional()
+    .describe("Code language (ts, bash, json…). Omit for prose such as a prompt."),
+});
+
 const ShowWebPreviewSchema = z.object({
   url: httpUrl(),
   title: z.string().max(120).optional(),
@@ -124,8 +139,15 @@ export function compileSpeakRealtimeTools(
       type: "function",
       name: "update_display_text",
       description:
-        "Update the on-screen caption/transcript text. Keep it short; speech remains primary.",
+        "Update the on-screen caption/transcript text. Keep it short; speech remains primary. Never for text the user wants to copy — use show_copyable_text.",
       parameters: toParameters(UpdateDisplayTextSchema),
+    });
+    tools.push({
+      type: "function",
+      name: "show_copyable_text",
+      description:
+        "Show text the user wants to copy and paste — a prompt, command, snippet, code, an email draft — as a card with a copy button in the side panel. Use whenever they ask for something to copy, paste, or use elsewhere. Pass the full text; speak one short line, never read it aloud.",
+      parameters: toParameters(ShowCopyableTextSchema),
     });
   }
 
@@ -134,7 +156,7 @@ export function compileSpeakRealtimeTools(
       type: "function",
       name: "render_gen_ui",
       description:
-        "Render one GenUI block in the Speak visual panel. Prefer when structure helps more than speech alone. Pass `{ block: { type, version, ...fields } }`.",
+        "Render one GenUI block in the Speak visual panel when structure helps more than speech alone. Pass `{ block: { type, version: 1, ...fields } }` with a type and the exact fields listed under Structured UI in your instructions. On an error, fix the fields it lists and retry once.",
       parameters: toParameters(RenderGenUiRealtimeSchema),
     });
     tools.push({
@@ -192,6 +214,7 @@ export const SpeakToolNameSchema = z.enum([
   "stage_turn",
   "read_stage",
   "update_display_text",
+  "show_copyable_text",
   "render_gen_ui",
   "refresh_component",
   "upsert_ui_state",
@@ -210,6 +233,7 @@ export function isToolAllowedForModalities(
 ): boolean {
   switch (name) {
     case "update_display_text":
+    case "show_copyable_text":
       return modalities.text;
     case "render_gen_ui":
     case "refresh_component":
@@ -244,6 +268,7 @@ export function isToolAllowedForSession(name: SpeakToolName, gate: SpeakToolGate
 
 export {
   UpdateDisplayTextSchema,
+  ShowCopyableTextSchema,
   ShowWebPreviewSchema,
   RenderGenUiSchema,
   RefreshComponentSchema,

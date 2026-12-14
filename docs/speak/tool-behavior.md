@@ -46,9 +46,27 @@ Refine per tool with the user. These are defaults, not contracts.
 | Restaurant gather | "Let me find some options" | `RestaurantCard` in the side panel — `components/chat/gen-ui/blocks/restaurant-card/` |
 | Task capture (Ergon) | "Got it — I'll add that" | Small confirmation card |
 | Gen UI (plans, lists, cards) | Speak the gist in 1–2 sentences | Full card in the panel. **Do not narrate the UI** |
+| Text to copy (prompt, command, code) | One short line, e.g. "It's on screen." Never read it aloud | `show_copyable_text`: the shared `CodeBlock` with its copy button, in the panel |
 | Thread / history recall | "Pulling up what we talked about last time" | Optional condensed caption on resume |
 | Mermaid / diagrams | "I'll sketch that out" | Diagram in the panel |
 | Errors / timeouts | "That didn't work — want me to try again?" | Subtle error state on the orb or panel |
+
+## Copyable text and the gen-UI catalog
+
+`show_copyable_text` is gated on the text channel, which is on by default, so a copy request works
+without turning on GenUI. The stage caption (`update_display_text`) is plain and truncated and is
+never a copy target. With GenUI on, the instructions carry `SPEAK_GEN_UI_TOOL_INSTRUCTIONS`
+(`lib/system-prompt/gen-ui.ts`): the voice rules plus the shared per-type bullets for the types
+Speak offers, so the model knows each block's fields instead of guessing them.
+
+## Seeing what a tool call did
+
+Each tool call leaves one muted line in the call transcript, e.g.
+`Tool render_gen_ui · failed · 120 ms — block.tldr: Required`. Background nanobots appear only when
+they fail. A rejected call returns its field errors to the model so it can correct and retry once.
+The server logs the same call once (`lib/speak/execute-speak-tool.ts`, tag `tool`) with the
+outcome, timing, effect types and argument **keys**, never the values, which can hold the user's
+words.
 
 ## Notes
 

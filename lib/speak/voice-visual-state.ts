@@ -12,13 +12,20 @@ import type { SpeakToolClientEffect } from "@/lib/speak/types";
 export type VoiceVisualState = {
   displayText: string | null;
   genUiBlocks: Array<{ instanceId: string; block: unknown; remountKey: number }>;
+  /** Text the user asked to copy, newest last. Capped so a long call cannot grow it unbounded. */
+  copyables: VoiceCopyable[];
   webPreview: { url: string; title?: string } | null;
   uiStateBySurface: Record<string, Array<{ id: string; data: Record<string, unknown> }>>;
 };
 
+export type VoiceCopyable = { instanceId: string; text: string; title?: string; language?: string };
+
+const MAX_COPYABLES = 12;
+
 export const EMPTY_VOICE_VISUAL_STATE: VoiceVisualState = {
   displayText: null,
   genUiBlocks: [],
+  copyables: [],
   webPreview: null,
   uiStateBySurface: {},
 };
@@ -37,6 +44,18 @@ export function applyVoiceEffect(
   switch (effect.type) {
     case "display_text":
       return { ...state, displayText: effect.text };
+
+    case "copyable_text": {
+      const { instanceId, text, title, language } = effect;
+      const copyable: VoiceCopyable = {
+        instanceId,
+        text,
+        ...(title ? { title } : {}),
+        ...(language ? { language } : {}),
+      };
+
+      return { ...state, copyables: [...state.copyables, copyable].slice(-MAX_COPYABLES) };
+    }
 
     case "gen_ui": {
       const existing = state.genUiBlocks.find((b) => b.instanceId === effect.instanceId);
