@@ -49,4 +49,6 @@ export type ArcadiaSubagent = {
 export type ArcadiaMultitaskSpeakBinding = {
   agentId: string;
   sessionStartedAt: number;
+  /** A roster call stays in the global voice drawer even if its card isn't visible. */
+  fromRoster?: boolean;
 };

@@ -86,7 +86,7 @@ type ArcadiaMultitaskValue = {
   shellOpen: boolean;
   setShellOpen: (open: boolean) => void;
   selectAgent: (id: string | null) => void;
-  speakTo: (agentId: string) => Promise<void>;
+  speakTo: (agentId: string, source?: "card" | "roster") => Promise<void>;
   /** Two-way Realtime voice with the orchestrator in this thread (COA-241). */
   speakToOrchestrator: () => Promise<void>;
   endSpeak: () => void;
@@ -161,7 +161,8 @@ export function ArcadiaMultitaskProvider({
     DEFAULT_MULTITASK_SEND_TARGET
   );
   const closingTimerRef = useRef<number | null>(null);
-  const speakInFlightRef = useRef(false);
+  const speakGeneration = useRef(0);
+  const [startingCall, setStartingCall] = useState(false);
   const [multitaskViewEnabled, setMultitaskViewEnabled] = useState(initialMultitaskView);
   const [workerPresence, setWorkerPresence] = useState<boolean | null>(
     initialHasSubagentThreads ?? null
@@ -237,6 +238,11 @@ export function ArcadiaMultitaskProvider({
   useEffect(() => {
     if (boardOwnerRef.current === orchestratorThreadId) return;
     boardOwnerRef.current = orchestratorThreadId;
+    // Keep global audio alive, but don't feed another board's updates into the old call.
+    speakGeneration.current++;
+    speakBindingRef.current = null;
+    setSpeakBinding(null);
+    setStartingCall(false);
     setAgents(createDemoSubagents());
     setSendTarget(DEFAULT_MULTITASK_SEND_TARGET);
     setBoardRequested(false);
@@ -416,27 +422,38 @@ export function ArcadiaMultitaskProvider({
     [speakBinding?.agentId]
   );
 
-  // Multitask owns the in-card glass bar — hide the global host drawer while a session is live.
+  // Roster calls leave the global drawer available even when every card is hidden.
   const setSuppressHostBar = voice?.setSuppressHostBar;
 
   useEffect(() => {
     if (!setSuppressHostBar) return;
 
-    const suppress = multitaskViewEnabled && liveSpeakAgentId !== null;
+    const suppress =
+      multitaskViewEnabled &&
+      shellOpen &&
+      !speakBinding?.fromRoster &&
+      liveSpeakAgentId !== null &&
+      !isOrchestratorSpeakId(liveSpeakAgentId);
 
     setSuppressHostBar(suppress);
 
     return () => setSuppressHostBar(false);
-  }, [setSuppressHostBar, multitaskViewEnabled, liveSpeakAgentId]);
+  }, [
+    setSuppressHostBar,
+    multitaskViewEnabled,
+    shellOpen,
+    speakBinding?.fromRoster,
+    liveSpeakAgentId,
+  ]);
 
   useEffect(() => {
     if (!voice) return;
-    if (speakInFlightRef.current) return;
-    // Keep the binding while paused so the in-card bar can offer resume (mic off).
-    if (!voice.connected && !voice.connecting && !voice.paused) {
+    // Read the current voice snapshot after the async handoff. The callback that began
+    // the call still sees the disconnected state captured before the microphone opened.
+    if (!startingCall && !voice.connected && !voice.connecting && !voice.paused && !voice.error) {
       setSpeakBinding(null);
     }
-  }, [voice, voice?.connected, voice?.connecting, voice?.paused]);
+  }, [startingCall, voice]);
 
   useEffect(() => {
     return () => {
@@ -665,6 +682,8 @@ export function ArcadiaMultitaskProvider({
   }, []);
 
   const endSpeak = useCallback(() => {
+    speakGeneration.current++;
+    setStartingCall(false);
     void voice?.disconnect();
     setSpeakBinding(null);
   }, [voice]);
@@ -689,69 +708,45 @@ export function ArcadiaMultitaskProvider({
     }
   }, []);
 
-  const speakToOrchestrator = useCallback(async () => {
-    if (!voice) return;
-
-    beginSpeakHandoff(ARCADIA_ORCHESTRATOR_SPEAK_ID);
-    setSelectedId(null);
-    setSendTarget({ kind: "orchestrator" });
-    setShellOpen(true);
-    setSpeakBinding({ agentId: ARCADIA_ORCHESTRATOR_SPEAK_ID, sessionStartedAt: Date.now() });
-    speakInFlightRef.current = true;
-
-    try {
-      const seed = orchestratorToSpeakSeed({
-        threadId: orchestratorThreadId,
-        agents: agentsRef.current.map((agent) => ({
-          name: agent.name,
-          role: agent.role,
-          status: agent.status,
-        })),
-      });
-
-      await voice.speakToSubagent(seed);
-    } finally {
-      speakInFlightRef.current = false;
-      if (!voice.connected && !voice.connecting && !voice.paused) {
-        setSpeakBinding(null);
-      }
-    }
-  }, [voice, beginSpeakHandoff, orchestratorThreadId]);
-
   const speakTo = useCallback(
-    async (agentId: string) => {
+    async (agentId: string, source: "card" | "roster" = "card") => {
       if (!voice) return;
 
-      if (isOrchestratorSpeakId(agentId)) {
-        await speakToOrchestrator();
+      const orchestrator = isOrchestratorSpeakId(agentId);
+      const agent = agentsRef.current.find((candidate) => candidate.id === agentId);
 
-        return;
-      }
+      if (!orchestrator && !agent) return;
 
-      const agent = agentsRef.current.find((a) => a.id === agentId);
+      const seed = orchestrator
+        ? orchestratorToSpeakSeed({
+            threadId: orchestratorThreadId,
+            agents: agentsRef.current.map(({ name, role, status }) => ({ name, role, status })),
+          })
+        : subagentToSpeakSeed(agent!);
 
-      if (!agent) return;
+      const fromRoster = source === "roster" || orchestrator;
+      const generation = ++speakGeneration.current;
 
       beginSpeakHandoff(agentId);
-      setSelectedId(agentId);
-      setSendTarget({ kind: "subagent", agentId });
-      setShellOpen(true);
-      // Bind before connect so the glass bar morphs idle → connecting on this card.
-      setSpeakBinding({ agentId: agent.id, sessionStartedAt: Date.now() });
-      speakInFlightRef.current = true;
-
+      if (!fromRoster) {
+        setSelectedId(agentId);
+        setSendTarget({ kind: "subagent", agentId });
+        setShellOpen(true);
+      }
+      setSpeakBinding({ agentId, sessionStartedAt: Date.now(), fromRoster });
+      setStartingCall(true);
       try {
-        const seed = subagentToSpeakSeed(agent);
-
         await voice.speakToSubagent(seed);
       } finally {
-        speakInFlightRef.current = false;
-        if (!voice.connected && !voice.connecting && !voice.paused) {
-          setSpeakBinding(null);
-        }
+        if (generation === speakGeneration.current) setStartingCall(false);
       }
     },
-    [voice, beginSpeakHandoff, speakToOrchestrator]
+    [voice, beginSpeakHandoff, orchestratorThreadId]
+  );
+
+  const speakToOrchestrator = useCallback(
+    () => speakTo(ARCADIA_ORCHESTRATOR_SPEAK_ID, "roster"),
+    [speakTo]
   );
 
   const setMultitaskView = useCallback(

@@ -16,8 +16,8 @@ import {
   MULTITASK_PANEL_ENTER_MS,
   MULTITASK_PANEL_EXIT_MS,
 } from "./multitask-panel-timing";
+import { agentVoiceToggleAction, resolveAgentVoiceState } from "./agent-voice-button";
 import { useArcadiaMultitask } from "./multitask-provider";
-import { OrchestratorSpeakControl } from "./orchestrator-speak-control";
 import { runAnchoredLayoutChange } from "./multitask-scroll-anchor";
 import { SendTargetPicker } from "./send-target-picker";
 import { SubagentCard } from "./subagent-card";
@@ -26,7 +26,6 @@ import { SubagentSwipeRow } from "./subagent-swipe-row";
 import { useVisibleSubagents } from "./use-visible-subagents";
 import { useMultitaskCondensed } from "./use-multitask-condensed";
 
-import { ARCADIA_ORCHESTRATOR_SPEAK_ID } from "@/lib/arcadia/multitask/orchestrator-speak";
 import { glass } from "@/components/design-system/primitives";
 import { FeatureTip } from "@/components/onboarding/feature-tip";
 import { KeyboardShortcutKbd } from "@/components/onboarding/keyboard-shortcut-kbd";
@@ -75,6 +74,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
     selected,
     selectedId,
     liveSpeakAgentId,
+    speakBinding,
     closingSpeakAgentId,
     chatOpen,
     setChatOpen,
@@ -82,7 +82,6 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
     setShellOpen,
     selectAgent,
     speakTo,
-    speakToOrchestrator,
     endSpeak,
     sendTarget,
     setSendTarget,
@@ -100,10 +99,11 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const measureUnlockTimer = useRef<number | null>(null);
 
   const speakDisabled = !voice;
+  const cardVoiceId = speakBinding?.fromRoster ? null : liveSpeakAgentId;
   const visibleAgents = useVisibleSubagents(agents, [
     viewingSubagentId,
     selectedId,
-    liveSpeakAgentId,
+    cardVoiceId,
     closingSpeakAgentId,
     sendTarget.kind === "subagent" ? sendTarget.agentId : null,
   ]);
@@ -116,15 +116,16 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const startedAt = voice?.startedAt ?? null;
   const localStream = voice?.localStream ?? null;
   const remoteStream = voice?.remoteStream ?? null;
-  const orchestratorOwnsVoice = liveSpeakAgentId === ARCADIA_ORCHESTRATOR_SPEAK_ID;
+  // An open but empty board is a blank column — keep chat full-width until there is something to show.
+  const hasBoardContent = visibleAgents.length > 0 || selected != null;
 
   const shares = useMemo(
     () =>
       resolveMultitaskPanelShares({
         chatOpen,
-        boardOpen: shellOpen,
+        boardOpen: shellOpen && hasBoardContent,
       }),
-    [chatOpen, shellOpen]
+    [chatOpen, hasBoardContent, shellOpen]
   );
 
   const freezeReadingMeasures = useCallback(() => {
@@ -222,20 +223,40 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
       };
 
   const bothOpen = chatOpen && shellOpen;
+  const wideSplit = bothOpen && hasBoardContent;
   const mobileAgentsActive = enabled && condensed && !chatOpen;
   // Condensed with chat open: the board becomes the swipe row above CoreInput.
-  const swipeRowActive = enabled && condensed && bothOpen;
+  const swipeRowActive = enabled && condensed && bothOpen && hasBoardContent;
+  // Agents-only (chat hidden) still mounts the board so the tab is not a dead end when idle.
+  const boardPanelOpen = shellOpen && !swipeRowActive && (hasBoardContent || !chatOpen);
   const speakVoiceConnected = voiceConnected || voicePaused;
   const speakPhaseFor = (agentId: string) =>
     resolveSpeakBarPhase({
       agentId,
-      liveAgentId: liveSpeakAgentId,
+      liveAgentId: cardVoiceId,
       closingAgentId: closingSpeakAgentId,
       voiceConnecting,
       voiceConnected: speakVoiceConnected,
     });
+  const voiceStateFor = (agentId: string) =>
+    resolveAgentVoiceState({
+      agentId,
+      liveAgentId: liveSpeakAgentId,
+      voiceConnecting,
+      voiceConnected,
+      voicePaused,
+      voiceError,
+      voicePhase,
+    });
   const orchestratorHref = `/sandbox/arcadia/${orchestratorThreadId}`;
   const resumeVoice = () => voice?.resume();
+  const toggleAgentVoice = (agentId: string) => {
+    const action = agentVoiceToggleAction(voiceStateFor(agentId));
+
+    if (action === "resume") resumeVoice();
+    else if (action === "end") endSpeak();
+    else void speakTo(agentId, "roster");
+  };
   // Clicking the active subagent leaves it: unselect and hand the composer back to the orchestrator.
   const returnToOrchestrator = () => {
     selectAgent(null);
@@ -283,7 +304,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
       }
     />
   ) : null;
-  const wideGridStyle: CSSProperties = bothOpen
+  const wideGridStyle: CSSProperties = wideSplit
     ? {
         gridTemplateColumns: `minmax(0, ${shares.chat}fr) minmax(0, ${shares.board}fr)`,
         gap: MULTITASK_DESKTOP_GUTTER_PX,
@@ -343,7 +364,8 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
       {enabled ? (
         <header
           className={cn(
-            "flex shrink-0 items-baseline justify-between gap-2 px-4",
+            "relative flex w-full shrink-0 items-center justify-between gap-2 px-2 sm:px-4",
+            !hasBoardContent && "mx-auto max-w-5xl",
             condensed ? "pb-1" : "pb-3"
           )}
         >
@@ -351,35 +373,27 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             id="arcadia-multiagent"
             showWhen={!viewingNowId && !voiceConnecting && !voiceConnected}
           >
-            <div className="min-w-0 flex-1 select-none pr-2">
+            <div className="min-w-0 flex-1 select-none">
               <SendTargetPicker
                 agents={agents}
                 sendTarget={viewingNowId ? { kind: "subagent", agentId: viewingNowId } : sendTarget}
+                voice={{
+                  stateFor: voiceStateFor,
+                  disabledFor: (agentId) => speakDisabled && voiceStateFor(agentId) === "idle",
+                  onToggle: toggleAgentVoice,
+                }}
                 onChange={viewingNowId ? switchChat : setSendTarget}
               />
-              <p className="select-none truncate ps-[0.5em] text-[11px] text-muted-foreground">
-                {runningCount} running
-              </p>
+              {runningCount > 0 ? (
+                <p className="select-none truncate ps-2 text-xs text-muted-foreground">
+                  {runningCount} running
+                </p>
+              ) : null}
               {toggleBlockedReason ? (
                 <p className="mt-0.5 text-[11px] text-amber-800 dark:text-amber-200">
                   {toggleBlockedReason}
                 </p>
               ) : null}
-              <OrchestratorSpeakControl
-                className="mt-2 max-w-md"
-                error={orchestratorOwnsVoice ? voiceError : null}
-                localStream={orchestratorOwnsVoice ? localStream : null}
-                paused={orchestratorOwnsVoice ? voicePaused : false}
-                remoteStream={orchestratorOwnsVoice ? remoteStream : null}
-                resumeError={orchestratorOwnsVoice && voicePaused ? voiceError : null}
-                speakDisabled={speakDisabled}
-                speakPhase={speakPhaseFor(ARCADIA_ORCHESTRATOR_SPEAK_ID)}
-                startedAt={orchestratorOwnsVoice ? startedAt : null}
-                voicePhase={voicePhase}
-                onEndSpeak={endSpeak}
-                onResume={resumeVoice}
-                onSpeakTo={() => void speakToOrchestrator()}
-              />
             </div>
           </FeatureTip>
           <div className="flex shrink-0 items-center justify-end gap-2">
@@ -392,7 +406,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 <button
                   aria-pressed={chatOpen}
                   className={cn(
-                    "min-h-10 rounded-full px-3 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs organic-focus organic-lumen-interactive",
                     chatOpen
                       ? "bg-background-secondary font-medium text-foreground"
                       : "text-muted-foreground"
@@ -405,12 +419,13 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                     }, 0)
                   }
                 >
-                  Chat
+                  <MessageSquare aria-hidden className="size-4 sm:hidden" />
+                  <span className="sr-only sm:not-sr-only">Chat</span>
                 </button>
                 <button
                   aria-pressed={!chatOpen}
                   className={cn(
-                    "min-h-10 rounded-full px-3 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs organic-focus organic-lumen-interactive",
                     !chatOpen
                       ? "bg-background-secondary font-medium text-foreground"
                       : "text-muted-foreground"
@@ -423,7 +438,8 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                     }, 0)
                   }
                 >
-                  Agents
+                  <Layers3 aria-hidden className="size-4 sm:hidden" />
+                  <span className="sr-only sm:not-sr-only">Agents</span>
                 </button>
               </div>
             ) : (
@@ -498,7 +514,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
 
         {enabled ? (
           <AnimatePresence initial={false} mode="popLayout">
-            {shellOpen && !swipeRowActive ? (
+            {boardPanelOpen ? (
               <motion.section
                 key="subagent-board"
                 animate={{ x: 0, opacity: 1 }}
@@ -529,7 +545,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                     {visibleAgents.map((agent) => {
                       const speakPhase = resolveSpeakBarPhase({
                         agentId: agent.id,
-                        liveAgentId: liveSpeakAgentId,
+                        liveAgentId: cardVoiceId,
                         closingAgentId: closingSpeakAgentId,
                         voiceConnecting,
                         voiceConnected,
@@ -539,12 +555,12 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                         <SubagentCard
                           key={agent.id}
                           agent={agent}
-                          localStream={liveSpeakAgentId === agent.id ? localStream : null}
-                          remoteStream={liveSpeakAgentId === agent.id ? remoteStream : null}
+                          localStream={cardVoiceId === agent.id ? localStream : null}
+                          remoteStream={cardVoiceId === agent.id ? remoteStream : null}
                           selected={selectedId === agent.id}
                           speakDisabled={speakDisabled && speakPhase === "idle"}
                           speakPhase={speakPhase}
-                          startedAt={liveSpeakAgentId === agent.id ? startedAt : null}
+                          startedAt={cardVoiceId === agent.id ? startedAt : null}
                           voicePhase={voicePhase}
                           onEndSpeak={endSpeak}
                           returnHref={viewingSubagentId === agent.id ? orchestratorHref : undefined}
@@ -559,13 +575,13 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                     {selected ? (
                       <SubagentDetail
                         agent={selected}
-                        localStream={liveSpeakAgentId === selected.id ? localStream : null}
-                        remoteStream={liveSpeakAgentId === selected.id ? remoteStream : null}
+                        localStream={cardVoiceId === selected.id ? localStream : null}
+                        remoteStream={cardVoiceId === selected.id ? remoteStream : null}
                         speakDisabled={
                           speakDisabled &&
                           resolveSpeakBarPhase({
                             agentId: selected.id,
-                            liveAgentId: liveSpeakAgentId,
+                            liveAgentId: cardVoiceId,
                             closingAgentId: closingSpeakAgentId,
                             voiceConnecting,
                             voiceConnected,
@@ -573,12 +589,12 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                         }
                         speakPhase={resolveSpeakBarPhase({
                           agentId: selected.id,
-                          liveAgentId: liveSpeakAgentId,
+                          liveAgentId: cardVoiceId,
                           closingAgentId: closingSpeakAgentId,
                           voiceConnecting,
                           voiceConnected,
                         })}
-                        startedAt={liveSpeakAgentId === selected.id ? startedAt : null}
+                        startedAt={cardVoiceId === selected.id ? startedAt : null}
                         voicePhase={voicePhase}
                         onClose={() => selectAgent(null)}
                         onEndSpeak={endSpeak}

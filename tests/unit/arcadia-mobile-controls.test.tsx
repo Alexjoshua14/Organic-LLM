@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { memo, useState } from "react";
+import { useVoiceSession, VoiceSessionProvider } from "@/components/voice/voice-session-provider";
+import { createRealtimeVoiceHarness } from "../helpers/mock-realtime-voice";
 import { SendTargetPicker } from "@/app/sandbox/arcadia/_components/send-target-picker";
 import { SubagentSwipeRow } from "@/app/sandbox/arcadia/_components/subagent-swipe-row";
 import { MultitaskDashboard } from "@/app/sandbox/arcadia/_components/multitask-dashboard";
@@ -138,12 +140,14 @@ describe("mobile multiagent controls", () => {
           app.getByRole("button", { name: "Hide board" }).getAttribute("aria-keyshortcuts")
         ).toBe(apple ? "Control+W" : null);
         const layout = draft.closest("section")!.parentElement!;
-        const columns = layout.style.gridTemplateColumns;
-        // Unused roster slots stay hidden; choosing a recipient makes it available.
+        // Idle roster slots stay off the board; chat stays full-width until one is chosen.
+        expect(layout.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
         expect(app.queryByRole("button", { name: /^View / })).toBeNull();
         fireEvent.click(app.getByRole("button", { name: "Orchestrator", exact: true }));
         fireEvent.click(app.getByRole("button", { name: "Lyra", exact: true }));
         const select = app.getByRole("button", { name: "View Lyra", exact: true });
+        expect(layout.style.gridTemplateColumns).toBe("minmax(0, 0.7fr) minmax(0, 0.3fr)");
+        const columns = layout.style.gridTemplateColumns;
         fireEvent.pointerDown(select);
         fireEvent.focusIn(select);
         fireEvent.click(select);
@@ -179,36 +183,46 @@ describe("mobile multiagent controls", () => {
       else Reflect.deleteProperty(navigator, "platform");
     }
   });
-  test("the target name reveals a stable roster and collapses to the selected recipient", () => {
+  test("the target name reveals a roster with marks under each name and collapses to the selected recipient", () => {
+    const voiceToggle = mock(() => {});
     function Picker() {
       const [target, setTarget] = useState<ArcadiaMultitaskSendTarget>({ kind: "orchestrator" });
-      return <SendTargetPicker agents={agents} sendTarget={target} onChange={setTarget} />;
+      return (
+        <SendTargetPicker
+          agents={agents}
+          sendTarget={target}
+          voice={{
+            stateFor: () => "idle",
+            disabledFor: () => false,
+            onToggle: voiceToggle,
+          }}
+          onChange={setTarget}
+        />
+      );
     }
     const app = render(<Picker />);
-    const roster = app.getByRole("group", { name: "Message recipient" });
-    const originalSlots = [...roster.querySelectorAll("button")];
+    const group = app.getByRole("group", { name: "Message recipient" });
     expect(app.queryByRole("button", { name: "Lyra" })).toBeNull();
+    expect(app.getByRole("button", { name: "Start voice with Orchestrator" })).toBeTruthy();
     fireEvent.click(app.getByRole("button", { name: "Orchestrator" }));
     expect(app.getByRole("button", { name: "Orchestrator" }).getAttribute("aria-expanded")).toBe(
       "true"
     );
-    fireEvent.click(app.getByRole("button", { name: "Lyra" }));
-    expect(app.queryByRole("button", { name: "Orchestrator" })).toBeNull();
-    const lyra = app.getByRole("button", { name: "Lyra" });
+    expect(group.querySelector("[data-recipient-roster]")).toBeTruthy();
+    expect(app.getByRole("button", { name: "Start voice with Lyra" })).toBeTruthy();
+    fireEvent.click(app.getByRole("button", { name: "Start voice with Lyra" }));
+    expect(voiceToggle).toHaveBeenCalledWith("lyra");
+    expect(app.queryByRole("button", { name: "Lyra", exact: true })).toBeNull();
+    fireEvent.click(app.getByRole("button", { name: "Orchestrator" }));
+    fireEvent.click(app.getByRole("button", { name: "Lyra", exact: true }));
+    const lyra = app.getByRole("button", { name: "Lyra", exact: true });
     expect(lyra.getAttribute("aria-pressed")).toBe("true");
     expect(lyra.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(lyra);
-    expect([...roster.querySelectorAll("button")]).toEqual(originalSlots);
-    expect(app.getByRole("button", { name: "Orchestrator" }).getAttribute("aria-pressed")).toBe(
-      "false"
-    );
-    fireEvent.click(app.getByRole("button", { name: "Orchestrator" }));
-    expect(app.getByRole("button", { name: "Orchestrator" }).getAttribute("aria-expanded")).toBe(
-      "false"
-    );
+    expect(app.queryByRole("button", { name: "Orchestrator", exact: true })).toBeNull();
     expect(app.queryByText("Send to")).toBeNull();
+    expect(app.queryByText("Speak with orchestrator")).toBeNull();
   });
-  test("Escape and outside clicks dismiss the roster, leaving only the active button focusable", () => {
+  test("Escape and outside clicks dismiss the roster and restore the active name", () => {
     const app = render(
       <SendTargetPicker
         agents={agents}
@@ -218,14 +232,58 @@ describe("mobile multiagent controls", () => {
     );
     const lyra = app.getByRole("button", { name: "Lyra" });
     fireEvent.click(lyra);
-    fireEvent.keyDown(app.getByRole("button", { name: "Orchestrator" }), { key: "Escape" });
+    fireEvent.keyDown(app.getByRole("button", { name: "Lyra", exact: true }), { key: "Escape" });
     expect(document.activeElement).toBe(lyra);
     expect(lyra.getAttribute("aria-expanded")).toBe("false");
-    const hiddenOrchestrator = app.getByRole("group").querySelector("button")!;
-    expect(hiddenOrchestrator.tabIndex).toBe(-1);
+    expect(app.queryByRole("button", { name: "Orchestrator" })).toBeNull();
     fireEvent.click(lyra);
     fireEvent.pointerDown(document.body);
     expect(lyra.getAttribute("aria-expanded")).toBe("false");
+  });
+  test("an empty board leaves the chat full-width without a blank right column", async () => {
+    const previousFetch = globalThis.fetch;
+    const previousMedia = window.matchMedia;
+    globalThis.fetch = (async () =>
+      Response.json({ enabled: true, activeStreamId: null, subagents: [] })) as typeof fetch;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width") ? false : false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => true,
+      onchange: null,
+    })) as typeof window.matchMedia;
+    try {
+      let app!: ReturnType<typeof render>;
+      await act(async () => {
+        app = render(
+          <AppRouterProvider>
+            <SidebarProvider>
+              <ArcadiaMultitaskProvider
+                threadId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+                initialMultitaskView
+              >
+                <MultitaskDashboard>
+                  <DraftProbe />
+                </MultitaskDashboard>
+              </ArcadiaMultitaskProvider>
+            </SidebarProvider>
+          </AppRouterProvider>
+        );
+      });
+      const draft = app.getByRole("textbox", { name: "Draft" });
+      const layout = draft.closest("section")!.parentElement!;
+      expect(layout.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+      expect(app.queryByRole("region", { name: "Subagent board" })).toBeNull();
+      expect(app.getByRole("button", { name: "Start voice with Orchestrator" })).toBeTruthy();
+      expect(app.queryByText("Speak with orchestrator")).toBeNull();
+    } finally {
+      cleanup();
+      globalThis.fetch = previousFetch;
+      window.matchMedia = previousMedia;
+    }
   });
   test("the agent tray starts collapsed and retains targeting, model identity, and call controls when opened", () => {
     const target = mock(() => {});
@@ -256,4 +314,83 @@ describe("mobile multiagent controls", () => {
     fireEvent.click(toggle);
     expect(app.queryByRole("list", { name: "Subagents" })).toBeNull();
   });
+});
+
+test("calling a specialist from the roster keeps the draft recipient and the session binding after mint", async () => {
+  const previousMedia = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => true,
+    onchange: null,
+  })) as typeof window.matchMedia;
+  const engine = createRealtimeVoiceHarness({});
+  const restore = engine.install();
+  function Probe() {
+    const { liveSpeakAgentId, selectedId } = useArcadiaMultitask();
+    const { connected, suppressHostBar } = useVoiceSession();
+    return (
+      <output data-testid="live">
+        {JSON.stringify({ id: liveSpeakAgentId, selectedId, connected, suppressHostBar })}
+      </output>
+    );
+  }
+  try {
+    const app = render(
+      <AppRouterProvider>
+        <SidebarProvider>
+          <VoiceSessionProvider transportFactory={engine.transportFactory}>
+            <ArcadiaMultitaskProvider
+              threadId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+              initialMultitaskView
+            >
+              <MultitaskDashboard>
+                <DraftProbe />
+                <Probe />
+              </MultitaskDashboard>
+            </ArcadiaMultitaskProvider>
+          </VoiceSessionProvider>
+        </SidebarProvider>
+      </AppRouterProvider>
+    );
+    const live = () => JSON.parse(app.getByTestId("live").textContent!);
+    const click = (name: string) => fireEvent.click(app.getByRole("button", { name, exact: true }));
+    const draft = app.getByRole("textbox", { name: "Draft" });
+    click("Orchestrator");
+    click("Start voice with Lyra");
+    await waitFor(() =>
+      expect(live()).toEqual({
+        id: "agent-researcher",
+        selectedId: null,
+        connected: true,
+        suppressHostBar: false,
+      })
+    );
+    expect(engine.callsTo("session")[0].body.subagentSeed).toMatchObject({
+      agentId: "agent-researcher",
+      name: "Lyra",
+    });
+    expect(draft.getAttribute("data-recipient")).toBe("orchestrator");
+    expect((draft as HTMLInputElement).value).toBe("Keep this draft");
+    click("Start voice with Orchestrator");
+    await waitFor(() => expect(engine.callsTo("session")).toHaveLength(2));
+    await waitFor(() =>
+      expect(live()).toMatchObject({ id: "orchestrator", connected: true, suppressHostBar: false })
+    );
+    expect(engine.transports[0].closed).toBe(true);
+    expect(engine.callsTo("session")[1].body.subagentSeed).toMatchObject({
+      agentId: "orchestrator",
+    });
+    click("End voice with Orchestrator");
+    await waitFor(() => expect(live()).toMatchObject({ id: null, connected: false }));
+    expect(app.getByRole("textbox", { name: "Draft" })).toBe(draft);
+  } finally {
+    cleanup();
+    restore();
+    window.matchMedia = previousMedia;
+  }
 });
