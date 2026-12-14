@@ -206,6 +206,7 @@ describe("github_pr_status", () => {
     const tools = createGithubReadTools({
       sbUserId: "user-1",
       deps: {
+        canUseDeploymentToken: async () => true,
         loadSettings: () => ({
           enabled: true,
           token,

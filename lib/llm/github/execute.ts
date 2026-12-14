@@ -1,3 +1,5 @@
+import type { GithubConnection } from "@/lib/github/connection";
+
 import { createLogger } from "@/lib/logger";
 import { GithubApiError, type GithubReadClient } from "@/lib/github/read-client";
 import {
@@ -29,6 +31,9 @@ export type GithubToolFailure = {
 export type GithubExecuteDeps = PresentRepositoryDeps & {
   userId: string;
   loadSettings: () => GithubReadSettings;
+  loadConnection?: (owner: string) => Promise<GithubConnection | null>;
+  createMcpClient?: (record: GithubConnection) => GithubReadClient;
+  canUseDeploymentToken?: (owner: string) => Promise<boolean>;
   checkRateLimit: (userId: string) => Promise<{ success: boolean; error?: string }>;
   createClient: (token: string | null) => GithubReadClient;
 };
@@ -66,7 +71,7 @@ async function openClient(
   ownerRaw: string,
   repoRaw: string
 ): Promise<
-  | { client: GithubReadClient; owner: string; repo: string; token: string | null }
+  | { client: GithubReadClient; owner: string; repo: string; token: string | null; login?: string }
   | GithubToolFailure
 > {
   const owner = parseGithubName(ownerRaw);
@@ -82,16 +87,52 @@ async function openClient(
 
   const settings = deps.loadSettings();
 
-  if (!settings.enabled) {
-    return { ok: false, code: settings.code, error: settings.error };
-  }
+  let account: GithubConnection | null = null;
 
-  if (!githubRepoAllowed(settings, owner, repo)) {
-    return {
-      ok: false,
-      code: "not_allowlisted",
-      error: `${owner}/${repo} is not in GITHUB_READ_ALLOWLIST.`,
-    };
+  try {
+    account = (await deps.loadConnection?.(deps.userId)) ?? null;
+  } catch {
+    // Public, explicitly allowlisted reads don't require the connector store.
+    if (
+      !settings.enabled ||
+      settings.token ||
+      settings.allowAny ||
+      !githubRepoAllowed(settings, owner, repo)
+    ) {
+      return {
+        ok: false,
+        code: "github_error",
+        error: "GitHub connection unavailable. Check Settings → Connectors.",
+      };
+    }
+  }
+  const personal = account?.repos.includes((owner + "/" + repo).toLowerCase()) ? account : null;
+
+  if (!personal) {
+    if (!settings.enabled && !account) {
+      return {
+        ok: false,
+        code: "not_configured",
+        error: "Connect GitHub agent access in Settings → Connectors.",
+      };
+    }
+
+    // An account token is never used outside the selection. Independently configured
+    // public repositories remain readable without the user's credential.
+    if (
+      !settings.enabled ||
+      !githubRepoAllowed(settings, owner, repo) ||
+      (account && (settings.token || settings.allowAny)) ||
+      (settings.token &&
+        deps.canUseDeploymentToken &&
+        !(await deps.canUseDeploymentToken(deps.userId).catch(() => false)))
+    ) {
+      return {
+        ok: false,
+        code: "not_allowlisted",
+        error: "This repository is outside the permitted GitHub selection.",
+      };
+    }
   }
 
   const limit = await deps.checkRateLimit(deps.userId);
@@ -103,6 +144,18 @@ async function openClient(
       error: limit.error ?? "Too many GitHub reads.",
     };
   }
+
+  if (personal && deps.createMcpClient) {
+    return {
+      client: deps.createMcpClient(personal),
+      owner,
+      repo,
+      token: personal.token,
+      login: personal.login,
+    };
+  }
+  if (!settings.enabled || personal)
+    return { ok: false, code: "github_error", error: "GitHub client unavailable." };
 
   return {
     client: deps.createClient(settings.token),
@@ -151,7 +204,6 @@ export async function executeGithubRepoOverview(
 
     logger.log("overview", "read repository", {
       event: "github_overview",
-      repo: repo.fullName,
     });
 
     return {
@@ -218,7 +270,6 @@ export async function executeGithubRecentCommits(
 
     logger.log("commits", "read commits", {
       event: "github_commits",
-      repo: `${opened.owner}/${opened.repo}`,
       count: commits.length,
       router: presentation.router,
     });
@@ -291,8 +342,6 @@ export async function executeGithubPullRequests(
 
       logger.log("pull", "read pull request", {
         event: "github_pull",
-        repo: `${opened.owner}/${opened.repo}`,
-        number: pull.number,
         router: presentation.router,
       });
 
@@ -343,7 +392,6 @@ export async function executeGithubPullRequests(
 
     logger.log("pulls", "listed pull requests", {
       event: "github_pulls",
-      repo: `${opened.owner}/${opened.repo}`,
       count: pulls.length,
     });
 
@@ -428,8 +476,6 @@ export async function executeGithubReadFile(
 
     logger.log("file", "read file", {
       event: "github_file",
-      repo: `${opened.owner}/${opened.repo}`,
-      path: contents.path,
       router: presentation.router,
       fidelity: presentation.fidelity,
     });
@@ -459,7 +505,7 @@ async function readSource<T>(read: Promise<T>): Promise<T | { unavailable: strin
     return {
       unavailable:
         status === 403 || status === 404
-          ? `the deployment token cannot read them (HTTP ${status})`
+          ? `the GitHub connection cannot read them (HTTP ${status})`
           : "GitHub did not return them",
     };
   }
@@ -524,7 +570,7 @@ export async function executeGithubPrStatus(
       let username: string | null = null;
 
       if (input.mine) {
-        username = await deps.loadGithubUsername(deps.userId).catch(() => null);
+        username = opened.login ?? (await deps.loadGithubUsername(deps.userId).catch(() => null));
         if (!username) {
           return {
             ok: false,
@@ -553,7 +599,6 @@ export async function executeGithubPrStatus(
 
     logger.log("status", "read pull request status", {
       event: "github_pr_status",
-      repo: `${owner}/${repo}`,
       count: pulls.length,
     });
 

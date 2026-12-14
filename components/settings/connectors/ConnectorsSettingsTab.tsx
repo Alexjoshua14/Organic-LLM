@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { DOSSIER_FIELDS, DossierFieldEditor } from "./DossierFieldEditor";
+import { GithubMcpConnection } from "./GithubMcpConnection";
 
 import { QuickSettingRow } from "@/components/settings/quick-setting-row";
 import { SettingsHelp } from "@/components/settings/settings-help";
@@ -41,12 +42,15 @@ export type ConnectorsSettingsTabProps = {
   initialProfile?: Partial<UserConnectorsProfile>;
   onSave?: (profile: UserConnectorsProfile) => void;
   fetchImpl?: typeof fetch;
+  /** Clears in-progress GitHub MCP token state when the signed-in account changes. */
+  accountId?: string | null;
 };
 
 export function ConnectorsSettingsTab({
   initialProfile,
   onSave,
   fetchImpl,
+  accountId = null,
 }: ConnectorsSettingsTabProps = {}) {
   const [formState, setFormState] = useState<UserConnectorsProfile>(() =>
     normalizeUserConnectorsProfile(initialProfile, getUserConnectors())
@@ -654,6 +658,9 @@ export function ConnectorsSettingsTab({
                 )}
               </div>
             )}
+
+            {/* Personal GitHub MCP — independent of public profile sync above */}
+            <GithubMcpConnection accountId={accountId} fetchImpl={doFetch} />
           </div>
 
           {/* LinkedIn & Website */}

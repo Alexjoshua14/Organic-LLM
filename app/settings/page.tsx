@@ -179,7 +179,7 @@ export default function SettingsPage() {
           </TabsContent>
 
           <TabsContent className="mt-0" value="connectors">
-            <ConnectorsSettingsTab />
+            <ConnectorsSettingsTab key={userId} accountId={userId} />
           </TabsContent>
 
           <TabsContent className="mt-0" value="chats">

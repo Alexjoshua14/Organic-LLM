@@ -1,5 +1,9 @@
 import "server-only";
 
+import type { GithubConnection } from "@/lib/github/connection";
+
+import { githubConnectionStore } from "@/lib/connectors/github-connection-store";
+import { isProfileUuid } from "@/lib/connectors/repo-utils";
 import { isAdminProfile } from "@/lib/admin/read-admin-profile";
 import { loadUserConnectorsProfile } from "@/lib/connectors/user-connectors-store";
 import { loadGithubReadSettings, type GithubReadSettings } from "@/lib/github/policy";
@@ -15,6 +19,7 @@ export type GithubMainChatAccess = {
 };
 
 export type GithubAccessDeps = {
+  loadConnection?: (profileId: string) => Promise<GithubConnection | null>;
   loadSettings?: () => GithubReadSettings;
   isAdmin?: (profileId: string) => Promise<boolean>;
   loadUsername?: (profileId: string) => Promise<string | null>;
@@ -27,22 +32,29 @@ export async function loadGithubUsername(profileId: string): Promise<string | nu
   return normalizeGithubUsername(profile.githubUsername || profile.githubUrl) || null;
 }
 
-/**
- * Whether main chat may register the GitHub read tools for this user. All three must hold:
- * the deployment has GitHub read configured, the user is an admin, and they connected a GitHub
- * username. The read token is the deployment's and can reach private repositories, so a
- * connector setting anyone can fill in is an opt-in here, not the permission boundary.
- */
+/** A connector failure never authorizes a fallback to a more privileged credential. */
+export async function loadGitHubAccount(profileId: string) {
+  if (!isProfileUuid(profileId)) return null;
+
+  return githubConnectionStore.get(profileId);
+}
+
+/** Keep the main-chat admin gate. A typed username only opts into deployment reads. */
 export async function githubMainChatAccess(
   profileId: string,
   deps: GithubAccessDeps = {}
 ): Promise<GithubMainChatAccess | null> {
   const settings = (deps.loadSettings ?? loadGithubReadSettings)();
 
-  if (!settings.enabled || !profileId.trim()) return null;
+  if (!profileId.trim()) return null;
 
   try {
     if (!(await (deps.isAdmin ?? isAdminProfile)(profileId))) return null;
+
+    const account = await (deps.loadConnection ?? loadGitHubAccount)(profileId);
+
+    if (account) return { username: account.login, repos: account.repos };
+    if (!settings.enabled) return null;
 
     const username = await (deps.loadUsername ?? loadGithubUsername)(profileId);
 

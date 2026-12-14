@@ -1,7 +1,9 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import { loadGithubUsername } from "@/lib/github/access";
+import { isAdminProfile } from "@/lib/admin/read-admin-profile";
+import { createGithubMcpReadClient } from "@/lib/github/mcp-read-client";
+import { loadGitHubAccount, loadGithubUsername } from "@/lib/github/access";
 import { createGithubReadClient } from "@/lib/github/read-client";
 import { loadGithubReadSettings, type GithubFidelityRequest } from "@/lib/github/policy";
 import { checkExternalFetchLimit } from "@/lib/rate-limit/external-fetch";
@@ -32,6 +34,9 @@ function defaultDeps(userId: string, overrides?: Partial<GithubExecuteDeps>): Gi
   return {
     userId,
     loadSettings: loadGithubReadSettings,
+    loadConnection: loadGitHubAccount,
+    createMcpClient: createGithubMcpReadClient,
+    canUseDeploymentToken: isAdminProfile,
     checkRateLimit: async (id) => checkExternalFetchLimit(id),
     createClient: (token) => createGithubReadClient({ token }),
     evaluate: (state) => evaluateGithubRoute(state),
