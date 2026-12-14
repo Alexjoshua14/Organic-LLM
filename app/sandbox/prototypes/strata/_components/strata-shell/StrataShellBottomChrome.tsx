@@ -9,7 +9,6 @@ import {
   Columns2,
   NotebookPen,
   Settings2,
-  Sparkles,
   Square,
   TextAlignStart,
 } from "lucide-react";
@@ -112,7 +111,6 @@ export function StrataShellBottomChrome({
                 variant={state === "current" ? "outline" : "default"}
                 className="min-h-11 rounded-full"
               >
-                <Sparkles aria-hidden />
                 {state === "current" ? "Regenerate" : "Update"}
                 <ChevronDown aria-hidden />
               </Button>
@@ -130,7 +128,6 @@ export function StrataShellBottomChrome({
           </DropdownMenu>
         ) : (
           <Button className="min-h-11 rounded-full px-inset-xl" onClick={() => onGenerate(false)}>
-            <Sparkles aria-hidden />
             Generate
           </Button>
         )

@@ -24,9 +24,6 @@ export const STRATA_MAIN_MIN_MEASURE_PX = 390;
  */
 export const STRATA_ASSISTANT_SIDE_BY_SIDE_MIN_WIDTH_PX = 1024;
 
-/** Short landscape / short viewports — keep chrome reachable inside the dvh shell. */
-export const STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX = 500;
-
 /**
  * Whether the workspace is wide enough to dock the assistant beside the main column.
  * `widthPx` is typically the viewport (or workspace container) inline size.
@@ -57,13 +54,7 @@ export const strataWorkspaceChrome = {
   asideBody: "min-h-0 min-w-0 flex-1 overflow-hidden",
 } as const;
 
-/**
- * Browser list page chrome.
- * Short-viewport media query must stay in sync with
- * {@link STRATA_SHORT_VIEWPORT_MAX_HEIGHT_PX}.
- */
+/** Browser list page chrome. */
 export const strataBrowserChrome = {
   root: "w-full min-w-0 max-w-full overflow-x-hidden pb-[max(1rem,env(safe-area-inset-bottom,0px))]",
-  /** Hide long blurb on short landscape so list + create stay on-screen. */
-  hideOnShortViewport: "[@media(max-height:500px)]:hidden",
 } as const;

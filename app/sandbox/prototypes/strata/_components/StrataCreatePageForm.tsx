@@ -74,7 +74,7 @@ export function StrataCreatePageForm({
           className="organic-focus min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base text-foreground placeholder:text-muted-foreground"
           type="text"
           autoComplete="off"
-          placeholder="Optional page title"
+          placeholder="Untitled"
         />
         <Button
           type="submit"

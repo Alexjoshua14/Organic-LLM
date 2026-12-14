@@ -3,7 +3,7 @@
 import type { StrataPage } from "@/lib/schemas/strata";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownAZ, Clock3, Search, Sparkles, Square } from "lucide-react";
+import { Ellipsis, Search, Square } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { StrataCreatePageForm } from "./StrataCreatePageForm";
@@ -16,9 +16,18 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogFooter,
 } from "@/components/third-party/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/third-party/ui/dropdown-menu";
 import { isUntitledStrataTitle } from "@/lib/schemas/strata";
 import {
   getLocalOnlyMode,
@@ -105,7 +114,7 @@ export function StrataBrowser({
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE_BATCH_SIZE);
   const [alphabetical, setAlphabetical] = useState(false);
-  const [progress, setProgress] = useState<{ id: string; label: string } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState("");
   const active = useRef<AbortController | null>(null);
@@ -173,6 +182,8 @@ export function StrataBrowser({
     () => visible.filter(({ page }) => isUntitledStrataTitle(page.title)),
     [visible]
   );
+  const untitledLabel =
+    untitled.length === 1 ? "Name 1 untitled page" : `Name ${untitled.length} untitled pages`;
 
   async function namePages(batch: Entry[]) {
     if (active.current) return;
@@ -190,7 +201,7 @@ export function StrataBrowser({
         if (controller.signal.aborted) break;
         const id = entry.page.id;
 
-        setProgress({ id, label: `Naming page ${index + 1} of ${batch.length}…` });
+        setProgress(`Naming page ${index + 1} of ${batch.length}…`);
         try {
           const title = await suggestTitle(entry, controller.signal);
 
@@ -225,21 +236,9 @@ export function StrataBrowser({
   return (
     <div className={cn(strataBrowserChrome.root, "space-y-stack-2xl sm:space-y-stack-3xl")}>
       <header className="space-y-stack-lg">
-        <div className="flex flex-wrap items-end justify-between gap-inline-md gap-y-stack-sm">
-          <div className="min-w-0 space-y-stack-xs">
-            <h1 className="font-commissioner text-3xl leading-none font-medium tracking-tight text-foreground @3xl:text-4xl">
-              Strata
-            </h1>
-            <p
-              className={cn(
-                "max-w-md text-sm leading-relaxed text-muted-foreground",
-                strataBrowserChrome.hideOnShortViewport
-              )}
-            >
-              Open a page, start a new one, or find one by title.
-            </p>
-          </div>
-        </div>
+        <h1 className="font-commissioner text-3xl leading-none font-medium tracking-tight text-foreground @3xl:text-4xl">
+          Strata
+        </h1>
         <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
       </header>
 
@@ -255,10 +254,12 @@ export function StrataBrowser({
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-inline-md gap-y-stack-sm">
+        {/* Narrow: count and options share a line, search takes the full width below.
+            From @3xl the three sit on one line with search beside the options. */}
+        <div className="flex flex-wrap items-center gap-inline-sm gap-y-stack-sm">
           <h2
             id="strata-library"
-            className="flex items-baseline gap-inline-sm text-lg font-medium tracking-tight text-foreground"
+            className="mr-auto flex items-baseline gap-inline-sm text-lg font-medium tracking-tight text-foreground"
           >
             Pages
             <span className="text-sm font-normal tabular-nums text-muted-foreground">
@@ -266,41 +267,13 @@ export function StrataBrowser({
             </span>
           </h2>
           {Boolean(entries.length) && (
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-inline-sm">
-              {untitled.length > 1 && !progress && (
-                <Dialog open={confirming} onOpenChange={setConfirming}>
-                  <DialogTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      className="organic-lumen-interactive min-h-11 rounded-full text-sm"
-                    >
-                      <Sparkles aria-hidden />
-                      Name untitled
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Name {untitled.length} untitled pages?</DialogTitle>
-                      <DialogDescription>
-                        Strata reuses existing headings. For pages without headings, it sends an
-                        excerpt for title generation, including device pages. This uses your model
-                        allowance.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                      <Button variant="outline" onClick={() => setConfirming(false)}>
-                        Cancel
-                      </Button>
-                      <Button onClick={() => void namePages(untitled)}>Name pages</Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
-              )}
+            <>
               <label
                 className={cn(
                   "organic-focus organic-lumen-interactive",
-                  "flex min-h-11 min-w-0 max-w-72 flex-1 items-center gap-inline-sm rounded-full",
-                  "border border-border/60 px-inset-md"
+                  "order-last flex min-h-11 w-full min-w-0 items-center gap-inline-sm rounded-full",
+                  "border border-border/60 px-inset-md",
+                  "@3xl:order-none @3xl:w-auto @3xl:max-w-sm @3xl:flex-1"
                 )}
               >
                 <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -316,26 +289,73 @@ export function StrataBrowser({
                   placeholder="Find a page"
                 />
               </label>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="organic-lumen-interactive size-11 rounded-full"
-                onClick={() => setAlphabetical((value) => !value)}
-                aria-label={alphabetical ? "Sort by most recent" : "Sort by title"}
-                title={alphabetical ? "Sort by most recent" : "Sort by title"}
-              >
-                {alphabetical ? <Clock3 aria-hidden /> : <ArrowDownAZ aria-hidden />}
-              </Button>
-            </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="organic-lumen-interactive size-11 shrink-0 rounded-full"
+                    aria-label="Page list options"
+                    title="Sort and options"
+                  >
+                    <Ellipsis aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-56 rounded-xl p-inset-sm">
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                    Sort by
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={alphabetical ? "title" : "recent"}
+                    onValueChange={(value) => setAlphabetical(value === "title")}
+                  >
+                    <DropdownMenuRadioItem className="min-h-11" value="recent">
+                      Last edited
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem className="min-h-11" value="title">
+                      Title
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  {untitled.length > 0 && !progress && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="min-h-11" onSelect={() => setConfirming(true)}>
+                        {untitledLabel}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
           )}
         </div>
+
+        <Dialog open={confirming} onOpenChange={setConfirming}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{untitledLabel}?</DialogTitle>
+              <DialogDescription>
+                Strata reuses existing headings. For pages without headings, it sends an excerpt for
+                title generation, including device pages. This uses your model allowance.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+              <Button onClick={() => void namePages(untitled)}>
+                {untitled.length === 1 ? "Name page" : "Name pages"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {progress && (
           <div
             role="status"
             className="flex flex-wrap items-center gap-inline-sm text-sm text-muted-foreground"
           >
-            {progress.label}
+            {progress}
             <Button
               className="min-h-11 rounded-full"
               variant="outline"
@@ -356,13 +376,7 @@ export function StrataBrowser({
           <>
             <ul className="min-w-0 rounded-xl border border-border/50 bg-background/55 px-inset-sm py-inset-xs backdrop-blur-sm dark:bg-background/40">
               {visible.slice(0, limit).map((entry) => (
-                <StrataPageCard
-                  key={entry.page.id}
-                  {...entry}
-                  isGeneratingTitle={progress?.id === entry.page.id}
-                  disabled={Boolean(progress)}
-                  onGenerateTitle={() => void namePages([entry])}
-                />
+                <StrataPageCard key={entry.page.id} {...entry} />
               ))}
             </ul>
             {limit < visible.length && (
