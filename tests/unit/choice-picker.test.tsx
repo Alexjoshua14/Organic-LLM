@@ -37,6 +37,10 @@ describe("ChoicePicker", () => {
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const choice = await view.findByRole("menuitemradio", { name: /Comparison/ });
+    expect(choice.className).toContain("organic-lumen-interactive");
+    expect(choice.className).not.toContain("text-primary-foreground");
+    expect(trigger.className).toContain("organic-focus");
+    expect(trigger.className).not.toContain("text-primary-foreground");
     expect(view.getByText("Components")).toBeTruthy();
     expect(view.getByText("Rendering")).toBeTruthy();
     expect(view.getByRole("menuitemradio", { name: /Answer/ }).getAttribute("aria-checked")).toBe(

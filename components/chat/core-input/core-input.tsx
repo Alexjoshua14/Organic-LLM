@@ -1,5 +1,6 @@
 "use client";
 
+import type { Editor } from "@tiptap/core";
 import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ChatStyle } from "@/lib/chat/chat-style";
@@ -127,8 +128,6 @@ import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
 
-import type { Editor } from "@tiptap/core";
-
 type CoreInputProps = {
   /** Validated display seed for this scope, supplied by the request page. */
   initialSettings?: CoreInputInitialSettings | null;
@@ -241,8 +240,8 @@ type CoreInputProps = {
   sideThreadKey?: string | null;
   placeholder?: string;
   /**
-   * The user's send key (Arcadia: `useSubmitBinding`). Replaces "Enter sends" and shows the
-   * key beside the send button. Omit to keep Enter.
+   * The user's send key (Arcadia: `useSubmitBinding`). The button names it and only a pending
+   * two-key shortcut prompts for the next key. Omit to keep Enter.
    */
   submitBinding?: SubmitBinding;
   /**
