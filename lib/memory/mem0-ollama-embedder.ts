@@ -3,26 +3,6 @@ import "server-only";
 import { OLLAMA_EMBED_MODEL, OLLAMA_URL, isLocalOllamaUrl, ollamaHeaders } from "./ollama-config";
 import { readOllamaEmbedResponse, type OllamaEmbedResponse } from "./ollama-embed-response";
 
-import { createLogger } from "@/lib/logger";
-
-const logger = createLogger("mem0-ollama-embedder");
-
-const EMBED_BODY_SNIPPET_MAX = 200;
-
-function embedResponseSnippet(data: unknown): string {
-  try {
-    const raw = JSON.stringify(data);
-
-    if (raw.length <= EMBED_BODY_SNIPPET_MAX) {
-      return raw;
-    }
-
-    return `${raw.slice(0, EMBED_BODY_SNIPPET_MAX)}…`;
-  } catch {
-    return "[unserializable]";
-  }
-}
-
 type Mem0OllamaEmbedderConfig = {
   model?: string;
   url?: string;
@@ -55,7 +35,7 @@ export class Mem0OllamaEmbedder {
   }
 
   private embedderError(message: string, cause?: unknown): Error {
-    const error = new Error(`Mem0 Ollama embedder (${this.host}, model=${this.model}): ${message}`);
+    const error = new Error(`Mem0 Ollama embedder: ${message}`);
 
     if (cause instanceof Error) {
       error.cause = cause;
@@ -84,9 +64,7 @@ export class Mem0OllamaEmbedder {
     }
 
     if (!listRes.ok) {
-      throw this.embedderError(
-        `Ollama list models failed: ${listRes.status} ${listRes.statusText}`
-      );
+      throw this.embedderError(`Ollama list models failed: ${listRes.status}`);
     }
 
     const data = (await listRes.json()) as OllamaTagsResponse;
@@ -96,7 +74,6 @@ export class Mem0OllamaEmbedder {
     );
 
     if (!found) {
-      logger.log("ensureModelExists", `Pulling model ${this.model}...`);
       const pullRes = await fetch(`${this.host}/api/pull`, {
         method: "POST",
         headers: ollamaHeaders(),
@@ -104,7 +81,7 @@ export class Mem0OllamaEmbedder {
       });
 
       if (!pullRes.ok) {
-        throw this.embedderError(`Ollama pull failed: ${pullRes.status} ${pullRes.statusText}`);
+        throw this.embedderError(`Ollama pull failed: ${pullRes.status}`);
       }
 
       await pullRes.text();
@@ -131,11 +108,11 @@ export class Mem0OllamaEmbedder {
     try {
       data = await readOllamaEmbedResponse(res);
     } catch (error) {
-      throw this.embedderError(error instanceof Error ? error.message : String(error), error);
+      throw this.embedderError("Ollama embed response was unreadable", error);
     }
 
     if (!res.ok || data.error) {
-      throw this.embedderError(`Ollama embed failed: ${data.error ?? res.statusText}`);
+      throw this.embedderError(`Ollama embed failed: ${res.status}`);
     }
 
     if (Array.isArray(input)) {
@@ -143,31 +120,13 @@ export class Mem0OllamaEmbedder {
         return data.embeddings;
       }
 
-      const snippet = embedResponseSnippet(data);
-
-      logger.error("embedApi", "Ollama batch embed response had no embeddings", {
-        status: res.status,
-        bodyPreview: snippet,
-      });
-
-      throw this.embedderError(
-        `Ollama batch embed returned no embeddings (status=${res.status}, body=${snippet})`
-      );
+      throw this.embedderError(`Ollama batch embed returned no embeddings (status=${res.status})`);
     }
 
     const vector = data.embeddings?.[0] ?? data.embedding;
 
     if (!vector) {
-      const snippet = embedResponseSnippet(data);
-
-      logger.error("embedApi", "Ollama embed response had no vector", {
-        status: res.status,
-        bodyPreview: snippet,
-      });
-
-      throw this.embedderError(
-        `Ollama embed returned no embedding vector (status=${res.status}, body=${snippet})`
-      );
+      throw this.embedderError(`Ollama embed returned no embedding vector (status=${res.status})`);
     }
 
     return [vector];

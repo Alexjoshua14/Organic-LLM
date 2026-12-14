@@ -3,6 +3,7 @@ import { describe, expect, test, mock, beforeEach, afterEach } from "bun:test";
 mock.module("server-only", () => ({}));
 
 const {
+  recordMemorySearchAvailability,
   seedMemoryAvailabilityCacheForTests,
   resetMemoryAvailabilityCacheForTests,
   setMemoryAvailabilityProbeForTests,
@@ -23,6 +24,16 @@ describe("appendTurnSystemTail", () => {
   afterEach(() => {
     resetMemoryAvailabilityCacheForTests();
     setMemoryAvailabilityProbeForTests(null);
+  });
+
+  test("newer recall evidence wins if a stale health probe completes last", async () => {
+    setMemoryAvailabilityProbeForTests(async () => "available");
+    expect(getMemoryAvailabilityCached()).toBe("unknown");
+    recordMemorySearchAvailability("unavailable");
+    await flushMemoryAvailabilityRefreshForTests();
+    expect(getMemoryAvailabilityCached()).toBe("unavailable");
+    recordMemorySearchAvailability("available");
+    expect(getMemoryAvailabilityCached()).toBe("available");
   });
 
   test("appends date then runtime after the stable prefix", () => {

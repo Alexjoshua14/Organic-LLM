@@ -15,12 +15,23 @@ export async function readOllamaEmbedResponse(res: Response): Promise<OllamaEmbe
   const body = await res.text();
 
   try {
-    return JSON.parse(body) as OllamaEmbedResponse;
+    const data: unknown = JSON.parse(body);
+
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      throw new Error("Unexpected response shape");
+    }
+    const reply = data as OllamaEmbedResponse;
+
+    if (!res.ok || reply.error) return { error: "Embedding request failed" };
+
+    return reply;
   } catch {
     const reason =
       res.ok && isHtml(body)
         ? `Got a web page instead of JSON (${res.status}), possibly an access or login page`
-        : describeHttpFailure(res, body).summary;
+        : res.ok
+          ? "Expected an embedding response object"
+          : describeHttpFailure(res, body).summary;
 
     throw new Error(`Ollama embed failed: ${reason}`);
   }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import {
   diagnoseMemoryStoreFailure,
@@ -12,6 +12,9 @@ let searchFailure: Error = new Error("unset");
 
 mock.module("@/lib/memory/client", () => ({
   getMemory: () => ({
+    getAll: async () => {
+      throw searchFailure;
+    },
     search: async () => {
       throw searchFailure;
     },
@@ -32,6 +35,15 @@ describe("readOllamaEmbedResponse", () => {
     const res = new Response(JSON.stringify({ embeddings: [[0.5]] }), { status: 200 });
 
     expect(await readOllamaEmbedResponse(res)).toEqual({ embeddings: [[0.5]] });
+  });
+
+  test("masks JSON error bodies and rejects a non-object response", async () => {
+    const response = new Response(JSON.stringify({ error: "private diagnostic" }), { status: 401 });
+
+    expect(await readOllamaEmbedResponse(response)).toEqual({ error: "Embedding request failed" });
+    const error = await parseFailure(new Response("null"));
+
+    expect(error.message).toContain("embedding response object");
   });
 
   test.each([
@@ -63,24 +75,6 @@ describe("readOllamaEmbedResponse", () => {
   });
 });
 
-describe("memory failure kinds", () => {
-  test("classifies a missing decryption key", () => {
-    const error = new Error("Memory encryption key k2 is not available.");
-
-    error.name = "MemoryKeyNotFoundError";
-
-    expect(diagnoseMemoryStoreFailure(error).kind).toBe("encryption");
-  });
-
-  test("classifies an unreachable dependency outside the embedder", () => {
-    const error = new TypeError("fetch failed", {
-      cause: new Error("getaddrinfo ENOTFOUND store.example.com"),
-    });
-
-    expect(diagnoseMemoryStoreFailure(error).kind).toBe("network");
-  });
-});
-
 describe("searchMemories failure", () => {
   afterEach(() => {
     searchFailure = new Error("unset");
@@ -90,16 +84,68 @@ describe("searchMemories failure", () => {
     searchFailure = new Error(
       "Mem0 Ollama embedder (https://ollama.example.com, model=nomic-embed-text): Ollama /api/embed request failed — embedder unreachable"
     );
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { searchMemories } = await import(`@/lib/memory/store?test=${crypto.randomUUID()}`);
+
+      const error = (await searchMemories("synthetic query", "synthetic-user").catch(
+        (e: unknown) => e
+      )) as MemoryUnavailableError;
+
+      expect(error.name).toBe("MemoryUnavailableError");
+      expect(error.kind).toBe("embedder");
+      expect(error.message).toBe(
+        "Memory isn't available on this instance: the embedding service failed."
+      );
+      expect(error.message).not.toContain("synthetic query");
+      expect(error.message).not.toMatch(/https?:\/\/|ollama\.example/);
+
+      const logged = errorSpy.mock.calls.map((call) => call.join(" ")).join("\n");
+
+      expect(logged.match(/\[embedder\]/g)).toHaveLength(1);
+      expect(logged).toContain("OLLAMA_URL");
+      expect(logged).not.toContain("synthetic query");
+      expect(logged).not.toContain("https://ollama.example.com");
+      expect(logged).not.toContain("/api/embed request failed");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  test("reports an unavailable store for a list without returning infrastructure details", async () => {
+    searchFailure = new Error("Qdrant unauthorized for private.example.invalid");
+    const { getAllMemories } = await import(`@/lib/memory/store?test=${crypto.randomUUID()}`);
+
+    await expect(getAllMemories("user")).rejects.toThrow("the memory store failed");
+  });
+
+  test("maps network failures to a host-free unavailable error", async () => {
+    searchFailure = new TypeError("fetch failed", {
+      cause: new Error("getaddrinfo ENOTFOUND store.example.com"),
+    });
     const { searchMemories } = await import(`@/lib/memory/store?test=${crypto.randomUUID()}`);
 
-    const error = (await searchMemories("synthetic query", "synthetic-user").catch(
+    const error = (await searchMemories("another synthetic", "synthetic-user").catch(
       (e: unknown) => e
     )) as MemoryUnavailableError;
 
-    expect(error.name).toBe("MemoryUnavailableError");
-    expect(error.kind).toBe("embedder");
+    expect(error.kind).toBe("network");
     expect(error.message).toBe(
-      "Memory isn't available on this instance: the embedding service failed."
+      "Memory isn't available on this instance: a memory service couldn't be reached."
     );
+    expect(error.message).not.toContain("store.example.com");
+  });
+
+  test("maps qdrant failures without echoing auth details", async () => {
+    searchFailure = new Error("Qdrant unauthorized 401");
+    const { searchMemories } = await import(`@/lib/memory/store?test=${crypto.randomUUID()}`);
+
+    const error = (await searchMemories("q", "synthetic-user").catch(
+      (e: unknown) => e
+    )) as MemoryUnavailableError;
+
+    expect(error.kind).toBe("qdrant");
+    expect(error.message).toBe("Memory isn't available on this instance: the memory store failed.");
   });
 });

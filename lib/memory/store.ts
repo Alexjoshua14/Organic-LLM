@@ -13,6 +13,7 @@ import { convertUIMessageToMem0Message } from "../chat/message-transform";
 
 import { getMemory } from "./client";
 
+import { recordMemorySearchAvailability } from "@/lib/runtime/memory-availability";
 import { createLogger } from "@/lib/logger";
 import { isRedactPIIInMemoryEnabled, redactPII, redactUIMessages } from "@/lib/pii/redact";
 import {
@@ -48,43 +49,34 @@ export async function searchMemories(
   }
 
   try {
-    const memory = getMemory();
-
     logger.log("searchMemories", `Searching for memories (queryLength=${query.length})`);
     const result = await runMemoryStore("searchMemories", () =>
-      memory.search(query, {
+      getMemory().search(query, {
         userId,
         limit: options?.limit ?? 3,
         ...options,
       })
     );
 
+    recordMemorySearchAvailability("available");
     logger.log("searchMemories", `Found ${result.results?.length} memories`);
 
     return result;
   } catch (error) {
-    const err = error instanceof Error ? error : null;
-    const diagnosis = diagnoseMemoryStoreFailure(error);
+    const { kind } = diagnoseMemoryStoreFailure(error);
 
-    logger.error(
-      "searchMemories",
-      `Memory search failed [${diagnosis.kind}] — ${diagnosis.hint}`,
-      {
-        failureKind: diagnosis.kind,
-        queryLength: query.length,
-        limit: options?.limit ?? 3,
-        ...(err ? { errorName: err.name, errorMessage: err.message } : { thrown: String(error) }),
-      },
-      error
-    );
-    throw new MemoryUnavailableError(diagnosis.kind);
+    // A per-account decryption error or unrecognised response says nothing about shared reachability.
+    if (kind === "embedder" || kind === "network" || kind === "qdrant" || kind === "sqlite") {
+      recordMemorySearchAvailability("unavailable");
+    }
+    throw new MemoryUnavailableError(kind);
   }
 }
 
 /**
  * Fetches all memories for a user. Low-level: expects Mem0 user id
  * (Supabase user id in this app), not Clerk id.
- * On Qdrant/mem0 failure, throws a simple Error so callers can return Result.
+ * On Qdrant/mem0 failure, throws {@link MemoryUnavailableError} so callers can return Result.
  */
 export async function getAllMemories(userId: string): Promise<SearchResult> {
   if (!userId) {
@@ -100,8 +92,8 @@ export async function getAllMemories(userId: string): Promise<SearchResult> {
     );
 
     return result;
-  } catch {
-    throw new Error("Memory service may be unavailable.");
+  } catch (error) {
+    throw new MemoryUnavailableError(diagnoseMemoryStoreFailure(error).kind);
   }
 }
 
@@ -182,7 +174,7 @@ export async function addInteractionToMemory(
       })
     );
     logger.log("addInteractionToMemory", `Added interaction to memory`);
-    logger.log("addInteractionToMemory", `Results: ${JSON.stringify(result.results)}`);
+    logger.debug("addInteractionToMemory", "Mem0 add results", result.results?.length ?? 0);
   } catch {
     return {
       results: [],

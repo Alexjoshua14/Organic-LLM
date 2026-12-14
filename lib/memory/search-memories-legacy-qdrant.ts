@@ -37,28 +37,30 @@ function decryptDataField(raw: string): string {
 }
 
 async function embedLegacyQuery(text: string): Promise<number[]> {
-  const res = await fetch(`${OLLAMA_URL}/api/embed`, {
-    method: "POST",
-    headers: ollamaHeaders(),
-    body: JSON.stringify({ model: MEMORY_LEGACY_EMBEDDER_MODEL, input: text }),
+  return runMemoryStore("embedLegacyQuery", async () => {
+    const res = await fetch(`${OLLAMA_URL}/api/embed`, {
+      method: "POST",
+      headers: ollamaHeaders(),
+      body: JSON.stringify({ model: MEMORY_LEGACY_EMBEDDER_MODEL, input: text }),
+    });
+    const data = await readOllamaEmbedResponse(res);
+
+    if (!res.ok || data.error) {
+      throw new Error(`Ollama embed failed: ${res.status}`);
+    }
+    const vec = data.embeddings?.[0] ?? data.embedding;
+
+    if (!vec?.length) {
+      throw new Error("Unexpected Ollama embed response shape");
+    }
+    if (vec.length !== MEMORY_LEGACY_EMBEDDING_DIMS) {
+      throw new Error(
+        `Legacy embed dim mismatch: got ${vec.length}, expected ${MEMORY_LEGACY_EMBEDDING_DIMS}`
+      );
+    }
+
+    return vec;
   });
-  const data = await readOllamaEmbedResponse(res);
-
-  if (!res.ok || data.error) {
-    throw new Error(data.error ?? res.statusText);
-  }
-  const vec = data.embeddings?.[0] ?? data.embedding;
-
-  if (!vec?.length) {
-    throw new Error("Unexpected Ollama embed response shape");
-  }
-  if (vec.length !== MEMORY_LEGACY_EMBEDDING_DIMS) {
-    throw new Error(
-      `Legacy embed dim mismatch: got ${vec.length}, expected ${MEMORY_LEGACY_EMBEDDING_DIMS}`
-    );
-  }
-
-  return vec;
 }
 
 function dot(a: number[], b: number[]): number {

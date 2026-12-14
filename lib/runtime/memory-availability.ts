@@ -52,21 +52,29 @@ async function defaultProbe(): Promise<MemoryAvailability> {
   }
 }
 
-async function runProbe(): Promise<void> {
-  const status = await (probeImpl ?? defaultProbe)();
-
+/** A completed recall exercises both the embedder and the store. Never cache account data. */
+export function recordMemorySearchAvailability(status: "available" | "unavailable"): void {
   cache = { status, at: Date.now() };
+}
+
+async function runProbe(): Promise<void> {
+  const previous = cache;
+
+  // A health probe started before a real search must not overwrite newer evidence.
+  try {
+    const status = await (probeImpl ?? defaultProbe)();
+
+    if (cache === previous) cache = { status, at: Date.now() };
+  } catch {
+    if (cache === previous) recordMemorySearchAvailability("unavailable");
+  }
 }
 
 function scheduleRefresh(): void {
   if (refreshInFlight) return;
-  refreshInFlight = runProbe()
-    .catch(() => {
-      cache = { status: "unavailable", at: Date.now() };
-    })
-    .finally(() => {
-      refreshInFlight = null;
-    });
+  refreshInFlight = runProbe().finally(() => {
+    refreshInFlight = null;
+  });
 }
 
 /**
