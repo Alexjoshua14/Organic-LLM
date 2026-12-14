@@ -29,7 +29,8 @@ import { scoreJev, scoreSilence, summarize } from "@/lib/experiments/turn-end/sc
 import { TURN_SCRIPTS } from "@/lib/experiments/turn-end/scripts";
 import { cn } from "@/lib/utils";
 
-const SESSION_CONFIG = { ...DEFAULT_SESSION_CONFIG, preset: "turn-end" as const };
+// No answer cache: a replayed script would hit it at once and every answer would "land" at 0 ms.
+const SESSION_CONFIG = { ...DEFAULT_SESSION_CONFIG, preset: "turn-end" as const, cache: false };
 const SCRIPT_OPTIONS = TURN_SCRIPTS.map(({ id, label }) => ({ value: id, label }));
 const WORD_RANGE = { min: 120, max: 400, step: 20 } as const;
 const SILENCE_RANGE = { min: 200, max: 1500, step: 50 } as const;
@@ -105,6 +106,7 @@ export function TurnEndExperiment() {
 
   const play = useCallback(() => {
     stop();
+    landings.current.clear();
     setRows([]);
     setPlaying(true);
     session.onTextChange("");

@@ -178,7 +178,10 @@ export function SendReadinessExperiment() {
     const { plan, compactNow, compaction, decision, scenario } = latest.current;
     const at = performance.now();
     const ready = decision != null && normalizeDraft(decision.text) === normalizeDraft(text);
-    const sendCost = compactNow ? compaction.compactUsd : plan.chosen.costUsd;
+    // This send only: a compacted send pays the summary and one read of it, not the horizon.
+    const sendCost = compactNow
+      ? compaction.compactUsd - compaction.laterUsd
+      : plan.chosen.costUsd;
     const base = compactNow ? scenario.summaryTokens : scenario.contextTokens;
 
     setSends((prev) =>

@@ -192,6 +192,8 @@ export type CompactionPlan = {
   /** Summary (read once + write summary) plus the smaller context over the horizon. */
   compactUsd: number;
   savingsUsd: number;
+  /** The compacted path's cached reads after the first send (part of `compactUsd`). */
+  laterUsd: number;
   /** PR #226's rule for the same moment: away longer than 10 hours. */
   coa539WouldCompact: boolean;
 };
@@ -218,10 +220,9 @@ export function planCompaction(args: {
   const cached = (cost.cachedInputPerMillion ?? cost.inputPerMillion) / 1_000_000;
   const keepUsd = chosen.costUsd + later * contextTokens * cached;
   const summaryUsd = chosen.costUsd + (summaryTokens * cost.outputPerMillion) / 1_000_000;
+  const laterUsd = later * summaryTokens * cached;
   const compactUsd =
-    summaryUsd +
-    contextSendCostUsd(chosen.modelId, summaryTokens, chosen.state, cost) +
-    later * summaryTokens * cached;
+    summaryUsd + contextSendCostUsd(chosen.modelId, summaryTokens, chosen.state, cost) + laterUsd;
   const savingsUsd = keepUsd - compactUsd;
 
   return {
@@ -230,6 +231,7 @@ export function planCompaction(args: {
     keepUsd,
     compactUsd,
     savingsUsd,
+    laterUsd,
     coa539WouldCompact,
   };
 }
