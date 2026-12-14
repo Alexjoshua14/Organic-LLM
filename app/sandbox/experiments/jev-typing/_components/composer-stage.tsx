@@ -1,10 +1,11 @@
 "use client";
 
+import type { ChatStatus } from "ai";
 import type { ComponentProps } from "react";
 import type { ChatModel } from "@/lib/schemas/chat";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
-import { memo, useCallback, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 
 import { LAB_COMPOSER_PREF_KEYS } from "@/app/sandbox/prototypes/core-input/_lib/lab-state";
 import { useSimulatedChat } from "@/app/sandbox/prototypes/core-input/_lib/use-simulated-chat";
@@ -20,13 +21,26 @@ type CoreInputProps = ComponentProps<typeof CoreInput>;
 export const ComposerStage = memo(function ComposerStage({
   onTextChange,
   onSend,
+  pinnedStatus = null,
+  onSecondarySubmit,
+  composerInject = null,
 }: {
   onTextChange: (text: string) => void;
   /** Called with the sent text before the simulated round trip starts. Keep it stable. */
   onSend?: (text: string) => void;
+  /** Holds the simulated chat in one status (e.g. streaming); null releases it to ready. */
+  pinnedStatus?: ChatStatus | null;
+  /** CoreInput's steer action (Cmd/Ctrl+Enter and the steer button). Keep it stable. */
+  onSecondarySubmit?: (text: string) => void;
+  composerInject?: { id: number; text: string } | null;
 }) {
   const chat = useSimulatedChat({ outcome: "complete" });
-  const { sendMessage } = chat;
+  const { sendMessage, setStatus } = chat;
+
+  useEffect(() => {
+    setStatus(pinnedStatus ?? "ready");
+  }, [pinnedStatus, setStatus]);
+
   const send = useCallback(
     (message?: { text?: string; files?: unknown[] }) => {
       onSend?.(message?.text ?? "");
@@ -43,6 +57,7 @@ export const ComposerStage = memo(function ComposerStage({
   return (
     <CoreInput
       clearError={chat.clearError}
+      composerInject={composerInject}
       defaultEffort={DEFAULT_COMPOSER_EFFORT}
       defaultModel={DEFAULT_COMPOSER_MODEL}
       effortLocalStorageKey={LAB_COMPOSER_PREF_KEYS.effort}
@@ -57,6 +72,7 @@ export const ComposerStage = memo(function ComposerStage({
       useMemoriesRef={useMemoriesRef}
       useWebSearchRef={useWebSearchRef}
       onComposerTextChange={onTextChange}
+      onSecondarySubmit={onSecondarySubmit}
     />
   );
 });

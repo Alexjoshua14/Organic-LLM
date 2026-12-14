@@ -20,4 +20,9 @@ export const sandboxExperiments: SandboxExperiment[] = [
     question: "Can the model, its cache cost and a compaction call be ready before you hit send?",
     href: "/sandbox/experiments/send-readiness",
   },
+  {
+    title: "Steer or queue",
+    question: "While a reply streams, can Jev tell a correction from a follow-up before you act?",
+    href: "/sandbox/experiments/steer-or-queue",
+  },
 ];
