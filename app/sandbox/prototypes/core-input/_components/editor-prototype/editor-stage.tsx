@@ -172,9 +172,8 @@ function EditorStageBody() {
             data-core-input-root=""
             style={{ maxWidth: Number(width) }}
           >
-            <div className="contents" data-core-input-panel-slot="" />
             <div className="relative z-10">
-              <HomeComposerLumenShell className="editor-focus-lumen home-composer-lumen-host--interactive">
+              <HomeComposerLumenShell className="editor-focus-lumen">
                 <div
                   data-prompt-input-shell
                   className={cn(homeComposerGlassSurface, "editor-shell border border-border/60")}
@@ -188,7 +187,11 @@ function EditorStageBody() {
                     toolsOpen={Boolean(toolsContainer)}
                     toolsContainer={toolsContainer}
                     leading={
-                      <CoreInputOptions placement={optionsPlacement} ready={!busy && !voice} />
+                      <CoreInputOptions
+                        inline
+                        placement={optionsPlacement}
+                        ready={!busy && !voice}
+                      />
                     }
                     trailing={
                       <div className="flex gap-inline-sm">
@@ -229,6 +232,7 @@ function EditorStageBody() {
                 </div>
               </HomeComposerLumenShell>
             </div>
+            <div className="contents" data-core-input-panel-slot="" />
             <p
               aria-live="polite"
               className="mt-stack-sm px-inset-sm text-xs leading-relaxed text-muted-foreground"

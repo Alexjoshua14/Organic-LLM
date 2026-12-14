@@ -2,15 +2,7 @@
 
 import type { TTSStatus } from "@/hooks/use-tts";
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useState,
-  type ChangeEvent,
-  type CSSProperties,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useState, type ChangeEvent, type RefObject } from "react";
 import {
   Cast,
   Gauge,
@@ -18,12 +10,15 @@ import {
   Play,
   RotateCcw,
   SkipBack,
-  SkipForward,
+  RotateCw,
+  SlidersHorizontal,
+  LoaderCircle,
   Volume1,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
+import { Popover } from "radix-ui";
 
 import {
   TTS_DEFAULT_VOLUME,
@@ -32,7 +27,6 @@ import {
   type TtsPlaybackRate,
 } from "./tts-playback-timing";
 
-import { glassPreview } from "@/components/design-system/primitives";
 import { formatAudioSnippetTime } from "@/components/chat/gen-ui/blocks/audio-progress";
 import { cn } from "@/lib/utils";
 
@@ -78,8 +72,6 @@ export function TTSPlaybackBar({
   onStop,
   deferPlaybackToUserGesture = false,
 }: TTSPlaybackBarProps) {
-  const seekId = useId();
-  const volumeId = useId();
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(TTS_DEFAULT_VOLUME);
@@ -101,9 +93,7 @@ export function TTSPlaybackBar({
 
     if (!el) return;
     setCurrentTime(Number.isFinite(el.currentTime) ? el.currentTime : 0);
-    if (Number.isFinite(el.duration) && el.duration > 0) {
-      setDuration(el.duration);
-    }
+    setDuration(Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0);
     setVolume(Number.isFinite(el.volume) ? el.volume : TTS_DEFAULT_VOLUME);
     setMuted(Boolean(el.muted));
     const elRate = el.playbackRate;
@@ -271,140 +261,56 @@ export function TTSPlaybackBar({
   const VolumeIcon = volumeIcon(volume, muted);
   const canSeek = canTransport && !isBusy && hasKnownDuration;
 
-  return (
-    <div
-      aria-label="Read aloud player"
-      className={cn(
-        "relative flex h-8 w-full max-w-2xl items-center gap-inline-sm overflow-hidden rounded-xl px-inset-sm",
-        "text-foreground organic-focus-scope"
-      )}
-      data-tts-playback-bar=""
-      role="group"
+  const control =
+    "relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-foreground/85 organic-focus organic-lumen-interactive disabled:opacity-40";
+  const skip = (forward: boolean) => {
+    const Icon = forward ? RotateCw : RotateCcw;
+
+    return (
+      <button
+        type="button"
+        className={control}
+        aria-label={(forward ? "Skip forward " : "Skip back ") + TTS_SKIP_SECONDS + " seconds"}
+        disabled={!canTransport || isBusy}
+        onClick={() => seekBy(forward ? TTS_SKIP_SECONDS : -TTS_SKIP_SECONDS)}
+      >
+        <Icon className="size-5" aria-hidden />
+        <span aria-hidden className="absolute text-2xs tabular-nums font-medium">
+          {TTS_SKIP_SECONDS}
+        </span>
+      </button>
+    );
+  };
+  const restart = (
+    <button
+      type="button"
+      className={control}
+      aria-label="Restart from beginning"
+      disabled={!canTransport || isBusy}
+      onClick={() => {
+        const el = audioRef.current;
+
+        if (!el) return;
+        el.currentTime = 0;
+        setCurrentTime(0);
+        if (!isPlaying) onPlay();
+      }}
     >
-      <div
-        aria-hidden="true"
-        className={cn(
-          glassPreview({ depth: "floating", border: "all" }),
-          "pointer-events-none absolute inset-0 rounded-[inherit]"
-        )}
-      />
-
+      <SkipBack className="size-4" aria-hidden />
+    </button>
+  );
+  const audioControls = (
+    <>
       <button
         type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive",
-          "disabled:opacity-40"
-        )}
-        aria-label={`Skip back ${TTS_SKIP_SECONDS} seconds`}
-        disabled={!canTransport || isBusy}
-        onClick={() => seekBy(-TTS_SKIP_SECONDS)}
-      >
-        <SkipBack className="size-3.5" aria-hidden />
-      </button>
-
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground organic-focus organic-lumen-interactive",
-          "disabled:opacity-40"
-        )}
-        aria-label={isPlaying ? "Pause" : "Play"}
-        disabled={isBusy && !deferPlaybackToUserGesture}
-        onClick={togglePlay}
-      >
-        {isPlaying ? (
-          <Pause className="size-3.5" aria-hidden />
-        ) : (
-          <Play className="size-3.5" aria-hidden />
-        )}
-      </button>
-
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive",
-          "disabled:opacity-40"
-        )}
-        aria-label={`Skip forward ${TTS_SKIP_SECONDS} seconds`}
-        disabled={!canTransport || isBusy}
-        onClick={() => seekBy(TTS_SKIP_SECONDS)}
-      >
-        <SkipForward className="size-3.5" aria-hidden />
-      </button>
-
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive",
-          "disabled:opacity-40"
-        )}
-        aria-label="Restart from beginning"
-        disabled={!canTransport || isBusy}
-        onClick={() => {
-          const el = audioRef.current;
-
-          if (!el) return;
-          el.currentTime = 0;
-          setCurrentTime(0);
-          if (!isPlaying) onPlay();
-        }}
-      >
-        <RotateCcw className="size-3.5" aria-hidden />
-      </button>
-
-      <span className="relative shrink-0 text-2xs tabular-nums text-muted-foreground">
-        {formatAudioSnippetTime(currentTime)}
-      </span>
-
-      <input
-        id={seekId}
-        type="range"
-        aria-label="Seek"
-        aria-valuetext={
-          hasKnownDuration ? undefined : `${formatAudioSnippetTime(currentTime)}, duration unknown`
-        }
-        min={0}
-        max={seekMax}
-        step="any"
-        value={hasKnownDuration ? Math.min(currentTime, seekMax) : 0}
-        disabled={!canSeek}
-        onChange={handleSeek}
-        style={{ "--tts-seek-progress": `${progressPct}%` } as CSSProperties}
-        className={cn(
-          "relative h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full",
-          "bg-[linear-gradient(to_right,var(--foreground)_var(--tts-seek-progress),var(--border)_var(--tts-seek-progress))]",
-          "organic-focus",
-          "[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none",
-          "[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground",
-          "[&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full",
-          "[&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground",
-          "disabled:opacity-40"
-        )}
-      />
-
-      <span className="relative shrink-0 text-2xs tabular-nums text-muted-foreground">
-        {hasKnownDuration ? formatAudioSnippetTime(duration) : "–:––"}
-      </span>
-
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive"
-        )}
+        className={control}
         aria-label={muted ? "Unmute" : "Mute"}
         aria-pressed={muted}
         onClick={toggleMute}
       >
-        <VolumeIcon className="size-3.5" aria-hidden />
+        <VolumeIcon className="size-4" aria-hidden />
       </button>
-
       <input
-        id={volumeId}
         type="range"
         aria-label="Volume"
         min={0}
@@ -412,64 +318,147 @@ export function TTSPlaybackBar({
         step={0.05}
         value={muted ? 0 : volume}
         onChange={handleVolume}
-        className={cn(
-          "relative h-1 w-10 cursor-pointer appearance-none rounded-full sm:w-12",
-          "bg-border organic-focus",
-          "[&::-webkit-slider-thumb]:size-2.5 [&::-webkit-slider-thumb]:appearance-none",
-          "[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground",
-          "[&::-moz-range-thumb]:size-2.5 [&::-moz-range-thumb]:rounded-full",
-          "[&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground"
-        )}
+        className="relative h-11 w-16 min-w-0 shrink-0 cursor-pointer accent-foreground organic-focus"
       />
-
       <button
         type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive"
-        )}
+        className={control}
         aria-label={outputHint ?? "Choose audio output"}
-        title={outputHint ?? "Audio output"}
         onClick={() => void handleOutput()}
       >
-        <Cast className="size-3.5" aria-hidden />
+        <Cast className="size-4" aria-hidden />
       </button>
+    </>
+  );
+  const rateButton = (
+    <button
+      type="button"
+      className="relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-1 text-xs tabular-nums font-medium text-foreground organic-focus organic-lumen-interactive"
+      aria-label={"Playback speed " + rate + "×"}
+      onClick={cycleRate}
+    >
+      <Gauge className="size-4" aria-hidden />
+      <span>{rate}×</span>
+    </button>
+  );
 
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-1",
-          "text-2xs tabular-nums text-foreground/80 organic-focus organic-lumen-interactive"
+  return (
+    <div
+      aria-label="Read aloud player"
+      className="@container/tts relative w-full min-w-0 max-w-2xl text-foreground organic-focus-scope"
+      data-tts-playback-bar=""
+      role="group"
+    >
+      <div className="relative isolate flex min-w-0 items-center rounded-2xl border border-border/60 bg-card/95 text-card-foreground shadow-sm backdrop-blur-xl">
+        <div className="hidden @sm/tts:contents">{skip(false)}</div>
+        <button
+          type="button"
+          className={cn(control, "text-foreground")}
+          aria-label={isPlaying ? "Pause" : "Play"}
+          disabled={isBusy && !deferPlaybackToUserGesture}
+          onClick={togglePlay}
+        >
+          {isBusy ? (
+            <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
+          ) : isPlaying ? (
+            <Pause className="size-4 fill-current" aria-hidden />
+          ) : (
+            <Play className="size-4 fill-current" aria-hidden />
+          )}
+        </button>
+        <div className="hidden @sm/tts:contents">{skip(true)}</div>
+        <div className="hidden @xl/tts:contents">{restart}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+          <span className="hidden @3xs/tts:inline">{formatAudioSnippetTime(currentTime)}</span>
+          <div className="relative flex h-11 min-w-0 flex-1 items-center">
+            <div
+              aria-hidden
+              className="pointer-events-none h-1 w-full overflow-hidden rounded-full bg-foreground/15"
+            >
+              <div
+                className="h-full origin-left rounded-full bg-foreground"
+                style={{ transform: "scaleX(" + progressPct / 100 + ")" }}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Seek"
+              aria-valuetext={
+                formatAudioSnippetTime(currentTime) +
+                (hasKnownDuration
+                  ? " of " + formatAudioSnippetTime(duration)
+                  : ", duration unknown")
+              }
+              min={0}
+              max={seekMax}
+              step="any"
+              value={hasKnownDuration ? Math.min(currentTime, seekMax) : 0}
+              disabled={!canSeek}
+              onChange={handleSeek}
+              className={cn(
+                "absolute inset-0 h-full w-full min-w-0 cursor-pointer appearance-none rounded-lg bg-transparent organic-focus disabled:cursor-default",
+                "[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none",
+                "[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground",
+                "[&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full",
+                "[&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground",
+                !hasKnownDuration && "opacity-0"
+              )}
+            />
+          </div>
+          <span className="hidden @2xs/tts:inline">
+            {hasKnownDuration ? formatAudioSnippetTime(duration) : "–:––"}
+          </span>
+        </div>
+        <div className="hidden @xl/tts:contents">
+          {audioControls}
+          {rateButton}
+        </div>
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <button
+              type="button"
+              aria-label="Playback options"
+              className={cn(control, "@xl/tts:hidden")}
+            >
+              <SlidersHorizontal aria-hidden className="size-4" />
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              side="top"
+              align="end"
+              aria-label="Playback options"
+              className="z-200 mb-2 w-64 max-w-full rounded-2xl border border-border/60 bg-popover/95 p-2 text-popover-foreground shadow-lg backdrop-blur-xl organic-focus-scope"
+            >
+              <div className="flex items-center justify-between">
+                {restart}
+                {skip(false)}
+                {skip(true)}
+                {rateButton}
+              </div>
+              <div className="flex items-center border-t border-border/60 [&_input]:flex-1">
+                {audioControls}
+              </div>
+              {outputHint && (
+                <p className="px-2 pb-2 text-xs text-muted-foreground">{outputHint}</p>
+              )}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+        <button type="button" className={control} aria-label="Stop playback" onClick={onStop}>
+          <X className="size-4" aria-hidden />
+        </button>
+        {outputHint && (
+          <span className="sr-only" role="status">
+            {outputHint}
+          </span>
         )}
-        aria-label={`Playback speed ${rate}×`}
-        onClick={cycleRate}
-      >
-        <Gauge className="size-3.5" aria-hidden />
-        <span>{rate === 1 ? "1×" : `${rate}×`}</span>
-      </button>
-
-      <button
-        type="button"
-        className={cn(
-          "relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          "text-foreground/80 organic-focus organic-lumen-interactive"
+        {isBusy && (
+          <span className="sr-only" role="status">
+            Loading audio
+          </span>
         )}
-        aria-label="Stop playback"
-        onClick={onStop}
-      >
-        <X className="size-3.5" aria-hidden />
-      </button>
-
-      {outputHint ? (
-        <span className="sr-only" role="status">
-          {outputHint}
-        </span>
-      ) : null}
-      {isBusy ? (
-        <span className="sr-only" role="status">
-          Loading audio
-        </span>
-      ) : null}
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import { TTSPlaybackBar } from "@/components/tts/tts-playback-bar";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { useTTS, type TTSStatus } from "@/hooks/use-tts";
 import { shouldDeferAudioAutoplayToUserGesture } from "@/lib/tts/defer-audio-autoplay";
+import { voiceOccupiesMediaDrawer } from "@/lib/tts/voice-media-drawer";
 
 export type { TTSStatus };
 
@@ -45,6 +47,16 @@ export type TTSContextValue = {
 
 const TTSContext = createContext<TTSContextValue | null>(null);
 
+/**
+ * TTSProvider sits above VoiceSessionProvider in the root shell, so drawer occupancy is reported
+ * from {@link TTSDockBar} (mounted under the voice session) rather than read here directly.
+ */
+type TTSInternalContextValue = {
+  reportVoiceDrawerOccupancy: (occupied: boolean) => void;
+};
+
+const TTSInternalContext = createContext<TTSInternalContextValue | null>(null);
+
 export function TTSProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const speakGenerationRef = useRef(0);
@@ -52,6 +64,7 @@ export function TTSProvider({ children }: { children: ReactNode }) {
   const [dockContainer, setDockContainer] = useState<HTMLElement | null>(null);
   /** iOS WebKit: avoid autoplay after async TTS work — user taps play (gesture). */
   const [deferPlaybackToUserGesture] = useState(() => shouldDeferAudioAutoplayToUserGesture());
+  const voiceOwnsDrawerRef = useRef(false);
 
   const { prime, streamAudio, status, play, pause, close } = useTTS({
     audioRef,
@@ -59,8 +72,27 @@ export function TTSProvider({ children }: { children: ReactNode }) {
     showNativeControls: false,
   });
 
+  const stop = useCallback(() => {
+    speakGenerationRef.current += 1;
+    setCurrentText(null);
+    void close();
+  }, [close]);
+
+  // Update in the same layout pass as the voice bar. Waiting for a second render
+  // leaves a window where a pending read can play with its controls already gone.
+  const reportVoiceDrawerOccupancy = useCallback(
+    (occupied: boolean) => {
+      voiceOwnsDrawerRef.current = occupied;
+      if (occupied && currentText !== null) stop();
+    },
+    [currentText, stop]
+  );
+
   const speak = useCallback(
     (text: string) => {
+      // Mic is live for the shared drawer — do not start read-aloud that would play while hidden.
+      if (voiceOwnsDrawerRef.current) return;
+
       setCurrentText(text);
       const gen = ++speakGenerationRef.current;
 
@@ -71,22 +103,12 @@ export function TTSProvider({ children }: { children: ReactNode }) {
         prime(); // bless the element while still in gesture stack
       }
 
-      void (async () => {
-        // Don't call close() here — it does audio.src = ""; audio.load()
-        // which is redundant (streamAudio sets its own src) and risks
-        // interfering with the prime on some WebKit builds.
-        if (gen !== speakGenerationRef.current) return;
-        await streamAudio({ text });
-      })();
+      void streamAudio({ text }).catch(() => {
+        if (gen === speakGenerationRef.current) stop();
+      });
     },
-    [streamAudio, prime, audioRef]
+    [streamAudio, prime, stop]
   );
-
-  const stop = useCallback(() => {
-    speakGenerationRef.current += 1;
-    setCurrentText(null);
-    void close();
-  }, [close]);
 
   const value = useMemo(
     () => ({
@@ -114,7 +136,16 @@ export function TTSProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <TTSContext.Provider value={value}>{children}</TTSContext.Provider>;
+  const internalValue = useMemo(
+    () => ({ reportVoiceDrawerOccupancy }),
+    [reportVoiceDrawerOccupancy]
+  );
+
+  return (
+    <TTSContext.Provider value={value}>
+      <TTSInternalContext.Provider value={internalValue}>{children}</TTSInternalContext.Provider>
+    </TTSContext.Provider>
+  );
 }
 
 /**
@@ -134,18 +165,38 @@ export function TTSDockBar() {
     deferPlaybackToUserGesture,
     dockContainer,
   } = useTTSContext();
+  const internal = useContext(TTSInternalContext);
   const voice = useVoiceSessionOptional();
   const [mounted, setMounted] = useState(false);
+  const [coreInputPresent, setCoreInputPresent] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
+  const voiceOwnsDrawer = voiceOccupiesMediaDrawer(voice);
+
+  // Bridge occupancy into TTSProvider (provider sits above VoiceSessionProvider in the shell).
+  useLayoutEffect(() => {
+    internal?.reportVoiceDrawerOccupancy(voiceOwnsDrawer);
+
+    return () => {
+      internal?.reportVoiceDrawerOccupancy(false);
+    };
+  }, [internal, voiceOwnsDrawer]);
+
+  // Absolute pageBottom fallback must not cover an absolute/fixed CoreInput while the drawer
+  // claim is still catching up (or if the slot remounts). Prefer waiting for the dock claim.
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    setCoreInputPresent(Boolean(document.querySelector("[data-core-input-root]")));
+  }, [dockContainer, currentText, status]);
+
   const showPlayer = currentText !== null || status !== "ready";
   // Live voice owns the shared drawer; never stack two players. Mic consent stays independent.
-  const voiceOccupiesDrawer = Boolean(
-    voice && (voice.connected || voice.connecting || voice.paused) && !voice.suppressHostBar
-  );
-  const showChrome = showPlayer && !voiceOccupiesDrawer;
+  const showChrome = showPlayer && !voiceOwnsDrawer;
   const useComposerDrawer = Boolean(dockContainer);
+  // When CoreInput is on the page but has not claimed yet, skip pageBottom overlay so the
+  // absolute dock cannot sit on top of the composer (z-200 vs CoreInput z-40).
+  const showPageBottomFallback = showChrome && !useComposerDrawer && !coreInputPresent;
 
   const audio = (
     <>
@@ -170,12 +221,13 @@ export function TTSDockBar() {
     />
   );
 
-  // Audio stays in the page tree so docking never remounts the sink.
-  if (mounted && useComposerDrawer && dockContainer) {
-    return (
-      <>
-        <div className="contents">{audio}</div>
-        {createPortal(
+  // Only the controls move. Preserve the audio element, playback position and listeners
+  // when the composer is hidden, mounted, or moved between panels.
+  return (
+    <>
+      {audio}
+      {mounted && dockContainer ? (
+        createPortal(
           <TTSDockLayout
             show={showChrome}
             variant="composerDrawer"
@@ -183,12 +235,17 @@ export function TTSDockBar() {
             controls={controls}
           />,
           dockContainer
-        )}
-      </>
-    );
-  }
-
-  return <TTSDockLayout show={showChrome} variant="pageBottom" audio={audio} controls={controls} />;
+        )
+      ) : (
+        <TTSDockLayout
+          show={showPageBottomFallback}
+          variant="pageBottom"
+          audio={null}
+          controls={controls}
+        />
+      )}
+    </>
+  );
 }
 
 export function useTTSContext(): TTSContextValue {

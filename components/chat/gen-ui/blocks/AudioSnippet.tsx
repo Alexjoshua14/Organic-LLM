@@ -12,6 +12,7 @@ import { AudioSeekBar } from "./AudioSeekBar";
 import { copyTextToClipboard } from "@/lib/clipboard/copy";
 import { spacing } from "@/lib/design-tokens/spacing";
 import { getTTSCacheKey, getTTSFromCache, setTTSInCache } from "@/lib/tts/audio-cache";
+import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
 import { calculateTokenUsage, type TTSModel } from "@/lib/tts/token-calculator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/third-party/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -128,7 +129,12 @@ export function AudioSnippet({ block, partial, condensed = false }: AudioSnippet
       : `~$${cost.estimatedCost.toFixed(2)}`;
 
   const resolvedVoice = block.voiceId ?? block.meta?.voice;
-  const memoryCacheKey = `${AUDIO_SNIPPET_TTS_MODEL}:${resolvedVoice ?? "default"}:${block.script}`;
+  const memoryCacheKey = JSON.stringify([
+    AUDIO_SNIPPET_TTS_MODEL,
+    ELEVENLABS_SYNTHESIS_SPEED,
+    resolvedVoice?.trim() || "default",
+    block.script,
+  ]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<{ url: string; revocable: boolean } | null>(null);
@@ -272,10 +278,14 @@ export function AudioSnippet({ block, partial, condensed = false }: AudioSnippet
       return;
     }
 
+    // Keep flash model (Gen UI cost tier). Include synthesis speed so IDB matches /api/ai/tts
+    // ElevenLabs output after the shared speed constant — OpenAI path ignores speed.
     const idbCacheKey = await getTTSCacheKey({
       text: scriptText,
       model: AUDIO_SNIPPET_TTS_MODEL,
       skipTransform: true,
+      speed: ELEVENLABS_SYNTHESIS_SPEED,
+      voiceId: resolvedVoice,
     }).catch(() => null);
 
     if (idbCacheKey) {

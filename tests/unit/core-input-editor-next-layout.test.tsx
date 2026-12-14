@@ -1,19 +1,17 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cleanup, fireEvent } from "@testing-library/react";
 
+import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
 
-mock.module(
-  "@/app/sandbox/prototypes/core-input/_components/editor-prototype/rich-composer",
-  () => ({
-    RichComposer: () => <div data-testid="rich-composer-stub" />,
-  })
-);
-
 describe("CoreInput Next editor stage layout (COA-906)", () => {
+  let restoreMedia: () => void;
+  beforeEach(() => {
+    restoreMedia = installBrowserMedia();
+  });
   afterEach(() => {
     cleanup();
-    document.body.innerHTML = "";
+    restoreMedia();
   });
 
   test("settings panel slot lives under data-core-input-root so the palette cannot cover the header", async () => {
@@ -31,6 +29,16 @@ describe("CoreInput Next editor stage layout (COA-906)", () => {
     expect(root?.contains(slot)).toBe(true);
     expect(next.getAttribute("data-core-input-lab-next")).toBe("");
     expect(view.queryByText(/Local only · no model calls/i)).toBeNull();
-    expect(view.getByTestId("rich-composer-stub")).toBeTruthy();
+    const input = await view.findByRole("textbox", { name: "Prototype message" });
+    expect(root?.contains(input)).toBe(true);
+    const button = view.getByRole("button", { name: "Composer options" });
+    fireEvent.click(button);
+    const panel = await view.findByRole("region", { name: "Composer settings" });
+    expect(slot?.contains(panel)).toBe(true);
+    expect(input.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeNull();
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
   });
 });

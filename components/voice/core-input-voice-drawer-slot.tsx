@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback } from "react";
 
 import { useVoiceSessionOptional } from "./voice-session-provider";
 
@@ -17,7 +17,7 @@ import { useTTSOptional } from "@/lib/context/tts-context";
  * Read-aloud reuses the same node so it reserves strip space and never covers the composer.
  * Live voice chrome wins when a call is up; TTS never requests the microphone.
  *
- * `bottom-[calc(100%-0.5rem)]` is the tuck: 8px of the bar sits behind the composer's rounded
+ * `bottom-full -mb-2` is the tuck: 8px of the bar sits behind the composer's rounded
  * top edge, which is what sells the drawer rather than a floating pill.
  */
 export function CoreInputVoiceDrawerSlot({
@@ -33,35 +33,39 @@ export function CoreInputVoiceDrawerSlot({
 }) {
   const session = useVoiceSessionOptional();
   const tts = useTTSOptional();
-  const ref = useRef<HTMLDivElement | null>(null);
   const setBarContainer = session?.setBarContainer;
   const setDockContainer = tts?.setDockContainer;
 
-  useEffect(() => {
-    const node = ref.current;
-
-    setBarContainer?.(node);
-    setDockContainer?.(node);
-
-    return () => {
-      setBarContainer?.(null);
-      setDockContainer?.(null);
-    };
-  }, [setBarContainer, setDockContainer]);
+  // Callback ref claims synchronously on mount so the absolute pageBottom TTS fallback never
+  // paints over CoreInput while a useEffect claim is still pending.
+  const claimNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      setBarContainer?.(node);
+      setDockContainer?.(node);
+    },
+    [setBarContainer, setDockContainer]
+  );
 
   const voiceVisible = Boolean(
     session?.connected || (includePending && (session?.connecting || session?.paused))
   );
   const ttsVisible = Boolean(tts && (tts.currentText !== null || tts.status !== "ready"));
 
+  // Only live voice is tucked behind the shell. Transport targets need the full height.
+  const readAloud = ttsVisible && !voiceVisible;
+
   return (
     <div
-      ref={ref}
+      ref={claimNode}
       aria-hidden={voiceVisible || ttsVisible ? undefined : true}
       className={
-        inline
-          ? "pointer-events-none relative flex min-w-0 flex-1 justify-center"
-          : "pointer-events-none absolute inset-x-2 bottom-[calc(100%-0.5rem)] z-30 flex justify-center"
+        readAloud
+          ? inline
+            ? "pointer-events-none relative flex min-w-0 flex-1 justify-center pb-2"
+            : "pointer-events-none relative flex w-full min-w-0 justify-center px-2 pb-1"
+          : inline
+            ? "pointer-events-none relative flex min-w-0 flex-1 justify-center"
+            : "pointer-events-none absolute inset-x-2 bottom-full -mb-2 z-30 flex justify-center"
       }
       data-core-input-media-drawer=""
     />
