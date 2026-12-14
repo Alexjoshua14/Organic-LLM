@@ -8,7 +8,11 @@ import {
 } from "@/lib/llm/compile-speak-tools";
 import { GEN_UI_BLOCK_TYPES } from "@/lib/schemas/gen-ui";
 import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
-import { formatArgIssues, formatSpeakToolTrace } from "@/lib/speak/tool-trace";
+import {
+  formatArgIssues,
+  formatSpeakSessionTools,
+  formatSpeakToolTrace,
+} from "@/lib/speak/tool-trace";
 import { applyVoiceEffect, EMPTY_VOICE_VISUAL_STATE } from "@/lib/speak/voice-visual-state";
 import {
   genUiToolInstructionFor,
@@ -112,5 +116,20 @@ describe("formatSpeakToolTrace", () => {
   test("background nanobots stay out of the transcript unless they fail", () => {
     expect(formatSpeakToolTrace({ name: "summarize_thread", ok: true, ms: 3 })).toBeNull();
     expect(formatSpeakToolTrace({ name: "summarize_thread", ok: false, ms: 3 })).not.toBeNull();
+  });
+});
+
+describe("formatSpeakSessionTools", () => {
+  test("lists the tools that matter and the channels that are off", () => {
+    expect(
+      formatSpeakSessionTools({
+        toolNames: ["read_ergon", "update_display_text", "show_copyable_text", "summarize_thread"],
+        modalities: { text: true, genUi: false, web: false },
+      })
+    ).toBe("Tools: read_ergon, update_display_text, show_copyable_text · off: GenUI, web preview");
+  });
+
+  test("memory recall stays silent when it works", () => {
+    expect(formatSpeakToolTrace({ name: "search_memories", ok: true, ms: 40 })).toBeNull();
   });
 });
