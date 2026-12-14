@@ -5,6 +5,7 @@ import type { MemoryItemType } from "@/lib/schemas/memory";
 import { getMemoryQdrantClient } from "@/config/memory-qdrant-client";
 import { decryptMemory, isEncrypted } from "@/lib/crypto/memory-encryption";
 import { OLLAMA_URL, ollamaHeaders } from "@/lib/memory/ollama-config";
+import { readOllamaEmbedResponse } from "@/lib/memory/ollama-embed-response";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
 const OLLAMA_EMBED_MODEL = process.env.OLLAMA_EMBED_MODEL ?? "nomic-embed-text";
@@ -40,27 +41,25 @@ async function probeEmbeddingDims(model: string): Promise<number> {
     }
   }
 
-  const res = await fetch(`${OLLAMA_URL}/api/embed`, {
-    method: "POST",
-    headers: ollamaHeaders(),
-    body: JSON.stringify({ model, input: "probe" }),
+  return runMemoryStore("probeEmbeddingDims", async () => {
+    const res = await fetch(`${OLLAMA_URL}/api/embed`, {
+      method: "POST",
+      headers: ollamaHeaders(),
+      body: JSON.stringify({ model, input: "probe" }),
+    });
+    const data = await readOllamaEmbedResponse(res);
+
+    if (!res.ok || data.error) {
+      throw new Error(`Ollama embed failed: probe: ${res.status}`);
+    }
+    const dim = data.embeddings?.[0]?.length ?? data.embedding?.length;
+
+    if (!dim) {
+      throw new Error("Could not determine embedding dimensions from Ollama response");
+    }
+
+    return dim;
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
-
-  if (!res.ok || data.error) {
-    throw new Error(`Ollama embed probe failed: ${data.error ?? res.statusText}`);
-  }
-  const dim = data.embeddings?.[0]?.length ?? data.embedding?.length;
-
-  if (!dim) {
-    throw new Error("Could not determine embedding dimensions from Ollama response");
-  }
-
-  return dim;
 }
 
 async function embedQuery(model: string, text: string): Promise<number[]> {
@@ -68,32 +67,30 @@ async function embedQuery(model: string, text: string): Promise<number[]> {
     cachedEmbeddingDims = await probeEmbeddingDims(model);
   }
 
-  const res = await fetch(`${OLLAMA_URL}/api/embed`, {
-    method: "POST",
-    headers: ollamaHeaders(),
-    body: JSON.stringify({ model, input: text }),
+  return runMemoryStore("embedQuery", async () => {
+    const res = await fetch(`${OLLAMA_URL}/api/embed`, {
+      method: "POST",
+      headers: ollamaHeaders(),
+      body: JSON.stringify({ model, input: text }),
+    });
+    const data = await readOllamaEmbedResponse(res);
+
+    if (!res.ok || data.error) {
+      throw new Error(`Ollama embed failed: ${res.status}`);
+    }
+    const vec = data.embeddings?.[0] ?? data.embedding;
+
+    if (!vec?.length) {
+      throw new Error("Unexpected Ollama embed response shape");
+    }
+    if (vec.length !== cachedEmbeddingDims) {
+      throw new Error(
+        `Embedding dim mismatch: got ${vec.length}, expected ${cachedEmbeddingDims} (set MEMORY_V2_EMBEDDING_DIMS if needed)`
+      );
+    }
+
+    return vec;
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
-
-  if (!res.ok || data.error) {
-    throw new Error(data.error ?? res.statusText);
-  }
-  const vec = data.embeddings?.[0] ?? data.embedding;
-
-  if (!vec?.length) {
-    throw new Error("Unexpected Ollama embed response shape");
-  }
-  if (vec.length !== cachedEmbeddingDims) {
-    throw new Error(
-      `Embedding dim mismatch: got ${vec.length}, expected ${cachedEmbeddingDims} (set MEMORY_V2_EMBEDDING_DIMS if needed)`
-    );
-  }
-
-  return vec;
 }
 
 type ChunkAgg = {

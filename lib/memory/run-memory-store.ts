@@ -1,7 +1,7 @@
 import { createLogger } from "@/lib/logger";
 import { diagnoseMemoryStoreFailure } from "@/lib/memory/memory-store-failure";
 import { isMemoryApiSecretConfigured } from "@/lib/memory/qdrant-config";
-import { isLocalOllamaUrl, OLLAMA_API_KEY, OLLAMA_URL } from "@/lib/memory/ollama-config";
+import { isLocalOllamaUrl, OLLAMA_API_KEY } from "@/lib/memory/ollama-config";
 
 const logger = createLogger("lib/memory/run-memory-store.ts");
 
@@ -35,7 +35,7 @@ export async function runMemoryStore<T>(context: string, op: () => Promise<T>): 
     warnedRemoteOllamaAuth = true;
     logger.warn(
       context,
-      `OLLAMA_URL is remote (${OLLAMA_URL}) but OLLAMA_API_KEY is unset — Mem0 embedder calls will likely fail with 401`
+      "OLLAMA_URL is remote but OLLAMA_API_KEY is unset — Mem0 embedder calls will likely fail with 401"
     );
   }
 
@@ -43,18 +43,11 @@ export async function runMemoryStore<T>(context: string, op: () => Promise<T>): 
     return await op();
   } catch (error) {
     const diagnosis = diagnoseMemoryStoreFailure(error);
-    const err = error instanceof Error ? error : null;
 
-    logger.error(
-      context,
-      `Memory store call failed [${diagnosis.kind}] — ${diagnosis.hint}`,
-      {
-        failureKind: diagnosis.kind,
-        ...(diagnosis.detail ? { failureDetail: diagnosis.detail } : {}),
-        ...(err ? { errorName: err.name, errorMessage: err.message } : { thrown: String(error) }),
-      },
-      error
-    );
+    // Operator-safe: kind + env-var hint only — no hosts, query text, payloads, or raw errors.
+    logger.error(context, `Memory store call failed [${diagnosis.kind}] — ${diagnosis.hint}`, {
+      failureKind: diagnosis.kind,
+    });
     throw error;
   }
 }

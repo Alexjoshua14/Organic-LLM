@@ -32,6 +32,7 @@ import {
   recordMemoryEvent,
 } from "./quality-events";
 
+import { publicMemoryFailure } from "@/lib/memory/memory-store-failure";
 import { SearchResult as SearchResultSchema, type SearchResultType } from "@/lib/schemas/memory";
 import { Result } from "@/types";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
@@ -115,7 +116,7 @@ export async function searchMemoriesForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -158,7 +159,7 @@ export async function addLatestMessagesToMemoryForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -228,7 +229,7 @@ export async function addMemoryForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -264,7 +265,7 @@ export async function searchMemoriesServer(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -293,7 +294,7 @@ export async function getCurrentUserMemories(): Promise<Result<SearchResultType,
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -323,7 +324,7 @@ export async function getMemoriesForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -347,7 +348,7 @@ export async function getMemoriesOwnershipSnapshotForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -386,7 +387,7 @@ export async function getCurrentUserMemoriesBySearch(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -445,7 +446,7 @@ export async function deleteMemoryForCurrentUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -474,7 +475,7 @@ export async function wipeMemoryForCurrentUser(): Promise<Result<boolean, string
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
