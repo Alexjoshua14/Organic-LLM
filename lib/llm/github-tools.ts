@@ -32,8 +32,8 @@ function defaultDeps(userId: string, overrides?: Partial<GithubExecuteDeps>): Gi
     loadSettings: loadGithubReadSettings,
     checkRateLimit: async (id) => checkExternalFetchLimit(id),
     createClient: (token) => createGithubReadClient({ token }),
-    evaluate: (state) => evaluateGithubRoute(state),
-    distill: (request) => distillRepositoryText(request),
+    evaluate: (state) => evaluateGithubRoute(state, userId),
+    distill: (request) => distillRepositoryText(request, userId),
     ...overrides,
   };
 }

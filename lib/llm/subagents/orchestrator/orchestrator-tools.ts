@@ -1224,7 +1224,11 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         estimatedColdCostUsd: budgetCheck.estimatedCostUsd,
         ceilingUsd,
       },
-      reservation,
+      // The binding remains between the owner-scoped queue and the spend guard.
+      reservation:
+        reservation.status === "reserved"
+          ? { status: reservation.status, reservedUsd: reservation.reservedUsd, ceilingUsd }
+          : reservation,
       omissions,
     });
     const unreserved: SubagentSpendReservationReport = {
@@ -1312,27 +1316,25 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       if (reservation.status === "reserved") await limiter?.release(reservation.reservationId);
     };
 
-    if (input.autonomous) {
-      if (input.worktable) {
-        // The store-level count also holds across concurrent automatic turns.
-        const reserved = await input.worktable.mutate((table) =>
-          reserveAutonomousDispatch(table, ORCHESTRATOR_MAX_AUTONOMOUS_DISPATCHES)
-        );
-
-        if (!reserved.ok) {
-          await releaseReservation();
-
-          return { success: false, ok: false, error: reserved.error };
-        }
-      }
-      autonomousLeft -= 1;
-    }
-
     const identity = resolveSubagentIdentity(agentId);
     let threadId: string | null = null;
     let queued = false;
 
     try {
+      if (input.autonomous) {
+        if (input.worktable) {
+          // The store-level count also holds across concurrent automatic turns.
+          const reserved = await input.worktable.mutate((table) =>
+            reserveAutonomousDispatch(table, ORCHESTRATOR_MAX_AUTONOMOUS_DISPATCHES)
+          );
+
+          if (!reserved.ok) {
+            return { success: false, ok: false, error: reserved.error };
+          }
+        }
+        autonomousLeft -= 1;
+      }
+
       threadId =
         existing?.threadId ??
         (await deps.ensureChild({

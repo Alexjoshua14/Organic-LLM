@@ -1,4 +1,4 @@
-import type { ModelMessage, PrepareStepFunction, ToolSet } from "ai";
+import type { LanguageModel, ModelMessage, PrepareStepFunction, ToolSet } from "ai";
 
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { AGENT_MODEL } from "@/lib/llm/helpers";
@@ -575,7 +575,7 @@ export function prepareSubagentStep(args: {
 
 export function withSubagentCostLimits<
   T extends {
-    prepareStep(): Promise<unknown>;
+    prepareStep(options?: { model?: LanguageModel }): Promise<unknown>;
   },
 >(
   budgetHooks: T,
@@ -587,10 +587,14 @@ export function withSubagentCostLimits<
     maxRunCostUsd?: number;
   }
 ) {
-  const prepareStep: PrepareStepFunction<ToolSet> = async ({ stepNumber, steps, messages }) => {
-    await budgetHooks.prepareStep();
+  const prepareStep: PrepareStepFunction<ToolSet> = async (options) => {
+    const { stepNumber, steps, messages } = options;
+    const spend = await budgetHooks.prepareStep(options);
+    const prepared = prepareSubagentStep({ ...args, stepNumber, steps, messages });
 
-    return prepareSubagentStep({ ...args, stepNumber, steps, messages });
+    return spend && typeof spend === "object" && "model" in spend
+      ? { ...prepared, model: spend.model as LanguageModel }
+      : prepared;
   };
 
   return { ...budgetHooks, prepareStep };

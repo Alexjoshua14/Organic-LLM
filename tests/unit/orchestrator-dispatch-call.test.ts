@@ -428,7 +428,8 @@ describe("spend reservation", () => {
 
     const result = await run("dispatch_subagent", { agent: "planner", brief });
 
-    expect(result.call.reservation).toMatchObject({ status: "reserved", reservationId: "res-1" });
+    expect(result.call.reservation).toMatchObject({ status: "reserved", reservedUsd: 0.25 });
+    expect(result.call.reservation).not.toHaveProperty("reservationId");
     expect(deps.enqueueWorker.mock.calls[0]![0]).toMatchObject({ reservationId: "res-1" });
     expect(spendReservation.release).not.toHaveBeenCalled();
   });

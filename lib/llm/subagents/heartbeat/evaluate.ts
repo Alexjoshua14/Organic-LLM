@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import { experimental_decide as decide } from "ai";
 import { z } from "zod";
 
+import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { createLogger } from "@/lib/logger";
 import {
   jevRouterCallConfig,
@@ -126,74 +127,82 @@ export function normalizeHeartbeatDecision(
   return { notable: events.length > 0, events };
 }
 
-const defaultDecide: JevHeartbeatDecide = async (args) => {
-  if (args.current.length === 0) {
-    return { object: { notable: false, events: [] } };
-  }
+const defaultDecide =
+  (ownerId: string): JevHeartbeatDecide =>
+  async (args) => {
+    const budget = await createOwnerLlmBudgetHooks({
+      ownerId,
+      modelId: args.model,
+      operation: "subagent_heartbeat",
+    });
 
-  const questions = Object.fromEntries(
-    args.current.map((snapshot) => [
-      snapshot.threadId,
-      {
-        type: "boolean" as const,
-        instructions: `${args.question}\nAssess only threadId=${snapshot.threadId}.`,
+    if (args.current.length === 0) {
+      return { object: { notable: false, events: [] } };
+    }
+
+    const questions = Object.fromEntries(
+      args.current.map((snapshot) => [
+        snapshot.threadId,
+        {
+          type: "boolean" as const,
+          instructions: `${args.question}\nAssess only threadId=${snapshot.threadId}.`,
+        },
+      ])
+    );
+
+    const result = await decide({
+      model: budget.spend.decision({ recordedByCaller: true }),
+      state: args.prompt,
+      questions,
+      providerOptions: args.providerOptions,
+      abortSignal: AbortSignal.timeout(5_000),
+    });
+
+    const events = args.current
+      .filter((snapshot) => {
+        const answer = result.answers[snapshot.threadId];
+
+        return answer?.type === "boolean" && answer.probability > JEV_CONFIDENCE_THRESHOLD;
+      })
+      .map((snapshot) => ({
+        threadId: snapshot.threadId,
+        agentId: snapshot.agentId,
+        name: snapshot.name,
+        role: snapshot.role,
+        previous: args.previous.find((s) => s.threadId === snapshot.threadId) ?? null,
+        current: snapshot,
+      }));
+
+    const usage: LanguageModelUsage = {
+      inputTokenDetails: {
+        noCacheTokens: undefined,
+        cacheReadTokens: undefined,
+        cacheWriteTokens: undefined,
       },
-    ])
-  );
+      outputTokenDetails: {
+        textTokens: undefined,
+        reasoningTokens: undefined,
+      },
+      ...result.usage,
+    };
 
-  const result = await decide({
-    model: args.model,
-    state: args.prompt,
-    questions,
-    providerOptions: args.providerOptions,
-    abortSignal: AbortSignal.timeout(5_000),
-  });
+    logger.debug("defaultDecide", "Heartbeat decision completed", {
+      model: args.model,
+      answers: result.answers,
+      threshold: JEV_CONFIDENCE_THRESHOLD,
+      eventCount: events.length,
+      usage: result.usage,
+    });
 
-  const events = args.current
-    .filter((snapshot) => {
-      const answer = result.answers[snapshot.threadId];
-
-      return answer?.type === "boolean" && answer.probability > JEV_CONFIDENCE_THRESHOLD;
-    })
-    .map((snapshot) => ({
-      threadId: snapshot.threadId,
-      agentId: snapshot.agentId,
-      name: snapshot.name,
-      role: snapshot.role,
-      previous: args.previous.find((s) => s.threadId === snapshot.threadId) ?? null,
-      current: snapshot,
-    }));
-
-  const usage: LanguageModelUsage = {
-    inputTokenDetails: {
-      noCacheTokens: undefined,
-      cacheReadTokens: undefined,
-      cacheWriteTokens: undefined,
-    },
-    outputTokenDetails: {
-      textTokens: undefined,
-      reasoningTokens: undefined,
-    },
-    ...result.usage,
+    return {
+      object: {
+        notable: events.length > 0,
+        events: events,
+      },
+      usage: usage,
+      providerMetadata: result.providerMetadata,
+    };
   };
-
-  logger.debug("defaultDecide", "Heartbeat decision completed", {
-    model: args.model,
-    answers: result.answers,
-    threshold: JEV_CONFIDENCE_THRESHOLD,
-    eventCount: events.length,
-    usage: result.usage,
-  });
-
-  return {
-    object: {
-      notable: events.length > 0,
-      events: events,
-    },
-    usage: usage,
-    providerMetadata: result.providerMetadata,
-  };
-};
 
 /**
  * The heartbeat's intelligent if-branch: Jev (ZDR forced, never optional) decides whether the
@@ -222,7 +231,7 @@ export async function evaluateSubagentHeartbeat(args: {
     throw new Error("Jev heartbeat refused: ZDR must be on");
   }
 
-  const result = await (args.decide ?? defaultDecide)({
+  const result = await (args.decide ?? defaultDecide(args.ownerId))({
     model: call.model,
     question: JEV_HEARTBEAT_QUESTION,
     prompt: buildHeartbeatPrompt(args),

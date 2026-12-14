@@ -16,10 +16,29 @@ import {
   SUBAGENT_HANDOFF_DETACHED,
 } from "@/lib/llm/subagents/worker/handoff";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
+import { spendGuard } from "@/lib/spend-guard";
+import { assignmentBinding } from "@/lib/spend-guard/assignments";
 import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 
 /** Queue stores only references; assignment text remains in the encrypted child thread. */
 export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: string) {
+  const { reservationId, goalId, modelId } = item.payload.subagentRun!;
+  const fund = reservationId
+    ? { reservationId, binding: assignmentBinding(goalId, modelId) }
+    : undefined;
+
+  try {
+    return await runAssignment(item, ownerId, fund);
+  } finally {
+    if (fund) await spendGuard.releaseAssignment(ownerId, fund.reservationId, fund.binding);
+  }
+}
+
+async function runAssignment(
+  item: MessageSendQueueRow,
+  ownerId: string,
+  assignmentFund?: { reservationId: string; binding: string }
+) {
   const queued = item.payload.subagentRun!;
   const { modelId, effort, tools, goalId, agentId, assignedAt, orchestratorId } = queued;
   const run = { goalId, agentId, assignedAt, orchestratorId };
@@ -43,6 +62,7 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
   const identity = resolveSubagentIdentity(link.agentId);
   const result = await runSubagentThreadTurn({
     usageSurface: "arcadia",
+    assignmentFund,
     goal: { ...run, goal: subagentGoalBrief(assignment) },
     assignment,
     threadId,

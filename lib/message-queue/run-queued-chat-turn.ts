@@ -35,6 +35,7 @@ import {
 import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspection-system-prompt";
 import { runLLMChatStream } from "@/lib/api/run-llm-chat-stream";
 import { saveChat } from "@/lib/chat/chat-store";
+import { ROUTE_PROBE_MICROS, spendGuard, spendLimitBody } from "@/lib/spend-guard";
 import { stampTurnWithActivatedMemories } from "@/lib/chat/stamp-activated-memories";
 import { expandActivatedMemoriesForModel } from "@/lib/memory/activated-thread-memories";
 import { resolveMemoryEnabledForExperience } from "@/lib/chat/chat-experience";
@@ -68,7 +69,7 @@ export async function runQueuedChatTurn(args: {
   item: MessageSendQueueRow;
   sbUserId: string;
   clerkUserId: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | { ok: false; error: string; blockedBySpend?: true }> {
   const { item, sbUserId, clerkUserId } = args;
 
   if (item.payload?.subagentRun) {
@@ -76,6 +77,22 @@ export async function runQueuedChatTurn(args: {
 
     return runQueuedSubagentTurn(item, sbUserId);
   }
+  // Detached subagents already own an assignment hold. For ordinary queued messages,
+  // pause before any durable write. The provider still reserves atomically per step.
+  try {
+    const status = await spendGuard.readSpendStatus(sbUserId, ROUTE_PROBE_MICROS);
+
+    if (status.limited) {
+      return {
+        ok: false,
+        blockedBySpend: true,
+        error: spendLimitBody(status.scope, status.resumeAt).error,
+      };
+    }
+  } catch {
+    return { ok: false, blockedBySpend: true, error: "Usage limits can't be checked right now" };
+  }
+
   const chatId = item.thread_id;
   const payload: MessageSendQueuePayload =
     item.payload && typeof item.payload === "object" ? item.payload : {};
@@ -143,7 +160,15 @@ export async function runQueuedChatTurn(args: {
 
   await userMessageSave;
 
+  // SDK error chunks still drain successfully. After the message has been saved,
+  // a retry could duplicate tool side effects, so surface a failure for manual review.
+  let streamFailure: string | undefined;
   const stream = createUIMessageStream<ChatUIMessage>({
+    onError: () => {
+      streamFailure ??= "Queued turn interrupted";
+
+      return streamFailure;
+    },
     execute: async ({ writer }) => {
       writer.write({
         type: "data-aiAction",
@@ -314,6 +339,7 @@ export async function runQueuedChatTurn(args: {
       try {
         assertLlmInputWithinHardCap(inputTokenEstimate);
       } catch (capError) {
+        streamFailure = "Input too large for safe LLM call";
         logger.error("runQueuedChatTurn", "LLM input hard cap exceeded", {
           err: capError instanceof Error ? capError.message : String(capError),
         });
@@ -357,6 +383,12 @@ export async function runQueuedChatTurn(args: {
       });
 
       await runLLMChatStream({
+        onStreamFailure: (reason) => {
+          streamFailure ??=
+            reason === "budget"
+              ? "Usage limit reached during a queued turn. Check the conversation before retrying."
+              : "Queued turn interrupted";
+        },
         writer,
         contextBudget,
         logger,
@@ -400,6 +432,7 @@ export async function runQueuedChatTurn(args: {
     });
 
     await response.text();
+    if (streamFailure) throw new Error(streamFailure);
 
     return { ok: true };
   } catch (err) {

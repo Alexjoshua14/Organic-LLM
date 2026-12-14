@@ -56,6 +56,7 @@ export type SubagentThreadStore = {
 
 export type SubagentTurnGenerate = (args: {
   usageSurface?: UsageSurface;
+  assignmentFund?: { reservationId: string; binding: string };
   chatId: string;
   /** A locked subagent's tool policy; omitted flags use the worker defaults. */
   tools?: HardSetSubagent["tools"];
@@ -85,6 +86,7 @@ export type SubagentUsageRecorder = (args: {
 
 export type RunSubagentThreadTurnInput = {
   usageSurface?: UsageSurface;
+  assignmentFund?: { reservationId: string; binding: string };
   goal: WorkerGoal;
   threadId: string;
   modelId: string;
@@ -117,6 +119,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     assignment,
     tools: toolPolicy,
     toolAllowlist,
+    assignmentFund,
     ...options
   } = args;
   const research = toolPolicy?.research === true;
@@ -184,6 +187,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     modelId: options.model,
     surface: args.usageSurface,
     operation: "subagent_worker",
+    assignment: assignmentFund,
     route: "/api/chat/queue",
   });
 
@@ -296,6 +300,7 @@ export async function runSubagentThreadTurn(
     }
 
     const result = await generate({
+      ...(input.assignmentFund ? { assignmentFund: input.assignmentFund } : {}),
       usageSurface: input.usageSurface,
       chatId: threadId,
       initialMessageCount: history.length + 1,
