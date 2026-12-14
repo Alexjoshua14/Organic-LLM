@@ -68,8 +68,8 @@ export const AUTO_CHAT_MODEL: ChatModel = {
  */
 const catalog: ChatModel[] = [
   {
-    id: "openai/gpt-6.2-astra",
-    name: "GPT-6.2 Astra",
+    id: "openai/gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
     alias: "openai.flagship",
     supportsZeroDataRetention: true,
   },

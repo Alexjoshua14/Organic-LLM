@@ -13,6 +13,7 @@
  * Inputs an app may set (all optional; defaults below):
  * - --cl-lumen-surface-dark   the dark theme's background; the light-mode shadow colour
  * - --cl-lumen-orb-size       diameter of `.lumen-orb`
+ * - --cl-lumen-field-spread   blur radius of the dark focused-field glow
  * - --cl-lumen-orb-color      colour of one orb (e.g. a Kelvin colour)
  *
  * Set by the rim hooks (`@coalescence-labs/design/lumen`) from the measured surface:
@@ -44,6 +45,7 @@
   --cl-lumen-duration: 200ms;
   --cl-lumen-ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --cl-lumen-orb-size: 2rem;
+  --cl-lumen-field-spread: 1rem;
 }
 
 /* ------------------------------------------------------------ Chip rim */
@@ -399,7 +401,7 @@
   }
 
   .dark .organic-lumen-field:focus-visible {
-    box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+    box-shadow: 0 0 var(--cl-lumen-field-spread) rgb(var(--cl-lumen) / 0.16);
   }
 }
 
