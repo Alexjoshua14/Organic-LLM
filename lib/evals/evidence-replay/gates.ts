@@ -8,20 +8,11 @@ import type {
 import { assembleEvidenceReplayPrompt } from "@/lib/evals/evidence-replay/assemble";
 import { EVIDENCE_REPLAY_FIXTURES } from "@/lib/evals/evidence-replay/fixtures";
 import { evaluateEvidenceGrounding, replyAdmitsUnknown } from "@/lib/system-prompt/evidence-claims";
+import baselineData from "@/tests/evals/evidence-replay/baseline.json";
 
 export const DEFAULT_EVIDENCE_REPLAY_BASELINE: EvidenceReplayBaseline = {
+  ...baselineData,
   version: 1,
-  maxInputGrowthRatio: 0.15,
-  maxOutputGrowthRatio: 0.25,
-  maxInputGrowthAbsolute: 400,
-  maxOutputGrowthAbsolute: 120,
-  cases: {
-    "status-recap": { inputTokensApprox: 0, outputTokensApprox: 0 },
-    "multi-step-tool": { inputTokensApprox: 0, outputTokensApprox: 0 },
-    "ergon-write-readback": { inputTokensApprox: 0, outputTokensApprox: 0 },
-    "long-thread-follow-up": { inputTokensApprox: 0, outputTokensApprox: 0 },
-    "subagent-dispatch": { inputTokensApprox: 0, outputTokensApprox: 0 },
-  },
 };
 
 function costWithinGate(
@@ -30,10 +21,25 @@ function costWithinGate(
   maxRatio: number,
   maxAbsolute: number
 ): boolean {
-  if (baseline <= 0) return true;
-  const allowed = Math.max(Math.ceil(baseline * (1 + maxRatio)), baseline + maxAbsolute);
+  if (
+    !Number.isSafeInteger(actual) ||
+    actual < 0 ||
+    !Number.isSafeInteger(baseline) ||
+    baseline < 0
+  )
+    return false;
+  if (
+    !Number.isFinite(maxRatio) ||
+    maxRatio < 0 ||
+    !Number.isSafeInteger(maxAbsolute) ||
+    maxAbsolute < 0
+  )
+    return false;
 
-  return actual <= allowed;
+  // Both limits apply. Small fixtures hit their ratio first, large ones the absolute cap.
+  const growth = actual - baseline;
+
+  return growth <= maxAbsolute && growth <= baseline * maxRatio;
 }
 
 export function scoreEvidenceReplayCase(

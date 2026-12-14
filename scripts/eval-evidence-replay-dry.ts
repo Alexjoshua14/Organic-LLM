@@ -32,10 +32,13 @@ const baseline = writeBaseline
 const report = runEvidenceReplayDrySuite(baseline);
 
 for (const c of report.cases) {
+  const reference = baseline.cases[c.id];
+  const inputDelta = c.assembly.inputTokensApprox - reference.inputTokensApprox;
+  const outputDelta = c.assembly.outputTokensApprox - reference.outputTokensApprox;
   const mark = c.failures.length === 0 ? "ok" : "FAIL";
   console.log(
     `${mark} ${c.id} quality=${c.qualityOk} cost=${c.costOk} ` +
-      `in=${c.assembly.inputTokensApprox} out=${c.assembly.outputTokensApprox}` +
+      `in=${c.assembly.inputTokensApprox} (Δ${inputDelta}) out=${c.assembly.outputTokensApprox} (Δ${outputDelta})` +
       (c.failures.length ? ` :: ${c.failures.join("; ")}` : "")
   );
 }

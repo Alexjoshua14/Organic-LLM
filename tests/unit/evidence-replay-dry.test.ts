@@ -4,16 +4,14 @@ import { join } from "node:path";
 
 import {
   buildEvidenceReplayBaselineFromFixtures,
+  DEFAULT_EVIDENCE_REPLAY_BASELINE,
   EVIDENCE_REPLAY_FIXTURES,
   inventedHostShouldFail,
   runEvidenceReplayDrySuite,
   type EvidenceReplayBaseline,
 } from "@/lib/evals/evidence-replay";
 
-const BASELINE_PATH = join(
-  import.meta.dir,
-  "../evals/evidence-replay/baseline.json"
-);
+const BASELINE_PATH = join(import.meta.dir, "../evals/evidence-replay/baseline.json");
 
 function loadBaseline(): EvidenceReplayBaseline {
   return JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as EvidenceReplayBaseline;
@@ -52,16 +50,49 @@ describe("evidence replay dry suite (COA-917)", () => {
     expect(bad.grounding.ungroundedHosts).toContain("organic-status.example.invalid");
   });
 
-  test("committed baseline matches current dry assembly within regenerate tolerance", () => {
+  test("the committed limits apply to current prompts and fixed reference replies", () => {
     const committed = loadBaseline();
+    expect(DEFAULT_EVIDENCE_REPLAY_BASELINE).toEqual(committed);
     const fresh = buildEvidenceReplayBaselineFromFixtures();
-    for (const fixture of EVIDENCE_REPLAY_FIXTURES) {
-      expect(committed.cases[fixture.id].inputTokensApprox).toBe(
-        fresh.cases[fixture.id].inputTokensApprox
+    for (const { id } of EVIDENCE_REPLAY_FIXTURES) {
+      const current = fresh.cases[id];
+      const reference = committed.cases[id];
+      const delta = current.inputTokensApprox - reference.inputTokensApprox;
+      expect(delta).toBeLessThanOrEqual(committed.maxInputGrowthAbsolute);
+      expect(delta).toBeLessThanOrEqual(
+        reference.inputTokensApprox * committed.maxInputGrowthRatio
       );
-      expect(committed.cases[fixture.id].outputTokensApprox).toBe(
-        fresh.cases[fixture.id].outputTokensApprox
-      );
+      expect(current.outputTokensApprox).toBe(reference.outputTokensApprox);
+    }
+  });
+
+  test("a prompt at the absolute cap passes, one token more fails even within the ratio", () => {
+    const baseline = buildEvidenceReplayBaselineFromFixtures();
+    const reference = baseline.cases["status-recap"];
+    reference.inputTokensApprox -= baseline.maxInputGrowthAbsolute;
+    expect(runEvidenceReplayDrySuite(baseline).ok).toBe(true);
+    reference.inputTokensApprox -= 1;
+    const [failed] = runEvidenceReplayDrySuite(baseline).cases;
+    expect(failed?.costOk).toBe(false);
+    expect(failed?.qualityOk).toBe(true);
+  });
+
+  test("the percent limit protects small outputs below the absolute cap", () => {
+    const baseline = buildEvidenceReplayBaselineFromFixtures();
+    const reference = baseline.cases["multi-step-tool"];
+    reference.outputTokensApprox = Math.ceil(
+      reference.outputTokensApprox / (1 + baseline.maxOutputGrowthRatio)
+    );
+    expect(runEvidenceReplayDrySuite(baseline).ok).toBe(true);
+    reference.outputTokensApprox -= 1;
+    expect(runEvidenceReplayDrySuite(baseline).ok).toBe(false);
+  });
+
+  test("zero and malformed costs cannot silently disable the gate", () => {
+    const baseline = buildEvidenceReplayBaselineFromFixtures();
+    for (const n of [0, -1, NaN, Infinity]) {
+      baseline.cases["status-recap"].inputTokensApprox = n;
+      expect(runEvidenceReplayDrySuite(baseline).ok).toBe(false);
     }
   });
 });
