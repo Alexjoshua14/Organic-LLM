@@ -25,4 +25,9 @@ export const sandboxExperiments: SandboxExperiment[] = [
     question: "While a reply streams, can Jev tell a correction from a follow-up before you act?",
     href: "/sandbox/experiments/steer-or-queue",
   },
+  {
+    title: "Turn end",
+    question: "Can Jev tell a finished spoken turn from a pause sooner than a silence timer?",
+    href: "/sandbox/experiments/turn-end",
+  },
 ];

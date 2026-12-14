@@ -4,7 +4,14 @@
  * so it imports nothing server-only.
  */
 
-export const JEV_TYPING_PRESETS = ["compose", "ready", "route", "route-history", "stream"] as const;
+export const JEV_TYPING_PRESETS = [
+  "compose",
+  "ready",
+  "route",
+  "route-history",
+  "stream",
+  "turn-end",
+] as const;
 export type JevTypingPreset = (typeof JEV_TYPING_PRESETS)[number];
 
 type BooleanQuestion = {
@@ -84,6 +91,19 @@ export const JEV_TYPING_QUESTIONS: Record<JevTypingPreset, Record<string, Typing
   },
   ready: { ready: READY },
   route: { domain: DOMAIN },
+  /** A live voice transcript: has the speaker finished, or only paused? */
+  "turn-end": {
+    done: {
+      label: "Done",
+      type: "boolean",
+      instructions:
+        "This is a live transcript of someone speaking to an assistant. Have they finished their turn, so the assistant should reply now?",
+      criteria: {
+        true: "A finished thought: a complete question, request or answer",
+        false: "Mid-thought: trailing off, a filler word, or an unfinished clause",
+      },
+    },
+  },
   /** Typed while a reply streams: the text frames the reply in progress, then the new draft. */
   stream: {
     action: {
