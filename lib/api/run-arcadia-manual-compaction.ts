@@ -10,7 +10,6 @@ import { messageTextTokenCountSync } from "@/lib/chat/token-count";
 import {
   condenseArcadiaContext,
   filterCondenseCandidates,
-  loadExistingThreadSummary,
 } from "@/lib/llm/arcadia-context-condenser";
 import { createLogger } from "@/lib/logger";
 
@@ -24,7 +23,7 @@ export type RunArcadiaManualCompactionParams = {
 };
 
 export type ArcadiaManualCompactionResult =
-  | { status: "compacted"; condensedMessageCount: number; summary: string }
+  | { status: "compacted"; condensedMessageCount: number; previewUpdated: boolean }
   | { status: "noop"; reason: "nothing_to_fold" | "already_up_to_date" }
   | { status: "busy" }
   | { status: "error"; error: string };
@@ -43,7 +42,9 @@ export async function runArcadiaManualCompaction(
   const claim = await claimArcadiaCompaction(chatId);
 
   if (!claim.ok) {
-    return { status: "busy" };
+    return claim.reason === "busy"
+      ? { status: "busy" }
+      : { status: "error", error: "Cannot check the compaction lease" };
   }
 
   try {
@@ -52,7 +53,7 @@ export async function runArcadiaManualCompaction(
     if (allMessagesResult.error || !allMessagesResult.data) {
       return {
         status: "error",
-        error: allMessagesResult.error?.message ?? "Failed to load messages",
+        error: "Failed to load messages",
       };
     }
 
@@ -71,8 +72,15 @@ export async function runArcadiaManualCompaction(
       return { status: "noop", reason: "nothing_to_fold" };
     }
 
-    const messagesToCondense = await filterCondenseCandidates({
-      chatId,
+    if (
+      claim.lastSummarizedMessageId &&
+      !allMessages.some((row) => row.id === claim.lastSummarizedMessageId)
+    ) {
+      return { status: "error", error: "Summary boundary is outside the loaded history" };
+    }
+
+    const messagesToCondense = filterCondenseCandidates({
+      lastSummarizedMessageId: claim.lastSummarizedMessageId,
       allMessages,
       messagesToCondense: selection.messagesToCondense,
     });
@@ -81,12 +89,10 @@ export async function runArcadiaManualCompaction(
       return { status: "noop", reason: "already_up_to_date" };
     }
 
-    const existingSummary = await loadExistingThreadSummary(chatId);
     const condenseResult = await condenseArcadiaContext({
-      chatId,
+      claim,
       modelId,
       messagesToCondense,
-      existingSummary,
       oneOffGuidance: guidance || undefined,
     });
 
@@ -108,8 +114,10 @@ export async function runArcadiaManualCompaction(
     return {
       status: "compacted",
       condensedMessageCount: messagesToCondense.length,
-      summary: condenseResult.data,
+      previewUpdated: condenseResult.data === "saved",
     };
+  } catch {
+    return { status: "error", error: "Could not compact this thread" };
   } finally {
     await claim.release();
   }

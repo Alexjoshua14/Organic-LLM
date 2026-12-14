@@ -763,19 +763,20 @@ export const Chat: React.FC<ChatProps> = ({
           }
         );
 
+        const payload = (await response.json().catch(() => null)) as {
+          status?: string;
+          reason?: string;
+          error?: string;
+          condensedMessageCount?: number;
+          previewUpdated?: boolean;
+        } | null;
+
         // User switched threads while this request was in flight — ignore the result.
         if (sendStateRef.current.id !== forThreadId) {
           toast.dismiss(toastId);
 
           return;
         }
-
-        const payload = (await response.json().catch(() => null)) as {
-          status?: string;
-          reason?: string;
-          error?: string;
-          condensedMessageCount?: number;
-        } | null;
 
         if (response.status === 409 || payload?.status === "busy") {
           toast.info("Compaction already running for this thread", { id: toastId });
@@ -789,7 +790,16 @@ export const Chat: React.FC<ChatProps> = ({
           return;
         }
 
-        if (payload?.status === "noop") {
+        if (payload?.status !== "compacted" && payload?.status !== "noop") {
+          toast.error("Couldn’t confirm compaction", { id: toastId });
+
+          return;
+        }
+
+        // Refresh the server-stamped boundary before another turn is sent.
+        setContextBudgetRefreshKey((key) => key + 1);
+
+        if (payload.status === "noop") {
           toast.info(
             payload.reason === "already_up_to_date"
               ? "Already compact — summary is up to date"
@@ -800,8 +810,14 @@ export const Chat: React.FC<ChatProps> = ({
           return;
         }
 
+        if (payload.previewUpdated === false) {
+          toast.info("Context compacted. The thread preview couldn’t be updated.", { id: toastId });
+
+          return;
+        }
+
         toast.success(
-          typeof payload?.condensedMessageCount === "number" && payload.condensedMessageCount > 0
+          typeof payload.condensedMessageCount === "number" && payload.condensedMessageCount > 0
             ? `Compacted ${payload.condensedMessageCount} older turn${payload.condensedMessageCount === 1 ? "" : "s"}`
             : "Context compacted",
           { id: toastId }

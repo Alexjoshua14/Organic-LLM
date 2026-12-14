@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { getThreadOwnerContext } from "@/data/supabase/chat";
 import { clientErrorJson, logRouteError } from "@/lib/api/client-safe-error";
+import { readJsonWithLimit, RequestTooLargeError } from "@/lib/api/persona-owner";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { runArcadiaManualCompaction } from "@/lib/api/run-arcadia-manual-compaction";
 import { ARCADIA_COMPACT_GUIDANCE_MAX_CHARS } from "@/lib/chat/arcadia-manual-compaction";
@@ -75,10 +76,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   let json: unknown = {};
 
   try {
-    const text = await req.text();
+    if (req.body) json = await readJsonWithLimit(req, 8192);
+  } catch (error) {
+    if (error instanceof RequestTooLargeError) {
+      return NextResponse.json({ error: "Request too large" }, { status: 413 });
+    }
 
-    if (text.trim()) json = JSON.parse(text);
-  } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
@@ -120,5 +123,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   return NextResponse.json({
     status: "compacted",
     condensedMessageCount: result.condensedMessageCount,
+    previewUpdated: result.previewUpdated,
   });
 }

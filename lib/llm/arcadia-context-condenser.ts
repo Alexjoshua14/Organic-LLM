@@ -1,12 +1,14 @@
-"use server";
+import "server-only";
 
+import type { ArcadiaCompactionLease } from "@/lib/chat/arcadia-compaction-lock";
 import type { Result } from "@/types";
 
 import { convertToModelMessages, generateText, type UIMessage } from "ai";
 
 import { getThreadOwnerContext } from "@/data/supabase/chat";
 import { appendCompactGuidanceToInstructions } from "@/lib/chat/arcadia-manual-compaction";
-import { decryptFromStorage, encryptForStorage } from "@/lib/crypto/message-encryption";
+import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
+import { decryptFromStorage } from "@/lib/crypto/message-encryption";
 import { convertToolCallsToTextForSummarizer } from "@/lib/llm/summarizer-message-format";
 import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
 import { estimateTokenCount } from "@/lib/llm/chat-helpers";
@@ -35,14 +37,6 @@ Previous summary:
 {{conversationSummary}}
 `;
 
-function encryptThreadSummary(summaryText: string, ownerId: string, chatId: string) {
-  return encryptForStorage(summaryText, {
-    userId: ownerId,
-    threadId: chatId,
-    fieldName: "thread_summaries.summary_text",
-  });
-}
-
 function decryptThreadSummary(summaryText: string, ownerId: string, chatId: string) {
   return decryptFromStorage(summaryText, {
     userId: ownerId,
@@ -52,10 +46,9 @@ function decryptThreadSummary(summaryText: string, ownerId: string, chatId: stri
 }
 
 export type CondenseArcadiaContextParams = {
-  chatId: string;
+  claim: ArcadiaCompactionLease;
   modelId: string;
   messagesToCondense: UIMessage[];
-  existingSummary?: string;
   /**
    * Optional one-off `/compact` guidance. Appended under the normal condenser instructions for
    * this call only; never replaces system or security rules.
@@ -69,28 +62,41 @@ export type CondenseArcadiaContextParams = {
  */
 export async function condenseArcadiaContext(
   params: CondenseArcadiaContextParams
-): Promise<Result<string, string>> {
-  const { chatId, modelId, messagesToCondense, existingSummary, oneOffGuidance } = params;
+): Promise<Result<"saved" | "mirror_failed", string>> {
+  const { claim, modelId, messagesToCondense, oneOffGuidance } = params;
+  const { chatId } = claim;
 
-  if (messagesToCondense.length === 0) {
-    return { data: existingSummary ?? "", error: null };
-  }
+  const lastMessageId = messagesToCondense.at(-1)?.id;
+
+  if (!lastMessageId) return { data: null, error: "Missing condensed message id" };
 
   const threadOwnerContext = await getThreadOwnerContext(chatId);
 
   if (threadOwnerContext.error || !threadOwnerContext.data) {
     return {
       data: null,
-      error: threadOwnerContext.error?.message ?? "Thread owner not found",
+      error: "Thread owner not found",
     };
   }
 
   const ownerId = threadOwnerContext.data.ownerId;
+  let existingSummary: string;
+
+  try {
+    existingSummary = decryptThreadSummary(claim.encryptedSummary, ownerId, chatId);
+  } catch {
+    return { data: null, error: "Cannot read the previous summary" };
+  }
+
+  if (claim.lastSummarizedMessageId && !existingSummary.trim()) {
+    return { data: null, error: "Previous summary is missing" };
+  }
+
   const messagesForSummary = convertToolCallsToTextForSummarizer(messagesToCondense);
   const modelMessages = await convertToModelMessages(messagesForSummary);
 
   const basePrompt = existingSummary?.trim().length
-    ? UpdateCondenserSystemPrompt.replace("{{conversationSummary}}", existingSummary.trim())
+    ? UpdateCondenserSystemPrompt.replace("{{conversationSummary}}", () => existingSummary.trim())
     : InitialCondenserSystemPrompt;
   const systemPrompt = appendCompactGuidanceToInstructions(basePrompt, oneOffGuidance ?? "");
 
@@ -116,16 +122,10 @@ export async function condenseArcadiaContext(
     });
 
     summaryText = result.text?.trim() ?? "";
-  } catch (error) {
-    logger.error(
-      "condenseArcadiaContext",
-      `Condensation failed: ${error instanceof Error ? error.message : String(error)}`
-    );
+  } catch {
+    logger.error("condenseArcadiaContext", "Condensation failed");
 
-    return {
-      data: null,
-      error: error instanceof Error ? error.message : "Condensation failed",
-    };
+    return { data: null, error: "Condensation failed" };
   }
 
   if (!summaryText) {
@@ -136,61 +136,15 @@ export async function condenseArcadiaContext(
   }
 
   const summaryTokens = (await estimateTokenCount(summaryText)) ?? 600;
-  const lastCondensedMessage = messagesToCondense[messagesToCondense.length - 1];
+  const outcome = await saveArcadiaSummary({
+    claim,
+    ownerId,
+    summaryText,
+    summaryTokens,
+    lastMessageId,
+  });
 
-  if (!lastCondensedMessage?.id) {
-    return {
-      data: null,
-      error: "Missing condensed message id",
-    };
-  }
-
-  const sb = await supabaseServer();
-  const { data: existingRow, error: existingError } = await sb
-    .from("thread_summaries")
-    .select("id")
-    .eq("thread_id", chatId)
-    .maybeSingle();
-
-  if (existingError) {
-    return {
-      data: null,
-      error: existingError.message,
-    };
-  }
-
-  const encryptedSummary = encryptThreadSummary(summaryText, ownerId, chatId);
-  const lastSummarizedAt = new Date().toISOString();
-
-  if (existingRow) {
-    const { error: updateError } = await sb
-      .from("thread_summaries")
-      .update({
-        summary_text: encryptedSummary,
-        summary_tokens: summaryTokens,
-        last_summarized_message_id: lastCondensedMessage.id,
-        last_summarized_at: lastSummarizedAt,
-      })
-      .eq("thread_id", chatId);
-
-    if (updateError) {
-      return { data: null, error: updateError.message };
-    }
-  } else {
-    const { error: insertError } = await sb.from("thread_summaries").insert({
-      thread_id: chatId,
-      summary_text: encryptedSummary,
-      summary_tokens: summaryTokens,
-      last_summarized_message_id: lastCondensedMessage.id,
-      last_summarized_at: lastSummarizedAt,
-    });
-
-    if (insertError) {
-      return { data: null, error: insertError.message };
-    }
-  }
-
-  await sb.from("threads").update({ conversation_summary: summaryText }).eq("id", chatId);
+  if (outcome === "failed") return { data: null, error: "Could not save the summary" };
 
   logger.log("condenseArcadiaContext", "Arcadia context condensed", {
     chatId,
@@ -199,7 +153,7 @@ export async function condenseArcadiaContext(
     summaryTokens,
   });
 
-  return { data: summaryText, error: null };
+  return { data: outcome, error: null };
 }
 
 export async function getLastSummarizedMessageId(chatId: string): Promise<string | null> {
@@ -220,49 +174,21 @@ export async function getLastSummarizedMessageId(chatId: string): Promise<string
 /**
  * Drops messages already folded into the persisted summary (by last_summarized_message_id).
  */
-export async function filterCondenseCandidates(params: {
-  chatId: string;
+export function filterCondenseCandidates(params: {
+  lastSummarizedMessageId: string | null;
   allMessages: UIMessage[];
   messagesToCondense: UIMessage[];
-}): Promise<UIMessage[]> {
-  const { chatId, allMessages, messagesToCondense } = params;
-  const lastSummarizedMessageId = await getLastSummarizedMessageId(chatId);
+}): UIMessage[] {
+  const { lastSummarizedMessageId, allMessages, messagesToCondense } = params;
 
-  if (!lastSummarizedMessageId) {
-    return messagesToCondense;
-  }
+  if (!lastSummarizedMessageId) return messagesToCondense;
 
   const markerIndex = allMessages.findIndex((message) => message.id === lastSummarizedMessageId);
 
-  if (markerIndex === -1) {
-    return messagesToCondense;
-  }
+  // A missing marker can mean a truncated history. Never move the boundary backwards.
+  if (markerIndex === -1) return [];
 
-  return messagesToCondense.filter((message) => {
-    const messageIndex = allMessages.findIndex((candidate) => candidate.id === message.id);
+  const fresh = new Set(allMessages.slice(markerIndex + 1).map((message) => message.id));
 
-    return messageIndex > markerIndex;
-  });
-}
-
-export async function loadExistingThreadSummary(chatId: string): Promise<string> {
-  const sb = await supabaseServer();
-  const threadOwnerContext = await getThreadOwnerContext(chatId);
-
-  if (threadOwnerContext.error || !threadOwnerContext.data) {
-    return "";
-  }
-
-  const ownerId = threadOwnerContext.data.ownerId;
-  const { data, error } = await sb
-    .from("thread_summaries")
-    .select("summary_text")
-    .eq("thread_id", chatId)
-    .maybeSingle();
-
-  if (error || !data?.summary_text) {
-    return "";
-  }
-
-  return decryptThreadSummary(data.summary_text, ownerId, chatId);
+  return messagesToCondense.filter((message) => fresh.has(message.id));
 }

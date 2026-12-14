@@ -1,104 +1,121 @@
+import "server-only";
+
 import { createLogger } from "@/lib/logger";
 import { supabaseServer } from "@/lib/supabase/server";
 
 const logger = createLogger("lib/chat/arcadia-compaction-lock.ts");
 
-/** In-process lock so overlapping route/after() calls on one instance don't double-condense. */
-const compactingThreads = new Set<string>();
+// Longer than either caller's request lifetime. The database trigger refreshes the
+// timestamp on every update, including a stale lease takeover and a successful save.
+const LEASE_MS = 10 * 60 * 1_000;
+const CLAIM_FIELDS = "updated_at, summary_text, last_summarized_message_id";
+
+export type ArcadiaCompactionLease = {
+  ok: true;
+  chatId: string;
+  encryptedSummary: string;
+  lastSummarizedMessageId: string | null;
+  save: (value: {
+    summary_text: string;
+    summary_tokens: number;
+    last_summarized_message_id: string;
+    last_summarized_at: string;
+  }) => Promise<boolean>;
+  release: () => Promise<void>;
+};
 
 export type ArcadiaCompactionClaim =
-  | { ok: true; release: () => Promise<void> }
-  | { ok: false; reason: "busy" };
+  | ArcadiaCompactionLease
+  | { ok: false; reason: "busy" | "unavailable" };
+
+const busy = { ok: false, reason: "busy" } as const;
+const unavailable = { ok: false, reason: "unavailable" } as const;
 
 /**
- * Claim the thread for condensation using `thread_summaries.status` (`running`) plus an
- * in-process set. Existing column — no new store.
+ * Serialize the manual and background condensers before either can spend money.
+ * thread_id is unique. Compare exact database timestamps, including sub-millisecond
+ * precision, so a late worker cannot save over or release a replacement lease.
  */
 export async function claimArcadiaCompaction(chatId: string): Promise<ArcadiaCompactionClaim> {
-  if (compactingThreads.has(chatId)) {
-    return { ok: false, reason: "busy" };
-  }
-
-  compactingThreads.add(chatId);
-
   try {
     const sb = await supabaseServer();
-    const { data: existing, error: readError } = await sb
-      .from("thread_summaries")
-      .select("status")
+    const summaries = () => sb.from("thread_summaries");
+    const { data: before, error: readError } = await summaries()
+      .select("status, updated_at")
       .eq("thread_id", chatId)
       .maybeSingle();
 
-    if (readError) {
-      logger.error("claimArcadiaCompaction", "Failed to read summary status", {
-        chatId,
-        error: readError.message,
-      });
-      // Fail open to in-process only so a read blip does not block compact forever.
-    } else if (existing?.status === "running") {
-      compactingThreads.delete(chatId);
+    if (readError) return unavailable;
+    if (before) {
+      const age = Date.now() - Date.parse(before.updated_at);
 
-      return { ok: false, reason: "busy" };
-    } else if (existing) {
-      const { data: claimed, error: updateError } = await sb
-        .from("thread_summaries")
-        .update({ status: "running" })
-        .eq("thread_id", chatId)
-        .neq("status", "running")
-        .select("thread_id");
-
-      if (updateError) {
-        compactingThreads.delete(chatId);
-        logger.error("claimArcadiaCompaction", "Failed to mark summary running", {
-          chatId,
-          error: updateError.message,
-        });
-
-        return { ok: false, reason: "busy" };
-      }
-
-      if (!claimed?.length) {
-        compactingThreads.delete(chatId);
-
-        return { ok: false, reason: "busy" };
-      }
+      if (!Number.isFinite(age)) return unavailable;
+      if (before.status === "running" && age < LEASE_MS) return busy;
     }
-  } catch (error) {
-    logger.error("claimArcadiaCompaction", "Summary status claim failed; using in-process lock", {
-      chatId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
 
-  let released = false;
-
-  return {
-    ok: true,
-    release: async () => {
-      if (released) return;
-      released = true;
-      compactingThreads.delete(chatId);
-
-      try {
-        const client = await supabaseServer();
-        const { error } = await client
-          .from("thread_summaries")
-          .update({ status: "idle" })
+    const { data: row, error } = before
+      ? await summaries()
+          .update({ status: "running" })
           .eq("thread_id", chatId)
-          .eq("status", "running");
+          .eq("status", before.status)
+          .eq("updated_at", before.updated_at)
+          .select(CLAIM_FIELDS)
+          .maybeSingle()
+      : await summaries()
+          .insert({ thread_id: chatId, summary_text: "", summary_tokens: 0, status: "running" })
+          .select(CLAIM_FIELDS)
+          .maybeSingle();
 
-        if (error) {
-          logger.error("claimArcadiaCompaction", "Failed to clear running summary status", {
-            chatId,
-            error: error.message,
-          });
+    if (error) return !before && error.code === "23505" ? busy : unavailable;
+    if (!row) return busy;
+    if (!row.updated_at || row.updated_at === before?.updated_at) return unavailable;
+
+    let stamp = row.updated_at;
+    let released = false;
+    let saved = false;
+    const guardedUpdate = (
+      patch: Parameters<ArcadiaCompactionLease["save"]>[0] | { status: "idle" | "dirty" }
+    ) =>
+      summaries()
+        .update(patch)
+        .eq("thread_id", chatId)
+        .eq("status", "running")
+        .eq("updated_at", stamp);
+
+    return {
+      ok: true,
+      chatId,
+      encryptedSummary: row.summary_text,
+      lastSummarizedMessageId: row.last_summarized_message_id,
+      async save(value) {
+        if (released || saved) return false;
+
+        const result = await guardedUpdate(value).select("updated_at").maybeSingle();
+
+        if (result.error || !result.data?.updated_at) return false;
+
+        stamp = result.data.updated_at;
+        saved = true;
+
+        return true;
+      },
+      async release() {
+        if (released) return;
+        released = true;
+
+        try {
+          const status = !saved && before?.status === "dirty" ? "dirty" : "idle";
+          const result = await guardedUpdate({ status });
+
+          if (result.error) logger.error("release", "Could not release summary lease");
+        } catch {
+          logger.error("release", "Could not release summary lease");
         }
-      } catch (error) {
-        logger.error("claimArcadiaCompaction", "Failed to clear running summary status", {
-          chatId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    },
-  };
+      },
+    };
+  } catch {
+    logger.error("claimArcadiaCompaction", "Could not acquire summary lease");
+
+    return unavailable;
+  }
 }

@@ -112,10 +112,6 @@ function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] 
     .reverse();
 }
 
-function encryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
-  return encryptForStorage(summaryText, buildThreadSummaryContext(ownerId, chatId));
-}
-
 function decryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
   return decryptFromStorage(summaryText, buildThreadSummaryContext(ownerId, chatId));
 }
@@ -1374,7 +1370,8 @@ export async function getConversationSummary(chatId: string): Promise<Result<str
 
 export async function updateConversationSummary(
   chatId: string,
-  conversationSummary: string
+  conversationSummary: string,
+  expectedOwnerId?: string
 ): Promise<SimpleResult> {
   if (conversationSummary.trim().length === 0) {
     return {
@@ -1393,16 +1390,21 @@ export async function updateConversationSummary(
     };
   }
 
+  const ownerId = threadOwnerContext.data.ownerId;
+
+  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) {
+    return { ok: false, error: new Error("Thread owner changed") };
+  }
+
   const { error } = await sb
     .from("threads")
     .update({
-      conversation_summary: encryptConversationSummaryValue(
-        conversationSummary,
-        threadOwnerContext.data.ownerId,
-        chatId
-      ),
+      conversation_summary: encryptConversationSummaryValue(conversationSummary, ownerId, chatId),
     })
-    .eq("id", chatId);
+    .eq("id", chatId)
+    .eq("owner_id", ownerId)
+    .select("id")
+    .single();
 
   if (error) {
     return {

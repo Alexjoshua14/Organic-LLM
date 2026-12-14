@@ -5,7 +5,6 @@ import { messageTextTokenCountSync } from "@/lib/chat/token-count";
 import {
   condenseArcadiaContext,
   filterCondenseCandidates,
-  loadExistingThreadSummary,
 } from "@/lib/llm/arcadia-context-condenser";
 import { createLogger } from "@/lib/logger";
 
@@ -29,8 +28,9 @@ export async function runArcadiaContextCondensation(
   const claim = await claimArcadiaCompaction(chatId);
 
   if (!claim.ok) {
-    logger.log("runArcadiaContextCondensation", "Skipped — compaction already running", {
+    logger.log("runArcadiaContextCondensation", "Skipped condensation", {
       chatId,
+      reason: claim.reason,
     });
 
     return;
@@ -42,7 +42,6 @@ export async function runArcadiaContextCondensation(
     if (allMessagesResult.error || !allMessagesResult.data) {
       logger.error("runArcadiaContextCondensation", "Failed to load messages", {
         chatId,
-        error: allMessagesResult.error,
       });
 
       return;
@@ -59,8 +58,8 @@ export async function runArcadiaContextCondensation(
       return;
     }
 
-    const messagesToCondense = await filterCondenseCandidates({
-      chatId,
+    const messagesToCondense = filterCondenseCandidates({
+      lastSummarizedMessageId: claim.lastSummarizedMessageId,
       allMessages,
       messagesToCondense: selection.messagesToCondense,
     });
@@ -71,12 +70,10 @@ export async function runArcadiaContextCondensation(
       return;
     }
 
-    const existingSummary = await loadExistingThreadSummary(chatId);
     const condenseResult = await condenseArcadiaContext({
-      chatId,
+      claim,
       modelId,
       messagesToCondense,
-      existingSummary,
     });
 
     if (condenseResult.error) {
@@ -95,6 +92,8 @@ export async function runArcadiaContextCondensation(
       condensedMessageCount: messagesToCondense.length,
       durationMs: Math.round(performance.now() - startedAt),
     });
+  } catch {
+    logger.error("runArcadiaContextCondensation", "Could not compact this thread");
   } finally {
     await claim.release();
   }
