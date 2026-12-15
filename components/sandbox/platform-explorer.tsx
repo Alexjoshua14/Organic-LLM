@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Brain,
+  Cpu,
   FlaskConical,
   GitBranch,
   Globe,
@@ -30,6 +31,7 @@ import { pageTopBarInsets, triggerRowAlignY } from "@/lib/layout/nav-chrome";
 import {
   PLATFORM_CONTEXT_SOURCES,
   PLATFORM_SAFETY_FACTS,
+  type PlatformModelRow,
   PLATFORM_TASKS,
   PLATFORM_TOOLS,
   PLATFORM_VIEW_META,
@@ -44,6 +46,7 @@ import {
   parsePlatformView,
   resolvePlatformOpenHref,
 } from "@/lib/sandbox/platform-catalog";
+import { MODEL_PRICING_AS_OF } from "@/lib/rate-limit/llm-cost";
 import { SANDBOX_SCENARIO_REGISTRY } from "@/lib/sandbox/scenarios";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +66,7 @@ type ListRow = {
 
 const VIEW_ICONS: Record<PlatformView, LucideIcon> = {
   tasks: MessageSquare,
-  models: Sparkles,
+  models: Cpu,
   tools: Wrench,
   context: Layers,
   safety: Shield,
@@ -263,6 +266,117 @@ function MasterListButton({
   );
 }
 
+const tokenCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 2,
+});
+
+function modelAccess(model: PlatformModelRow) {
+  if (model.adminOnly) return "Admin";
+
+  return model.picker ? "Picker" : "Pin";
+}
+
+function modelZdr(model: PlatformModelRow) {
+  if (model.requiresZeroDataRetention) return "Required";
+
+  return model.supportsZeroDataRetention ? "Yes" : "No";
+}
+
+function modelEffort(levels: readonly string[]) {
+  if (levels.length === 0) return "—";
+  if (levels.length === 1) return levels[0];
+
+  return `${levels[0]}–${levels[levels.length - 1]}`;
+}
+
+const MODEL_COLUMNS = ["Model", "Context", "$ / 1M in · out", "Effort", "ZDR", "Access", "Used by"];
+
+function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
+  const groups = useMemo(
+    () => groupByCategory(rows.map((row) => ({ ...row, category: row.provider }))),
+    [rows]
+  );
+
+  if (rows.length === 0) {
+    return (
+      <p className="px-inset-lg py-stack-lg text-sm text-muted-foreground">
+        No model matches that search.
+      </p>
+    );
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-auto px-inset-lg py-stack-md sm:px-inset-xl">
+      <table className="w-full min-w-max border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-border/60">
+            {MODEL_COLUMNS.map((column) => (
+              <th
+                key={column}
+                className="px-inset-sm py-stack-sm font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground"
+                scope="col"
+              >
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {groups.map((group) => (
+          <tbody key={group.category}>
+            <tr>
+              <th
+                className="px-inset-sm pb-stack-xs pt-stack-lg font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground"
+                colSpan={MODEL_COLUMNS.length}
+                scope="colgroup"
+              >
+                {group.category}
+              </th>
+            </tr>
+            {group.items.map((model) => (
+              <tr key={model.id} className="border-b border-border/40 align-top">
+                <th className="px-inset-sm py-stack-sm font-normal" scope="row">
+                  <span className="block text-foreground">{model.name}</span>
+                  <span className="block font-mono text-2xs text-muted-foreground">{model.id}</span>
+                </th>
+                <td className="px-inset-sm py-stack-sm tabular-nums text-foreground/90">
+                  {model.contextTokens ? tokenCount.format(model.contextTokens) : "—"}
+                </td>
+                <td className="px-inset-sm py-stack-sm tabular-nums text-foreground/90">
+                  {model.inputPerMillion !== undefined && model.outputPerMillion !== undefined
+                    ? `${usd.format(model.inputPerMillion)} · ${usd.format(model.outputPerMillion)}`
+                    : "—"}
+                </td>
+                <td className="px-inset-sm py-stack-sm text-foreground/90">
+                  {modelEffort(model.effortLevels)}
+                </td>
+                <td
+                  className={cn(
+                    "px-inset-sm py-stack-sm",
+                    model.supportsZeroDataRetention ? "text-foreground/90" : "text-foreground"
+                  )}
+                >
+                  {modelZdr(model)}
+                </td>
+                <td className="px-inset-sm py-stack-sm text-foreground/90">{modelAccess(model)}</td>
+                <td className="max-w-xs px-inset-sm py-stack-sm text-xs leading-relaxed text-muted-foreground">
+                  {model.routes.length > 0 ? model.routes.join(", ") : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+      <p className="pt-stack-md text-xs text-muted-foreground">
+        Prices from the app&apos;s rate-limit table, as of {MODEL_PRICING_AS_OF}. — means the app
+        lists no value. Tool and vision support are not recorded in code.
+      </p>
+    </div>
+  );
+}
+
 function CategorizedList({
   rows,
   selectedId,
@@ -410,28 +524,16 @@ export function PlatformExplorer() {
 
   const modelRows = useMemo(
     () =>
-      models
-        .filter((model) =>
-          matchesPlatformQuery(
-            query,
-            model.name,
-            model.id,
-            model.provider,
-            model.adminOnly ? "admin" : undefined
-          )
+      models.filter((model) =>
+        matchesPlatformQuery(
+          query,
+          model.name,
+          model.id,
+          model.provider,
+          modelAccess(model),
+          ...model.routes
         )
-        .map(
-          (model): ListRow => ({
-            id: model.id,
-            title: model.name,
-            subtitle: `${model.provider}${model.adminOnly ? " · admin" : ""}${
-              model.picker ? "" : " · catalog pin"
-            }`,
-            category: model.provider,
-            icon: Sparkles,
-            seed: model.id,
-          })
-        ),
+      ),
     [models, query]
   );
 
@@ -527,37 +629,27 @@ export function PlatformExplorer() {
       ? (PLATFORM_SAFETY_FACTS.find((item) => item.id === safetyRows[0]?.id) ??
         PLATFORM_SAFETY_FACTS[0])
       : undefined);
-  const activeModel =
-    models.find((item) => item.id === selection.focus) ??
-    (selection.view === "models"
-      ? (models.find((item) => item.id === modelRows[0]?.id) ?? models[0])
-      : undefined);
-
   const masterSelectedId =
     selection.view === "tasks"
       ? activeTask?.id
-      : selection.view === "models"
-        ? activeModel?.id
-        : selection.view === "tools"
-          ? activeTool?.id
-          : selection.view === "context"
-            ? activeContext?.id
-            : selection.view === "safety"
-              ? activeSafety?.id
-              : labScenarioId;
+      : selection.view === "tools"
+        ? activeTool?.id
+        : selection.view === "context"
+          ? activeContext?.id
+          : selection.view === "safety"
+            ? activeSafety?.id
+            : labScenarioId;
 
   const masterRows =
     selection.view === "tasks"
       ? taskRows
-      : selection.view === "models"
-        ? modelRows
-        : selection.view === "tools"
-          ? toolRows
-          : selection.view === "context"
-            ? contextRows
-            : selection.view === "safety"
-              ? safetyRows
-              : labRows;
+      : selection.view === "tools"
+        ? toolRows
+        : selection.view === "context"
+          ? contextRows
+          : selection.view === "safety"
+            ? safetyRows
+            : labRows;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -674,6 +766,8 @@ export function PlatformExplorer() {
               </div>
             </div>
           </div>
+        ) : selection.view === "models" ? (
+          <ModelTable rows={modelRows} />
         ) : (
           <>
             <aside className="max-h-72 w-full shrink-0 overflow-y-auto border-b border-border/50 lg:max-h-none lg:w-96 lg:border-r lg:border-b-0">
@@ -702,38 +796,6 @@ export function PlatformExplorer() {
                     <FactList items={activeTask.models} label="Models" />
                     <FactList items={activeTask.context} label="Context" />
                     <FactList items={activeTask.tools} label="Tools" />
-                  </div>
-                </DetailShell>
-              ) : null}
-
-              {selection.view === "models" && activeModel ? (
-                <DetailShell
-                  eyebrow={`${activeModel.provider} · Model`}
-                  identity={
-                    <p className="font-mono text-xs text-muted-foreground break-all">
-                      {activeModel.id}
-                    </p>
-                  }
-                  markLabel={activeModel.name}
-                  markSeed={activeModel.id}
-                  summary="Identity and catalog posture from the live ChatModels row. This view does not invent latency, cost, or quality scores."
-                  title={activeModel.name}
-                >
-                  <div className="grid gap-stack-2xl sm:grid-cols-2">
-                    <FactList items={[activeModel.provider]} label="Provider" />
-                    <FactList
-                      items={[
-                        activeModel.picker ? "Shown in composer picker" : "Catalog-only pin",
-                        activeModel.adminOnly ? "Admin-only selection" : "Available to members",
-                        activeModel.supportsZeroDataRetention
-                          ? "Supports zero-data retention"
-                          : "No ZDR flag on this row",
-                        activeModel.requiresZeroDataRetention
-                          ? "Requires ZDR — cannot be turned off"
-                          : "ZDR not forced by catalog",
-                      ]}
-                      label="Catalog facts"
-                    />
                   </div>
                 </DetailShell>
               ) : null}

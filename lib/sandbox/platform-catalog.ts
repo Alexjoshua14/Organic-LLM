@@ -7,7 +7,10 @@
  */
 
 import { appendDraftQueryParam } from "@/lib/chat/thread-routing-candidates";
-import { ChatModels, type ChatModel } from "@/lib/schemas/chat";
+import { listedContextWindowTokens } from "@/lib/chat/context-budget";
+import { listedModelCost } from "@/lib/rate-limit/llm-cost";
+import { getEffortLevelsForModel } from "@/lib/schemas/chat-effort";
+import { AUTO_CHAT_MODEL, ChatModelCatalog, models, type ChatModel } from "@/lib/schemas/chat";
 
 export const PLATFORM_VIEWS = ["tasks", "models", "tools", "context", "safety", "lab"] as const;
 
@@ -74,6 +77,25 @@ export type PlatformModelRow = {
   supportsZeroDataRetention: boolean;
   requiresZeroDataRetention: boolean;
   adminOnly: boolean;
+  /** From the context-budget table; undefined when only a provider default applies. */
+  contextTokens?: number;
+  /** USD per million tokens from the rate-limit price table; undefined when unlisted. */
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+  /** Reasoning-effort levels the composer offers for this model, lowest first; empty when fixed. */
+  effortLevels: string[];
+  /** Labels of the routes in {@link PLATFORM_MODEL_ROUTES} that call this model. */
+  routes: string[];
+};
+
+/**
+ * A place in the app that calls fixed models. Hand-kept to stay out of the client bundle's
+ * server code; `tests/unit/platform-explorer-catalog.test.ts` checks each against its source.
+ */
+export type PlatformModelRoute = {
+  id: string;
+  label: string;
+  modelIds: readonly string[];
 };
 
 export const PLATFORM_VIEW_META: Record<PlatformView, { label: string; blurb: string }> = {
@@ -83,7 +105,7 @@ export const PLATFORM_VIEW_META: Record<PlatformView, { label: string; blurb: st
   },
   models: {
     label: "Models",
-    blurb: "Composer-selectable catalog rows, including admin-only entries.",
+    blurb: "Every catalog model: what calls it, its window, price and retention.",
   },
   tools: {
     label: "Tools",
@@ -596,21 +618,106 @@ export function providerFromModelId(id: string): string {
   return id.slice(0, id.indexOf("/"));
 }
 
+const m = models;
+
+/** Fixed model calls an admin should know about. Auto rows follow `selectAutoRouteModelSync`. */
+export const PLATFORM_MODEL_ROUTES: readonly PlatformModelRoute[] = [
+  { id: "auto-default", label: "Auto · default", modelIds: [m.anthropic.sonnet.id] },
+  {
+    id: "auto-quick",
+    label: "Auto · quick",
+    modelIds: [m.anthropic.haiku.id, m.google.flashLite.id],
+  },
+  { id: "auto-code", label: "Auto · code", modelIds: [m.anthropic.sonnet.id] },
+  {
+    id: "auto-architecture",
+    label: "Auto · architecture",
+    modelIds: [m.anthropic.sonnet.id, m.anthropic.opus.id],
+  },
+  { id: "auto-math", label: "Auto · math", modelIds: [m.anthropic.opus.id] },
+  { id: "auto-research", label: "Auto · research", modelIds: [m.google.pro.id] },
+  {
+    id: "auto-creative",
+    label: "Auto · creative",
+    modelIds: [m.anthropic.sonnet.id, m.openai.flagship.id],
+  },
+  {
+    id: "auto-delphi",
+    label: "Delphi Auto",
+    modelIds: [m.google.flashLite.id, m.anthropic.opus.id],
+  },
+  { id: "auto-picker", label: "Auto picker", modelIds: [m.google.flashLite.id] },
+  { id: "auto-gate", label: "Auto gate · thought router", modelIds: [m.typesafe.jev.id] },
+  { id: "default-pick", label: "Default pick", modelIds: [m.openai.flagship.id] },
+  {
+    id: "subagent-workers",
+    label: "Subagent workers",
+    modelIds: [
+      m.google.flashLite.id,
+      m.anthropic.haiku.id,
+      m.anthropic.sonnet.id,
+      m.anthropic.opus.id,
+    ],
+  },
+  {
+    id: "thread-titles",
+    label: "Thread titles",
+    modelIds: [m.google.flashLite_3_1.id, m.anthropic.opus.id],
+  },
+  { id: "tab-titles", label: "Tab titles", modelIds: [m.google.flashLite_3_1.id] },
+  { id: "chat-state", label: "Chat state updates", modelIds: [m.google.flash.id] },
+  { id: "web-search", label: "Web search writer", modelIds: [m.google.flash.id] },
+  { id: "rabbit-hole-articles", label: "Rabbit Hole articles", modelIds: [m.openai.sol.id] },
+  { id: "rabbit-hole-branches", label: "Rabbit Hole branches", modelIds: [m.openai.luna.id] },
+  {
+    id: "rabbit-hole-context",
+    label: "Rabbit Hole context",
+    modelIds: [m.google.flashLite_2_5.id],
+  },
+  { id: "memory-queries", label: "Memory queries", modelIds: [m.openai.luna.id] },
+  {
+    id: "github-distillers",
+    label: "GitHub distillers",
+    modelIds: [m.openai.luna.id, m.openai.terra.id, m.anthropic.haiku.id, m.moonshotai.kimiCode.id],
+  },
+  { id: "aion-presence", label: "Aion presence", modelIds: [m.openai.oss20b.id] },
+  { id: "speech-replies", label: "Speech replies", modelIds: [m.openai.gpt4oMini.id] },
+];
+
+function routesForModel(id: string): string[] {
+  return PLATFORM_MODEL_ROUTES.filter((route) => route.modelIds.includes(id)).map(
+    (route) => route.label
+  );
+}
+
 export function toPlatformModelRow(model: ChatModel): PlatformModelRow {
+  const id = String(model.id);
+  const cost = listedModelCost(id);
+
   return {
-    id: String(model.id),
+    id,
     name: model.name,
-    provider: providerFromModelId(String(model.id)),
+    provider: providerFromModelId(id),
     picker: model.picker !== false,
     supportsZeroDataRetention: model.supportsZeroDataRetention === true,
     requiresZeroDataRetention: model.requiresZeroDataRetention === true,
     adminOnly: model.adminOnly === true,
+    contextTokens: id === AUTO_CHAT_MODEL.id ? undefined : listedContextWindowTokens(id),
+    inputPerMillion: cost?.inputPerMillion,
+    outputPerMillion: cost?.outputPerMillion,
+    effortLevels:
+      id === AUTO_CHAT_MODEL.id
+        ? []
+        : getEffortLevelsForModel(id)
+            .filter((level) => level.id !== "auto")
+            .map((level) => level.name),
+    routes: routesForModel(id),
   };
 }
 
-/** Admin sandbox: show the full picker catalog, including admin-only rows. */
+/** Admin sandbox: Auto plus the full catalog, including catalog-only pins that routes call. */
 export function listPlatformModels(): PlatformModelRow[] {
-  return ChatModels.map(toPlatformModelRow);
+  return [AUTO_CHAT_MODEL, ...ChatModelCatalog].map(toPlatformModelRow);
 }
 
 export function resolvePlatformOpenHref(action: PlatformOpenAction): string | null {

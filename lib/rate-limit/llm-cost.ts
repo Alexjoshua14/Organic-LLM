@@ -202,6 +202,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   },
 };
 
+/** The listed price for a model, or undefined when the table has no row for it (no default). */
+export function listedModelCost(modelId: string): ModelCost | undefined {
+  return MODEL_COSTS[modelId];
+}
+
 /**
  * Get cost config for a model. Returns default for unknown models.
  * Cached input rates follow common provider discounts when not listed explicitly.
