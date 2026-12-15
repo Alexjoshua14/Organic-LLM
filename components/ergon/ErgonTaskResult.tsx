@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, CheckCircle2, ListTodo, Pencil, Plus, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Pencil, Plus, TriangleAlert } from "lucide-react";
 
 import { glass } from "@/components/design-system/primitives";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { formatDueDate, formatPlannedDate } from "@/lib/ergon/format";
 import { type ErgonTaskSummary, ErgonTasksToolOutputSchema } from "@/lib/schemas/ergon-tasks";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,7 @@ function actionIcon(action: string) {
   if (action === "completed") return <CheckCircle2 className="size-3.5" />;
   if (action === "error") return <TriangleAlert className="size-3.5" />;
 
-  return <ListTodo className="size-3.5" />;
+  return <ErgonMark className="size-3.5" />;
 }
 
 function TaskLine({ task }: { task: ErgonTaskSummary }) {
@@ -78,7 +79,7 @@ export function ErgonTaskResult({ output }: { output: unknown }) {
   if (tasks.length === 0) {
     return (
       <div className="not-prose inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-background-tertiary/40 px-2.5 py-1 text-xs text-muted-foreground">
-        <ListTodo className="size-3" />
+        <ErgonMark className="size-3" />
         No matching tasks
       </div>
     );
