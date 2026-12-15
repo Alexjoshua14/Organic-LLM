@@ -1,202 +1,216 @@
 "use client";
 
-import { BrainCircuit, GlobeIcon } from "lucide-react";
-import { useState } from "react";
+import type { ComponentProps } from "react";
+import type { ChatModel } from "@/lib/schemas/chat";
+import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
-import { ComposerToolChip } from "@/components/chat/composer-tool-chip";
-import { homeComposerGlassSurface } from "@/components/design-system/primitives";
-import { ComposerLessonLayer } from "@/components/onboarding/lessons/composer-lesson-layer";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { LAB_COMPOSER_PREF_KEYS } from "../../core-input/_lib/lab-state";
+import { useSimulatedChat } from "../../core-input/_lib/use-simulated-chat";
+
+import { CoreInput } from "@/components/chat/core-input";
+import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
-import { resolveSubmitBinding } from "@/lib/core-input/submit-binding";
-import { createComposerSignals } from "@/lib/onboarding/composer-signals";
-import { lessonStatus } from "@/lib/onboarding/lesson-state";
-import { startLesson, lessonUnavailableCopy } from "@/lib/onboarding/lesson-runtime";
-import {
-  COMPOSER_LESSON_IDS,
-  COMPOSER_LESSONS,
-  type ComposerLessonSurface,
-} from "@/lib/onboarding/lessons";
+import { useSubmitBinding } from "@/hooks/use-submit-binding";
+import { DEFAULT_COMPOSER_EFFORT, DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
+import { lessonUnavailableCopy, startLessonRun } from "@/lib/onboarding/lesson-runtime";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 import { cn } from "@/lib/utils";
 
-const SHIFT_ENTER = resolveSubmitBinding(undefined);
+type CoreInputProps = ComponentProps<typeof CoreInput>;
+type Surface = "arcadia" | "chat";
+type Message = { id: string; role: "user" | "assistant" | "aside"; text: string };
+
+/** Synthetic only: the lab never shows anyone's real messages. */
+const OPENING: Message[] = [
+  { id: "opening-user", role: "user", text: "What should I plant on a shady balcony?" },
+  {
+    id: "opening-assistant",
+    role: "assistant",
+    text: "Ferns, hostas and mint all do well in shade. Start with mint: it forgives a missed watering.",
+  },
+];
+
+const LAB_REPLY = "A stand-in reply. Nothing was sent anywhere.";
+
+/** A synthetic thread pointer for the paste path of the thread lesson. */
+const SAMPLE_THREAD = "[thread:00000000-0000-4000-8000-000000000000]";
 
 /**
- * Composer lessons on a stand-in composer: the real lesson layer, the real chips (so the Lumen
- * cue is the shipped one) and your real lesson progress. Shift+Enter "sends"; Enter adds a line.
+ * Composer lessons in place: the shipped CoreInput, docked at the bottom the way Chat and
+ * Arcadia dock it, running its own lesson layer on your real lesson progress. Sends are
+ * simulated. Start runs every lesson this surface can teach, one after another.
  */
 export function ComposerOnboardingLab() {
   const onboarding = useOnboardingSnapshot();
-  const [signals] = useState(createComposerSignals);
-  const [surface, setSurface] = useState<ComposerLessonSurface>("arcadia");
-  const [status, setStatus] = useState("ready");
-  const [search, setSearch] = useState(true);
-  const [memory, setMemory] = useState(true);
-  const [draft, setDraft] = useState("");
+  const chat = useSimulatedChat({ outcome: "complete" });
+  const arcadiaBinding = useSubmitBinding();
+  const [surface, setSurface] = useState<Surface>("arcadia");
+  const [messages, setMessages] = useState<Message[]>(OPENING);
   const [note, setNote] = useState<string | null>(null);
+  const modelRef = useRef<ChatModel>(DEFAULT_COMPOSER_MODEL);
+  const effortRef = useRef<ChatEffortLevel>(DEFAULT_COMPOSER_EFFORT);
+  const useWebSearchRef = useRef(false);
+  const useMemoriesRef = useRef(true);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const previousStatus = useRef(chat.status);
 
-  const send = (via: "key" | "button") => {
-    if (!draft.trim()) return;
-    signals.emit({ type: "sent", via, text: draft });
-    setDraft("");
-    setStatus("streaming");
-    // A pretend reply lands a moment later.
-    window.setTimeout(() => setStatus("ready"), 600);
-  };
+  // The pretend reply lands when the simulated stream finishes.
+  useEffect(() => {
+    const was = previousStatus.current;
 
-  const toggle = (field: "webSearch" | "memories") => {
-    const next = field === "webSearch" ? !search : !memory;
+    previousStatus.current = chat.status;
+    if (was === "streaming" && chat.status === "ready") {
+      setMessages((current) => [
+        ...current,
+        { id: `reply-${current.length}`, role: "assistant", text: LAB_REPLY },
+      ]);
+    }
+  }, [chat.status]);
 
-    if (field === "webSearch") setSearch(next);
-    else setMemory(next);
-    signals.emit({ type: "toggle", field, on: next });
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  const sendMessage = ((message?: { text?: string; files?: unknown[] }) => {
+    const text = message?.text?.trim();
+
+    if (text) {
+      setMessages((current) => [...current, { id: `user-${current.length}`, role: "user", text }]);
+    }
+
+    return chat.sendMessage(message);
+  }) as CoreInputProps["sendMessage"];
+
+  const slashCommands = useMemo(
+    () => ({
+      btw: (question: string) => {
+        setMessages((current) => [
+          ...current,
+          { id: `aside-${current.length}`, role: "aside", text: question || "/btw" },
+        ]);
+      },
+    }),
+    []
+  );
+
+  const start = () => {
+    const result = startLessonRun();
+
+    setNote(result.ok ? null : lessonUnavailableCopy(result.reason, "send-key"));
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-stack-2xl px-inset-xl py-inset-2xl">
-      <header className="flex flex-col gap-stack-xs">
-        <h1 className="font-commissioner text-2xl font-light tracking-wide">Composer lessons</h1>
-        <p className="text-sm text-muted-foreground">
-          The real lesson layer on a stand-in composer. Progress here is your real progress.
-        </p>
-      </header>
-
-      {onboarding.status !== "ready" ? (
-        <p className="text-sm text-muted-foreground">Sign in to run lessons.</p>
-      ) : null}
-
-      <section className="flex flex-wrap gap-inline-sm" aria-label="Lab controls">
-        <Button
-          size="sm"
-          type="button"
-          variant="secondary"
-          onClick={() => setSurface(surface === "arcadia" ? "chat" : "arcadia")}
+    <div className="flex h-dvh flex-col">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-inline-md px-inset-xl pt-inset-lg pb-inset-md">
+        <h1 className="font-commissioner text-lg font-light tracking-wide">Composer lessons</h1>
+        <div
+          aria-label="Lab controls"
+          className="flex flex-wrap items-center gap-inline-sm"
+          role="group"
         >
-          Surface: {surface === "arcadia" ? "Arcadia" : "Chat"}
-        </Button>
-        <Button
-          size="sm"
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            setStatus("streaming");
-            window.setTimeout(() => setStatus("ready"), 300);
-          }}
-        >
-          Land a reply
-        </Button>
-        <Button
-          size="sm"
-          type="button"
-          variant="secondary"
-          onClick={() => onboardingActions.replay()}
-        >
-          Reset lessons
-        </Button>
-      </section>
-
-      <section className="flex flex-col gap-stack-sm" aria-label="Lessons">
-        {COMPOSER_LESSON_IDS.map((id) => (
-          <div key={id} className="flex items-center justify-between gap-inline-md text-sm">
-            <span>
-              {COMPOSER_LESSONS[id].title}
-              <span className="text-muted-foreground">
-                {" · "}
-                {lessonStatus(onboarding.state, id)}
-              </span>
-            </span>
-            <Button
-              size="sm"
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                const result = startLesson(id, "guide");
-
-                setNote(result.ok ? null : lessonUnavailableCopy(result.reason, id));
-              }}
-            >
-              Show me
-            </Button>
-          </div>
-        ))}
-        {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-      </section>
-
-      <div className="relative z-40 mt-stack-4xl w-full" data-core-input-root="">
-        <div className="contents" data-core-input-panel-slot="" />
-        <form
-          className="relative z-10"
-          onSubmit={(event) => {
-            event.preventDefault();
-            send("button");
-          }}
-        >
-          <div
-            className={cn(homeComposerGlassSurface, "flex flex-col gap-stack-sm p-inset-md")}
-            data-prompt-input-shell=""
-          >
-            <textarea
-              aria-label="Message"
-              className="organic-focus min-h-16 w-full resize-none bg-transparent text-sm outline-none"
-              name="message"
-              placeholder={
-                surface === "arcadia" ? "Enter adds a line. Shift+Enter sends." : "Message"
-              }
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                const sendsHere = surface === "arcadia" ? event.shiftKey : !event.shiftKey;
-
-                if (!sendsHere) return;
-                event.preventDefault();
-                send("key");
-              }}
-            />
-            <div className="flex items-center gap-inline-sm">
-              <ComposerToolChip
-                active={search}
-                aria-label={search ? "Web search on" : "Web search off"}
-                chip="search"
-                onClick={() => toggle("webSearch")}
-              >
-                <GlobeIcon className="size-4" />
-              </ComposerToolChip>
-              <ComposerToolChip
-                active={memory}
-                aria-label={memory ? "Memory on" : "Memory off"}
-                chip="memory"
-                onClick={() => toggle("memories")}
-              >
-                <BrainCircuit className="size-4" />
-              </ComposerToolChip>
+          <div className="flex items-center gap-inline-xs" role="group" aria-label="Surface">
+            {(["arcadia", "chat"] as const).map((value) => (
               <Button
-                className="ml-auto"
+                key={value}
+                aria-pressed={surface === value}
                 size="sm"
                 type="button"
-                variant="ghost"
-                onClick={() => signals.emit({ type: "thread-reference" })}
+                variant={surface === value ? "secondary" : "ghost"}
+                onClick={() => setSurface(value)}
               >
-                Attach a thread
+                {value === "arcadia" ? "Arcadia" : "Chat"}
               </Button>
-              <Button size="sm" type="submit">
-                Send
-              </Button>
-            </div>
+            ))}
           </div>
-        </form>
-        <ComposerLessonLayer
-          binding={surface === "arcadia" ? SHIFT_ENTER : undefined}
-          condensed={false}
-          draftEmpty={draft.trim().length === 0}
-          hasReply
-          signals={signals}
-          status={status}
-          surface={surface}
-          threadKey="lab"
-        />
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            onClick={() => void navigator.clipboard?.writeText(SAMPLE_THREAD)}
+          >
+            Copy a sample thread
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            onClick={() => onboardingActions.replay()}
+          >
+            Reset
+          </Button>
+          <Button
+            disabled={onboarding.status !== "ready"}
+            size="sm"
+            type="button"
+            variant="secondary"
+            onClick={start}
+          >
+            Start lessons
+          </Button>
+        </div>
+      </header>
+      <p aria-live="polite" className="px-inset-xl text-xs text-muted-foreground">
+        {onboarding.status !== "ready" ? "Sign in to run lessons." : (note ?? "")}
+      </p>
+
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <ol className="mx-auto flex w-full max-w-4xl flex-col gap-stack-lg px-inset-xl py-inset-lg sm:px-inset-2xl">
+          {messages.map((message) =>
+            message.role === "user" ? (
+              <li key={message.id} className="w-fit max-w-4/5 self-end">
+                <p className={cn(glass(), "rounded-lg p-inset-md text-sm text-foreground")}>
+                  {message.text}
+                </p>
+              </li>
+            ) : (
+              <li
+                key={message.id}
+                className={cn(
+                  "max-w-4/5 text-sm",
+                  message.role === "aside" ? "text-muted-foreground" : "text-foreground"
+                )}
+              >
+                {message.role === "aside" ? `Asked on the side: ${message.text}` : message.text}
+              </li>
+            )
+          )}
+        </ol>
+        <div ref={threadEndRef} />
+      </main>
+
+      {/* The composer dock, as Chat and Arcadia lay it out (`components/chat/chat.tsx`). */}
+      <div className="flex w-full shrink-0 flex-col gap-2 px-4 pb-1 sm:px-7 md:pb-4">
+        <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-2">
+          <CoreInput
+            // A new surface is a new composer: its lessons, send key and prefs start fresh.
+            key={surface}
+            clearError={chat.clearError}
+            defaultEffort={DEFAULT_COMPOSER_EFFORT}
+            defaultModel={DEFAULT_COMPOSER_MODEL}
+            effortLocalStorageKey={LAB_COMPOSER_PREF_KEYS.effort}
+            effortRef={effortRef}
+            error={chat.error}
+            experience={surface === "arcadia" ? "arcadia" : undefined}
+            lessons={{
+              surface,
+              hasReply: messages.some((message) => message.role === "assistant"),
+            }}
+            memoryLocalStorageKey={LAB_COMPOSER_PREF_KEYS.memories}
+            modelLocalStorageKey={LAB_COMPOSER_PREF_KEYS.model}
+            modelRef={modelRef}
+            sendMessage={sendMessage}
+            slashCommands={surface === "arcadia" ? slashCommands : undefined}
+            status={chat.status}
+            stop={chat.stop}
+            submitBinding={surface === "arcadia" ? arcadiaBinding : undefined}
+            useMemoriesRef={useMemoriesRef}
+            useWebSearchRef={useWebSearchRef}
+          />
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -121,7 +121,8 @@ function LessonRunDots({ run, phase }: { run: RunPosition; phase: ActiveLesson["
   return (
     <span aria-hidden className="composer-lesson-dots">
       {Array.from({ length: run.total }, (_, index) => {
-        const done = phase === "finished" || index < run.index || (index === run.index && phase === "done");
+        const done =
+          phase === "finished" || index < run.index || (index === run.index && phase === "done");
 
         return (
           <span

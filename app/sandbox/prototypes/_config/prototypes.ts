@@ -201,11 +201,11 @@ export const prototypes: PrototypeEntry[] = [
     slug: "composer-onboarding",
     title: "Composer lessons",
     description:
-      "The composer's in-place lessons (send key, search and memory, /btw, threads) on a stand-in composer.",
+      "The composer's in-place lessons (send key, search and memory, /btw, threads) on the real, docked composer.",
     about: {
-      what: "The shipped lesson layer and chips on a stand-in composer, with buttons to land a reply, ask for any lesson and reset progress.",
+      what: "The shipped CoreInput docked at the bottom, as in Chat and Arcadia, running its own lessons on simulated sends and your real lesson progress.",
       howToUse:
-        "Land a reply to see search and memory; in Arcadia press Enter on a one-line draft, then Backspace, to see the send key. Show me runs any lesson. Check light and dark, and Reduce Motion.",
+        "Start lessons runs every lesson this surface can teach, one after another: do what each one says and it moves on. Switch between Arcadia and Chat, and check light and dark, a narrow window and Reduce Motion.",
       adminQuestion:
         "Should a learned send key turn the hint beside Send into keycaps, or disappear?",
     },
