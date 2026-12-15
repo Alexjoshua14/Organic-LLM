@@ -4,20 +4,23 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 
+import { ArcadiaPageLoading } from "@/app/sandbox/arcadia/_components/arcadia-page-loading";
 import { ChatPageLoading } from "@/components/chat/chat-page-loading";
 import { StartupLoading } from "@/components/layout/startup-loading";
 import { Button } from "@/components/third-party/ui/button";
 import { glass } from "@/components/design-system/primitives";
 
 export function LoadingPagesLab() {
-  const [preview, setPreview] = useState<"startup" | "chat">("startup");
+  const [preview, setPreview] = useState<"startup" | "chat" | "arcadia">("startup");
 
   return (
     <div className="fixed inset-0 z-40 isolate h-dvh bg-background" data-loading-pages-lab>
       {preview === "startup" ? (
         <StartupLoading />
-      ) : (
+      ) : preview === "chat" ? (
         <ChatPageLoading framed={false} markPerf={false} />
+      ) : (
+        <ArcadiaPageLoading markPerf={false} />
       )}
       <nav
         aria-label="Loading page previews"
@@ -45,11 +48,16 @@ export function LoadingPagesLab() {
           >
             Chat
           </Button>
+          <Button
+            aria-pressed={preview === "arcadia"}
+            className="min-h-11"
+            variant={preview === "arcadia" ? "secondary" : "ghost"}
+            onClick={() => setPreview("arcadia")}
+          >
+            Arcadia
+          </Button>
         </div>
       </nav>
-      <p className="pointer-events-none absolute inset-x-6 bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] z-10 text-center text-xs text-muted-foreground">
-        Preview stays visible. Live loading ends as soon as the page is ready.
-      </p>
     </div>
   );
 }
