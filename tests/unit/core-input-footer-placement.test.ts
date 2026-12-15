@@ -36,13 +36,13 @@ describe("CoreInput footer placement", () => {
     expect(hasOverflowItems(resolveFooterPlacement(FULL))).toBe(false);
   });
 
-  test("a narrow composer drops speech, moves preview into the overflow menu, and steer into the tab", () => {
+  test("a narrow composer keeps speech in its options panel, preview in the overflow menu, and steer in the tab", () => {
     const placement = resolveFooterPlacement({ ...FULL, condensed: true });
 
     expect(placement).toEqual({
       persona: "inline",
       toolToggles: "inline",
-      speech: "hidden",
+      speech: "inline",
       preview: "menu",
       modelEffort: "inline",
       contextEffort: "inline",
@@ -54,11 +54,11 @@ describe("CoreInput footer placement", () => {
     expect(hasOverflowItems(placement)).toBe(true);
   });
 
-  test("the compact variant keeps search and memory available in its options panel", () => {
+  test("the compact variant keeps search, memory and speech available in its options panel", () => {
     const placement = resolveFooterPlacement({ ...FULL, condensed: true, compact: true });
 
     expect(placement.toolToggles).toBe("inline");
-    expect(placement.speech).toBe("hidden");
+    expect(placement.speech).toBe("inline");
   });
 
   test("text-only surfaces do not offer file attachments", () => {
@@ -94,7 +94,7 @@ describe("CoreInput footer placement", () => {
     ).toBe(false);
   });
 
-  test("hideWebMemorySpeechToggles hides inline speech, and condensed layouts never show it", () => {
+  test("hideWebMemorySpeechToggles hides speech in every layout", () => {
     const hidden = { ...FULL, hideWebMemorySpeechToggles: true };
 
     expect(resolveFooterPlacement(hidden).toolToggles).toBe("hidden");

@@ -2,6 +2,10 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
+import { useEffect, useRef, useState } from "react";
+
+import { PANEL_COLLISION_PADDING_PX } from "../panel-placement";
+
 import { composerSelectSegmentClasses } from "./select-segment";
 
 import {
@@ -47,27 +51,59 @@ export function ComposerPicker({
   children: ReactNode;
 } & Omit<ComponentProps<"button">, "children" | "value" | "onChange">) {
   const selected = options.find((option) => option.value === value);
+  const [open, setOpen] = useState(false);
+  const touchPress = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Open on the current choice, as the Select did, not on the first option. The menu has moved
+  // focus by the next frame; this moves it on to the checked item.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() =>
+      contentRef.current
+        ?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')
+        ?.focus()
+    );
+
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
           aria-label={selected && !disabled ? `${label}: ${selected.label}` : label}
           title={title}
           className={cn(
+            // Hover and open answer through Lumen (organic-lumen-interactive), not a fill.
             "organic-focus organic-lumen-interactive inline-flex cursor-pointer items-center rounded-md bg-transparent font-medium text-muted-foreground outline-none transition-colors",
-            "hover:bg-background/30 hover:text-foreground data-[state=open]:bg-background/30 data-[state=open]:text-foreground",
+            "hover:text-foreground data-[state=open]:text-foreground",
             "disabled:cursor-not-allowed disabled:opacity-50",
             composerSelectSegmentClasses,
             className
           )}
           {...triggerProps}
+          // A menu opens on pointer down. A finger that lands here may be starting a scroll, so
+          // touch and pen open on the tap instead, as the Select did.
+          onPointerDown={(event) => {
+            touchPress.current = event.pointerType !== "mouse";
+            if (touchPress.current) event.preventDefault();
+          }}
+          onClick={() => {
+            if (touchPress.current && !disabled) setOpen((current) => !current);
+            touchPress.current = false;
+          }}
         >
           <span className="flex min-w-0 items-center truncate">{children}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto" collisionPadding={8}>
+      <DropdownMenuContent
+        ref={contentRef}
+        align="start"
+        className="motion-reduce:animate-none"
+        collisionPadding={PANEL_COLLISION_PADDING_PX}
+      >
         <DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} textValue={option.label} value={option.value}>

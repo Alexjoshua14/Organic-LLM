@@ -93,9 +93,10 @@ export function resolveFooterPlacement(surface: FooterSurface): FooterPlacementM
     // Compact layouts expose these same controls in the shared options panel.
     toolToggles: !hideWebMemorySpeechToggles ? "inline" : "hidden",
 
-    // Read-aloud style is off the condensed layout for now (not used lately); the setting and
-    // the desktop chip are unchanged.
-    speech: hasSpeechFriendly && !condensed && !hideWebMemorySpeechToggles ? "inline" : "hidden",
+    // Read-aloud style: a chip on the desktop footer, and in the options panel when condensed.
+    // CoreInput Next is condensed at every width (COA-934), so hiding it there would leave a
+    // saved "on" with no way to see or change it.
+    speech: hasSpeechFriendly && !hideWebMemorySpeechToggles ? "inline" : "hidden",
 
     preview: secondary(hasMarkdownPreview),
     modelEffort: "inline",

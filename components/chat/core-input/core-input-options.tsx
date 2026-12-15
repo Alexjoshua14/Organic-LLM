@@ -12,6 +12,7 @@ import { ComposerActionButton } from "../composer-action-button";
 import { ComposerContextEffortSlider } from "./controls/context-effort-slider";
 import { ComposerModelEffortSelect } from "./controls/model-effort-select";
 import { ComposerPreviewChip } from "./controls/preview-chip";
+import { ComposerSpeechChip } from "./controls/speech-chip";
 import { ComposerToolToggleGroup } from "./controls/tool-toggle-group";
 import { ComposerOptionsIcon } from "./options-icon";
 import { PANEL_COLLISION_PADDING_PX, PANEL_OVERLAP_PX, panelAlign } from "./panel-placement";
@@ -64,12 +65,14 @@ export function CoreInputOptions({
       {available("contextEffort") ||
       available("persona") ||
       available("toolToggles") ||
+      available("speech") ||
       available("preview") ? (
         <div className="core-input-options-toggle-row">
           {available("contextEffort") ? <ComposerContextEffortSlider /> : null}
           <div className="core-input-options-toggles">
             {available("persona") ? <ComposerPersonaChip /> : null}
             {available("toolToggles") ? <ComposerToolToggleGroup /> : null}
+            {available("speech") ? <ComposerSpeechChip /> : null}
             {available("preview") ? <ComposerPreviewChip /> : null}
           </div>
         </div>

@@ -28,6 +28,7 @@ cookie hydration, the context budget (compaction) meter, attachments, thread ref
 | Layout | Full footer when wide, compact row when narrow | Compact row at every width ([compact reflow](./core-input-compact-reflow.md)) |
 | Settings | Toolbar when wide; a floating panel above the shell when narrow | One panel that opens **in flow below the draft** (`CoreInputOptions inline`), so it never covers the thread or the composer |
 | Context budget | Corner badge when wide | Inside the settings panel |
+| Speech-friendly | Footer chip when wide | In the settings panel (every condensed composer now shows it there, so a saved "on" is always visible) |
 | Lumen rim | Breathes while memory is on; nothing when off | Memory on: the same breathing rim. Memory off: lit on focus, and on hover in dark (`editor-focus-lumen`) |
 
 ## Model and effort pickers
@@ -47,7 +48,12 @@ median of five, press to second painted frame):
 | Effort | 62 ms (first open 291 ms) | about 30 ms |
 
 The spec fails above 90 ms per picker. The trigger announces its choice ("Model: Auto"), and the
-menu keeps arrow keys, typeahead, Escape and focus return.
+menu keeps arrow keys, typeahead, Escape and focus return. It opens on the current choice. A mouse
+opens it on press; touch and pen open it on the tap, so a finger starting a scroll never opens it.
+Hover and open answer through Lumen, not a fill.
+
+Open question for the owner: the picker halves are `h-8` (32px), below the 44px touch target
+(`min-h-11`). That predates COA-934; raising it is a token decision.
 
 ## Switching back
 

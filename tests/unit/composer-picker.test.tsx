@@ -48,15 +48,27 @@ describe("ComposerPicker", () => {
     expect(document.body.style.overflow).not.toBe("hidden");
   });
 
-  test("keyboard choice updates the trigger's name and returns focus", async () => {
+  test("a touch press alone does not open it (it may start a scroll); the tap does", async () => {
+    const view = render(<Example />);
+    const trigger = view.getByRole("button", { name: "Reasoning effort: Medium" });
+
+    fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(view.queryByRole("menu")).toBeNull();
+    fireEvent.click(trigger);
+    expect(await view.findByRole("menu")).toBeTruthy();
+  });
+
+  test("keyboard open lands on the current choice; a choice updates the name and returns focus", async () => {
     const view = render(<Example />);
     const trigger = view.getByRole("button", { name: "Reasoning effort: Medium" });
 
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    expect(
-      (await view.findByRole("menuitemradio", { name: "Medium" })).getAttribute("aria-checked")
-    ).toBe("true");
+    const current = await view.findByRole("menuitemradio", { name: "Medium" });
+
+    expect(current.getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(current));
     const high = view.getByRole("menuitemradio", { name: "High" });
 
     high.focus();
