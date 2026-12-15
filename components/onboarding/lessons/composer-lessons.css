@@ -75,7 +75,7 @@
 .composer-lesson-dot {
   width: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 1.5);
-  border-radius: 9999px;
+  border-radius: 50%;
   background: color-mix(in oklab, var(--foreground) 18%, transparent);
   transition:
     background-color var(--lesson-enter-ms) var(--cl-lumen-ease),
