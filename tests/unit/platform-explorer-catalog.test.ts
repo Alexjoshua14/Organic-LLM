@@ -97,6 +97,46 @@ describe("platform explorer catalog", () => {
     }
   });
 
+  test("safety claims about redaction and encryption match the code", async () => {
+    const ids = PLATFORM_SAFETY_FACTS.map((fact) => fact.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining(["pii-redaction", "encryption-at-rest", "device-encryption", "no-e2ee"])
+    );
+
+    const redact = await Bun.file("lib/pii/redact.ts").text();
+
+    for (const placeholder of ["[EMAIL]", "[PHONE]", "[SSN]", "[CARD]"]) {
+      expect(redact).toContain(placeholder);
+    }
+    expect(redact).toContain('NEXT_PUBLIC_REDACT_PII !== "false"');
+    expect(redact.toLowerCase()).not.toContain("secret");
+
+    // Each surface named in the entry redacts on the client before it sends.
+    const clientSurfaces = [
+      "components/chat/chat.tsx",
+      "components/stage/stage-chat.tsx",
+      "components/sandbox/topic-explore-client.tsx",
+      "components/introspection/IntrospectionChat.tsx",
+      "hooks/use-rabbit-hole-session-chat.ts",
+      "app/sandbox/prometheus/page.tsx",
+    ];
+
+    for (const path of clientSurfaces) {
+      expect(await Bun.file(path).text()).toContain("isClientPIIRedactionEnabled");
+    }
+    expect(await Bun.file("lib/memory/store.ts").text()).toContain("isRedactPIIInMemoryEnabled");
+
+    expect(await Bun.file("lib/crypto/message-encryption.ts").text()).toContain('"aes-256-gcm"');
+    expect(await Bun.file("lib/crypto/stored-payload.ts").text()).toContain(
+      'process.env.NODE_ENV === "production"'
+    );
+    expect(await Bun.file("lib/crypto/composer-device-key.ts").text()).toContain("IndexedDB");
+    expect(await Bun.file("app/privacy-and-security/page.tsx").text()).toContain(
+      "We do not use end-to-end encryption"
+    );
+  });
+
   test("matchesPlatformQuery and groupByCategory support the explorer UI", () => {
     expect(matchesPlatformQuery("", "Anything")).toBe(true);
     expect(matchesPlatformQuery("mem", "Memory search", "search_memories")).toBe(true);

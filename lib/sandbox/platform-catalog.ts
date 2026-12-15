@@ -486,6 +486,56 @@ export const PLATFORM_CONTEXT_SOURCES: readonly PlatformContextSource[] = [
 
 export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
   {
+    id: "pii-redaction",
+    title: "PII redacted in the browser",
+    category: "Privacy",
+    summary:
+      "Emails, phone numbers, SSNs and card numbers become placeholders before a message leaves the device. Text parts only. On unless NEXT_PUBLIC_REDACT_PII=false.",
+    appliesTo: [
+      "Chat",
+      "Stage",
+      "Noesis",
+      "Introspection",
+      "Rabbit Hole chat",
+      "Prometheus",
+      "Mem0 writes (server, second pass)",
+    ],
+  },
+  {
+    id: "encryption-at-rest",
+    title: "Encrypted at rest",
+    category: "Encryption",
+    summary:
+      "Stored content is sealed with AES-256-GCM under a per-user key. Production refuses to store plaintext.",
+    appliesTo: [
+      "Messages",
+      "Thread summaries",
+      "Strata sections",
+      "Memory search cache and feedback",
+      "Connector tokens",
+      "Persona sessions",
+    ],
+  },
+  {
+    id: "device-encryption",
+    title: "Device-local encryption",
+    category: "Encryption",
+    summary:
+      "Composer drafts and Strata local sections are encrypted in the browser with AES-GCM before they are saved.",
+    appliesTo: [
+      "Composer drafts (non-extractable key in IndexedDB)",
+      "Strata local sections (device key)",
+    ],
+  },
+  {
+    id: "no-e2ee",
+    title: "Not end-to-end encrypted",
+    category: "Encryption",
+    summary:
+      "The server and model providers read plaintext to answer. E2EE is a design in docs/e2ee.md, not shipped.",
+    appliesTo: ["Chat", "Privacy page"],
+  },
+  {
     id: "admin-route",
     title: "Admin-only platform route",
     category: "Access",
