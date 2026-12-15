@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { Fragment, useEffect, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 
 import {
   ArcadiaPersistentHost,
@@ -93,11 +94,19 @@ function Page({
   );
 }
 
-function App({ children }: { children: ReactNode }) {
+function App({
+  children,
+  defaultMultitaskView,
+}: {
+  children: ReactNode;
+  defaultMultitaskView?: boolean;
+}) {
   return (
     <AppRouterProvider>
         <SidebarProvider>
-          <ArcadiaPersistentHost>{children}</ArcadiaPersistentHost>
+          <ArcadiaPersistentHost defaultMultitaskView={defaultMultitaskView}>
+            {children}
+          </ArcadiaPersistentHost>
         </SidebarProvider>
     </AppRouterProvider>
   );
@@ -230,4 +239,66 @@ test("the header keeps the recipient picker in a subagent thread and switches ch
 
   expect(appRouter.calls).toEqual([{ method: "replace", href: `/sandbox/arcadia/${ORCHESTRATOR}` }]);
   expect(board?.selectedId).toBeNull();
+});
+
+const serverLayoutMode = (html: string) =>
+  /data-arcadia-multitask-layout="(\w+)"/.exec(html)?.[1] ?? null;
+
+test("a new thread with the default on renders the dashboard on the server's first paint", () => {
+  const html = renderToString(
+    <App defaultMultitaskView>
+      <Page orchestratorThreadId={ORCHESTRATOR} threadId={ORCHESTRATOR} view />
+    </App>
+  );
+
+  expect(serverLayoutMode(html)).toBe("dashboard");
+});
+
+test("with the default off the server renders ordinary chat", () => {
+  const html = renderToString(
+    <App defaultMultitaskView={false}>
+      <Page orchestratorThreadId={ORCHESTRATOR} threadId={ORCHESTRATOR} />
+    </App>
+  );
+
+  expect(serverLayoutMode(html)).toBe("overlay");
+});
+
+test("a new thread opens in its saved mode with no request before or after mount", async () => {
+  const app = render(
+    <App defaultMultitaskView>
+      <Page hasSubagents={false} orchestratorThreadId={ORCHESTRATOR} threadId={ORCHESTRATOR} view />
+    </App>
+  );
+
+  expect(layout(app.container)?.getAttribute("data-arcadia-multitask-layout")).toBe("dashboard");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(layout(app.container)?.getAttribute("data-arcadia-multitask-layout")).toBe("dashboard");
+  expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/multitask-view"))).toBe(false);
+});
+
+test("a thread toggled off keeps ordinary chat even when the default is on", async () => {
+  const app = render(
+    <App defaultMultitaskView>
+      <Page hasSubagents={false} orchestratorThreadId={ORCHESTRATOR} threadId={ORCHESTRATOR} />
+    </App>
+  );
+
+  expect(layout(app.container)?.getAttribute("data-arcadia-multitask-layout")).toBe("overlay");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(layout(app.container)?.getAttribute("data-arcadia-multitask-layout")).toBe("overlay");
+});
+
+test("a thread toggled on opens Multiagent even when the default is off", async () => {
+  const app = render(
+    <App defaultMultitaskView={false}>
+      <Page hasSubagents={false} orchestratorThreadId={ORCHESTRATOR} threadId={ORCHESTRATOR} view />
+    </App>
+  );
+
+  expect(layout(app.container)?.getAttribute("data-arcadia-multitask-layout")).toBe("dashboard");
 });

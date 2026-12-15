@@ -15,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,7 +34,6 @@ import {
   SUBAGENT_BOARD_POLL_IDLE_MS,
   type SubagentBoardPayload,
 } from "@/lib/arcadia/multitask/board-sync";
-import { shouldApplyArcadiaMultiagentDefault } from "@/lib/arcadia/multitask/default-view";
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 import {
   applyAssignedGoalsToRoster,
@@ -250,37 +250,58 @@ export function ArcadiaMultitaskProvider({
   }, [orchestratorThreadId, setToggleBlockedReason]);
 
   // The host stays mounted across thread switches, so the viewed subagent and the server-read
-  // view and worker flags can arrive or change after mount. Adopt them when they do.
+  // view and worker flags can arrive or change after mount. Adopt them when they do, before
+  // paint, so a thread whose view differs from the host's first guess never shows the wrong mode.
   const seededRef = useRef({
+    awaiting: awaitingThread,
+    orchestrator: orchestratorThreadId,
     viewing: viewingSubagentId,
     view: initialMultitaskView,
     workers: initialHasSubagentThreads,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const seeded = seededRef.current;
 
-    if (seeded.viewing !== viewingSubagentId) setSelectedId(viewingSubagentId);
-
-    if (
-      initialHasSubagentThreads !== undefined &&
-      (seeded.workers !== initialHasSubagentThreads || seeded.view !== initialMultitaskView)
-    ) {
-      viewHydratedRef.current = true;
-      setWorkerPresence(initialHasSubagentThreads);
-      applyEnabled(initialMultitaskView);
-    }
-
     seededRef.current = {
+      awaiting: awaitingThread,
+      orchestrator: orchestratorThreadId,
       viewing: viewingSubagentId,
       view: initialMultitaskView,
       workers: initialHasSubagentThreads,
     };
-  }, [viewingSubagentId, initialMultitaskView, initialHasSubagentThreads, applyEnabled]);
+
+    if (awaitingThread) return;
+
+    if (seeded.viewing !== viewingSubagentId) setSelectedId(viewingSubagentId);
+
+    if (initialHasSubagentThreads !== undefined && seeded.workers !== initialHasSubagentThreads) {
+      viewHydratedRef.current = true;
+      setWorkerPresence(initialHasSubagentThreads);
+    }
+
+    // The server's per-thread value is the truth when a thread arrives; later renders of the same
+    // thread keep whatever the user toggled since.
+    if (
+      seeded.awaiting ||
+      seeded.orchestrator !== orchestratorThreadId ||
+      seeded.view !== initialMultitaskView
+    ) {
+      if (initialHasSubagentThreads !== undefined) viewHydratedRef.current = true;
+      applyEnabled(initialMultitaskView);
+    }
+  }, [
+    awaitingThread,
+    orchestratorThreadId,
+    viewingSubagentId,
+    initialMultitaskView,
+    initialHasSubagentThreads,
+    applyEnabled,
+  ]);
 
   // The first client render must match the server; restore the local view after hydration.
   useEffect(() => {
-    if (initialHasSubagentThreads !== undefined) return;
+    if (awaitingThread || initialHasSubagentThreads !== undefined) return;
     try {
       const cached = parseMultitaskViewStored(
         window.localStorage.getItem(multitaskViewStorageKey(orchestratorThreadId))
@@ -290,7 +311,7 @@ export function ArcadiaMultitaskProvider({
     } catch {
       /* private mode — use the server value */
     }
-  }, [orchestratorThreadId, applyEnabled, initialHasSubagentThreads]);
+  }, [orchestratorThreadId, applyEnabled, initialHasSubagentThreads, awaitingThread]);
 
   // Same-browser tabs: storage + BroadcastChannel.
   useEffect(() => {
@@ -759,19 +780,22 @@ export function ArcadiaMultitaskProvider({
       try {
         let activeStreamId: string | null = null;
 
-        try {
-          const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
-            credentials: "include",
-            cache: "no-store",
-          });
+        // Entering never conflicts with a stream, so it applies at once; only leaving asks first.
+        if (!next) {
+          try {
+            const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
+              credentials: "include",
+              cache: "no-store",
+            });
 
-          if (res.ok) {
-            const data = (await res.json()) as { activeStreamId?: string | null };
+            if (res.ok) {
+              const data = (await res.json()) as { activeStreamId?: string | null };
 
-            activeStreamId = data.activeStreamId ?? null;
+              activeStreamId = data.activeStreamId ?? null;
+            }
+          } catch {
+            /* fall through — PATCH will re-check */
           }
-        } catch {
-          /* fall through — PATCH will re-check */
         }
 
         if (!canToggleArcadiaMultitaskView({ activeStreamId, nextEnabled: next })) {
@@ -820,25 +844,6 @@ export function ArcadiaMultitaskProvider({
   const toggleMultitaskView = useCallback(async (): Promise<boolean> => {
     return setMultitaskView(!enabledRef.current);
   }, [setMultitaskView]);
-
-  // Per-user Quick Settings default: open Multiagent once for threads never toggled locally.
-  const defaultAppliedRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (awaitingThread) return;
-    if (defaultAppliedRef.current === orchestratorThreadId) return;
-    if (
-      !shouldApplyArcadiaMultiagentDefault({
-        threadId: orchestratorThreadId,
-        serverEnabled: enabledRef.current,
-      })
-    ) {
-      return;
-    }
-
-    defaultAppliedRef.current = orchestratorThreadId;
-    void setMultitaskView(true);
-  }, [awaitingThread, orchestratorThreadId, setMultitaskView]);
 
   const value = useMemo<ArcadiaMultitaskValue>(
     () => ({

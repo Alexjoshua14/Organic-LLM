@@ -78,7 +78,18 @@ export function ArcadiaThreadMeta({
  * provider resets its own board when the orchestrator changes, so a different orchestrator never
  * remounts the page (a remount would mount the new Chat twice).
  */
-export function ArcadiaPersistentHost({ children }: { children: ReactNode }) {
+export function ArcadiaPersistentHost({
+  children,
+  defaultMultitaskView = false,
+}: {
+  children: ReactNode;
+  /**
+   * The user's Multiagent default, read from the settings cookie on the server. The host renders
+   * before the thread page reports in, and new threads are created with this value, so using it
+   * as the first guess keeps the server's first paint in the right mode.
+   */
+  defaultMultitaskView?: boolean;
+}) {
   const slug = useParams<{ slug?: string }>()?.slug ?? "";
   const [meta, setMeta] = useState<ArcadiaThreadMetaProps | null>(null);
 
@@ -87,7 +98,7 @@ export function ArcadiaPersistentHost({ children }: { children: ReactNode }) {
       <ArcadiaMultitaskProvider
         awaitingThread={meta === null}
         initialHasSubagentThreads={meta?.initialHasSubagentThreads}
-        initialMultitaskView={meta?.initialMultitaskView ?? false}
+        initialMultitaskView={meta?.initialMultitaskView ?? defaultMultitaskView}
         orchestratorThreadId={meta?.orchestratorThreadId}
         threadId={slug || meta?.threadId || ""}
         viewingSubagentId={meta?.viewingSubagentId}

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { shouldApplyArcadiaMultiagentDefault } from "@/lib/arcadia/multitask/default-view";
+import {
+  decodeSettingsCookie,
+  encodeSettingsCookie,
+  resolveArcadiaMultiagentDefault,
+} from "@/lib/core-input/settings-cookie";
 import {
   ARCADIA_ORCHESTRATOR_SPEAK_ID,
   isOrchestratorSpeakId,
@@ -8,49 +12,32 @@ import {
 } from "@/lib/arcadia/multitask/orchestrator-speak";
 import { formatSubagentSessionContext } from "@/lib/arcadia/multitask/format-seed";
 
-describe("shouldApplyArcadiaMultiagentDefault", () => {
-  test("does nothing when the server already has Multiagent on", () => {
-    expect(
-      shouldApplyArcadiaMultiagentDefault({
-        threadId: "thread-a",
-        serverEnabled: true,
-        preference: true,
-        localEnabled: null,
-      })
-    ).toBe(false);
+describe("Arcadia Multiagent default on the server", () => {
+  const flags = {
+    experimentalContextEffort: false,
+    experimentalArcadiaMarkdownPreview: false,
+    experimentalThreadTuning: false,
+    entries: [] as Array<[number, number]>,
+  };
+
+  test("no cookie means the schema default: on", () => {
+    expect(resolveArcadiaMultiagentDefault(null)).toBe(true);
   });
 
-  test("applies when preference is on and the thread was never toggled locally", () => {
-    expect(
-      shouldApplyArcadiaMultiagentDefault({
-        threadId: "thread-a",
-        serverEnabled: false,
-        preference: true,
-        localEnabled: null,
-      })
-    ).toBe(true);
+  test("a cookie written before the bit existed still reads as on", () => {
+    expect(resolveArcadiaMultiagentDefault(decodeSettingsCookie("1_7"))).toBe(true);
   });
 
-  test("respects an explicit local Exit (opt-out)", () => {
-    expect(
-      shouldApplyArcadiaMultiagentDefault({
-        threadId: "thread-a",
-        serverEnabled: false,
-        preference: true,
-        localEnabled: false,
-      })
-    ).toBe(false);
-  });
+  test("turning the default off round-trips through the cookie", () => {
+    const off = decodeSettingsCookie(
+      encodeSettingsCookie({ ...flags, arcadiaMultiagentDefaultOff: true })
+    );
+    const on = decodeSettingsCookie(
+      encodeSettingsCookie({ ...flags, arcadiaMultiagentDefaultOff: false })
+    );
 
-  test("stays off when the Quick Settings preference is off", () => {
-    expect(
-      shouldApplyArcadiaMultiagentDefault({
-        threadId: "thread-a",
-        serverEnabled: false,
-        preference: false,
-        localEnabled: null,
-      })
-    ).toBe(false);
+    expect(resolveArcadiaMultiagentDefault(off)).toBe(false);
+    expect(resolveArcadiaMultiagentDefault(on)).toBe(true);
   });
 });
 

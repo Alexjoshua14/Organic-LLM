@@ -55,10 +55,15 @@ activity appears at the end of the thread. Older rows with no matching live snap
 loop or transcript fetch. Rendering lives in `components/chat/subagent-activity.tsx` and
 `chat-thread.tsx`; dispatch validation lives in `lib/arcadia/multitask/inline-dispatches.ts`.
 
-**Layout.** Multiagent view is a **per-thread toggle**. The per-user Quick Settings switch
-**Arcadia multiagent** (default on) opens Multiagent for threads that have never been
-toggled in this browser; Exit and the floating Multiagent control still opt a thread into
-ordinary chat. Working sandbox agents do not force the dashboard. When on: chat shares the
+**Layout.** Multiagent view is stored per thread (`threads.arcadia_multitask_view`). The
+per-user Quick Settings switch **Arcadia multiagent** (default on) decides it once, on the
+server, when an Arcadia thread is created: the switch is mirrored into the `core_input`
+settings cookie, `createChat("arcadia")` writes it to the new row, and the Arcadia layout uses
+it for the persistent host's first render, so a new thread paints in the right mode with no
+client flip. After that the thread's own value wins on every device; Exit and the floating
+Multiagent control still change it. Entering Multiagent applies at once; leaving first checks
+that no stream is running. Changing the switch affects new threads only. Working sandbox
+agents do not force the dashboard. When on: chat shares the
 ordinary Arcadia canvas, without a separate glass frame or thread-style badge. The header
 shows the current message recipient instead of a dashboard title, plus an easy-to-find
 **Speak with orchestrator** control (realtime voice on the current thread; subagent Speak

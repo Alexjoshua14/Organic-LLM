@@ -17,11 +17,8 @@ import {
   multitaskViewStorageKey,
   writeMultitaskViewLocal,
 } from "@/lib/arcadia/multitask/view-sync";
-import { defaultUserSettings } from "@/lib/schemas/userSettings";
-import * as userSettings from "@/lib/user-settings";
 
 const THREAD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-let settingsSpy: ReturnType<typeof spyOn<typeof userSettings, "getSettings">> | null = null;
 
 function View() {
   const { layoutMode, toggleMultitaskView, hasSubagentThreads } = useArcadiaMultitask();
@@ -70,26 +67,60 @@ function poll() {
 beforeEach(() => {
   window.localStorage.removeItem(multitaskViewStorageKey(THREAD_ID));
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-  // These cases assert per-thread toggle behaviour without the Quick Settings default opening
-  // Multiagent on first visit.
-  settingsSpy = spyOn(userSettings, "getSettings").mockReturnValue({
-    ...defaultUserSettings(),
-    arcadiaMultiagentDefault: false,
-  });
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async () => viewResponse(false));
 });
 
 afterEach(() => {
   cleanup();
   fetchSpy.mockRestore();
-  settingsSpy?.mockRestore();
-  settingsSpy = null;
   if (originalVisibility) Object.defineProperty(document, "visibilityState", originalVisibility);
   else Reflect.deleteProperty(document, "visibilityState");
   window.localStorage.removeItem(multitaskViewStorageKey(THREAD_ID));
 });
 
 describe("Arcadia multitask view", () => {
+  test("entering Multiagent applies at once and saves without a stream check first", async () => {
+    const read = deferredResponse();
+    const methods: string[] = [];
+
+    fetchSpy.mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/multitask-view")) return Response.json({ subagents: [] });
+      methods.push(options?.method ?? "GET");
+
+      return options?.method === "PATCH" ? viewResponse(true) : read.promise;
+    });
+
+    const app = render(<App initialHasSubagentThreads={false} />);
+
+    fireEvent.click(app.getByRole("button", { name: "overlay" }));
+    expect(app.getByRole("button").textContent).toBe("dashboard");
+    await waitFor(() => expect(methods).toEqual(["PATCH"]));
+  });
+
+  test("leaving Multiagent still checks for a running stream first", async () => {
+    fetchSpy.mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/multitask-view")) return Response.json({ subagents: [] });
+      if (options?.method === "PATCH") return viewResponse(false);
+
+      return Response.json({ enabled: true, activeStreamId: "stream-1" });
+    });
+
+    const app = render(
+      <ArcadiaMultitaskProvider
+        initialHasSubagentThreads={false}
+        initialMultitaskView
+        threadId={THREAD_ID}
+      >
+        <View />
+      </ArcadiaMultitaskProvider>
+    );
+
+    fireEvent.click(app.getByRole("button", { name: "dashboard" }));
+    await act(async () => {});
+    expect(app.getByRole("button").textContent).toBe("dashboard");
+    expect(fetchSpy.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
+  });
+
   test("a poll started before opening cannot close the dashboard while the toggle is saved", async () => {
     const oldPoll = deferredResponse();
     const patch = deferredResponse();
