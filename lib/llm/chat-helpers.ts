@@ -384,6 +384,7 @@ export async function generateChatTitle(
     }
 
     const titleIdea = capsuleResult.data?.title ?? "";
+
     finalTitle = titleIdea.length > 0 ? titleIdea : "Chat";
 
     if (capsuleResult.data && capsuleResult.data.status !== "ok") {
@@ -408,6 +409,7 @@ export async function generateChatTitle(
     }
 
     const titleIdea = shortTitleResult.data ?? "";
+
     finalTitle = titleIdea.length > 0 ? titleIdea : "Chat";
   }
 
@@ -863,8 +865,7 @@ const validateSummary = async (
 
     await validatorBudget.prepareStep();
     const validatorRes = await generateObject({
-      onStepFinish: validatorBudget.onStepFinish,
-      model: MODEL_SELECTION.validator,
+      ...validatorBudget.spend.object(MODEL_SELECTION.validator),
       instructions: ValidatorSystemPrompt.replace(
         "{{currentPersistedConversationSummary}}",
         currentPersistedConversationSummary ?? "null"

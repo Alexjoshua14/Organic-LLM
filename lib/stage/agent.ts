@@ -159,11 +159,13 @@ export async function generateStageTurn(args: {
       : [];
     const result = await generateText({
       ...budget,
-      prepareStep: async ({ stepNumber }) => {
-        await budget.prepareStep();
+      prepareStep: async (options) => {
+        const spend = await budget.prepareStep(options);
 
         // A tool call on the last step leaves the SDK without a structured Stage reply.
-        return stepNumber === STAGE_TURN_STEP_LIMIT - 1 ? { activeTools: [] } : {};
+        return options.stepNumber === STAGE_TURN_STEP_LIMIT - 1
+          ? { ...spend, activeTools: [] }
+          : spend;
       },
       onStepFinish: async (step) => {
         observedUsage = {

@@ -16,6 +16,10 @@ import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 import { replyPlainText } from "./title";
 import { toolOutputBreakdown, type ToolOutputBreakdown } from "./tool-breakdown";
 
+import {
+  parseAssembledCall,
+  type AssembledCallView,
+} from "@/lib/llm/subagents/orchestrator/assembled-call";
 import { getModelCost } from "@/lib/rate-limit/llm-cost";
 import { chatModelById } from "@/lib/schemas/chat";
 
@@ -78,6 +82,19 @@ export type MessageDissection = {
   tools: { armed: string[]; called: DissectionToolCall[] };
   /** Server runtime snapshot when the send recorded one (admin diagnostics). */
   runtime: RuntimeSnapshot | null;
+  /**
+   * Assembled subagent calls from this reply. Admin Dissection only: counts, model, refs —
+   * never assignment bodies or memory text.
+   */
+  dispatchCalls: DissectionDispatchCall[];
+};
+
+export type DissectionDispatchCall = {
+  id: string;
+  specialist: string | null;
+  dryRun: boolean;
+  refused: boolean;
+  call: AssembledCallView;
 };
 
 const EXCERPT_MAX = 140;
@@ -192,6 +209,48 @@ function toolCallsOf(message: UIMessage): DissectionToolCall[] {
   return calls;
 }
 
+const DISPATCH_CALL_CAP = 8;
+
+function dispatchCallsOf(message: UIMessage): DissectionDispatchCall[] {
+  const rows: DissectionDispatchCall[] = [];
+
+  for (const part of message.parts) {
+    const isStatic = part.type === "tool-dispatch_subagent";
+    const isDynamic =
+      part.type === "dynamic-tool" &&
+      "toolName" in part &&
+      (part as { toolName?: string }).toolName === "dispatch_subagent";
+
+    if (!isStatic && !isDynamic) continue;
+    const tool = part as { toolCallId?: string; output?: unknown };
+    const output = tool.output;
+    const call = parseAssembledCall(output);
+
+    if (!call) continue;
+    const record =
+      output != null && typeof output === "object" && !Array.isArray(output)
+        ? (output as Record<string, unknown>)
+        : null;
+    const specialist =
+      typeof record?.name === "string"
+        ? record.name
+        : typeof record?.agentId === "string"
+          ? record.agentId
+          : null;
+
+    rows.push({
+      id: tool.toolCallId ?? `dispatch-${rows.length}`,
+      specialist,
+      dryRun: record?.dryRun === true,
+      refused: record?.success === false || record?.ok === false,
+      call,
+    });
+    if (rows.length >= DISPATCH_CALL_CAP) break;
+  }
+
+  return rows;
+}
+
 export function buildMessageDissection(params: {
   message: UIMessage;
   /** The thread as this client holds it, oldest first. */
@@ -281,5 +340,6 @@ export function buildMessageDissection(params: {
     tools: { armed: budget?.activeToolNames ?? [], called: toolCallsOf(message) },
     toolOutputs: toolOutputBreakdown(historyMessages),
     runtime: budget?.runtime ?? null,
+    dispatchCalls: dispatchCallsOf(message),
   };
 }

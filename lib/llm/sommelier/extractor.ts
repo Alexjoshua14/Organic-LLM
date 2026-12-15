@@ -62,11 +62,12 @@ export async function extractWines(userText: string, expectedCount: number): Pro
   });
 
   const { object } = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(models.anthropic.sonnet.id),
-      operation: "llm/sommelier/extractor",
-    })),
-    model: models.anthropic.sonnet.id,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(models.anthropic.sonnet.id),
+        operation: "llm/sommelier/extractor",
+      })
+    ).spend.object(models.anthropic.sonnet.id),
     instructions: system,
     prompt,
     schema,

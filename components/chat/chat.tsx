@@ -27,6 +27,7 @@ import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
 import { CoreInput } from "./core-input";
+import { UsageLimitStrip } from "./usage-limit-strip";
 import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { BtwPanel } from "./btw/btw-panel";
@@ -41,6 +42,8 @@ import {
 import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { parseSpendLimitNotice } from "@/lib/chat/spend-limit-client";
+import { useSpendLimitStrip } from "@/hooks/use-spend-limit-strip";
 import { PersonaStarters } from "@/components/personas/persona-starters";
 import {
   usePersonaScope,
@@ -117,15 +120,34 @@ import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 const logger = createLogger("components/chat/chat");
 
 function createChatTransport({
+  onRefusedSend,
   onResumeCheck,
   ...options
 }: HttpChatTransportInitOptions<UIMessage> & {
+  onRefusedSend: (threadId: string, messageId: string) => void;
   onResumeCheck: (threadId: string) => () => void;
 }): ChatTransport<UIMessage> {
   const transport = new DefaultChatTransport<UIMessage>(options);
 
   return {
-    sendMessages: (options) => transport.sendMessages(options),
+    async sendMessages(options) {
+      try {
+        return await transport.sendMessages(options);
+      } catch (error) {
+        // The SDK appends user messages optimistically. Only a refusal at the
+        // HTTP gate can undo that local append before a draft is retried.
+        const last = options.messages.at(-1);
+
+        if (
+          options.trigger === "submit-message" &&
+          last?.role === "user" &&
+          parseSpendLimitNotice(error)?.safeToResume === true
+        ) {
+          onRefusedSend(options.chatId, last.id);
+        }
+        throw error;
+      }
+    },
     reconnectToStream: async (options) => {
       const finishCheck = onResumeCheck(options.chatId);
 
@@ -325,6 +347,10 @@ export const Chat: React.FC<ChatProps> = ({
   const [mem0Retrieved, setMem0Retrieved] = useState<{ memory: string }[]>([]);
   const [mem0Added, setMem0Added] = useState<{ memory: string }[]>([]);
   const errorRef = useRef<Error | undefined>(undefined);
+  const spendLimitApiRef = useRef<{
+    refuseFromError: (error: unknown) => unknown;
+    captureSend: (message: unknown) => void;
+  } | null>(null);
   /** Stored when onError runs; useChat may not expose error/status for pre-stream failures (e.g. 429). */
   const [chatError, setChatError] = useState<unknown>(undefined);
   const hydrated = useHydrated();
@@ -412,6 +438,12 @@ export const Chat: React.FC<ChatProps> = ({
           }
         : {}),
       transport: createChatTransport({
+        onRefusedSend(requestThread, messageId) {
+          if (sendStateRef.current.id !== requestThread) return;
+          setMessages((previous) =>
+            previous.at(-1)?.id === messageId ? previous.slice(0, -1) : previous
+          );
+        },
         api:
           requestedExperience === "aion"
             ? "/api/chat"
@@ -635,9 +667,10 @@ export const Chat: React.FC<ChatProps> = ({
         setAiAction({ action: ChatAIActionEnum.Errored, message: undefined });
         errorRef.current = error;
         setChatError(error);
+        const spendNotice = spendLimitApiRef.current?.refuseFromError(error);
         const errorMessage = getChatErrorMessage(error);
 
-        toast.error(errorMessage);
+        if (!spendNotice) toast.error(errorMessage);
         logger.error("chat", `Chat onError: ${errorMessage}`);
       },
       onFinish: () => {
@@ -788,6 +821,7 @@ export const Chat: React.FC<ChatProps> = ({
       const submission = { threadId: current.id };
 
       pendingSendRef.current = submission;
+      spendLimitApiRef.current?.captureSend(args[0]);
       // An accepted send completes the matching first steps in the Guide.
       if (onboardingSurface) onboardingActions.completeStep("first-message");
       if (onboardingSurface === "arcadia") onboardingActions.completeStep("try-arcadia");
@@ -799,6 +833,22 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [onboardingSurface, sendMessageWithPersona]
   );
+  const clearSpendComposer = useCallback(() => {
+    composerInjectSeq.current += 1;
+    setComposerInject({ id: composerInjectSeq.current, text: "" });
+  }, []);
+  const spendLimit = useSpendLimitStrip({
+    threadId: id,
+    surfaceIdle: !btw.isOpen && !tuning.isOpen && !isCheckingStream,
+    status,
+    sendMessage: sendMessageIfIdle as (message: { text: string; files?: unknown }) => unknown,
+    onClearComposer: clearSpendComposer,
+  });
+
+  spendLimitApiRef.current = {
+    refuseFromError: spendLimit.refuseFromError,
+    captureSend: spendLimit.captureSend,
+  };
   const choiceActions = useMemo(
     () => ({
       submit: (reply: ChoiceReply, text: string) => {
@@ -1198,6 +1248,13 @@ export const Chat: React.FC<ChatProps> = ({
                 ) : null}
               </AnimatePresence>
               {composerSlot}
+              {!btw.isOpen && !tuningOpen ? (
+                <UsageLimitStrip
+                  view={spendLimit.view}
+                  onTryNow={spendLimit.tryNow}
+                  onWaitForMe={spendLimit.waitForMe}
+                />
+              ) : null}
               <div
                 ref={composerAnchorRef}
                 style={threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined}
@@ -1288,6 +1345,7 @@ export const Chat: React.FC<ChatProps> = ({
                   experience={experience as ChatExperience | undefined}
                   chatStyle={experience === "arcadia" && id ? getChatStyle(id) : undefined}
                   onErrorCleared={() => setChatError(undefined)}
+                  onComposerTextChange={spendLimit.noteComposerText}
                 />
               </div>
             </div>

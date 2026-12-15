@@ -66,13 +66,14 @@ export async function draftFeedbackNote(
   });
   const start = performance.now();
   const { object, usage } = await generateObject({
-    ...(await createOwnerLlmBudgetHooks({
-      ownerId: userId,
-      modelId: models.openai.luna.id,
-      operation: "memory-feedback-draft",
-      route: "/api/memory/feedback/draft",
-    })),
-    model: models.openai.luna.id,
+    ...(
+      await createOwnerLlmBudgetHooks({
+        ownerId: userId,
+        modelId: models.openai.luna.id,
+        operation: "memory-feedback-draft",
+        route: "/api/memory/feedback/draft",
+      })
+    ).spend.object(models.openai.luna.id),
     instructions: SYSTEM,
     prompt: isClientPIIRedactionEnabled() ? redactPII(prompt) : prompt,
     schema: FeedbackDraftResultSchema,

@@ -1,7 +1,10 @@
 import type { UIMessage } from "ai";
 import type { ArcadiaSubagent } from "./types";
+import type { AssembledCallView } from "@/lib/llm/subagents/orchestrator/assembled-call";
 
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
+
+import { parseAssembledCall } from "@/lib/llm/subagents/orchestrator/assembled-call";
 
 export type InlineSubagentDispatch = {
   toolCallId: string;
@@ -11,6 +14,7 @@ export type InlineSubagentDispatch = {
   brief: string;
   threadId?: string;
   modelId?: string;
+  call?: AssembledCallView;
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -41,6 +45,7 @@ export function inlineSubagentDispatch(
   )
     return null;
   const input = record(part.input);
+  const call = parseAssembledCall(output);
 
   return {
     toolCallId: part.toolCallId,
@@ -50,6 +55,7 @@ export function inlineSubagentDispatch(
     brief: typeof input?.brief === "string" ? input.brief : "Delegated assignment",
     threadId: typeof output.threadId === "string" ? output.threadId : undefined,
     modelId: typeof output.modelId === "string" ? output.modelId : undefined,
+    ...(call ? { call } : {}),
   };
 }
 

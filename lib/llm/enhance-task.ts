@@ -86,11 +86,12 @@ export async function enhanceTaskFields(
 
     const { object, usage } = await withTimeout(
       generateObject({
-        ...(await createAuthenticatedLlmBudgetHooks({
-          modelId: budgetModelId(ERGON_ENHANCE_MODEL),
-          operation: "llm/enhance-task",
-        })),
-        model: ERGON_ENHANCE_MODEL,
+        ...(
+          await createAuthenticatedLlmBudgetHooks({
+            modelId: budgetModelId(ERGON_ENHANCE_MODEL),
+            operation: "llm/enhance-task",
+          })
+        ).spend.object(ERGON_ENHANCE_MODEL),
         instructions: ENHANCE_SYSTEM,
         prompt: buildPrompt(ctx, now),
         schema: ErgonEnhanceFieldsSchema,

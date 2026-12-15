@@ -43,6 +43,11 @@ export const UserSettingsSchema = z.object({
   contextEffortLevel: ContextEffortLevelSchema.default(DEFAULT_CONTEXT_EFFORT),
   /** Ergon page: animated liquid chrome background. */
   ergonLiquidChrome: z.boolean().default(true),
+  /**
+   * When a spend-guard usage limit pauses a send, automatically retry that same unchanged
+   * turn after resumeAt. Off (default) waits for Try now.
+   */
+  autoResumeSpendLimits: z.boolean().default(false),
   /** Settings → AI: cadence of in-view background probes (Arcadia subagent heartbeat). */
   backgroundActivity: BackgroundActivityModeSchema.default(DEFAULT_BACKGROUND_ACTIVITY_MODE),
   /** Settings → Connectors: private profile connectors & personal dossier. */
@@ -61,6 +66,7 @@ export const defaultUserSettings = (): UserSettings => ({
   experimentalContextEffort: false,
   experimentalThreadTuning: false,
   experimentalKnowledgeCapsuleTitles: false,
+  autoResumeSpendLimits: false,
   contextEffortLevel: DEFAULT_CONTEXT_EFFORT,
   ergonLiquidChrome: true,
   backgroundActivity: DEFAULT_BACKGROUND_ACTIVITY_MODE,

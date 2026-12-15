@@ -174,11 +174,12 @@ export async function routeHomepagePrompt(params: {
 
   try {
     const { object, usage } = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(ROUTING_MODEL),
-        operation: "chat/thread-routing",
-      })),
-      model: ROUTING_MODEL,
+      ...(
+        await createAuthenticatedLlmBudgetHooks({
+          modelId: budgetModelId(ROUTING_MODEL),
+          operation: "chat/thread-routing",
+        })
+      ).spend.object(ROUTING_MODEL),
       instructions: ROUTING_SYSTEM,
       prompt: buildClassifierPrompt(trimmed, candidates),
       schema: HomepageRoutingDecisionSchema,

@@ -19,7 +19,8 @@ import { JEV_BENIGN_FLOOR, jevIntentDecision, jevPersonaDecision } from "./jev-d
 
 import { getConversationSummary, getMessages, getThreadOwnerContext } from "@/data/supabase/chat";
 import { loadBtwContextSnapshot } from "@/lib/chat/btw-context";
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { jevRouterCallConfig } from "@/lib/llm/subagents/orchestrator/router-zdr";
+import { createOwnerLlmBudgetHooks, createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { getPlanBudgetForUser } from "@/lib/plans/plan-budget";
 import { models } from "@/lib/schemas/chat";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -41,6 +42,18 @@ const ROUTE = "/api/chat/[id]/tuning";
 export const ESCALATION_MODEL_ID = models.anthropic.sonnet.id;
 /** Cheapest current tier ($0.10/$0.50 per M) for the text Jev can't write. */
 export const POLISH_MODEL_ID = models.openai.luna.id;
+
+async function decisionFor(actor: LlmChatActorData, operation: string) {
+  const budget = await createOwnerLlmBudgetHooks({
+    ownerId: actor.sbUserId,
+    clerkUserId: actor.clerkUserId,
+    modelId: jevRouterCallConfig().model,
+    operation,
+    route: ROUTE,
+  });
+
+  return budget.spend.decision();
+}
 
 async function zdrObject<T extends z.ZodTypeAny>(params: {
   actor: LlmChatActorData;
@@ -94,7 +107,9 @@ export const liveThreadTuningDeps = {
     actor: LlmChatActorData;
   }): Promise<IntentReview> => {
     const [decision, polish] = await Promise.all([
-      jevIntentDecision(text),
+      decisionFor(actor, "thread-tuning-intent-jev").then((model) =>
+        jevIntentDecision(text, model)
+      ),
       zdrObject({
         actor,
         modelId: POLISH_MODEL_ID,
@@ -124,7 +139,9 @@ export const liveThreadTuningDeps = {
     actor: LlmChatActorData;
   }): Promise<PersonaReview> => {
     const [benign, merged] = await Promise.all([
-      jevPersonaDecision(instruction),
+      decisionFor(actor, "thread-tuning-persona-jev").then((model) =>
+        jevPersonaDecision(instruction, model)
+      ),
       zdrObject({
         actor,
         modelId: POLISH_MODEL_ID,

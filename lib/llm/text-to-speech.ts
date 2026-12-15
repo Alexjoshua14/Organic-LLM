@@ -118,11 +118,12 @@ export async function transformTextToSpeechFriendly(text: string): Promise<strin
 
   const validatedTranscriptStartGeneration = performance.now();
   const validatedTranscript = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(luna),
-      operation: "llm/text-to-speech",
-    })),
-    model: luna,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(luna),
+        operation: "llm/text-to-speech",
+      })
+    ).spend.object(luna),
     instructions: ValidationSystemPrompt,
     prompt: `Original text: ${text}\n\nTransformed text: ${speechFriendlyText.text}`,
     temperature: 0,
@@ -187,11 +188,12 @@ export async function transformTextToSpeechFriendly(text: string): Promise<strin
 
     const betterVersionOfTranscriptStartGeneration = performance.now();
     const betterVersionOfTranscript = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(luna),
-        operation: "llm/text-to-speech",
-      })),
-      model: luna,
+      ...(
+        await createAuthenticatedLlmBudgetHooks({
+          modelId: budgetModelId(luna),
+          operation: "llm/text-to-speech",
+        })
+      ).spend.object(luna),
       instructions: `Based on the validation criteria, determine whether transcript A, B, or C is best. \nValidation criteria: ${ValidationCriteria}`,
       prompt: `Option A: ${text}\n\nOption B: ${speechFriendlyText.text}\n\nOption C: ${regeneratedTranscript.text}`,
       temperature: 0,
@@ -234,11 +236,12 @@ export async function transformTextToSpeechFriendly(text: string): Promise<strin
   } else {
     const betterVersionOfTranscriptStartGeneration = performance.now();
     const betterVersionOfTranscript = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(luna),
-        operation: "llm/text-to-speech",
-      })),
-      model: luna,
+      ...(
+        await createAuthenticatedLlmBudgetHooks({
+          modelId: budgetModelId(luna),
+          operation: "llm/text-to-speech",
+        })
+      ).spend.object(luna),
       instructions: `Based on the validation criteria, determine whether transcript A, B, or C is best. \nValidation criteria: ${ValidationCriteria}`,
       prompt: `Option A: ${text}\n\nOption B: ${speechFriendlyText.text}}`,
       temperature: 0,
@@ -335,11 +338,12 @@ export async function transformTextToSpeechFriendlyV2(text: string): Promise<str
   }
 
   const result = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(luna),
-      operation: "llm/text-to-speech",
-    })),
-    model: luna,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(luna),
+        operation: "llm/text-to-speech",
+      })
+    ).spend.object(luna),
     instructions: SpeechFriendlySystemPromptV2,
     prompt: text,
     temperature: 0,
@@ -358,11 +362,12 @@ export async function transformTextToSpeechFriendlyV2(text: string): Promise<str
   const regeneratedTranscriptStartGeneration = performance.now();
 
   const regeneratedTranscript = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(luna),
-      operation: "llm/text-to-speech",
-    })),
-    model: luna,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(luna),
+        operation: "llm/text-to-speech",
+      })
+    ).spend.object(luna),
     instructions: CorrectionSystemPrompt.replace(
       "{{validationErrorReasoning}}",
       result.object.reason

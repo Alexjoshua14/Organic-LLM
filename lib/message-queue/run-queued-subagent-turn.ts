@@ -11,19 +11,44 @@ import {
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
 import { subagentGoalBrief } from "@/lib/llm/subagents/threads/messages";
+import {
+  isOwnedSubagentRunHandoff,
+  SUBAGENT_HANDOFF_DETACHED,
+} from "@/lib/llm/subagents/worker/handoff";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
+import { spendGuard } from "@/lib/spend-guard";
+import { assignmentBinding } from "@/lib/spend-guard/assignments";
 import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 
 /** Queue stores only references; assignment text remains in the encrypted child thread. */
 export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: string) {
-  const run = item.payload.subagentRun!;
+  const { reservationId, goalId, modelId } = item.payload.subagentRun!;
+  const fund = reservationId
+    ? { reservationId, binding: assignmentBinding(goalId, modelId) }
+    : undefined;
+
+  try {
+    return await runAssignment(item, ownerId, fund);
+  } finally {
+    if (fund) await spendGuard.releaseAssignment(ownerId, fund.reservationId, fund.binding);
+  }
+}
+
+async function runAssignment(
+  item: MessageSendQueueRow,
+  ownerId: string,
+  assignmentFund?: { reservationId: string; binding: string }
+) {
+  const queued = item.payload.subagentRun!;
+  const { modelId, effort, tools, goalId, agentId, assignedAt, orchestratorId } = queued;
+  const run = { goalId, agentId, assignedAt, orchestratorId };
   const threadId = item.thread_id;
   const link = await getSubagentThreadLink(threadId, ownerId);
 
-  if (!link || link.agentId !== run.agentId || link.parentThreadId !== run.orchestratorId) {
+  if (!isOwnedSubagentRunHandoff(link, run)) {
     return {
       ok: false as const,
-      error: "Subagent thread is no longer attached to this orchestrator",
+      error: SUBAGENT_HANDOFF_DETACHED,
     };
   }
   const [assignment] = await readThreadMessagesWithAdmin({
@@ -37,11 +62,14 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
   const identity = resolveSubagentIdentity(link.agentId);
   const result = await runSubagentThreadTurn({
     usageSurface: "arcadia",
+    assignmentFund,
     goal: { ...run, goal: subagentGoalBrief(assignment) },
     assignment,
     threadId,
     ownerId,
-    modelId: run.modelId,
+    modelId,
+    effort,
+    toolAllowlist: tools,
     zeroDataRetention: item.payload.zeroDataRetention === true,
     workerName: identity.name,
     workerRole: identity.role,
