@@ -43,6 +43,7 @@ export default function SettingsPage() {
   const [coalescenceMode, setCoalescenceMode] = useState(false);
   const [experimentalArcadiaMarkdownPreview, setExperimentalArcadiaMarkdownPreview] =
     useState(false);
+  const [classicArcadiaComposer, setClassicArcadiaComposer] = useState(false);
   const onboarding = useOnboardingSnapshot();
   const [experimentalContextEffort, setExperimentalContextEffort] = useState(false);
   const [experimentalThreadTuning, setExperimentalThreadTuning] = useState(false);
@@ -74,6 +75,7 @@ export default function SettingsPage() {
       setZeroDataRetention(getSettings().zeroDataRetention);
       setCoalescenceMode(getSettings().coalescenceMode);
       setExperimentalArcadiaMarkdownPreview(getSettings().experimentalArcadiaMarkdownPreview);
+      setClassicArcadiaComposer(getSettings().classicArcadiaComposer);
       setExperimentalContextEffort(getSettings().experimentalContextEffort);
       setExperimentalThreadTuning(getSettings().experimentalThreadTuning);
       setExperimentalKnowledgeCapsuleTitles(getSettings().experimentalKnowledgeCapsuleTitles);
@@ -256,6 +258,19 @@ export default function SettingsPage() {
                       onValueChange={(enabled) => {
                         setExperimentalArcadiaMarkdownPreview(enabled);
                         setSettings({ experimentalArcadiaMarkdownPreview: enabled });
+                      }}
+                    />
+                  </QuickSettingRow>
+                  <QuickSettingRow
+                    caption="Use the previous Arcadia composer instead of CoreInput Next, which keeps its settings in a panel below the draft."
+                    label="Classic Arcadia composer"
+                  >
+                    <Switch
+                      aria-label="Classic Arcadia composer"
+                      isSelected={classicArcadiaComposer}
+                      onValueChange={(enabled) => {
+                        setClassicArcadiaComposer(enabled);
+                        setSettings({ classicArcadiaComposer: enabled });
                       }}
                     />
                   </QuickSettingRow>

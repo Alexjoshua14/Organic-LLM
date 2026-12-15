@@ -277,25 +277,26 @@
 }
 
 /* The editable surface remains active while its empty Send button is disabled.
- * Light uses the shared focus shadow. Only the lab host opts into this dark rim. */
-.organic-composer .editor-focus-lumen .home-composer-lumen-rim {
+ * Light uses the shared focus shadow. CoreInput Next opts into this dark rim when memory is off
+ * (memory on keeps the breathing memory rim); so does the lab's Next stage. */
+/* Anchored on the host class so these outrank the shared `.dark .home-composer-lumen-rim` rules. */
+.home-composer-lumen-host.editor-focus-lumen .home-composer-lumen-rim {
   animation: none;
   opacity: 0;
 }
 
-.dark .organic-composer .editor-focus-lumen:focus-within .home-composer-lumen-rim {
+.dark .home-composer-lumen-host.editor-focus-lumen:focus-within .home-composer-lumen-rim {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .dark .organic-composer .editor-focus-lumen:hover .home-composer-lumen-rim {
+  .dark .home-composer-lumen-host.editor-focus-lumen:hover .home-composer-lumen-rim {
     opacity: 1;
   }
 }
 
 :root:not(.dark)
-  .organic-composer
-  .editor-focus-lumen:not(:focus-within)
+  .home-composer-lumen-host.editor-focus-lumen:not(:focus-within)
   .home-composer-lumen-stage:has(> .home-composer-lumen-rim) {
   box-shadow: none;
 }

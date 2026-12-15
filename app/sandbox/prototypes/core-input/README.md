@@ -9,6 +9,7 @@ and keep it in a tab beside the file you are editing.
 | View | URL | What renders |
 |------|-----|--------------|
 | Product | `?view=product` (default) | The shipped `CoreInput`, unchanged, on a width-controlled stage with every public prop as a knob. |
+| Next | `?view=editor` | The CoreInput Next design bench (local only). Its layout, in-flow settings and Lumen ship as `CoreInput presentation="next"`, Arcadia's default since COA-934; see [`core-input-next.md`](../../../../docs/design/core-input-next.md). |
 | Focus | `?view=focus&control=<id>` | Each footer control on its own, driven by lab state through `CoreInputControlsProvider`. Pinned cells hold a state for side-by-side comparison. |
 
 Focus ids: `toolbar`, `tool-toggles`, `speech-chip`, `preview-chip`, `model-effort`,

@@ -27,6 +27,7 @@ const flags = {
   experimentalContextEffort: true,
   experimentalArcadiaMarkdownPreview: true,
   experimentalThreadTuning: true,
+  classicArcadiaComposer: true,
 };
 const row = (key: string, value = settings): [number, number] => [
   hashScopeKey(key),
@@ -79,7 +80,7 @@ describe("CoreInput settings cookie", () => {
       "",
       "x".repeat(513),
       valid.replace(/^1/, "2"),
-      "1_8",
+      "1_16",
       "1_0_1.1!",
       "1_0_1.0",
       "1_0_zzzzzzzzzzz.1",
@@ -97,11 +98,13 @@ describe("CoreInput settings cookie", () => {
       "experimentalContextEffort",
       "experimentalArcadiaMarkdownPreview",
       "experimentalThreadTuning",
+      "classicArcadiaComposer",
     ] as const) {
       const cookie = {
         experimentalContextEffort: false,
         experimentalArcadiaMarkdownPreview: false,
         experimentalThreadTuning: false,
+        classicArcadiaComposer: false,
         [only]: true,
         entries,
       };

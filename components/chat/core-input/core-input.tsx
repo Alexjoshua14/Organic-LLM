@@ -118,6 +118,7 @@ import { shouldEnqueueInsteadOfSend } from "@/lib/message-queue/dispatch-gates";
 import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
+
 import type { Editor } from "@tiptap/core";
 
 type CoreInputProps = {
@@ -181,6 +182,13 @@ type CoreInputProps = {
    * are the default composer's, so Stage and Arcadia show the same thing.
    */
   variant?: "default" | "compact" | "stage-beta";
+  /**
+   * `next` is CoreInput Next (promoted from the CoreInput lab, COA-934): the compact row at every
+   * width, settings that open in flow below the draft instead of a floating panel, and a Lumen
+   * rim that answers focus and hover. Behaviour is the same composer. Arcadia uses it by default
+   * (Settings → Classic Arcadia composer switches it back); other surfaces stay `classic`.
+   */
+  presentation?: "classic" | "next";
   /** Optional realtime start/stop control. It takes the dictation mic's place. */
   voiceControl?: ReactNode;
   /**
@@ -321,6 +329,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   secondarySubmitDisabled = false,
   secondarySubmitPending = false,
   variant = "default",
+  presentation = "classic",
   voiceControl,
   featureHints = false,
   showContextBudget = true,
@@ -1154,7 +1163,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     return editBody;
   };
 
-  const useCondensedLayout = variant === "compact" || isCondensed;
+  const next = presentation === "next";
+  const useCondensedLayout = next || variant === "compact" || isCondensed;
   // Which footer controls render, and where. The rules live in footer/footer-placement.ts.
   const footerPlacement = resolveFooterPlacement({
     condensed: useCondensedLayout,
@@ -1386,6 +1396,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {useCondensedLayout ? (
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
+              inline={next}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}
@@ -1448,8 +1459,13 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Compact steer: a tab in the strip above the shell, beside the live voice bar's drawer.
   const tabSteer = useCondensedLayout && footerPlacement.steer === "tab" ? steer : null;
 
+  // Memory on: the rim breathes (classic and Next). Memory off: classic shows no rim; Next lights
+  // it on focus, and on hover in dark (editor-focus-lumen, composer-editor.css).
   const shell = (
-    <HomeComposerLumenShell className="core-input-memory-lumen" enabled={useMemories}>
+    <HomeComposerLumenShell
+      className={next && !useMemories ? "editor-focus-lumen" : "core-input-memory-lumen"}
+      enabled={next || useMemories}
+    >
       {composer}
     </HomeComposerLumenShell>
   );
@@ -1462,6 +1478,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         ref={morphRootRef}
         className="relative z-40 w-full min-w-0"
         data-core-input-morph={morphing ? "running" : undefined}
+        data-core-input-presentation={presentation}
         data-core-input-root=""
         style={{ "--core-input-morph-pulse-ms": `${CORE_INPUT_MORPH_PULSE_MS}ms` } as CSSProperties}
         onKeyDownCapture={fastForwardMorph}
@@ -1482,14 +1499,16 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           <CoreInputVoiceDrawerSlot includePending={variant === "stage-beta"} />
         )}
         {/* The options panel portals here, outside the lumen shell so its backdrop blur sees the
-            page. See `.core-input-options-panel` for how its level relates to the shell's. */}
-        <div className="contents" data-core-input-panel-slot="" />
+            page. See `.core-input-options-panel` for how its level relates to the shell's. Next
+            opens its settings in flow below the shell, so its slot follows it. */}
+        {next ? null : <div className="contents" data-core-input-panel-slot="" />}
         {/* The shell's own level inside the CoreInput root (itself z-40 in the app). The options
             panel sits one step below this. */}
         <div className="relative z-10">
           {shell}
           {morphing ? <span aria-hidden className="core-input-morph-sheen" /> : null}
         </div>
+        {next ? <div className="contents" data-core-input-panel-slot="" /> : null}
       </div>
     </CoreInputControlsProvider>
   );

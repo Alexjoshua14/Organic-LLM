@@ -826,6 +826,76 @@ describe("CoreInput shared compact layout", () => {
   );
 });
 
+describe("CoreInput Next presentation (Arcadia default, COA-934)", () => {
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    localStorage.clear();
+  });
+
+  const renderNext = (memories: boolean) =>
+    render(
+      <Providers>
+        <CoreInput
+          presentation="next"
+          experience="arcadia"
+          modelRef={{ current: DEFAULT_COMPOSER_MODEL }}
+          useWebSearchRef={{ current: false }}
+          useMemoriesRef={{ current: memories }}
+          useSpeechFriendlyRef={{ current: false }}
+          defaultWebSearch={false}
+          defaultMemories={memories}
+          sendMessage={async () => {}}
+          stop={async () => {}}
+          status="ready"
+          featureHints={false}
+          showContextBudget={false}
+        />
+      </Providers>
+    );
+
+  test("uses the compact row at any width and opens settings in flow below the shell", async () => {
+    // No width mock: Next is compact on a wide screen too, where classic shows the full footer.
+    const app = renderNext(true);
+    const root = app.container.querySelector("[data-core-input-root]")!;
+
+    expect(root.getAttribute("data-core-input-presentation")).toBe("next");
+    expect(app.container.querySelector(".core-input-compact-row")).toBeTruthy();
+    expect(app.queryByRole("button", { name: /^Model: / })).toBeNull();
+    const options = app.getByRole("button", { name: "Composer options" });
+
+    await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(options);
+    const panel = await app.findByRole("region", { name: "Composer settings" });
+
+    // In flow, not a floating dialog, and after the shell in document order.
+    expect(app.queryByRole("dialog", { name: "Composer settings" })).toBeNull();
+    const shell = root.querySelector("[data-prompt-input-shell]")!;
+
+    expect(shell.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: /^Model: / })).toBeTruthy();
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(app.queryByRole("region", { name: "Composer settings" })).toBeNull());
+    expect(document.activeElement).toBe(options);
+  });
+
+  test("keeps the memory Lumen when memory is on, and the focus Lumen when it is off", async () => {
+    const app = renderNext(true);
+    const options = app.getByRole("button", { name: "Composer options" });
+
+    await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(options);
+    const panel = await app.findByRole("region", { name: "Composer settings" });
+    const memory = within(panel).getByRole("button", { name: /^memory (on|off)$/i });
+
+    if (memory.getAttribute("aria-label")?.toLowerCase() === "memory off") fireEvent.click(memory);
+    await waitFor(() => expect(app.container.querySelector(".core-input-memory-lumen")).toBeTruthy());
+    fireEvent.click(within(panel).getByRole("button", { name: /^memory on$/i }));
+    await waitFor(() => expect(within(panel).getByRole("button", { name: /^memory off$/i })).toBeTruthy());    await waitFor(() => expect(app.container.querySelector(".core-input-memory-lumen")).toBeNull());
+    expect(app.container.querySelector(".editor-focus-lumen")).toBeTruthy();
+  });
+});
+
 describe("CoreInput steer tab", () => {
   afterEach(() => {
     cleanup();
