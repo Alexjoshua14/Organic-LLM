@@ -10,6 +10,7 @@ import {
   boundArcadiaCompactGuidance,
   combineArcadiaCompactBoundaries,
   isArcadiaCompactNoop,
+  isSummarizedMarkerLoaded,
   summarizedCompactThroughMs,
 } from "@/lib/chat/arcadia-manual-compaction";
 import {
@@ -276,5 +277,58 @@ describe("manual compact window", () => {
     expect(ids).not.toContain("u0");
     expect(ids).not.toContain("u2");
     expect(ids).toEqual(expect.arrayContaining(["u3", "u4", "u5", "u6", "u7"]));
+  });
+});
+
+describe("send-path marker pipeline", () => {
+  function selectLikeSendPath(messages: StampedUIMessage[], marker: string | null) {
+    const compact = combineArcadiaCompactBoundaries({
+      idleCompact: false,
+      idlePreGapLastMs: null,
+      summarizedThroughMs: summarizedCompactThroughMs(messages, marker),
+      hasSummarizedMarker: isSummarizedMarkerLoaded(messages, marker),
+    });
+
+    return selectArcadiaContextMessages(messages, {
+      countTokens: messageTextTokenCountSync,
+      ...compact,
+      summarizedThroughMessageId: marker,
+    });
+  }
+
+  test("detects whether the marker is in the loaded page", () => {
+    const messages = [userMessage("a", "a", 1), userMessage("b", "b", 2)];
+
+    expect(isSummarizedMarkerLoaded(messages, "a")).toBe(true);
+    expect(isSummarizedMarkerLoaded(messages, "gone")).toBe(false);
+    expect(isSummarizedMarkerLoaded(messages, null)).toBe(false);
+    expect(isSummarizedMarkerLoaded(messages, undefined)).toBe(false);
+  });
+
+  test("a missing or absent marker keeps every loaded turn", () => {
+    const messages = [userMessage("x", "one", 100), userMessage("y", "two", 200)];
+
+    for (const marker of ["deleted-or-unloaded", null]) {
+      const selection = selectLikeSendPath(messages, marker);
+
+      expect(selection.idleCompacted).toBe(false);
+      expect(selection.contextMessages.map((message) => message.id)).toEqual(["x", "y"]);
+      expect(selection.messagesToCondense).toHaveLength(0);
+    }
+  });
+
+  test("a marker tied on timestamp with newer turns folds only through the marker", () => {
+    const messages = [
+      userMessage("f1", "folded one", 500),
+      userMessage("f2", "folded two", 500),
+      userMessage("n1", "new one", 500),
+      userMessage("n2", "new two", 500),
+    ];
+    const selection = selectLikeSendPath(messages, "f2");
+    const ids = selection.contextMessages.map((message) => message.id);
+
+    expect(selection.idleCompacted).toBe(true);
+    expect(ids).toEqual(["n1", "n2"]);
+    expect(selection.messagesToCondense.map((message) => message.id)).toEqual(["f1", "f2"]);
   });
 });
