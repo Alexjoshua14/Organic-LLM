@@ -43,6 +43,16 @@ Callers do not need to mount filters, schedule animation, or arrange layers.
 `renderer="v0"` selects the original grid for lab comparisons; the default `"auto"`
 retains all preference and performance safeguards.
 
+## Colour lives in the dots
+
+The dots form the blob, and the blob is the agent. An agent's colour inks its dots through
+`dotClassName`, a text-colour token class (`text-chart-2`, `text-accent`), on
+`OrganicActivityMark` or `OrganicAgentMark`. Never tint the tile, a wrapper or the `className`
+background behind a mark: that leaves a grey blob on a coloured square. Leave the glass cover,
+its tint and the blur as they are; the light blur is what turns the dots into one body.
+Without `dotClassName` the dots use the foreground, so existing marks are unchanged. A toned
+grid carries `data-dot-tone`, which exempts it from the dark-mode foreground lift.
+
 ## Glass follows the owner state
 
 `OrganicActivityMark` sends its single `state` to both the dot renderer and the glass

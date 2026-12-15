@@ -15,6 +15,8 @@ type GridProps = {
   performanceId?: string;
   intensity?: number;
   dotWeight?: number;
+  /** Ink for the dots, as a text-colour class; defaults to `text-foreground`. */
+  dotClassName?: string;
 };
 type PhysicsGrid = ComponentType<GridProps & { onFailure: () => void }>;
 const loadPhysicsGrid = () => import("./physics-agent-dot-grid");

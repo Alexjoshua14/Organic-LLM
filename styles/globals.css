@@ -558,10 +558,16 @@ body.font-theme-commissioner {
   box-shadow: var(--cl-lumen-shadow-hover);
 }
 
-/* A small dark-mode lift beneath the material; both renderers retain linked dot opacity. */
+/*
+ * A small dark-mode lift beneath the material; both renderers retain linked dot opacity.
+ * A mark given its own colour (`dotClassName`, marked `data-dot-tone`) keeps that ink.
+ */
 .dark .organic-agent-dot-grid {
-  color: oklch(0.99 0.003 145);
   filter: drop-shadow(0 0 0.65px rgb(255 255 255 / 0.18));
+}
+
+.dark .organic-agent-dot-grid:not([data-dot-tone]) {
+  color: oklch(0.99 0.003 145);
 }
 
 /*

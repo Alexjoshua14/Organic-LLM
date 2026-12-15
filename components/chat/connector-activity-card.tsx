@@ -33,6 +33,8 @@ import "@/styles/ConnectorActivity.css";
 
 const PREVIEW_STEPS = 3;
 const CONNECTOR_ICONS = { ergon: ListTodo } as const;
+/** A connector's colour inks its agent's dots, so the blob itself is the entity. */
+const CONNECTOR_DOTS = { ergon: "text-accent" } as const;
 
 const STEP_STATUS = {
   preparing: { label: "Preparing", icon: Circle, ink: "text-muted-foreground" },
@@ -82,9 +84,7 @@ function ActivitySteps({
           <li
             key={callId}
             className={cn(
-              "flex items-start gap-inline-sm border-s-2 border-border py-1 ps-inset-sm text-sm",
-              (write || status === "running") && "border-s-accent",
-              status === "failed" && "border-s-destructive"
+              "flex items-start gap-inline-sm border-s-2 border-border py-1 ps-inset-sm text-sm"
             )}
             data-action-status={status}
           >
@@ -188,8 +188,7 @@ export function ConnectorActivityCard({
     <Collapsible
       className={cn(
         glass(),
-        "not-prose w-full max-w-lg min-w-0 space-y-stack-sm rounded-xl p-inset-md",
-        hasWrites && "border-accent/45"
+        "not-prose w-full max-w-lg min-w-0 space-y-stack-sm rounded-xl p-inset-md"
       )}
       data-connector={connector.id}
       data-has-writes={hasWrites}
@@ -199,6 +198,11 @@ export function ConnectorActivityCard({
       <div className="flex items-center gap-inline-sm">
         <OrganicAgentMark
           className="size-14"
+          dotClassName={
+            Object.hasOwn(CONNECTOR_DOTS, connector.id)
+              ? CONNECTOR_DOTS[connector.id as keyof typeof CONNECTOR_DOTS]
+              : undefined
+          }
           seed={connector.id}
           state={liveEntries.length ? "working" : failedCount ? "blocked" : "idle"}
         />
