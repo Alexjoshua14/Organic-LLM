@@ -7,12 +7,13 @@ import type {
 } from "@/lib/chat/ergon-ticket-quick-view-types";
 
 import { useEffect, useId, useState } from "react";
-import { ArrowUpRight, ExternalLink, ListTodo } from "lucide-react";
+import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { useAuth } from "@clerk/nextjs";
 
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import { glass } from "@/components/design-system/primitives";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import {
   Dialog,
   DialogContent,
@@ -188,7 +189,7 @@ export function ErgonTicketQuickViewDialog({
             <OrganicAgentMark className="size-11 shrink-0" seed="ergon" state="idle" />
             <div className="min-w-0 space-y-stack-xs">
               <p className="inline-flex items-center gap-inline-xs text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                <ListTodo aria-hidden="true" className="size-3.5 text-accent" />
+                <ErgonMark className="size-3.5 text-accent" />
                 Ergon
               </p>
               <DialogTitle id={titleId} className="wrap-anywhere text-base leading-snug">
