@@ -9,7 +9,7 @@
 export type GuideSurface = {
   id: string;
   label: string;
-  /** One line: what you would open it for. */
+  /** A few words: what you would open it for. */
   summary: string;
   href: string;
   /** Unfinished surfaces whose routes are admin-only. */
@@ -20,58 +20,57 @@ export const GUIDE_SURFACES: GuideSurface[] = [
   {
     id: "chat",
     label: "Chat",
-    summary: "Everyday conversations, with more room for research and memory.",
+    summary: "Everyday conversations.",
     href: "/chat",
   },
   {
     id: "arcadia",
     label: "Arcadia",
-    summary:
-      "Quick answers for tasks, meals, and writing, with the option to use a team of agents.",
+    summary: "Quick tasks, with a team of agents.",
     href: "/sandbox/arcadia",
   },
   {
     id: "rabbit-holes",
     label: "Rabbit Holes",
-    summary: "Branching research: cited articles you can follow deeper and resume.",
+    summary: "Cited research that branches.",
     href: "/rabbitholes/browse",
   },
   {
     id: "remy",
     label: "Remy",
-    summary: "Your cooking companion: a weekly meal plan, recipes and a shopping list.",
+    summary: "Meal plans and shopping lists.",
     href: "/remy",
   },
   {
     id: "ergon",
     label: "Ergon",
-    summary: "A keyboard-first task list for things that outlive a chat.",
+    summary: "A keyboard-first task list.",
     href: "/ergon",
   },
   {
     id: "speak",
     label: "Speak",
-    summary: "Talk with Organic out loud, with visuals when they help.",
+    summary: "Talk with Organic out loud.",
     href: "/speak",
   },
   {
     id: "noesis",
     label: "Noesis",
-    summary: "Explore one topic with sparks and reply suggestions.",
+    summary: "Explore one topic in depth.",
     href: "/sandbox/topic-explore",
     adminOnly: true,
   },
   {
     id: "strata",
     label: "Strata",
-    summary: "Turn rough notes into structured sections on a canvas.",
+    summary: "Rough notes into structure.",
     href: "/sandbox/prototypes/strata",
     adminOnly: true,
   },
   {
     id: "stage",
     label: "Stage",
-    summary: "A space to think and make things with Organic.",
+    summary: "Think and make with Organic.",
     href: "/stage",
     adminOnly: true,
   },

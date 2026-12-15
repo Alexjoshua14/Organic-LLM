@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import "./lessons/composer-lessons.css";
 
+import { useState, useSyncExternalStore, type CSSProperties } from "react";
+
+import { GuideDisclosure } from "./guide-disclosure";
 import { useOnboarding } from "./onboarding-context";
 
 import { Button } from "@/components/third-party/ui/button";
@@ -12,31 +15,29 @@ import {
   lessonAvailability,
   lessonUnavailableCopy,
   startLesson,
+  startLessonRun,
   subscribeLessonHosts,
 } from "@/lib/onboarding/lesson-runtime";
+import { lessonMotionStyle } from "@/lib/onboarding/lesson-motion";
 import {
   COMPOSER_LESSON_IDS,
   COMPOSER_LESSONS,
   COMPOSER_TRICKS,
   type ComposerLessonId,
-  type ComposerLessonSurface,
 } from "@/lib/onboarding/lessons";
 
-const STATUS_LABEL: Record<LessonStatus, string> = {
-  "not-yet": "Not tried",
-  practising: "Practising",
-  learned: "Learned",
+/** Status as a dot, never as words on screen; screen readers get the word. */
+const STATUS_DOT: Record<LessonStatus, { state: string; label: string }> = {
+  "not-yet": { state: "next", label: "Not tried" },
+  practising: { state: "current", label: "Practising" },
+  learned: { state: "done", label: "Learned" },
 };
-
-function whereLabel(surfaces: readonly ComposerLessonSurface[]): string {
-  return surfaces.length > 1 ? "Chat and Arcadia" : surfaces[0] === "arcadia" ? "Arcadia" : "Chat";
-}
 
 const serverVersion = () => 0;
 
 /**
- * Guide → Composer: every composer lesson with where you are on it, and Show me, which closes
- * the Guide and runs the lesson in the composer on screen. Then the tricks, to read any time.
+ * Guide → Composer: Start runs every lesson on the composer below, one after another. Each
+ * lesson can also be run on its own. Then the tricks, folded to their titles.
  */
 export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
   const { signedIn } = useOnboarding();
@@ -45,7 +46,9 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
 
   // Re-render when a composer that can run lessons mounts or leaves.
   useSyncExternalStore(subscribeLessonHosts, getLessonHostsVersion, serverVersion);
-  const [refused, setRefused] = useState<{ id: ComposerLessonId; text: string } | null>(null);
+  const [refused, setRefused] = useState<{ id: ComposerLessonId | "run"; text: string } | null>(
+    null
+  );
   const noComposer =
     signedIn && COMPOSER_LESSON_IDS.every((id) => lessonAvailability(id) === "no-composer");
 
@@ -65,40 +68,78 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
     if (!result.ok) setRefused({ id, text: lessonUnavailableCopy(result.reason, id) });
   }
 
+  function startRun() {
+    const reasons = COMPOSER_LESSON_IDS.map((id) => lessonAvailability(id));
+    const reason = reasons.every(Boolean) ? reasons[0] : null;
+
+    if (reason) {
+      setRefused({ id: "run", text: lessonUnavailableCopy(reason, "search-memory") });
+
+      return;
+    }
+    setRefused(null);
+    onHandoff();
+    const result = startLessonRun();
+
+    if (!result.ok) {
+      setRefused({ id: "run", text: lessonUnavailableCopy(result.reason, "search-memory") });
+    }
+  }
+
   return (
     <div className="flex flex-col gap-stack-2xl px-5 py-5 sm:px-6">
       <section aria-labelledby="guide-composer-lessons" className="flex flex-col gap-stack-sm">
-        <h3 className="text-sm font-medium text-foreground" id="guide-composer-lessons">
-          Lessons
-        </h3>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Each one appears on the composer’s edge and finishes when you do the thing. You can also
-          ask Aion to show you one.
-          {noComposer ? " Open a chat to try them." : null}
-        </p>
-        {/* Why Show me could not run, said once for screen readers; the row shows it too. */}
+        <div className="flex items-center justify-between gap-inline-sm">
+          <h3 className="text-sm font-medium text-foreground" id="guide-composer-lessons">
+            Lessons
+          </h3>
+          {signedIn ? (
+            <Button
+              className="h-11 px-3 text-xs sm:h-8"
+              disabled={noComposer}
+              size="sm"
+              type="button"
+              variant="secondary"
+              onClick={startRun}
+            >
+              Start lessons
+            </Button>
+          ) : null}
+        </div>
+        {/* Why a lesson could not run, said once for screen readers; the row shows it too. */}
         <p aria-live="polite" className="sr-only">
           {refused?.text ?? ""}
         </p>
-        <ul className="divide-y divide-border/30">
+        {noComposer || refused?.id === "run" ? (
+          <p className="text-xs text-muted-foreground">
+            {refused?.id === "run" ? refused.text : "Open a chat to try them."}
+          </p>
+        ) : null}
+        <ul
+          className="divide-y divide-border/30 rounded-xl border border-border/50 px-inset-md"
+          style={lessonMotionStyle() as CSSProperties}
+        >
           {COMPOSER_LESSON_IDS.map((id) => {
             const lesson = COMPOSER_LESSONS[id];
+            const status = STATUS_DOT[lessonStatus(state, id)];
 
             return (
               <li
                 key={id}
-                className="flex flex-wrap items-center justify-between gap-inline-md py-stack-md first:pt-stack-xs last:pb-0"
+                className="flex items-center gap-inline-md py-stack-sm"
                 data-composer-lesson-row={id}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {whereLabel(lesson.surfaces)}
-                    {signedIn ? ` · ${STATUS_LABEL[lessonStatus(state, id)]}` : null}
+                {signedIn ? (
+                  <span aria-hidden className="composer-lesson-dot" data-state={status.state} />
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm text-foreground">
+                    {lesson.title}
+                    {signedIn ? <span className="sr-only">, {status.label}</span> : null}
                   </p>
-                  <p className="text-sm font-medium text-foreground">{lesson.title}</p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {refused?.id === id ? refused.text : lesson.summary}
-                  </p>
+                  {refused?.id === id ? (
+                    <p className="text-xs text-muted-foreground">{refused.text}</p>
+                  ) : null}
                 </div>
                 {signedIn ? (
                   <Button
@@ -106,7 +147,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
                     disabled={noComposer}
                     size="sm"
                     type="button"
-                    variant="secondary"
+                    variant="ghost"
                     onClick={() => showMe(id)}
                   >
                     Show me
@@ -124,17 +165,10 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
         </h3>
         <ul className="divide-y divide-border/30">
           {COMPOSER_TRICKS.map((trick) => (
-            <li
-              key={trick.id}
-              className="flex flex-col gap-stack-xs py-stack-md first:pt-stack-xs last:pb-0"
-            >
-              <p className="text-xs font-medium text-muted-foreground">
-                {whereLabel(trick.surfaces)}
-              </p>
-              <p className="text-sm font-medium text-foreground">{trick.title}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
+            <li key={trick.id}>
+              <GuideDisclosure title={trick.title}>
                 {apple && trick.appleBody ? trick.appleBody : trick.body}
-              </p>
+              </GuideDisclosure>
             </li>
           ))}
         </ul>

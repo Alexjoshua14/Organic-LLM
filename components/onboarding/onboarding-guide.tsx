@@ -78,7 +78,8 @@ export function OnboardingGuide() {
           <DialogTitle className="font-commissioner text-xl font-light tracking-wide sm:text-2xl">
             Guide
           </DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+          {/* Said to screen readers only: the ? button that opened it already shows the way back. */}
+          <DialogDescription className="sr-only">
             Reopen the Guide any time from the ? button.
           </DialogDescription>
         </DialogHeader>
