@@ -28,6 +28,9 @@ suppress gradients and shadows. This fallback is deliberate, not a decorative ri
 ## Applying the rule
 
 - Use the shared control or add `organic-focus`; do not add `focus-visible:ring-*` utilities.
+- A text field glows; it never takes the lower-edge line. A field built from a wrapper (icon,
+  bare input, hint) puts `organic-lumen-field` on the wrapper, which glows while its input has
+  focus, and gives the input `focus-visible:outline-hidden`, not `organic-focus`.
 - Use the scope class only for a component's owned controls, not as a global outline reset.
 - Inspect light/dark themes and solid, destructive and glass button variants. Preserve text
   contrast; do not replace a primary button's background with a pale focus fill.

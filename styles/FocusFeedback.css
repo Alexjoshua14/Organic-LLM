@@ -11,9 +11,18 @@
   box-shadow: inset 0 -2px 0 var(--organic-focus-ink);
 }
 
+/* A field wrapper (icon + bare input) takes the same glow as a native field: never a hard line.
+   The light shadow mirrors `.organic-lumen-field:focus-visible` in llm/design/css/lumen.css. */
+@media (forced-colors: none) {
+  .organic-lumen-field:has(:focus-visible) {
+    box-shadow: var(--cl-lumen-shadow-hover);
+  }
+}
+
 /* Organic's dark field glow uses the app's inset spacing token. */
 @media (forced-colors: none) {
-  .dark .organic-lumen-field:focus-visible {
+  .dark .organic-lumen-field:focus-visible,
+  .dark .organic-lumen-field:has(:focus-visible) {
     box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
   }
 }

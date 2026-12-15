@@ -599,7 +599,8 @@ export function PlatformExplorer() {
             <input
               ref={searchRef}
               aria-label="Search platform catalog"
-              className="organic-focus min-w-0 flex-1 rounded-md bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              // The field glows on focus. outline-hidden keeps the forced-colors outline.
+              className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden"
               id={searchId}
               placeholder="Search catalog…"
               type="search"
