@@ -245,7 +245,7 @@ describe("CoreInput lab", () => {
 
     expect(getByRole("heading", { name: "CoreInput lab" })).toBeTruthy();
     expect(container.querySelector("textarea[name='message']")).toBeTruthy();
-    expect(container.querySelector("[aria-label='Model']")).toBeTruthy();
+    expect(container.querySelector("[aria-label^='Model: ']")).toBeTruthy();
     expect(getByRole("button", { name: /^web search (on|off)$/i })).toBeTruthy();
     expect(getByRole("button", { name: /^memory (on|off)$/i })).toBeTruthy();
     expect(getByRole("button", { name: "Submit" })).toBeTruthy();
@@ -695,7 +695,7 @@ describe("CoreInput first paint", () => {
     expect(settingsCluster(host)?.classList.contains("visible")).toBe(true);
     expect(host.querySelector('[aria-label="Web search off"]')).toBeTruthy();
     expect(host.querySelector('[data-core-input-field="context-effort"]')).toBeTruthy();
-    expect(host.querySelector('[aria-label="Model"]')?.getAttribute("data-model-id")).toBe(
+    expect(host.querySelector('[aria-label^="Model: "]')?.getAttribute("data-model-id")).toBe(
       initial.settings.modelId
     );
     const recoveries: unknown[] = [];
@@ -787,13 +787,13 @@ describe("CoreInput shared compact layout", () => {
             .querySelector("[data-prompt-input-shell]")
             ?.classList.contains("organic-glass-smoke")
         ).toBe(true);
-        expect(app.queryByRole("combobox", { name: "Model" })).toBeNull();
+        expect(app.queryByRole("button", { name: /^Model: / })).toBeNull();
         const options = app.getByRole("button", { name: "Composer options" });
         await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
         fireEvent.click(options);
         const panel = await app.findByRole("dialog", { name: "Composer settings" });
         expect(panel.classList.contains("organic-glass-smoke")).toBe(true);
-        expect(within(panel).getByRole("combobox", { name: "Model" })).toBeTruthy();
+        expect(within(panel).getByRole("button", { name: /^Model: / })).toBeTruthy();
         // Photos & files live in the compact row beside the mic and send, not in the panel.
         expect(within(panel).queryByRole("button", { name: "Add files" })).toBeNull();
         expect(
