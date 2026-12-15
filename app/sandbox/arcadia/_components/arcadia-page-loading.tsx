@@ -5,7 +5,9 @@ import { cn } from "@/lib/utils";
 
 /** Same neutral, reduced-motion-safe pulse as the Usage panel skeleton. */
 function Placeholder({ className }: { className: string }) {
-  return <Skeleton className={cn("bg-muted-foreground/10 motion-reduce:animate-none", className)} />;
+  return (
+    <Skeleton className={cn("bg-muted-foreground/10 motion-reduce:animate-none", className)} />
+  );
 }
 
 /**

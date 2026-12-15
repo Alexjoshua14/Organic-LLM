@@ -30,11 +30,7 @@ import {
   SelectValue,
 } from "@/components/third-party/ui/select";
 import { Textarea } from "@/components/third-party/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/third-party/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/third-party/ui/tooltip";
 import { CHAT_TITLE_SYSTEM } from "@/lib/llm/chat-title-system";
 import {
   KNOWLEDGE_CAPSULE_SLOT_MAX_WORDS,
@@ -78,6 +74,7 @@ export function KnowledgeCapsulesLab() {
 
   const selectFixture = useCallback((id: string) => {
     const next = CAPSULE_FIXTURES.find((f) => f.id === id);
+
     if (!next) return;
     setFixtureId(id);
     setSummary(next.summary);
@@ -319,16 +316,16 @@ function CapsuleResult({
         <p className="min-w-0 text-xl font-medium text-foreground">{result.title || "—"}</p>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span
+            <button
               className={cn(
-                "shrink-0 cursor-default text-xs tabular-nums",
+                "organic-focus shrink-0 cursor-default rounded-sm text-xs tabular-nums",
                 result.status === "invalid" ? "text-destructive" : "text-muted-foreground"
               )}
-              tabIndex={0}
+              type="button"
             >
               {result.status === "ok" ? null : `${result.status} · `}
               {result.wordCount}/{KNOWLEDGE_CAPSULE_TITLE_MAX_WORDS}
-            </span>
+            </button>
           </TooltipTrigger>
           <TooltipContent>
             action · subject · additional, ≤{KNOWLEDGE_CAPSULE_SLOT_MAX_WORDS} words each
