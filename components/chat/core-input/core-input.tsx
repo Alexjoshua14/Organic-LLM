@@ -1306,6 +1306,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           ? { "aria-label": "Send to Artist assistant" }
           : {})}
       {...submitKeyButtonProps}
+      // Composer lessons point their cue at this (see `composer-lesson-layer.tsx`).
+      data-lesson-target="send"
       className={cn(
         submitVariant === "organic-glass" &&
           variant !== "stage-beta" &&

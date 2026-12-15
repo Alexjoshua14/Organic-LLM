@@ -1,5 +1,6 @@
-import type { ComposerLessonId, ComposerLessonSurface } from "./lessons";
 import type { LessonUnavailableReason } from "./lesson-pacing";
+
+import { COMPOSER_LESSON_IDS, type ComposerLessonId, type ComposerLessonSurface } from "./lessons";
 
 /**
  * Lets something outside a composer (Guide → Composer, Aion's lesson card) start a lesson in it.
@@ -14,7 +15,7 @@ import type { LessonUnavailableReason } from "./lesson-pacing";
 export const LESSON_PULL_WAIT_MS = 3000;
 
 /** Where an asked-for lesson came from. Pushed lessons never go through here. */
-export type LessonPullSource = "guide" | "aion";
+export type LessonPullSource = "guide" | "aion" | "run";
 
 export type LessonStartResult = { ok: true } | { ok: false; reason: LessonUnavailableReason };
 
@@ -23,6 +24,8 @@ export type LessonHost = {
   /** Why this composer can't show the lesson now, or null when it can. */
   supports: (id: ComposerLessonId) => LessonUnavailableReason | null;
   start: (id: ComposerLessonId, source: LessonPullSource) => LessonStartResult;
+  /** Runs these lessons in order, each starting once the one before is done. */
+  startRun: (ids: readonly ComposerLessonId[]) => LessonStartResult;
 };
 
 type Listener = () => void;
@@ -75,6 +78,32 @@ export function startLesson(id: ComposerLessonId, source: LessonPullSource): Les
   const choice = pick(id);
 
   return choice.host ? choice.host.start(id, source) : { ok: false, reason: choice.reason };
+}
+
+/**
+ * A guided run: every lesson this composer can teach right now, one after another, each
+ * advancing when the person does it. Lessons that can't run here (another surface, no reply yet)
+ * are left out rather than stalling the run. Asked for, so it never spends the push budget.
+ */
+export function startLessonRun(
+  ids: readonly ComposerLessonId[] = COMPOSER_LESSON_IDS
+): LessonStartResult {
+  let reason: LessonUnavailableReason | null = null;
+
+  for (let index = hosts.length - 1; index >= 0; index -= 1) {
+    const host = hosts[index]!;
+    const runnable = ids.filter((id) => {
+      const block = host.supports(id);
+
+      reason ??= block;
+
+      return block == null;
+    });
+
+    if (runnable.length > 0) return host.startRun(runnable);
+  }
+
+  return { ok: false, reason: reason ?? "no-composer" };
 }
 
 export function subscribeLessonHosts(listener: Listener): () => void {

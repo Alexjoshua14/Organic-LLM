@@ -16,7 +16,8 @@ import { resolveSubmitBinding } from "@/lib/core-input/submit-binding";
 import { createShowComposerLessonTool } from "@/lib/llm/composer-lesson-tool";
 import { createComposerSignals, type ComposerSignals } from "@/lib/onboarding/composer-signals";
 import { LESSON_MOTION, type LessonMotion } from "@/lib/onboarding/lesson-motion";
-import { resetLessonHostsForTests } from "@/lib/onboarding/lesson-runtime";
+import { LESSON_RUN_DONE } from "@/lib/onboarding/lessons";
+import { resetLessonHostsForTests, startLessonRun } from "@/lib/onboarding/lesson-runtime";
 import { getLessonRecord, lessonStatus } from "@/lib/onboarding/lesson-state";
 import {
   connectOnboardingStore,
@@ -101,6 +102,9 @@ function Composer({
           <textarea aria-label="Message" defaultValue="hello" name="message" />
           <Chip chip="search" on />
           <Chip chip="memory" on={false} />
+          <button data-lesson-target="add" type="button">
+            +
+          </button>
         </div>
       </form>
       <ComposerLessonLayer
@@ -300,6 +304,42 @@ describe("ComposerLessonLayer", () => {
     expect(record("btw").shows).toBe(0);
     expect(getOnboardingSnapshot().state.tipLog).toEqual([]);
   });
+
+  test("a guided run teaches each lesson in turn, with dots, then closes calmly", async () => {
+    const signals = renderComposer("chat");
+    const dots = () =>
+      [...document.querySelectorAll<HTMLElement>(".composer-lesson-dot")].map(
+        (dot) => dot.dataset.state
+      );
+
+    // Chat has no send key or /btw: the run leaves those out instead of stalling on them.
+    expect(startLessonRun()).toEqual({ ok: true });
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("search-memory"));
+    expect(dots()).toEqual(["current", "next"]);
+
+    // A send mid-run doesn't end it.
+    act(() => signals.emit({ type: "sent", via: "button", text: "hello" }));
+    expect(lessonTab()?.dataset.composerLesson).toBe("search-memory");
+
+    act(() => signals.emit({ type: "toggle", field: "webSearch", on: false }));
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("thread-reference"), {
+      timeout: 4000,
+    });
+    expect(dots()).toEqual(["done", "current"]);
+    await waitFor(() =>
+      expect(document.querySelector("[data-lesson-cue]")?.getAttribute("data-lesson-target")).toBe(
+        "add"
+      )
+    );
+
+    act(() => signals.emit({ type: "thread-reference" }));
+    await waitFor(() => expect(lessonTab()?.dataset.phase).toBe("finished"), { timeout: 4000 });
+    expect(lessonTab()?.textContent).toContain(LESSON_RUN_DONE);
+    expect(dots()).toEqual(["done", "done"]);
+    // Asked for: a run never spends the push budget.
+    expect(getOnboardingSnapshot().state.tipLog).toEqual([]);
+    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 4000 });
+  }, 20_000);
 
   test("the Guide explains a lesson this composer can't run", async () => {
     renderComposer("chat");

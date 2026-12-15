@@ -48,6 +48,7 @@ import {
 } from "@/lib/onboarding/lesson-runtime";
 import {
   BTW_FACT,
+  LESSON_RUN_DONE,
   SEARCH_MEMORY_OPTIONS_STEP,
   STATIC_LESSON_INSTRUCTIONS,
   THREAD_REFERENCE_FACT,
@@ -92,19 +93,47 @@ const ENTER_OWNING_BLOCKS = "pre, li, blockquote, h1, h2, h3, h4, h5, h6";
 
 type LessonSource = "push" | LessonPullSource;
 
+/** Where a guided run is: which lesson of how many. */
+type RunPosition = { index: number; total: number };
+
 type ActiveLesson = {
   id: ComposerLessonId;
   source: LessonSource;
   /** search-memory on a compact layout: 0 points at Options, 1 at the chips inside it. */
   step: 0 | 1;
-  phase: "teach" | "done";
+  /** `finished`: a guided run's closing line, after its last lesson. */
+  phase: "teach" | "done" | "finished";
   fact: string | null;
   userId: string;
   slot: HTMLElement | null;
+  /** Set when the lesson is part of a guided run; drives the progress dots. */
+  run: RunPosition | null;
 };
 
 type PendingPush = { id: ComposerLessonId; kind: "slip" | "after-reply"; armedAt: number };
 type PendingPull = { id: ComposerLessonId; source: LessonPullSource; at: number };
+
+/**
+ * A guided run's progress: one dot per lesson, the current one lit with Lumen, finished ones
+ * solid, the rest faint. Never words: the dots are the only state shown.
+ */
+function LessonRunDots({ run, phase }: { run: RunPosition; phase: ActiveLesson["phase"] }) {
+  return (
+    <span aria-hidden className="composer-lesson-dots">
+      {Array.from({ length: run.total }, (_, index) => {
+        const done = phase === "finished" || index < run.index || (index === run.index && phase === "done");
+
+        return (
+          <span
+            key={index}
+            className="composer-lesson-dot"
+            data-state={done ? "done" : index === run.index ? "current" : "next"}
+          />
+        );
+      })}
+    </span>
+  );
+}
 
 /** A menu opened from a control inside the composer (the + menu, and its submenus). */
 function openedFromComposer(root: HTMLElement, layer: Element, depth = 0): boolean {
@@ -145,16 +174,29 @@ export function lessonBlockedOutside(root: HTMLElement, holdId: string): boolean
 
 type LessonTarget = Pick<ActiveLesson, "id" | "step" | "phase">;
 
+/**
+ * The real controls a lesson is about. CoreInput marks them with `data-lesson-target`; a
+ * control inside a Lumen chip host lights through its rim, any other control takes the cue
+ * itself. `/btw` is typed, so it has no control to point at.
+ */
 function cueTargets(root: HTMLElement, lesson: LessonTarget): HTMLElement[] {
-  if (lesson.id !== "search-memory" || lesson.phase !== "teach") return [];
-  const controls =
-    lesson.step === 0
-      ? [root.querySelector<HTMLElement>('button[aria-label="Composer options"]')]
-      : [...root.querySelectorAll<HTMLElement>('[data-chip="search"], [data-chip="memory"]')];
+  if (lesson.phase !== "teach") return [];
+  let controls: Array<HTMLElement | null> = [];
+
+  if (lesson.id === "search-memory") {
+    controls =
+      lesson.step === 0
+        ? [root.querySelector<HTMLElement>('button[aria-label="Composer options"]')]
+        : [...root.querySelectorAll<HTMLElement>('[data-chip="search"], [data-chip="memory"]')];
+  } else if (lesson.id === "send-key") {
+    controls = [root.querySelector<HTMLElement>('[data-lesson-target="send"]')];
+  } else if (lesson.id === "thread-reference") {
+    controls = [root.querySelector<HTMLElement>('[data-lesson-target="add"]')];
+  }
 
   return controls
-    .map((control) => control?.closest<HTMLElement>(".composer-tool-chip-host") ?? null)
-    .filter((host): host is HTMLElement => host != null);
+    .map((control) => control?.closest<HTMLElement>(".composer-tool-chip-host") ?? control)
+    .filter((target): target is HTMLElement => target != null);
 }
 
 /** The step a lesson opens on: search-memory on a compact layout starts at Options. */
@@ -279,6 +321,8 @@ export function ComposerLessonLayer({
   const [pending, setPendingState] = useState<PendingPush | null>(null);
   const [pull, setPull] = useState<PendingPull | null>(null);
   const pendingBtwRef = useRef(false);
+  /** A guided run in progress: the lessons in order and the one being taught. */
+  const runRef = useRef<{ ids: readonly ComposerLessonId[]; index: number } | null>(null);
   const slipRef = useRef<{ timer: number } | null>(null);
   const visitRef = useRef({ threadKey, shown: false });
   const lastActivityRef = useRef(0);
@@ -331,9 +375,11 @@ export function ComposerLessonLayer({
    * the composer, so nobody is left on a control that is gone.
    */
   const close = useCallback(
-    (reason: "declined" | "implicit" | "silent") => {
+    (reason: "declined" | "implicit" | "silent", { keepRun = false } = {}) => {
       const current = activeRef.current;
 
+      // Anything that ends a lesson ends its run, except the run moving to its next lesson.
+      if (!keepRun) runRef.current = null;
       if (!current) return;
       if (current.source === "push" && current.phase === "teach") {
         if (reason === "declined")
@@ -377,6 +423,10 @@ export function ComposerLessonLayer({
         fact: null,
         userId,
         slot: element.querySelector<HTMLElement>("[data-core-input-panel-slot]"),
+        run:
+          source === "run" && runRef.current
+            ? { index: runRef.current.index, total: runRef.current.ids.length }
+            : null,
       };
 
       visitRef.current.shown = true;
@@ -389,6 +439,38 @@ export function ComposerLessonLayer({
     },
     [announce, keyboard, partsFor, setActive]
   );
+
+  /**
+   * Moves a guided run on. The next lesson waits, like any asked-for lesson, until the composer
+   * is free (a reply landing). After the last one the run says its closing line, then leaves.
+   */
+  const advanceRun = useCallback((): boolean => {
+    const run = runRef.current;
+
+    if (!run) return false;
+    const next = run.index + 1;
+
+    if (next < run.ids.length) {
+      runRef.current = { ...run, index: next };
+      setPull({ id: run.ids[next]!, source: "run", at: Date.now() });
+
+      return true;
+    }
+    runRef.current = null;
+    const current = activeRef.current;
+
+    if (current) {
+      setActive({
+        ...current,
+        phase: "finished",
+        fact: LESSON_RUN_DONE,
+        run: { index: run.ids.length, total: run.ids.length },
+      });
+      announce(LESSON_RUN_DONE);
+    }
+
+    return true;
+  }, [announce, setActive]);
 
   // A different thread, or the layout switching, ends the lesson and starts a new visit.
   useEffect(() => {
@@ -448,7 +530,8 @@ export function ComposerLessonLayer({
 
               return;
             }
-            if (current) close("implicit");
+            // A guided run stays with its lesson; anything else gives way to the send.
+            if (current && current.source !== "run") close("implicit");
             if (viaKey && !lessonContextBlock("send-key", ctx)) {
               void onboardingActions.lessonUsed("send-key", userId);
             }
@@ -697,27 +780,35 @@ export function ComposerLessonLayer({
     timing,
   ]);
 
-  // Asked for (Guide, Aion): show as soon as nothing outside the composer is in the way.
+  // Asked for (Guide, Aion, a guided run): show as soon as nothing outside the composer is in
+  // the way. A run's next lesson also waits out a reply on its way, however long it takes.
   useEffect(() => {
     if (!pull) return;
+    const inRun = pull.source === "run";
     let timer = 0;
+    let since = pull.at;
     const tick = () => {
       const element = rootRef.current;
       const userId = getOnboardingSnapshot().userId;
+      const ctx = latest.current;
 
-      if (!element || !userId || Date.now() - pull.at > LESSON_PULL_WAIT_MS) {
+      if (inRun && ctx.busy) since = Date.now();
+      if (!element || !userId || Date.now() - since > LESSON_PULL_WAIT_MS) {
         setPull(null);
+        if (inRun) close("silent");
 
         return;
       }
-      const ctx = latest.current;
 
       if (!ctx.busy && !ctx.voiceLive && !blockedProbe(element, holdId) && presentable(element)) {
         setPull(null);
-        if (activeRef.current) close("silent");
+        if (activeRef.current) close("silent", { keepRun: inRun });
         if (show(pull.id, pull.source, userId)) {
           void onboardingActions.lessonViewed(pull.id, userId);
           if (TYPING_LESSONS.has(pull.id)) focusComposer(element);
+        } else if (inRun) {
+          // Its control isn't here (the search chips on a narrow layout): skip it.
+          advanceRun();
         }
 
         return;
@@ -728,7 +819,7 @@ export function ComposerLessonLayer({
     timer = window.setTimeout(tick, 0);
 
     return () => window.clearTimeout(timer);
-  }, [blockedProbe, close, holdId, presentable, pull, show, timing.pollMs]);
+  }, [advanceRun, blockedProbe, close, holdId, presentable, pull, show, timing.pollMs]);
 
   // This composer can run lessons that are asked for.
   useEffect(() => {
@@ -753,6 +844,16 @@ export function ComposerLessonLayer({
 
         return { ok: true };
       },
+      startRun: (ids) => {
+        const first = ids[0];
+        const reason = first ? why(first) : "blocked";
+
+        if (!first || reason) return { ok: false, reason: reason ?? "blocked" };
+        runRef.current = { ids, index: 0 };
+        setPull({ id: first, source: "run", at: Date.now() });
+
+        return { ok: true };
+      },
     });
   }, [root, surface]);
 
@@ -770,8 +871,11 @@ export function ComposerLessonLayer({
       const ctx = latest.current;
 
       if (ctx.voiceLive) return close("silent");
-      // A finished lesson's fact plays out; only a lesson still teaching gives way.
-      if (active.phase === "teach" && (ctx.busy || blockedProbe(root, holdId))) {
+      // A finished lesson's fact plays out; only a lesson still teaching gives way. A guided run
+      // keeps teaching while a reply streams: the person is in the middle of it on purpose.
+      const busyBlocks = ctx.busy && active.source !== "run";
+
+      if (active.phase === "teach" && (busyBlocks || blockedProbe(root, holdId))) {
         return close("implicit");
       }
       // Two failed checks in a row tolerate a layout animation in between. The composer's own
@@ -804,13 +908,16 @@ export function ComposerLessonLayer({
     return () => root.removeEventListener("keydown", onKeyDown);
   }, [close, hasActive, root]);
 
-  // A finished lesson states what changed, holds, then leaves.
+  // A finished lesson states what changed, holds, then leaves, or hands over to the run's next.
   useEffect(() => {
-    if (active?.phase !== "done") return;
-    const timer = window.setTimeout(() => close("silent"), motion.factHoldMs);
+    if (active?.phase !== "done" && active?.phase !== "finished") return;
+    const timer = window.setTimeout(() => {
+      if (active.phase === "done" && advanceRun()) return;
+      close("silent");
+    }, motion.factHoldMs);
 
     return () => window.clearTimeout(timer);
-  }, [active, close, motion.factHoldMs]);
+  }, [active, advanceRun, close, motion.factHoldMs]);
 
   // The tab plays its exit, then unmounts.
   useEffect(() => {
@@ -917,6 +1024,7 @@ export function ComposerLessonLayer({
           } as CSSProperties
         }
       >
+        {view.run ? <LessonRunDots phase={view.phase} run={view.run} /> : null}
         {view.phase === "teach" ? (
           <>
             <LessonLine parts={parts} pressed={pressed} />
@@ -932,7 +1040,8 @@ export function ComposerLessonLayer({
           </>
         ) : (
           <>
-            <span aria-hidden className="composer-lesson-sweep" />
+            {/* The sweep marks one lesson done; the run's closing line arrives without one. */}
+            {view.phase === "done" ? <span aria-hidden className="composer-lesson-sweep" /> : null}
             <span className="composer-lesson-line">{view.fact}</span>
           </>
         )}

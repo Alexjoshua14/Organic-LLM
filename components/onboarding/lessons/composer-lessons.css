@@ -62,6 +62,40 @@
   color: inherit;
 }
 
+/*
+ * A guided run's progress: one dot per lesson, before the line. Finished dots are solid, the
+ * current one holds Lumen (a glow in dark mode, the deeper ink in light), the rest are faint.
+ */
+.composer-lesson-dots {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-inline-xs);
+}
+.composer-lesson-dot {
+  width: calc(var(--spacing) * 1.5);
+  height: calc(var(--spacing) * 1.5);
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+  transition:
+    background-color var(--lesson-enter-ms) var(--cl-lumen-ease),
+    box-shadow var(--lesson-enter-ms) var(--cl-lumen-ease);
+}
+.composer-lesson-dot[data-state="done"] {
+  background: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+.composer-lesson-dot[data-state="current"] {
+  background: var(--cl-lumen-deep-oklch);
+}
+.dark .composer-lesson-dot[data-state="current"] {
+  background: var(--cl-lumen-oklch);
+  box-shadow: 0 0 calc(var(--spacing) * 2) rgb(var(--cl-lumen) / var(--lesson-cue-lift));
+}
+/* The run's closing line: every dot lit together, once. */
+.composer-lesson-tab[data-phase="finished"] .composer-lesson-dot {
+  background: var(--cl-lumen-oklch);
+}
+
 /* A keycap. The echo: it lights a beat after the real key goes down, and fades as it's let go. */
 .composer-lesson-keys {
   display: inline-flex;
@@ -155,6 +189,24 @@
   }
 }
 /*
+ * A control with no Lumen rim of its own (the full footer's Send) takes the cue as a soft glow
+ * around itself: Lumen light in dark mode, the hover lift in light mode. Never a line.
+ */
+.dark [data-lesson-cue]:not(.composer-tool-chip-host) {
+  box-shadow: 0 0 calc(var(--spacing) * 3) rgb(var(--cl-lumen) / var(--lesson-cue-hold));
+  animation: composer-lesson-cue-glow var(--lesson-cue-ms) var(--cl-lumen-ease) 1;
+}
+@keyframes composer-lesson-cue-glow {
+  25%,
+  75% {
+    box-shadow: 0 0 calc(var(--spacing) * 3) rgb(var(--cl-lumen) / var(--lesson-cue-lift));
+  }
+}
+:root:not(.dark) [data-lesson-cue]:not(.composer-tool-chip-host) {
+  box-shadow: var(--cl-lumen-shadow-hover);
+}
+
+/*
  * Light mode has no rim: an idle control takes its hover lift for as long as the cue lasts (an
  * engaged one already rests lifted). Static, per `lumen.md`.
  */
@@ -168,17 +220,25 @@
   .composer-lesson-sweep {
     display: none;
   }
-  .dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight {
+  .dark .composer-tool-chip-host[data-lesson-cue] .lumen-rim-backlight,
+  .dark [data-lesson-cue]:not(.composer-tool-chip-host) {
     animation: none;
+  }
+  .composer-lesson-dot {
+    transition: none;
   }
 }
 
 @media (forced-colors: active) {
-  .composer-tool-chip-host[data-lesson-cue] {
+  .composer-tool-chip-host[data-lesson-cue],
+  [data-lesson-cue] {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
   .composer-lesson-keycap[data-pressed] {
     outline: 1px solid Highlight;
+  }
+  .composer-lesson-dot[data-state="current"] {
+    background: Highlight;
   }
 }

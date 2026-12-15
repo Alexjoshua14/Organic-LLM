@@ -13,6 +13,7 @@ import {
   registerLessonHost,
   resetLessonHostsForTests,
   startLesson,
+  startLessonRun,
 } from "@/lib/onboarding/lesson-runtime";
 import {
   LESSON_MAX_SHOWS,
@@ -331,13 +332,13 @@ describe("lesson copy", () => {
 
   test("spoken lesson text uses the controls' own names and ends every sentence", () => {
     expect(lessonPartsText(STATIC_LESSON_INSTRUCTIONS["search-memory"])).toBe(
-      "Web search looks things up; Memory saves and recalls. Try one."
+      "Tap Web search or Memory to switch it."
     );
     expect(lessonPartsText(SEARCH_MEMORY_OPTIONS_STEP)).toBe(
       "Open Options to find Web search and Memory."
     );
     expect(lessonPartsText(STATIC_LESSON_INSTRUCTIONS.btw)).toBe(
-      "Type /btw and a question to ask without adding to this thread."
+      "Type /btw and a question to ask on the side."
     );
   });
 
@@ -408,6 +409,7 @@ describe("lesson runtime", () => {
 
         return { ok: true };
       },
+      startRun: () => ({ ok: true }),
     });
 
     expect(lessonAvailability("btw")).toBe("surface");
@@ -421,11 +423,33 @@ describe("lesson runtime", () => {
 
         return { ok: true };
       },
+      startRun: () => ({ ok: true }),
     });
 
     expect(startLesson("search-memory", "guide")).toEqual({ ok: true });
     stopChat();
     expect(started).toEqual(["arcadia:search-memory"]);
+  });
+
+  test("a guided run leaves out what this composer can't teach, and needs one it can", () => {
+    expect(startLessonRun()).toEqual({ ok: false, reason: "no-composer" });
+
+    const runs: string[][] = [];
+
+    registerLessonHost({
+      surface: "chat",
+      supports: (id) => (id === "btw" || id === "send-key" ? "surface" : null),
+      start: () => ({ ok: true }),
+      startRun: (ids) => {
+        runs.push([...ids]);
+
+        return { ok: true };
+      },
+    });
+
+    expect(startLessonRun()).toEqual({ ok: true });
+    expect(runs).toEqual([["search-memory", "thread-reference"]]);
+    expect(startLessonRun(["btw"])).toEqual({ ok: false, reason: "surface" });
   });
 });
 

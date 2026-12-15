@@ -238,19 +238,14 @@ export const STATIC_LESSON_INSTRUCTIONS: Record<
   readonly LessonPart[]
 > = {
   "search-memory": [
+    { text: "Tap " },
     { icon: "search" },
-    { text: " Web search looks things up · " },
+    { text: " Web search or " },
     { icon: "memory" },
-    { text: " Memory saves and recalls. Try one." },
+    { text: " Memory to switch it." },
   ],
-  btw: [
-    { text: "Type " },
-    { code: "/btw" },
-    { text: " and a question to ask without adding to this thread." },
-  ],
-  "thread-reference": [
-    { text: "Copy a thread from its menu and paste it here, or open + → Reference a thread." },
-  ],
+  btw: [{ text: "Type " }, { code: "/btw" }, { text: " and a question to ask on the side." }],
+  "thread-reference": [{ text: "Open + to bring in another thread, or paste one." }],
 };
 
 /** The compact layout's first step: the chips are inside Options. */
@@ -275,6 +270,9 @@ export function toggleFact(field: "webSearch" | "memories", on: boolean): string
 }
 
 export const BTW_FACT = "Asked on the side. This thread is unchanged.";
+
+/** The guided run's last word: calm, no praise, and where to find the lessons again. */
+export const LESSON_RUN_DONE = "That’s the composer. Replay any lesson from the Guide.";
 export const THREAD_REFERENCE_FACT = "Thread attached. Its context goes with your next message.";
 
 /** Plain text of a lesson line, for screen readers: keys in words, icons silent. */
