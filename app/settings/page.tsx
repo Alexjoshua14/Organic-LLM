@@ -23,8 +23,8 @@ import { ConnectorsSettingsTab } from "@/components/settings/connectors/Connecto
 import { ProfileView } from "@/components/settings/profile";
 import { AccountDeletion } from "@/components/settings/AccountDeletion";
 import { DangerZone } from "@/components/settings/DangerZone";
+import { LabsSettings } from "@/components/settings/labs-settings";
 import { QuickSettingRow } from "@/components/settings/quick-setting-row";
-import { SettingsHelp } from "@/components/settings/settings-help";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import {
   SettingsPanel,
@@ -50,13 +50,7 @@ export default function SettingsPage() {
   const [ttsWholeMessage, setTtsWholeMessage] = useState(true);
   const [zeroDataRetention, setZeroDataRetention] = useState(false);
   const [coalescenceMode, setCoalescenceMode] = useState(false);
-  const [experimentalArcadiaMarkdownPreview, setExperimentalArcadiaMarkdownPreview] =
-    useState(false);
   const onboarding = useOnboardingSnapshot();
-  const [experimentalContextEffort, setExperimentalContextEffort] = useState(false);
-  const [experimentalThreadTuning, setExperimentalThreadTuning] = useState(false);
-  const [experimentalKnowledgeCapsuleTitles, setExperimentalKnowledgeCapsuleTitles] =
-    useState(false);
   const { userId } = useAuth();
   const { user } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress ?? null;
@@ -82,10 +76,6 @@ export default function SettingsPage() {
       setTtsWholeMessage(getSettings().ttsWholeMessage);
       setZeroDataRetention(getSettings().zeroDataRetention);
       setCoalescenceMode(getSettings().coalescenceMode);
-      setExperimentalArcadiaMarkdownPreview(getSettings().experimentalArcadiaMarkdownPreview);
-      setExperimentalContextEffort(getSettings().experimentalContextEffort);
-      setExperimentalThreadTuning(getSettings().experimentalThreadTuning);
-      setExperimentalKnowledgeCapsuleTitles(getSettings().experimentalKnowledgeCapsuleTitles);
     }
   }, []);
 
@@ -144,6 +134,7 @@ export default function SettingsPage() {
                   <SettingsTabsTrigger value="appearance">Appearance</SettingsTabsTrigger>
                   <SettingsTabsTrigger value="ai">AI</SettingsTabsTrigger>
                   <SettingsTabsTrigger value="privacy">Privacy</SettingsTabsTrigger>
+                  <SettingsTabsTrigger value="labs">Labs</SettingsTabsTrigger>
                   {showDevSettings && (
                     <SettingsTabsTrigger value="advanced">Advanced</SettingsTabsTrigger>
                   )}
@@ -263,62 +254,6 @@ export default function SettingsPage() {
                     </QuickSettingRow>
                   ) : null}
                   <FontSetting />
-                  <SettingsHelp title="Experimental appearance">
-                    <div className="space-y-stack-sm">
-                      <QuickSettingRow
-                        caption="Preview formatted Markdown while drafting in Arcadia. This experimental feature may change."
-                        label="Arcadia markdown preview"
-                      >
-                        <Switch
-                          aria-label="Arcadia markdown preview (experimental)"
-                          isSelected={experimentalArcadiaMarkdownPreview}
-                          onValueChange={(enabled) => {
-                            setExperimentalArcadiaMarkdownPreview(enabled);
-                            setSettings({ experimentalArcadiaMarkdownPreview: enabled });
-                          }}
-                        />
-                      </QuickSettingRow>
-                      <QuickSettingRow
-                        caption="Choose Instant, Quick, or Heavy memory compilation in Arcadia. Off uses the default memory retrieval. This beta feature may change."
-                        label="Context effort"
-                      >
-                        <Switch
-                          aria-label="Context effort (beta)"
-                          isSelected={experimentalContextEffort}
-                          onValueChange={(enabled) => {
-                            setExperimentalContextEffort(enabled);
-                            setSettings({ experimentalContextEffort: enabled });
-                          }}
-                        />
-                      </QuickSettingRow>
-                      <QuickSettingRow
-                        caption="Arcadia only. Tell a thread what you're working on and Auto pins the model best suited to it, with a brief on why and when to delegate. /persona tunes how that thread answers. This experimental feature may change."
-                        label="Thread tuning"
-                      >
-                        <Switch
-                          aria-label="Thread tuning (experimental)"
-                          isSelected={experimentalThreadTuning}
-                          onValueChange={(enabled) => {
-                            setExperimentalThreadTuning(enabled);
-                            setSettings({ experimentalThreadTuning: enabled });
-                          }}
-                        />
-                      </QuickSettingRow>
-                      <QuickSettingRow
-                        caption="Experimental / Coalescence. New and regenerated titles use action + subject + optional detail, with at most 5 words total and 2 per part. Explore the grammar in /sandbox/prototypes/knowledge-capsules. Off uses the current short-title phrasing."
-                        label="Knowledge capsule titles"
-                      >
-                        <Switch
-                          aria-label="Knowledge capsule titles (experimental)"
-                          isSelected={experimentalKnowledgeCapsuleTitles}
-                          onValueChange={(enabled) => {
-                            setExperimentalKnowledgeCapsuleTitles(enabled);
-                            setSettings({ experimentalKnowledgeCapsuleTitles: enabled });
-                          }}
-                        />
-                      </QuickSettingRow>
-                    </div>
-                  </SettingsHelp>
                 </SettingsPanel>
               </SettingsTabsContent>
 
@@ -365,6 +300,16 @@ export default function SettingsPage() {
                       <AccountDeletion />
                     </DangerZone>
                   </section>
+                </SettingsPanel>
+              </SettingsTabsContent>
+
+              <SettingsTabsContent value="labs">
+                <SettingsPanel className="flex flex-col gap-stack-2xl" measure="narrow">
+                  <SettingsSectionHeading
+                    description="Early features that change how Organic works. They may change or go away."
+                    title="Labs"
+                  />
+                  <LabsSettings />
                 </SettingsPanel>
               </SettingsTabsContent>
 
