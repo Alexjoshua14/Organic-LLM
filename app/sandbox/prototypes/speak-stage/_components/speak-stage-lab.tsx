@@ -173,6 +173,15 @@ function useSyntheticVoice(enabled: boolean): MediaStream | null {
   return stream;
 }
 
+/** A copy card as Speak shows one when asked for a prompt to paste elsewhere. */
+const LAB_COPYABLES = [
+  {
+    instanceId: "lab-copyable-prompt",
+    title: "Ergon voice prompt",
+    text: "Voice assistant must read Ergon projects, tickets and docs, and draft tickets through a sub-agent when asked. Treat In Review and linked PRs as progress, not proof of shipping.",
+  },
+];
+
 export function SpeakStageLab() {
   const [state, setState] = useState<LabState>("speaking");
   const [synthetic, setSynthetic] = useState(false);
@@ -261,6 +270,7 @@ export function SpeakStageLab() {
           visuals={
             showVisuals ? (
               <SpeakVisualPanel
+                copyables={state === "visuals" ? LAB_COPYABLES : []}
                 genUiBlocks={[]}
                 showGenUi
                 showWeb={false}

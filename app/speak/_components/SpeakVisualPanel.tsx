@@ -1,6 +1,9 @@
 "use client";
 
+import type { VoiceCopyable } from "@/lib/speak/voice-visual-state";
+
 import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
+import { CodeBlock } from "@/components/shared/code-block";
 import {
   WebPreview,
   WebPreviewBody,
@@ -23,9 +26,11 @@ export function SpeakVisualPanel({
   showGenUi,
   showWeb,
   genUiBlocks,
+  copyables,
   webPreview,
   uiStateBySurface,
 }: {
+  copyables: VoiceCopyable[];
   showGenUi: boolean;
   showWeb: boolean;
   genUiBlocks: GenUiInstance[];
@@ -34,7 +39,10 @@ export function SpeakVisualPanel({
 }) {
   const surfaces = Object.entries(uiStateBySurface);
   const empty =
-    !(showWeb && webPreview) && !(showGenUi && genUiBlocks.length > 0) && surfaces.length === 0;
+    !(showWeb && webPreview) &&
+    !(showGenUi && genUiBlocks.length > 0) &&
+    copyables.length === 0 &&
+    surfaces.length === 0;
 
   if (empty) {
     return (
@@ -46,6 +54,13 @@ export function SpeakVisualPanel({
 
   return (
     <div className="flex flex-col gap-stack-md">
+      {copyables.map((item) => (
+        // Same block, copy button and reader as code in chat; prose wraps instead of scrolling.
+        <CodeBlock key={item.instanceId} filename={item.title} wrap={!item.language}>
+          <code className={`language-${item.language ?? "text"}`}>{item.text}</code>
+        </CodeBlock>
+      ))}
+
       {showWeb && webPreview ? (
         <div className="flex min-h-[16rem] flex-col overflow-hidden rounded-2xl border border-border/50">
           {webPreview.title ? (

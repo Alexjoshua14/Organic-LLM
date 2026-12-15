@@ -11,10 +11,12 @@ import { z } from "zod";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import {
   isToolAllowedForSession,
+  normalizeRenderGenUiArgs,
   StageVoiceTurnSchema,
   RefreshComponentSchema,
   RenderGenUiSchema,
   SearchMemoriesSchema,
+  ShowCopyableTextSchema,
   ShowWebPreviewSchema,
   SpeakToolNameSchema,
   SummarizeThreadSchema,
@@ -24,6 +26,12 @@ import {
   type SpeakToolName,
 } from "@/lib/llm/compile-speak-tools";
 import { createLogger } from "@/lib/logger";
+import {
+  buildSpeakToolTraceRecord,
+  formatArgIssues,
+  formatSpeakToolTraceLog,
+  type SpeakToolSurface,
+} from "@/lib/speak/tool-trace";
 import { ARCADIA_MEMORY_MIN_SCORE, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
 import { searchMemoriesWithL1Cache } from "@/lib/memory/memory-search-cache";
 import { assertSpeakBudgetOrClose, getSpeakRealtimeSession } from "@/lib/rate-limit/speak-realtime";
@@ -43,21 +51,68 @@ export type SpeakToolExecuteResult = {
   modelResult: Record<string, unknown>;
   /** Side effects for the Speak UI (returned to the client). */
   clientEffects: SpeakToolClientEffect[];
+  /** Why the arguments were rejected, as `path: message` lines. Also sent to the model. */
+  issues?: string[];
 };
 
 function randomInstanceId(): string {
   return crypto.randomUUID();
 }
 
-export async function executeSpeakRealtimeTool(args: {
+type SpeakToolCallArgs = {
   userId: string;
   sessionId: string;
   name: string;
   argumentsJson: string;
   clerkUserId?: string;
   callId?: string;
-}): Promise<SpeakToolExecuteResult> {
+};
+
+/**
+ * Runs one Realtime tool call and logs one structured record for it (`speak_tool_call`, or
+ * `speak_tool_rejected` for every refusal): tool, surface, reason, rejected fields, a hashed
+ * session id, a trace id, and the input's outline without its values, which can hold the user's
+ * words. See `buildSpeakToolTraceRecord` in `lib/speak/tool-trace.ts`.
+ */
+export async function executeSpeakRealtimeTool(
+  args: SpeakToolCallArgs
+): Promise<SpeakToolExecuteResult> {
+  const started = performance.now();
+  const context: SpeakToolCallContext = { surface: "unknown" };
+  const result = await executeSpeakRealtimeToolUnlogged(args, context);
+  const record = buildSpeakToolTraceRecord({
+    tool: args.name,
+    surface: context.surface,
+    traceId: args.callId ?? crypto.randomUUID(),
+    sessionHash: createHash("sha256").update(args.sessionId).digest("hex").slice(0, 12),
+    argumentsJson: args.argumentsJson,
+    ok: result.ok,
+    ms: performance.now() - started,
+    error: result.error,
+    issues: result.issues,
+    effects: result.clientEffects.map((effect) => effect.type),
+  });
+
+  // One JSON line: an object argument is printed only to depth 2, which cuts the input outline
+  // off exactly where a rejection is explained, and wraps across lines that grep cannot follow.
+  const line = formatSpeakToolTraceLog(record);
+
+  if (result.ok) logger.log("tool", line);
+  else logger.warn("tool", line);
+
+  return result;
+}
+
+/** Filled while the call runs, for the log record. */
+type SpeakToolCallContext = { surface: SpeakToolSurface };
+
+async function executeSpeakRealtimeToolUnlogged(
+  args: SpeakToolCallArgs,
+  context: SpeakToolCallContext
+): Promise<SpeakToolExecuteResult> {
   const session = await getSpeakRealtimeSession(args.sessionId);
+
+  if (session) context.surface = session.stage ? "stage" : "speak";
 
   if (!session || session.userId !== args.userId || session.status !== "active") {
     return {
@@ -127,7 +182,7 @@ export async function executeSpeakRealtimeTool(args: {
     const { StageReadArgsSchema, buildStageRead } = await import("@/lib/stage/voice-read");
     const parsed = StageReadArgsSchema.safeParse(rawArgs);
 
-    if (!parsed.success) return invalidArgs();
+    if (!parsed.success) return invalidArgs(parsed.error);
 
     try {
       const [{ readStage }, { getThreadScreen }] = await Promise.all([
@@ -154,7 +209,8 @@ export async function executeSpeakRealtimeTool(args: {
   if (toolName === "stage_turn") {
     const parsed = StageVoiceTurnSchema.safeParse(rawArgs);
 
-    if (!parsed.success || !args.clerkUserId || !args.callId) return invalidArgs();
+    if (!parsed.success || !args.clerkUserId || !args.callId)
+      return invalidArgs(parsed.success ? undefined : parsed.error);
     const { checkStageLimit } = await import("@/lib/stage/limit");
 
     if (!(await checkStageLimit(args.userId, true)))
@@ -249,7 +305,7 @@ async function runSpeakTool(args: {
       const parsed = UpdateDisplayTextSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       return {
@@ -258,11 +314,26 @@ async function runSpeakTool(args: {
         clientEffects: [{ type: "display_text", text: parsed.data.text }],
       };
     }
-    case "render_gen_ui": {
-      const parsed = RenderGenUiSchema.safeParse(args.rawArgs);
+    case "show_copyable_text": {
+      const parsed = ShowCopyableTextSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
+      }
+
+      const instanceId = randomInstanceId();
+
+      return {
+        ok: true,
+        modelResult: { ok: true, shown: true },
+        clientEffects: [{ type: "copyable_text", instanceId, ...parsed.data }],
+      };
+    }
+    case "render_gen_ui": {
+      const parsed = RenderGenUiSchema.safeParse(normalizeRenderGenUiArgs(args.rawArgs));
+
+      if (!parsed.success) {
+        return invalidArgs(parsed.error);
       }
 
       const instanceId = parsed.data.instanceId ?? randomInstanceId();
@@ -277,7 +348,7 @@ async function runSpeakTool(args: {
       const parsed = RefreshComponentSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       return {
@@ -290,7 +361,7 @@ async function runSpeakTool(args: {
       const parsed = UpsertUiStateSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       return {
@@ -309,7 +380,7 @@ async function runSpeakTool(args: {
       const parsed = ShowWebPreviewSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       return {
@@ -328,7 +399,7 @@ async function runSpeakTool(args: {
       const parsed = SearchMemoriesSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       const query = parsed.data.query.trim();
@@ -372,7 +443,7 @@ async function runSpeakTool(args: {
       const parsed = UpdateThreadTitleSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       scheduleNanobot(args.threadId, "update_thread_title", async (threadId) => {
@@ -392,7 +463,7 @@ async function runSpeakTool(args: {
       const parsed = SummarizeThreadSchema.safeParse(args.rawArgs);
 
       if (!parsed.success) {
-        return invalidArgs();
+        return invalidArgs(parsed.error);
       }
 
       scheduleNanobot(args.threadId, "summarize_thread", async (threadId) => {
@@ -418,12 +489,20 @@ async function runSpeakTool(args: {
   }
 }
 
-function invalidArgs(): SpeakToolExecuteResult {
+function invalidArgs(error?: z.ZodError): SpeakToolExecuteResult {
+  const issues = error ? formatArgIssues(error) : undefined;
+
   return {
     ok: false,
     error: "Invalid tool arguments",
-    modelResult: { error: "Invalid tool arguments" },
+    modelResult: {
+      error: "Invalid tool arguments",
+      ...(issues?.length
+        ? { issues, fix: "Correct these fields and call the tool again once." }
+        : {}),
+    },
     clientEffects: [],
+    ...(issues?.length ? { issues } : {}),
   };
 }
 
