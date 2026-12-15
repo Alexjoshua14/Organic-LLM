@@ -70,9 +70,7 @@ function ActivitySteps({
           <li
             key={callId}
             className={cn(
-              "flex items-start gap-inline-sm border-s-2 border-border py-stack-xs ps-inset-sm text-sm",
-              (write || status === "running") && "border-s-accent",
-              status === "failed" && "border-s-destructive"
+              "flex items-start gap-inline-sm border-s-2 border-border py-stack-xs ps-inset-sm text-sm"
             )}
             data-action-status={status}
           >
@@ -188,8 +186,7 @@ export function ConnectorActivityCard({
     <Collapsible
       className={cn(
         glass(),
-        "not-prose w-full max-w-lg min-w-0 space-y-stack-sm rounded-xl p-inset-md",
-        hasWrites && "border-accent/45"
+        "not-prose w-full max-w-lg min-w-0 space-y-stack-sm rounded-xl p-inset-md"
       )}
       data-connector={connector.id}
       data-has-writes={hasWrites}

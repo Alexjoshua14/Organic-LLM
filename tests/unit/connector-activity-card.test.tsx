@@ -48,6 +48,8 @@ test("keeps one connector card and its open receipt across an Ergon read and wri
 
   expect(view.container.querySelectorAll("[data-connector='ergon']")).toHaveLength(1);
   expect(card?.getAttribute("data-has-writes")).toBe("true");
+  // A write is told by its pencil and verb, never by a coloured outline or rail.
+  expect(card?.outerHTML).not.toMatch(/border-(s-)?(accent|destructive)/);
   expect(view.getByRole("status").textContent).toContain("Commenting on ATLAS-4");
   expect(view.queryByRole("button", { name: `Open Ergon ticket ${issue.id}` })).toBeNull();
 

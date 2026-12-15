@@ -11,6 +11,7 @@ import { ArrowUpRight, ExternalLink, ListTodo } from "lucide-react";
 import { useAuth } from "@clerk/nextjs";
 
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import { glass } from "@/components/design-system/primitives";
 import {
   Dialog,
@@ -38,15 +39,25 @@ type ErgonTicketQuickViewDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  if (!children) return null;
+/** Project, then labels, then the remaining facts: one line to scan instead of labelled rows. */
+function TicketMeta({ issue }: { issue: TicketQuickViewIssue }) {
+  const facts = [
+    issue.assignee,
+    issue.priority,
+    issue.dueDate ? `Due ${issue.dueDate}` : null,
+  ].filter(Boolean);
+
+  if (!issue.project && issue.labels.length === 0 && facts.length === 0) return null;
 
   return (
-    <div className="space-y-stack-xs">
-      <dt className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </dt>
-      <dd className="text-sm text-foreground wrap-anywhere">{children}</dd>
+    <div className="flex flex-wrap items-center gap-inline-xs text-xs text-muted-foreground">
+      {issue.project ? <span className="font-medium text-foreground">{issue.project}</span> : null}
+      {issue.labels.map((label) => (
+        <span key={label} className="rounded-full bg-muted/60 px-inset-sm py-stack-xs text-2xs">
+          {label}
+        </span>
+      ))}
+      {facts.length > 0 ? <span>{facts.join(" · ")}</span> : null}
     </div>
   );
 }
@@ -58,7 +69,7 @@ function PullRow({ pull }: { pull: TicketQuickViewPull }) {
     : "Unverified";
 
   return (
-    <li className="flex min-w-0 items-start justify-between gap-inline-sm rounded-lg border border-border/50 bg-background/40 px-inset-sm py-stack-xs">
+    <li className="flex min-w-0 items-start justify-between gap-inline-sm rounded-lg bg-background/40 px-inset-sm py-stack-xs">
       <div className="min-w-0 space-y-stack-xs">
         <p className="truncate text-sm font-medium text-foreground">
           {pull.title ?? `${pull.owner}/${pull.repo}${label}`}
@@ -215,39 +226,24 @@ export function ErgonTicketQuickViewDialog({
 
         {state.kind === "ready" ? (
           <div className="space-y-stack-md">
-            <dl className="space-y-stack-sm">
-              <Field label="Overview">{state.issue.overview}</Field>
-              <Field label="Project">{state.issue.project}</Field>
-              <Field label="Assignee">{state.issue.assignee}</Field>
-              <Field label="Priority">{state.issue.priority}</Field>
-              <Field label="Due">{state.issue.dueDate}</Field>
-              {state.issue.labels.length > 0 ? (
-                <Field label="Labels">
-                  <ul className="flex flex-wrap gap-inline-xs">
-                    {state.issue.labels.map((label) => (
-                      <li
-                        key={label}
-                        className="rounded-full bg-muted/60 px-inset-sm py-stack-xs font-mono text-2xs text-muted-foreground"
-                      >
-                        {label}
-                      </li>
-                    ))}
-                  </ul>
-                </Field>
-              ) : null}
-            </dl>
+            <TicketMeta issue={state.issue} />
+
+            {state.issue.overview ? (
+              <div className="prose prose-sm dark:prose-invert max-w-none wrap-anywhere">
+                <ChatMessageMarkdown
+                  wrapCodeBlocks
+                  content={state.issue.overview}
+                  id={`ergon-${ticketId}`}
+                />
+              </div>
+            ) : null}
 
             {state.pullRequests.length > 0 ? (
-              <section className="space-y-stack-xs">
-                <h3 className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Linked pull requests
-                </h3>
-                <ul className="space-y-stack-xs">
-                  {state.pullRequests.map((pull) => (
-                    <PullRow key={`${pull.owner}/${pull.repo}#${pull.number}`} pull={pull} />
-                  ))}
-                </ul>
-              </section>
+              <ul aria-label="Linked pull requests" className="space-y-stack-xs">
+                {state.pullRequests.map((pull) => (
+                  <PullRow key={`${pull.owner}/${pull.repo}#${pull.number}`} pull={pull} />
+                ))}
+              </ul>
             ) : null}
 
             <a
