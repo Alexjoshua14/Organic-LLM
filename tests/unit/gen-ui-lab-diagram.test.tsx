@@ -109,7 +109,11 @@ describe("Gen UI Lab Diagram page", () => {
     expect(pages.length).toBe(Object.keys(GEN_UI_REGISTRY).length + 2);
     expect(pages[pages.length - 1]).toBe(section);
     expect(within(archetypes).getByRole("button", { name: /Diagram/ })).toBeTruthy();
-    expect(view.getByRole("button", { name: "Diagram" })).toBeTruthy();
+    // The dot is in the gallery rail. Scoped there, jsdom styles a few dozen buttons instead of
+    // every button in the gallery (seconds on the Pi).
+    const dots = view.getByRole("navigation", { name: "Gallery sections" });
+
+    expect(within(dots).getByRole("button", { name: "Diagram" })).toBeTruthy();
   });
 
   test("the page renders the real tool diagram, unwrapped, under its state toolbar", async () => {

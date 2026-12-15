@@ -163,7 +163,10 @@ describe("Gen UI Lab Code page", () => {
     const nav = view.getByRole("navigation", { name: "Gen UI archetypes" });
 
     fireEvent.click(within(nav).getByRole("button", { name: /^Code.*code diff$/ }));
-    const generate = view.getByRole("button", { name: "Generate with AI" }) as HTMLButtonElement;
+    // Scoped to the side column: a whole-page role query styles every gallery button in jsdom.
+    const generate = within(nav.closest("aside")!).getByRole("button", {
+      name: "Generate with AI",
+    }) as HTMLButtonElement;
 
     expect(generate.disabled).toBe(false);
     expect(within(section).getByText("Snippet")).toBeTruthy();

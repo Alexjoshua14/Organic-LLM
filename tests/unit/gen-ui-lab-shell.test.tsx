@@ -44,8 +44,11 @@ describe("Gen UI Lab shell", () => {
   test("the gallery is the only mode: no Focus switch, one snap page per archetype", () => {
     const view = renderShell();
 
-    expect(view.queryByRole("button", { name: "Focus" })).toBeNull();
-    expect(view.queryByRole("group", { name: "Preview mode" })).toBeNull();
+    // The old switch was a "Focus" text button in a "Preview mode" group. A role query by name over
+    // the ~260 gallery buttons computes every accessible name (3-4s of jsdom styles on the Pi), so
+    // look for the button by its text. `hidden: true` also rules out a hidden group.
+    expect(view.queryByText("Focus", { selector: "button" })).toBeNull();
+    expect(view.queryByRole("group", { name: "Preview mode", hidden: true })).toBeNull();
     // Every fixed block type, plus the dedicated Diagram and Composition demos.
     expect(view.container.querySelectorAll("[data-archetype]").length).toBe(
       Object.keys(GEN_UI_REGISTRY).length + 2
@@ -55,8 +58,11 @@ describe("Gen UI Lab shell", () => {
   test("a rendering state replaces the gallery, and picking an archetype returns to it", () => {
     const view = renderShell();
     const archetypes = view.getByRole("navigation", { name: "Gen UI archetypes" });
+    // The rendering states sit in the side column. Querying the whole gallery for one button makes
+    // jsdom compute styles for every button in it (seconds on the Pi).
+    const sidebar = within(archetypes.closest("aside")!);
 
-    fireEvent.click(view.getByRole("button", { name: "Partial recovery" }));
+    fireEvent.click(sidebar.getByRole("button", { name: "Partial recovery" }));
     expect(view.container.querySelector("[data-archetype]")).toBeNull();
 
     scrolled.length = 0;
