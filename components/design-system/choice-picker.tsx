@@ -33,6 +33,8 @@ export type ChoicePickerGroup = {
 
 export type ChoicePickerProps = {
   label: string;
+  /** Keep the label for assistive tech only, when the heading above already names the choice. */
+  hideLabel?: boolean;
   value: string;
   onValueChange: (value: string) => void;
   className?: string;
@@ -45,6 +47,7 @@ export type ChoicePickerProps = {
 /** Single-choice navigation, composed from Organic glass and the shared menu keyboard behavior. */
 export function ChoicePicker({
   label,
+  hideLabel = false,
   value,
   onValueChange,
   className,
@@ -95,7 +98,9 @@ export function ChoicePicker({
           )}
         >
           <span className="min-w-0 flex-1">
-            <span className="block text-2xs leading-4 text-muted-foreground">{label}</span>
+            {hideLabel ? null : (
+              <span className="block text-2xs leading-4 text-muted-foreground">{label}</span>
+            )}
             <span className="block truncate text-sm font-medium leading-5">
               {selected?.labelContent ?? selected?.label ?? "Choose"}
             </span>

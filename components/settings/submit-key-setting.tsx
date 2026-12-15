@@ -8,6 +8,7 @@ import { Fragment, useId, useState } from "react";
 import { ChoicePicker } from "@/components/design-system/choice-picker";
 import { KeyboardShortcutKbd } from "@/components/onboarding/keyboard-shortcut-kbd";
 import { Button } from "@/components/third-party/ui/button";
+import { useSubmitOnEnter } from "@/hooks/use-mobile";
 import { useIsApplePlatform } from "@/hooks/use-onboarding";
 import { useSubmitBinding } from "@/hooks/use-submit-binding";
 import {
@@ -64,6 +65,8 @@ function Keys({ steps, apple }: { steps: readonly SubmitStep[]; apple: boolean }
  */
 export function SubmitKeySetting() {
   const apple = useIsApplePlatform();
+  // Touch keyboards have no send key: Return adds a line and the send button sends.
+  const keyboard = useSubmitOnEnter();
   const binding = useSubmitBinding();
   // The custom keys being recorded; null when the recorder is closed.
   const [draft, setDraft] = useState<KeyChord[] | null>(null);
@@ -166,8 +169,10 @@ export function SubmitKeySetting() {
       return `${draftLabel}. Press a second combination for a sequence, or save. ${warnings}`;
     }
 
-    return `Sends with ${draftLabel}. ${warnings}`;
+    return `${draftLabel}. ${warnings}`;
   })().trim();
+
+  if (!keyboard) return null;
 
   return (
     <section className="space-y-stack-sm">
@@ -180,7 +185,8 @@ export function SubmitKeySetting() {
       <div className="flex flex-wrap items-center gap-inline-sm">
         <ChoicePicker
           className="w-full max-w-xs"
-          label="Send with"
+          hideLabel
+          label="Send key"
           options={options}
           value={draft ? CUSTOM : binding.id}
           onValueChange={choose}

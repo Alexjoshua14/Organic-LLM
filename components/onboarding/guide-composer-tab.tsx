@@ -8,6 +8,7 @@ import { GuideDisclosure } from "./guide-disclosure";
 import { useOnboarding } from "./onboarding-context";
 
 import { Button } from "@/components/third-party/ui/button";
+import { useSubmitOnEnter } from "@/hooks/use-mobile";
 import { useIsApplePlatform, useOnboardingSnapshot } from "@/hooks/use-onboarding";
 import { lessonStatus, type LessonStatus } from "@/lib/onboarding/lesson-state";
 import {
@@ -43,6 +44,10 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
   const { signedIn } = useOnboarding();
   const { state } = useOnboardingSnapshot();
   const apple = useIsApplePlatform();
+  // On touch, Return adds a line and Send sends: nothing here teaches a key there.
+  const keyboard = useSubmitOnEnter();
+  const lessonIds = COMPOSER_LESSON_IDS.filter((id) => keyboard || !COMPOSER_LESSONS[id].keyboard);
+  const tricks = COMPOSER_TRICKS.filter((trick) => keyboard || !trick.keyboard);
 
   // Re-render when a composer that can run lessons mounts or leaves.
   useSyncExternalStore(subscribeLessonHosts, getLessonHostsVersion, serverVersion);
@@ -119,7 +124,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
           className="divide-y divide-border/30 rounded-xl border border-border/50 px-inset-md"
           style={lessonMotionStyle() as CSSProperties}
         >
-          {COMPOSER_LESSON_IDS.map((id) => {
+          {lessonIds.map((id) => {
             const lesson = COMPOSER_LESSONS[id];
             const status = STATUS_DOT[lessonStatus(state, id)];
 
@@ -164,7 +169,7 @@ export function GuideComposerTab({ onHandoff }: { onHandoff: () => void }) {
           Tricks
         </h3>
         <ul className="divide-y divide-border/30">
-          {COMPOSER_TRICKS.map((trick) => (
+          {tricks.map((trick) => (
             <li key={trick.id}>
               <GuideDisclosure title={trick.title}>
                 {apple && trick.appleBody ? trick.appleBody : trick.body}

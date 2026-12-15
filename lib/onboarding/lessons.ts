@@ -302,6 +302,8 @@ export type ComposerTrick = {
   /** The body on a Mac, when its keys differ. */
   appleBody?: string;
   surfaces: readonly ComposerLessonSurface[];
+  /** Teaches a key: left out on touch devices, where Return adds a line and Send sends. */
+  keyboard?: boolean;
 };
 
 /** Read-on-demand composer tricks for Guide → Composer. Never shown on their own. */
@@ -313,6 +315,7 @@ export const COMPOSER_TRICKS: readonly ComposerTrick[] = [
     appleBody:
       "Settings → Chats sets Arcadia’s send key: Enter, ⇧Enter, ⌘Enter, any shortcut, or two steps like ⌃X then ⌃S.",
     surfaces: ["arcadia"],
+    keyboard: true,
   },
   {
     id: "slash-commands",
@@ -338,5 +341,6 @@ export const COMPOSER_TRICKS: readonly ComposerTrick[] = [
     body: "Ctrl+. opens this thread’s settings in Arcadia.",
     appleBody: "⌘. opens this thread’s settings in Arcadia.",
     surfaces: ["arcadia"],
+    keyboard: true,
   },
 ];

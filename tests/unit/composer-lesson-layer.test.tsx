@@ -13,6 +13,7 @@ import {
   type OnboardingContextValue,
 } from "@/components/onboarding/onboarding-context";
 import { resolveSubmitBinding } from "@/lib/core-input/submit-binding";
+import { SubmitKeySetting } from "@/components/settings/submit-key-setting";
 import { createShowComposerLessonTool } from "@/lib/llm/composer-lesson-tool";
 import { createComposerSignals, type ComposerSignals } from "@/lib/onboarding/composer-signals";
 import { LESSON_MOTION, type LessonMotion } from "@/lib/onboarding/lesson-motion";
@@ -355,6 +356,35 @@ describe("ComposerLessonLayer", () => {
 
     expect(row.textContent).toContain("This one is for Arcadia.");
     expect(lessonTab()).toBeNull();
+  });
+});
+
+describe("on a touch device", () => {
+  test("nothing teaches a send key: no lesson, no trick, no setting", async () => {
+    // A phone: no fine pointer, no hover. Return adds a line there; Send sends.
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    renderComposer();
+    const guide = render(
+      <OnboardingContext.Provider value={context}>
+        <GuideComposerTab onHandoff={() => {}} />
+        <SubmitKeySetting />
+      </OnboardingContext.Provider>
+    );
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-composer-lesson-row="send-key"]')).toBeNull()
+    );
+    expect(document.querySelector('[data-composer-lesson-row="search-memory"]')).not.toBeNull();
+    expect(guide.queryByText("Pick your own send key")).toBeNull();
+    expect(guide.queryByText("Arcadia send key")).toBeNull();
+    // The guided run leaves the send key out too.
+    expect(startLessonRun()).toEqual({ ok: true });
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("search-memory"));
   });
 });
 
