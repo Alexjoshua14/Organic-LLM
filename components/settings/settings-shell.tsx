@@ -28,6 +28,11 @@ export function SettingsShell({
 
 /**
  * Sticky glass + Lumen tab rail. Width is owned by SettingsShell, not by tab content.
+ *
+ * The page's scroll container has no top padding. The space above the rail lives in this
+ * sticky band instead, filled with the page background, so content that scrolls up is hidden
+ * behind the band rather than showing through a gap above the rail. (A scroll container's own
+ * top padding offsets where `sticky top-0` pins, which left a see-through strip.)
  */
 export function SettingsTabRail({
   children,
@@ -37,14 +42,10 @@ export function SettingsTabRail({
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        glass({ opaque: true }),
-        "sticky top-0 z-10 mb-stack-2xl overflow-hidden rounded-xl",
-        className
-      )}
-    >
-      {children}
+    <div className="sticky top-0 z-10 mb-stack-2xl bg-background pt-stack-2xl">
+      <div className={cn(glass({ opaque: true }), "overflow-hidden rounded-xl", className)}>
+        {children}
+      </div>
     </div>
   );
 }

@@ -131,7 +131,7 @@ export default function SettingsPage() {
         trailing={<span />}
         withSideClearance={false}
       />
-      <div className="flex-1 w-full overflow-auto [scrollbar-gutter:stable] px-inset-lg py-stack-2xl md:px-inset-2xl">
+      <div className="flex-1 w-full overflow-auto [scrollbar-gutter:stable] px-inset-lg pb-stack-2xl md:px-inset-2xl">
         <CaptionTipScope>
           <SettingsShell>
             <Tabs className="w-full" value={settingsTab} onValueChange={setSettingsTab}>
