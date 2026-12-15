@@ -39,7 +39,8 @@ export function encodeSettingsCookie(cookie: CoreInputCookie): string {
     Number(cookie.experimentalContextEffort) |
     (Number(cookie.experimentalArcadiaMarkdownPreview) << 1) |
     (Number(cookie.experimentalThreadTuning) << 2) |
-    (Number(cookie.classicArcadiaComposer) << 3);
+    // Bit 3 (8) belongs to arcadiaMultiagentDefaultOff (#221).
+    (Number(cookie.classicArcadiaComposer) << 4);
 
   return [
     "1",
@@ -55,7 +56,7 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   if (!raw || raw.length > MAX_COOKIE_LENGTH) return null;
   const [version, flags, ...rows] = raw.split("_");
 
-  if (version !== "1" || !/^(?:[0-9]|1[0-5])$/.test(flags ?? "") || rows.length > MAX_ENTRIES)
+  if (version !== "1" || !/^(?:[0-9]|[12][0-9]|3[01])$/.test(flags ?? "") || rows.length > MAX_ENTRIES)
     return null;
   const entries: Array<[number, number]> = [];
   const seen = new Set<number>();
@@ -76,7 +77,7 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
     experimentalContextEffort: (Number(flags) & 1) !== 0,
     experimentalArcadiaMarkdownPreview: (Number(flags) & 2) !== 0,
     experimentalThreadTuning: (Number(flags) & 4) !== 0,
-    classicArcadiaComposer: (Number(flags) & 8) !== 0,
+    classicArcadiaComposer: (Number(flags) & 16) !== 0,
     entries,
   };
 }

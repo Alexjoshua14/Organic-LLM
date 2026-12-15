@@ -16,7 +16,7 @@ cookie hydration, the context budget (compaction) meter, attachments, thread ref
   Arcadia picks it in [`chat.tsx`](../../components/chat/chat.tsx).
 - Fallback setting: `classicArcadiaComposer` in
   [`userSettings.ts`](../../lib/schemas/userSettings.ts), mirrored to the `core_input` cookie
-  (flag bit 8) so the first paint matches hydration
+  (flag bit 4, value 16; bit 3 is the Arcadia multiagent default) so the first paint matches hydration
   ([`settings-cookie.ts`](../../lib/core-input/settings-cookie.ts)).
 - Pickers: [`composer-picker.tsx`](../../components/chat/core-input/controls/composer-picker.tsx).
 - Lab: [`editor-stage.tsx`](../../app/sandbox/prototypes/core-input/_components/editor-prototype/editor-stage.tsx).
