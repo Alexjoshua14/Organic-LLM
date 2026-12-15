@@ -1,14 +1,15 @@
 /**
- * Settings → Chats: list all threads with archive filter and sorting.
+ * Settings → Chats: threads one page at a time (25), filtered and sorted on the server.
  */
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ChatSettingsExpandProvider } from "./chats/chat-settings-expand-context";
 import { SettingsChatTitleRow } from "./chats/settings-chat-title-row";
 
+import { PageStepper } from "@/components/design-system/page-stepper";
 import { caption } from "@/components/design-system/primitives";
 import {
   Select,
@@ -21,94 +22,81 @@ import {
   getChatsForSettingsForCurrentUser,
   type ChatThreadSettingsRow,
 } from "@/data/supabase/chat";
-import { getThreadFeatureCaption } from "@/lib/chat/thread-feature-caption";
+import {
+  clampSettingsChatsPage,
+  SETTINGS_CHATS_PAGE_SIZE,
+  settingsChatsPageCount,
+  type SettingsChatsArchiveFilter,
+  type SettingsChatsSortKey,
+} from "@/lib/chat/settings-chats-query";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
 const logger = createLogger("components/settings/chatsSettings.tsx");
 
-type ArchiveFilter = "all" | "active" | "archived";
+type ArchiveFilter = SettingsChatsArchiveFilter;
 
-type SortKey = "title" | "created_at" | "updated_at" | "feature";
-
-function threadTitleSortKey(t: ChatThreadSettingsRow): string {
-  return t.title != null && t.title.trim() !== "" ? t.title.toLowerCase() : "untitled chat";
-}
-
-function sortThreads(rows: ChatThreadSettingsRow[], sortBy: SortKey): ChatThreadSettingsRow[] {
-  const copy = [...rows];
-
-  copy.sort((a, b) => {
-    switch (sortBy) {
-      case "title":
-        return threadTitleSortKey(a).localeCompare(threadTitleSortKey(b), undefined, {
-          sensitivity: "base",
-        });
-      case "created_at":
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-      case "updated_at":
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-      case "feature":
-        return getThreadFeatureCaption(a.feature).localeCompare(
-          getThreadFeatureCaption(b.feature),
-          undefined,
-          { sensitivity: "base" }
-        );
-      default:
-        return 0;
-    }
-  });
-
-  return copy;
-}
-
-function filterByArchive(
-  rows: ChatThreadSettingsRow[],
-  filter: ArchiveFilter
-): ChatThreadSettingsRow[] {
-  if (filter === "all") return rows;
-  if (filter === "archived") return rows.filter((t) => t.archived === true);
-
-  return rows.filter((t) => t.archived !== true);
-}
+type SortKey = SettingsChatsSortKey;
 
 export default function ChatsSettings() {
   const [threads, setThreads] = useState<ChatThreadSettingsRow[]>([]);
+  const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>("all");
   const [sortBy, setSortBy] = useState<SortKey>("updated_at");
+  const [pageIndex, setPageIndex] = useState(0);
+  /** Ignores a slow response once a newer page, filter or sort has been requested. */
+  const latestRequest = useRef(0);
 
   const loadThreads = useCallback(async () => {
+    const requestId = ++latestRequest.current;
+
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await getChatsForSettingsForCurrentUser();
+      const res = await getChatsForSettingsForCurrentUser({
+        page: pageIndex,
+        archive: archiveFilter,
+        sortBy,
+      });
 
+      if (requestId !== latestRequest.current) return;
       if (res.error) {
         setLoadError(res.error.message);
         setThreads([]);
+        setTotal(0);
       } else {
-        setThreads(res.data ?? []);
+        const nextTotal = res.data?.total ?? 0;
+        const clamped = clampSettingsChatsPage(pageIndex, nextTotal);
+
+        // Archiving or deleting the last row on the final page empties it: step back a page.
+        if (clamped !== pageIndex) {
+          setPageIndex(clamped);
+
+          return;
+        }
+        setThreads(res.data?.rows ?? []);
+        setTotal(nextTotal);
       }
     } catch (e) {
+      if (requestId !== latestRequest.current) return;
       logger.error("loadThreads", e instanceof Error ? e.message : "Unknown error");
       setLoadError("Failed to load chats");
       setThreads([]);
+      setTotal(0);
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
-  }, []);
+  }, [pageIndex, archiveFilter, sortBy]);
 
   useEffect(() => {
     void loadThreads();
   }, [loadThreads]);
 
-  const visibleThreads = useMemo(() => {
-    const filtered = filterByArchive(threads, archiveFilter);
-
-    return sortThreads(filtered, sortBy);
-  }, [threads, archiveFilter, sortBy]);
+  const totalPages = settingsChatsPageCount(total);
+  const rangeStart = pageIndex * SETTINGS_CHATS_PAGE_SIZE + 1;
+  const rangeEnd = Math.min(total, rangeStart + threads.length - 1);
 
   return (
     <ChatSettingsExpandProvider>
@@ -123,7 +111,10 @@ export default function ChatsSettings() {
             </span>
             <Select
               value={archiveFilter}
-              onValueChange={(v) => setArchiveFilter(v as ArchiveFilter)}
+              onValueChange={(v) => {
+                setArchiveFilter(v as ArchiveFilter);
+                setPageIndex(0);
+              }}
             >
               <SelectTrigger
                 aria-labelledby="chats-filter-label"
@@ -150,7 +141,13 @@ export default function ChatsSettings() {
             >
               Sort by
             </span>
-            <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
+            <Select
+              value={sortBy}
+              onValueChange={(v) => {
+                setSortBy(v as SortKey);
+                setPageIndex(0);
+              }}
+            >
               <SelectTrigger
                 aria-labelledby="chats-sort-label"
                 className={cn(
@@ -178,18 +175,42 @@ export default function ChatsSettings() {
           </div>
         )}
 
-        {loading ? (
+        {loading && threads.length === 0 ? (
           <div className="animate-pulse h-40 rounded-2xl bg-muted" />
-        ) : visibleThreads.length === 0 ? (
+        ) : threads.length === 0 ? (
           <p className={caption({})}>No chats match the current filters.</p>
         ) : (
-          <ul className="flex flex-col gap-3 list-none p-0 m-0">
-            {visibleThreads.map((thread) => (
-              <li key={thread.id}>
-                <SettingsChatTitleRow thread={thread} onThreadUpdated={loadThreads} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+              {rangeStart}–{rangeEnd} of {total}
+            </p>
+            <ul
+              aria-busy={loading}
+              className={cn(
+                "flex flex-col gap-3 list-none p-0 m-0 transition-opacity",
+                loading && "opacity-60"
+              )}
+            >
+              {threads.map((thread) => (
+                <li key={thread.id}>
+                  <SettingsChatTitleRow thread={thread} onThreadUpdated={loadThreads} />
+                </li>
+              ))}
+            </ul>
+            {totalPages > 1 ? (
+              <nav
+                aria-label="Chat list pagination"
+                className="flex justify-center border-t border-border/15 pt-stack-md"
+              >
+                <PageStepper
+                  disabled={loading}
+                  pageIndex={pageIndex}
+                  totalPages={totalPages}
+                  onPageIndexChange={setPageIndex}
+                />
+              </nav>
+            ) : null}
+          </>
         )}
       </section>
     </ChatSettingsExpandProvider>

@@ -1,12 +1,13 @@
 "use client";
 
+import type { UserSettings } from "@/lib/schemas/userSettings";
+
 import { useEffect, useState } from "react";
 
 import { QuickSettingRow } from "./quick-setting-row";
 
 import { Switch } from "@/components/design-system/switch";
 import { getSettings, setSettings } from "@/lib/user-settings";
-import type { UserSettings } from "@/lib/schemas/userSettings";
 
 /** Boolean settings that can appear in Labs. */
 type LabsSettingKey = {
