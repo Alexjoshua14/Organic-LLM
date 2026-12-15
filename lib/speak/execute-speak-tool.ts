@@ -11,6 +11,7 @@ import { z } from "zod";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import {
   isToolAllowedForSession,
+  normalizeRenderGenUiArgs,
   StageVoiceTurnSchema,
   RefreshComponentSchema,
   RenderGenUiSchema,
@@ -25,7 +26,11 @@ import {
   type SpeakToolName,
 } from "@/lib/llm/compile-speak-tools";
 import { createLogger } from "@/lib/logger";
-import { formatArgIssues } from "@/lib/speak/tool-trace";
+import {
+  buildSpeakToolTraceRecord,
+  formatArgIssues,
+  type SpeakToolSurface,
+} from "@/lib/speak/tool-trace";
 import { ARCADIA_MEMORY_MIN_SCORE, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
 import { searchMemoriesWithL1Cache } from "@/lib/memory/memory-search-cache";
 import { assertSpeakBudgetOrClose, getSpeakRealtimeSession } from "@/lib/rate-limit/speak-realtime";
@@ -63,59 +68,46 @@ type SpeakToolCallArgs = {
 };
 
 /**
- * Runs one Realtime tool call and logs a single line for it: tool, outcome, reason, rejected
- * fields and the argument keys (never their values, which can hold the user's words).
+ * Runs one Realtime tool call and logs one structured record for it (`speak_tool_call`, or
+ * `speak_tool_rejected` for every refusal): tool, surface, reason, rejected fields, a hashed
+ * session id, a trace id, and the input's outline without its values, which can hold the user's
+ * words. See `buildSpeakToolTraceRecord` in `lib/speak/tool-trace.ts`.
  */
 export async function executeSpeakRealtimeTool(
   args: SpeakToolCallArgs
 ): Promise<SpeakToolExecuteResult> {
   const started = performance.now();
-  const result = await executeSpeakRealtimeToolUnlogged(args);
-  const ms = Math.round(performance.now() - started);
-  const detail = {
-    sessionId: args.sessionId,
-    callId: args.callId,
-    ms,
+  const context: SpeakToolCallContext = { surface: "unknown" };
+  const result = await executeSpeakRealtimeToolUnlogged(args, context);
+  const record = buildSpeakToolTraceRecord({
+    tool: args.name,
+    surface: context.surface,
+    traceId: args.callId ?? crypto.randomUUID(),
+    sessionHash: createHash("sha256").update(args.sessionId).digest("hex").slice(0, 12),
+    argumentsJson: args.argumentsJson,
+    ok: result.ok,
+    ms: performance.now() - started,
+    error: result.error,
+    issues: result.issues,
     effects: result.clientEffects.map((effect) => effect.type),
-    argKeys: argumentKeys(args.argumentsJson),
-    ...(result.error ? { error: result.error } : {}),
-    ...(result.issues?.length ? { issues: result.issues } : {}),
-  };
+  });
 
-  if (result.ok) logger.log("tool", `${args.name} ok`, detail);
-  else logger.warn("tool", `${args.name} failed`, detail);
+  if (result.ok) logger.log("tool", `${args.name} ok`, record);
+  else logger.warn("tool", `${record.event} ${args.name}`, record);
 
   return result;
 }
 
-function argumentKeys(json: string): string[] | "unparseable" {
-  try {
-    const value: unknown = JSON.parse(json || "{}");
-
-    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    const keys = Object.keys(value);
-    const block = (value as { block?: unknown }).block;
-
-    // For render_gen_ui the block's own type and keys are what tell a bad call apart.
-    if (block && typeof block === "object" && !Array.isArray(block)) {
-      const type = (block as { type?: unknown }).type;
-
-      keys.push(
-        ...Object.keys(block).map((key) => `block.${key}`),
-        ...(typeof type === "string" ? [`block.type=${type.slice(0, 40)}`] : [])
-      );
-    }
-
-    return keys.slice(0, 40);
-  } catch {
-    return "unparseable";
-  }
-}
+/** Filled while the call runs, for the log record. */
+type SpeakToolCallContext = { surface: SpeakToolSurface };
 
 async function executeSpeakRealtimeToolUnlogged(
-  args: SpeakToolCallArgs
+  args: SpeakToolCallArgs,
+  context: SpeakToolCallContext
 ): Promise<SpeakToolExecuteResult> {
   const session = await getSpeakRealtimeSession(args.sessionId);
+
+  if (session) context.surface = session.stage ? "stage" : "speak";
 
   if (!session || session.userId !== args.userId || session.status !== "active") {
     return {
@@ -333,7 +325,7 @@ async function runSpeakTool(args: {
       };
     }
     case "render_gen_ui": {
-      const parsed = RenderGenUiSchema.safeParse(args.rawArgs);
+      const parsed = RenderGenUiSchema.safeParse(normalizeRenderGenUiArgs(args.rawArgs));
 
       if (!parsed.success) {
         return invalidArgs(parsed.error);

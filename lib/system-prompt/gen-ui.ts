@@ -33,7 +33,7 @@ When to use (with examples):
 - plan-timeline: ≥3 ordered steps of work, each with a status (done, now, next or blocked).
   Not for: unordered tips (a Markdown list), how far along one thing is (progress-track), or what already happened (audit-line).
   Example: "Give me a phased rollout plan for the migration."
-  How: steps (≤20) need a unique \`id\`, \`label\` and \`status\`; optional \`deps\` (step ids) and \`substeps\`.
+  How: steps (≤20) need a unique \`id\`, \`label\` and \`status\`; optional \`dependsOn\` (step ids) and \`substeps\`.
 - audio-snippet: The user asks to hear or listen to something: an audio version or a spoken recap.
   Not for: a written recap or summary, or anything the user did not ask to hear.
   Example: "Give me a 90-second recap I can listen to."

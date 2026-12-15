@@ -50,6 +50,114 @@ export function formatArgIssues(error: z.ZodError): string[] {
   });
 }
 
+/** Keys whose literal values say which shape was attempted and never hold the user's words. */
+const SHAPE_LITERAL_KEYS = new Set(["type", "version", "status", "variant", "confidence"]);
+const SHAPE_MAX_DEPTH = 5;
+const SHAPE_MAX_KEYS = 30;
+const SHAPE_LITERAL_MAX = 40;
+
+/**
+ * The input's outline without its content: keys, value types, string lengths and array counts.
+ * Only enum-like keys (`type`, `version`, `status`…) keep a short literal. Text, URLs, ids and
+ * numbers are reduced to their type, so a log or trace can show why a block was rejected without
+ * repeating what the user said.
+ *
+ * `{ block: { type: "recipe-card", title: "Lemon bars", ingredients: ["2 lemons"] } }` →
+ * `{ block: { type: "recipe-card", title: "str(10)", ingredients: ["str(8)"] } }`
+ */
+export function redactedShape(value: unknown, key?: string, depth = 0): unknown {
+  if (value === null) return null;
+  if (typeof value === "string") {
+    return key && SHAPE_LITERAL_KEYS.has(key) && value.length <= SHAPE_LITERAL_MAX
+      ? value
+      : `str(${value.length})`;
+  }
+  if (typeof value === "number") return key && SHAPE_LITERAL_KEYS.has(key) ? value : "num";
+  if (typeof value === "boolean") return "bool";
+  if (depth >= SHAPE_MAX_DEPTH) return Array.isArray(value) ? `array(${value.length})` : "obj";
+  if (Array.isArray(value)) {
+    // The first item stands for the rest: rejections are almost always one item shape.
+    return value.length === 0
+      ? []
+      : value.length === 1
+        ? [redactedShape(value[0], undefined, depth + 1)]
+        : [redactedShape(value[0], undefined, depth + 1), `…${value.length} items`];
+  }
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    const shape: Record<string, unknown> = {};
+
+    for (const [k, v] of entries.slice(0, SHAPE_MAX_KEYS)) shape[k] = redactedShape(v, k, depth + 1);
+    if (entries.length > SHAPE_MAX_KEYS) shape["…"] = `${entries.length - SHAPE_MAX_KEYS} more keys`;
+
+    return shape;
+  }
+
+  return typeof value;
+}
+
+/** Where the Realtime session runs: the Speak page and live bar, or the Stage voice agent. */
+export type SpeakToolSurface = "speak" | "stage" | "unknown";
+
+/**
+ * One developer-readable record per Realtime tool call, logged by the server. Searching the logs
+ * for `speak_tool_rejected` lists every refused call with its reason; `traceId` matches the
+ * transcript line and the client's tool result.
+ */
+export type SpeakToolTraceRecord = {
+  event: "speak_tool_call" | "speak_tool_rejected";
+  at: string;
+  traceId: string;
+  /** Session id hashed: correlates calls from one session without a reusable identifier. */
+  session: string;
+  surface: SpeakToolSurface;
+  tool: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  issues?: string[];
+  effects: string[];
+  /** See {@link redactedShape}. `"unparseable"` when the arguments were not JSON. */
+  input: unknown;
+};
+
+export function buildSpeakToolTraceRecord(args: {
+  tool: string;
+  surface: SpeakToolSurface;
+  traceId: string;
+  sessionHash: string;
+  argumentsJson: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  issues?: string[];
+  effects: string[];
+  now?: Date;
+}): SpeakToolTraceRecord {
+  let input: unknown;
+
+  try {
+    input = redactedShape(JSON.parse(args.argumentsJson || "{}"));
+  } catch {
+    input = "unparseable";
+  }
+
+  return {
+    event: args.ok ? "speak_tool_call" : "speak_tool_rejected",
+    at: (args.now ?? new Date()).toISOString(),
+    traceId: args.traceId,
+    session: args.sessionHash,
+    surface: args.surface,
+    tool: args.tool.slice(0, 60),
+    ok: args.ok,
+    ms: Math.max(0, Math.round(args.ms)),
+    ...(args.error ? { error: args.error } : {}),
+    ...(args.issues?.length ? { issues: args.issues } : {}),
+    effects: args.effects,
+    input,
+  };
+}
+
 /** Housekeeping the model always has; listing them hides the tools that matter. */
 const ALWAYS_PRESENT = new Set(["update_thread_title", "summarize_thread"]);
 

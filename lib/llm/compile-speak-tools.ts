@@ -6,6 +6,8 @@ import { GenUIBlockSchema } from "@/lib/schemas/gen-ui";
 import { httpUrl } from "@/lib/schemas/gen-ui/shared";
 import { StageReadArgsSchema } from "@/lib/stage/voice-read";
 import { SpeakErgonReadSchema } from "@/lib/schemas/speak-ergon";
+import { genUiBlockSignatures } from "@/lib/speak/gen-ui-signature";
+import { SPEAK_GEN_UI_TYPES } from "@/lib/system-prompt/gen-ui";
 
 /** OpenAI Realtime function-tool shape. */
 export type SpeakRealtimeFunctionTool = {
@@ -46,16 +48,51 @@ const ShowWebPreviewSchema = z.object({
   title: z.string().max(120).optional(),
 });
 
-/** Loose schema for Realtime JSON Schema; GenUIBlockSchema validates on execute. */
+/**
+ * What the Realtime model is told. The full block union is ~26k characters of JSON Schema per
+ * session, so the parameters carry the envelope (`type` from the offered list, `version: 1`) and
+ * the tool description carries one generated field signature per type. Both come from the
+ * validators, so they cannot drift; `GenUIBlockSchema` still validates on execute.
+ */
 const RenderGenUiRealtimeSchema = z.object({
-  block: z.record(z.string(), z.unknown()),
-  instanceId: z.string().uuid().optional(),
+  block: z
+    .object({ type: z.enum(SPEAK_GEN_UI_TYPES), version: z.literal(1) })
+    .catchall(z.unknown()),
+  instanceId: z.string().optional(),
 });
 
 const RenderGenUiSchema = z.object({
   block: GenUIBlockSchema,
   instanceId: z.string().uuid().optional(),
 });
+
+/**
+ * The envelope is ours, not the model's content: fill `version` when it is missing or sent as
+ * "1", and drop an `instanceId` that is not a UUID (a new render gets a fresh one) instead of
+ * rejecting a block whose fields are right.
+ */
+export function normalizeRenderGenUiArgs(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const args = { ...(raw as Record<string, unknown>) };
+  const block = args.block;
+
+  if (block && typeof block === "object" && !Array.isArray(block)) {
+    const { version } = block as { version?: unknown };
+
+    if (version === undefined || version === "1") args.block = { ...block, version: 1 };
+  }
+
+  if (args.instanceId !== undefined && !z.string().uuid().safeParse(args.instanceId).success) {
+    delete args.instanceId;
+  }
+
+  return args;
+}
+
+const RENDER_GEN_UI_DESCRIPTION = [
+  "Render one GenUI block in the Speak visual panel when structure helps more than speech alone. Pass `{ block: { type, version: 1, ...fields } }` using exactly the fields below (`?` = optional, `[1-7]` = item count). On an error, fix the fields it lists and retry once.",
+  genUiBlockSignatures(SPEAK_GEN_UI_TYPES),
+].join("\n");
 
 const RefreshComponentSchema = z.object({
   instanceId: z.string().uuid(),
@@ -155,8 +192,7 @@ export function compileSpeakRealtimeTools(
     tools.push({
       type: "function",
       name: "render_gen_ui",
-      description:
-        "Render one GenUI block in the Speak visual panel when structure helps more than speech alone. Pass `{ block: { type, version: 1, ...fields } }` with a type and the exact fields listed under Structured UI in your instructions. On an error, fix the fields it lists and retry once.",
+      description: RENDER_GEN_UI_DESCRIPTION,
       parameters: toParameters(RenderGenUiRealtimeSchema),
     });
     tools.push({
