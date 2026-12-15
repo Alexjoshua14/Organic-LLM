@@ -480,7 +480,11 @@ export async function saveChat(params: {
  * @param chatId - The chat ID
  * @returns Chat ID
  */
-export async function createChat(chatId?: string, experience?: "arcadia"): Promise<Result<string>> {
+export async function createChat(
+  chatId?: string,
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
   if (experience !== undefined && experience !== "arcadia") {
     return { data: null, error: new Error("Invalid chat experience") };
   }
@@ -510,7 +514,14 @@ export async function createChat(chatId?: string, experience?: "arcadia"): Promi
     .insert({
       id,
       owner_id: supabaseUserId.data,
-      ...(experience === "arcadia" ? { feature: "arcadia", path: `/sandbox/arcadia/${id}` } : {}),
+      ...(experience === "arcadia"
+        ? {
+            feature: "arcadia",
+            path: `/sandbox/arcadia/${id}`,
+            // Decided once, here, from the user's default, so the first render is already right.
+            arcadia_multitask_view: options?.arcadiaMultitaskView === true,
+          }
+        : {}),
     })
     .select("id")
     .single();

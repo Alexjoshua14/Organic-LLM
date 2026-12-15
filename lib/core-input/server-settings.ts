@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import {
   CORE_INPUT_COOKIE_NAME,
   decodeSettingsCookie,
+  resolveArcadiaMultiagentDefault,
   resolveCookieSettings,
 } from "./settings-cookie";
 
@@ -17,5 +18,17 @@ export async function readCoreInputInitialSettings(scope: CoreInputScope) {
   return resolveCookieSettings(
     decodeSettingsCookie(cookieStore.get(CORE_INPUT_COOKIE_NAME)?.value),
     scope
+  );
+}
+
+/**
+ * The user's Arcadia Multiagent default (Quick Settings), mirrored into the settings cookie so a
+ * new thread and the first server render can honour it. A display preference, not authorization.
+ */
+export async function readArcadiaMultiagentDefault(): Promise<boolean> {
+  const cookieStore = await cookies();
+
+  return resolveArcadiaMultiagentDefault(
+    decodeSettingsCookie(cookieStore.get(CORE_INPUT_COOKIE_NAME)?.value)
   );
 }
