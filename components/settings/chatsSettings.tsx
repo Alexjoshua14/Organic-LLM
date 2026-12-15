@@ -187,7 +187,7 @@ export default function ChatsSettings() {
             <ul
               aria-busy={loading}
               className={cn(
-                "flex flex-col gap-3 list-none p-0 m-0 transition-opacity",
+                "m-0 flex list-none flex-col gap-stack-md p-0 transition-opacity",
                 loading && "opacity-60"
               )}
             >
