@@ -17,6 +17,8 @@ export type OrganicAgentMarkProps = {
   state?: AgentDotState;
   seed?: string;
   label?: string;
+  /** The agent's colour as a text-colour class; it inks the dots, never the tile. */
+  dotClassName?: string;
   className?: string;
   /** Speak's center size and corner. Without it the caller sizes the mark through `className`. */
   hero?: boolean;
@@ -24,7 +26,7 @@ export type OrganicAgentMarkProps = {
 
 /**
  * Every Organic agent on a page (Speak's center, Stage's main agent and its specialists) renders
- * this, so they share one material. Callers vary only state, seed and size, never the glass.
+ * this, so they share one material. Callers vary only state, seed, size and dot colour, never the glass.
  */
 export function OrganicAgentMark({ hero = false, className, ...mark }: OrganicAgentMarkProps) {
   return (

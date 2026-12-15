@@ -31,6 +31,11 @@ export type OrganicActivityMarkProps = {
    */
   underlayBlur?: number;
   state?: AgentDotState;
+  /**
+   * The agent's colour, as a text-colour class (`text-chart-2`). It inks the dots, so the blob
+   * itself carries the colour; never tint the tile behind the mark. Defaults to the foreground.
+   */
+  dotClassName?: string;
   size?: "sm" | "md" | "lg";
   seed?: string;
   label?: string;
@@ -61,6 +66,7 @@ export function OrganicActivityMark({
   dotWeight = 1,
   underlayBlur = 0,
   state = "idle",
+  dotClassName,
   size = "md",
   seed,
   label,
@@ -135,6 +141,7 @@ export function OrganicActivityMark({
             <img alt="" className="size-full object-cover" src={imageUrl} />
           ) : renderer === "v0" ? (
             <AgentDotGrid
+              dotClassName={dotClassName}
               dotWeight={dotWeight}
               intensity={normalizedIntensity}
               seed={seed}
@@ -142,6 +149,7 @@ export function OrganicActivityMark({
             />
           ) : (
             <AdaptiveAgentDotGrid
+              dotClassName={dotClassName}
               dotWeight={dotWeight}
               intensity={normalizedIntensity}
               performanceId={performanceId}

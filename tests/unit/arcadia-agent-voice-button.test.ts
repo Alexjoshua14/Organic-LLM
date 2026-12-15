@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 
 import {
+  AgentVoiceButton,
   agentVoiceToggleAction,
   resolveAgentVoiceState,
 } from "@/app/sandbox/arcadia/_components/agent-voice-button";
@@ -61,4 +64,21 @@ describe("agentVoiceToggleAction", () => {
     expect(agentVoiceToggleAction("live")).toBe("end");
     expect(agentVoiceToggleAction("speaking")).toBe("end");
   });
+});
+
+test("a specialist's colour inks its dots, never the tile behind them", () => {
+  const html = renderToString(
+    createElement(AgentVoiceButton, {
+      agentId: "agent-researcher",
+      name: "Lyra",
+      seed: "lyra",
+      status: "idle",
+      voice: "idle",
+      onClick: () => {},
+    })
+  );
+  const grid = html.match(/<svg[^>]*organic-agent-dot-grid[^>]*>/)?.[0] ?? "";
+
+  expect(grid).toContain("text-chart-2");
+  expect(html).not.toContain("bg-chart-");
 });

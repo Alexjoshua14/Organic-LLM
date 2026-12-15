@@ -64,14 +64,14 @@ export function agentVoiceToggleAction(state: AgentVoiceState): "start" | "resum
   return "start";
 }
 
-// A stable tint behind the shared glass distinguishes the specialists at a glance.
+// Each specialist's colour inks its own dots, so the blob is the agent; the tile stays neutral.
 // Names and the accessible action remain visible without colour.
-const agentSurface: Record<string, string> = {
-  "agent-researcher": "bg-chart-2/20",
-  "agent-coder": "bg-chart-3/20",
-  "agent-planner": "bg-chart-1/20",
-  "agent-writer": "bg-chart-4/20",
-  "agent-critic": "bg-chart-5/20",
+const agentDots: Record<string, string> = {
+  "agent-researcher": "text-chart-2",
+  "agent-coder": "text-chart-3",
+  "agent-planner": "text-chart-1",
+  "agent-writer": "text-chart-4",
+  "agent-critic": "text-chart-5",
 };
 
 type AgentVoiceButtonProps = {
@@ -123,7 +123,8 @@ export function AgentVoiceButton({
       onKeyDown={onKeyDown}
     >
       <OrganicAgentMark
-        className={cn("size-14 rounded-xl", agentSurface[agentId])}
+        className="size-14 rounded-xl"
+        dotClassName={agentDots[agentId]}
         seed={seed}
         state={markState(voice, status)}
       />
