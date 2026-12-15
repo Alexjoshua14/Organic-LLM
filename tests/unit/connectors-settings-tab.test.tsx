@@ -1,5 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import type { ReactElement, ReactNode } from "react";
 import { act, cleanup, fireEvent } from "@testing-library/react";
+import { SWRConfig } from "swr";
 
 import { ConnectorsSettingsTab } from "@/components/settings/connectors/ConnectorsSettingsTab";
 import {
@@ -8,7 +10,17 @@ import {
   type UserConnectorsProfile,
 } from "@/lib/schemas/user-connectors";
 import { USER_SETTINGS_STORAGE_KEY } from "@/lib/user-settings";
-import { render } from "../helpers/render";
+import { render as baseRender } from "../helpers/render";
+
+/** A fresh SWR cache per test, so the GitHub status check never leaks between tests. */
+function render(ui: ReactElement) {
+  const cache = new Map();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <SWRConfig value={{ provider: () => cache, onErrorRetry: () => {} }}>{children}</SWRConfig>
+  );
+
+  return baseRender(ui, { wrapper });
+}
 
 afterEach(() => {
   cleanup();
@@ -51,7 +63,7 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-test("shows specialist routing and saves the dossier", async () => {
+test("keeps specialist routing internal and saves the dossier", async () => {
   const calls: Array<{ url: string; method?: string; body?: string }> = [];
   const onSave = mock((_profile: UserConnectorsProfile) => {});
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -80,11 +92,12 @@ test("shows specialist routing and saves the dossier", async () => {
   );
 
   expect(view.getByRole("heading", { name: "Connectors & Personal Dossier" })).toBeTruthy();
-  expect(view.getAllByText("Reed").length).toBeGreaterThan(0);
-  expect(view.getAllByText("Lyra").length).toBeGreaterThan(0);
-  expect(view.getAllByText("Archer").length).toBeGreaterThan(0);
-  expect(view.getAllByText(/connector:github/).length).toBeGreaterThan(0);
-  expect(view.getAllByText(/connector:education/).length).toBeGreaterThan(0);
+  expect(
+    view.getByRole("switch", { name: "Let Organic use your profile in specialist tasks" })
+  ).toBeTruthy();
+  expect(view.queryByText("Reed")).toBeNull();
+  expect(view.queryByText(/connector:github/)).toBeNull();
+  expect(view.queryByText("How sharing works")).toBeNull();
   expect(view.getByLabelText(/Education & Transcripts/)).toHaveProperty(
     "value",
     "Williams College CS"
@@ -130,6 +143,12 @@ test("syncs a GitHub profile and refuses an invalid handle", async () => {
     />
   );
 
+  // The public profile lives inside the one GitHub card, behind its disclosure.
+  expect(view.queryByRole("textbox", { name: "GitHub Profile URL or Username" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
+  });
+
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Test / Sync GitHub Repos" }));
   });
@@ -148,7 +167,7 @@ test("syncs a GitHub profile and refuses an invalid handle", async () => {
     calls.some((call) => call.includes("/api/profile/connectors/github?username=Alexjoshua14"))
   ).toBe(true);
   expect(calls.some((call) => call.startsWith("PUT /api/profile/connectors"))).toBe(true);
-  expect(view.getByText(/organic-llm/)).toBeTruthy();
+  expect(view.getByText(/1 public repo from/)).toBeTruthy();
   expect(view.getByRole("status").textContent).toContain("Synced 1 public");
 });
 
@@ -171,7 +190,7 @@ test("turning off automatic sharing persists the switch", async () => {
     />
   );
   const toggle = view.getByRole("switch", {
-    name: "Automatically share connectors with subagents",
+    name: "Let Organic use your profile in specialist tasks",
   });
 
   await act(async () => {
@@ -179,7 +198,7 @@ test("turning off automatic sharing persists the switch", async () => {
   });
 
   expect(bodies.at(-1)).toContain('"autoShareWithSubagents":false');
-  expect(view.getByText(/will not receive automatic connector slices/)).toBeTruthy();
+  expect(toggle).toHaveProperty("checked", false);
 });
 
 test.each([

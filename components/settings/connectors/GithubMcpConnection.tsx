@@ -1,62 +1,66 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
+  GitBranch,
   Info,
   KeyRound,
   Link2,
   Unplug,
 } from "lucide-react";
 
-const MCP_ENDPOINT = "/api/profile/connectors/github/mcp";
+import {
+  GITHUB_MCP_ENDPOINT,
+  parseGithubMcpPayload,
+  useGithubMcpStatus,
+  type GithubMcpConnectionRecord,
+  type GithubMcpFailureCode,
+  type GithubMcpResponse,
+} from "./use-github-mcp-status";
+
+import {
+  CONNECTOR_STATUS_EXIT_SECONDS,
+  CONNECTOR_STATUS_SETTLE_SECONDS,
+} from "@/components/chat/connector-activity-motion";
+import { cn } from "@/lib/utils";
+
+export type { GithubMcpConnectionRecord, GithubMcpFailureCode } from "./use-github-mcp-status";
+
 const MAX_REPOS = 10;
 const PAT_CREATE_URL = "https://github.com/settings/personal-access-tokens/new";
 const PAT_MANAGE_URL = "https://github.com/settings/personal-access-tokens";
 
-export type GithubMcpConnectionRecord = {
-  login: string;
-  repos: string[];
-  verifiedAt: string;
-};
-
-export type GithubMcpFailureCode =
-  | "unauthorized"
-  | "invalid"
-  | "rate_limited"
-  | "not_permitted"
-  | "unavailable"
-  | "not_verified";
-
-type GithubMcpSuccess = {
-  ok: true;
-  connection: GithubMcpConnectionRecord | null;
-};
-
-type GithubMcpFailure = {
-  ok: false;
-  code: GithubMcpFailureCode;
-};
-
-type GithubMcpResponse = GithubMcpSuccess | GithubMcpFailure;
+const SECONDARY_BUTTON =
+  "inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50";
+const PRIMARY_BUTTON =
+  "inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-foreground px-inset-md py-inset-sm text-xs font-medium text-background transition-opacity organic-focus organic-lumen-interactive hover:opacity-90 disabled:opacity-50";
+const FIELD =
+  "w-full rounded-lg border border-border bg-background px-inset-md py-inset-sm text-sm text-foreground placeholder:text-muted-foreground/60 outline-none organic-focus";
+const QUIET_LINK =
+  "inline-flex min-h-11 items-center gap-inline-xs rounded-lg text-xs text-muted-foreground organic-focus hover:text-foreground";
 
 export type GithubMcpConnectionProps = {
   /** Same-origin fetch override for tests. */
   fetchImpl?: typeof fetch;
-  /** Clears in-progress token state when the signed-in account changes. */
+  /** Scopes the cached status and clears in-progress token state when the account changes. */
   accountId?: string | null;
+  /** Public profile handle, shown in the summary when agent access is off. */
+  profileHandle?: string | null;
+  /** Public profile controls, shown behind the same disclosure. */
+  profile?: ReactNode;
 };
 
 const FAILURE_COPY: Record<GithubMcpFailureCode, string> = {
-  unauthorized: "Sign in to connect GitHub for agent access.",
-  invalid:
-    "That token or repository list isn’t valid. Check the fine-grained token and owner/repo names.",
-  rate_limited: "GitHub rate-limited this check. Try again in a few minutes.",
+  unauthorized: "Sign in to connect GitHub.",
+  invalid: "Check the token and owner/repo names.",
+  rate_limited: "GitHub rate-limited this check. Try again shortly.",
   not_permitted: "This token can’t access one or more of those repositories.",
   unavailable: "GitHub agent access isn’t available right now.",
-  not_verified: "Couldn’t verify that token against the selected repositories.",
+  not_verified: "Couldn’t verify that token against those repositories.",
 };
 
 function failureMessage(code: string | undefined): string {
@@ -87,57 +91,44 @@ function isRepoLine(value: string): boolean {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value);
 }
 
-function parsePayload(payload: unknown): GithubMcpResponse | null {
-  if (!payload || typeof payload !== "object") return null;
-  const record = payload as Record<string, unknown>;
+type SummaryState = "checking" | "unknown" | "connected" | "off";
 
-  if (record.ok === true) {
-    const connection = record.connection;
+function summaryText(
+  state: SummaryState,
+  connection: GithubMcpConnectionRecord | null | undefined,
+  profileHandle: string | null | undefined
+): string {
+  if (state === "checking") return "Checking…";
+  if (state === "connected" && connection) {
+    const count = connection.repos.length;
 
-    if (connection === null) {
-      return { ok: true, connection: null };
-    }
-    if (
-      connection &&
-      typeof connection === "object" &&
-      typeof (connection as GithubMcpConnectionRecord).login === "string" &&
-      Array.isArray((connection as GithubMcpConnectionRecord).repos) &&
-      typeof (connection as GithubMcpConnectionRecord).verifiedAt === "string"
-    ) {
-      const repos = (connection as GithubMcpConnectionRecord).repos.filter(
-        (repo): repo is string => typeof repo === "string"
-      );
-
-      return {
-        ok: true,
-        connection: {
-          login: (connection as GithubMcpConnectionRecord).login,
-          repos,
-          verifiedAt: (connection as GithubMcpConnectionRecord).verifiedAt,
-        },
-      };
-    }
-
-    return null;
+    return `@${connection.login} · ${count} ${count === 1 ? "repo" : "repos"} for agents`;
   }
+  const lead = profileHandle ? `@${profileHandle} · ` : "";
 
-  if (record.ok === false && typeof record.code === "string") {
-    return { ok: false, code: record.code as GithubMcpFailureCode };
-  }
-
-  return null;
+  return state === "unknown" ? `${lead}Agent status unknown` : `${lead}Agents not connected`;
 }
 
-export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpConnectionProps) {
+/**
+ * One GitHub card for the Connectors tab: a one-line summary (checked in the background when the
+ * tab opens), with agent access and the public profile behind a single disclosure.
+ */
+export function GithubMcpConnection({
+  fetchImpl,
+  accountId = null,
+  profileHandle = null,
+  profile,
+}: GithubMcpConnectionProps) {
   const doFetch = fetchImpl ?? fetch;
   const baseId = useId();
   const tokenFieldId = `${baseId}-token`;
   const reposFieldId = `${baseId}-repos`;
+  const detailsId = `${baseId}-details`;
+  const reduceMotion = useReducedMotion();
+
+  const { connection, error: statusError, setConnection } = useGithubMcpStatus(accountId, doFetch);
 
   const [expanded, setExpanded] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [statusLoading, setStatusLoading] = useState(false);
-  const [connection, setConnection] = useState<GithubMcpConnectionRecord | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [token, setToken] = useState("");
   const [reposText, setReposText] = useState("");
@@ -154,20 +145,8 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
     setToken("");
   }, []);
 
-  const closeForm = useCallback(() => {
-    setFormOpen(false);
-    clearToken();
-    setError(null);
-  }, [clearToken]);
-
-  const applyConnection = useCallback((next: GithubMcpConnectionRecord | null) => {
-    setLoadFailed(false);
-    setConnection(next);
-    setReposText(next?.repos?.length ? next.repos.join("\n") : "");
-  }, []);
-
   const runRequest = useCallback(
-    async (init?: RequestInit): Promise<GithubMcpResponse | null> => {
+    async (init: RequestInit): Promise<GithubMcpResponse | null> => {
       abortRef.current?.abort();
       const controller = new AbortController();
 
@@ -175,28 +154,25 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
       const seq = ++requestSeq.current;
 
       try {
-        const res = await doFetch(MCP_ENDPOINT, {
+        const res = await doFetch(GITHUB_MCP_ENDPOINT, {
           ...init,
           cache: "no-store",
           signal: controller.signal,
           headers: {
             Accept: "application/json",
-            ...(init?.body ? { "Content-Type": "application/json" } : {}),
-            ...(init?.headers ?? {}),
+            ...(init.body ? { "Content-Type": "application/json" } : {}),
           },
         });
 
         if (seq !== requestSeq.current) return null;
 
-        const payload = parsePayload(await res.json().catch(() => null));
+        const payload = parseGithubMcpPayload(await res.json().catch(() => null));
 
         if (seq !== requestSeq.current) return null;
 
         return payload;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return null;
-        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return null;
         if (seq !== requestSeq.current) return null;
 
         return { ok: false, code: "unavailable" };
@@ -205,72 +181,35 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
     [doFetch]
   );
 
+  // A different account never inherits a draft token, an open form or a pending write.
   useEffect(() => {
     clearToken();
     setFormOpen(false);
+    setReposText("");
     setError(null);
     setStatusMessage(null);
-    setLoadFailed(false);
     setBusy(false);
-    applyConnection(null);
-
-    if (!expanded) {
-      setStatusLoading(false);
-
-      return () => {
-        abortRef.current?.abort();
-        clearToken();
-      };
-    }
-
-    let cancelled = false;
-
-    async function loadStatus() {
-      setStatusLoading(true);
-
-      const payload = await runRequest({ method: "GET" });
-
-      if (cancelled) return;
-
-      if (payload?.ok) {
-        applyConnection(payload.connection);
-      } else {
-        applyConnection(null);
-        setError(failureMessage(payload?.ok === false ? payload.code : "unavailable"));
-        setLoadFailed(true);
-      }
-      setStatusLoading(false);
-    }
-
-    void loadStatus();
 
     return () => {
-      cancelled = true;
       abortRef.current?.abort();
       clearToken();
     };
-  }, [accountId, applyConnection, clearToken, expanded, runRequest]);
+  }, [accountId, clearToken]);
 
   const openConnectForm = useCallback(() => {
     setFormOpen(true);
     setError(null);
     setStatusMessage(null);
     clearToken();
-    if (!connection) {
-      setReposText("");
-    } else {
-      setReposText(connection.repos.join("\n"));
-    }
+    setReposText(connection?.repos.join("\n") ?? "");
   }, [clearToken, connection]);
 
   const handleCancel = useCallback(() => {
-    closeForm();
-    if (connection) {
-      setReposText(connection.repos.join("\n"));
-    } else {
-      setReposText("");
-    }
-  }, [closeForm, connection]);
+    setFormOpen(false);
+    clearToken();
+    setError(null);
+    setReposText("");
+  }, [clearToken]);
 
   const handleSubmit = useCallback(async () => {
     const repos = parseReposText(reposText);
@@ -301,7 +240,6 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
     }
 
     setBusy(true);
-
     clearToken();
     const payload = await runRequest({
       method: "POST",
@@ -313,7 +251,6 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
 
       return;
     }
-
     if (!payload.ok) {
       setError(failureMessage(payload.code));
       setBusy(false);
@@ -321,15 +258,17 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
       return;
     }
 
-    applyConnection(payload.connection);
+    // The POST verified the token against GitHub, so its answer is the fresh status.
+    void setConnection(payload.connection);
     setFormOpen(false);
+    setReposText("");
     setStatusMessage(
       payload.connection
-        ? `Connected as @${payload.connection.login} for agent access.`
+        ? `Connected as @${payload.connection.login}.`
         : "GitHub agent access updated."
     );
     setBusy(false);
-  }, [applyConnection, clearToken, reposText, runRequest]);
+  }, [clearToken, reposText, runRequest, setConnection]);
 
   const handleDisconnect = useCallback(async () => {
     setBusy(true);
@@ -345,7 +284,6 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
 
       return;
     }
-
     if (!payload.ok) {
       setError(failureMessage(payload.code));
       setBusy(false);
@@ -353,243 +291,254 @@ export function GithubMcpConnection({ fetchImpl, accountId = null }: GithubMcpCo
       return;
     }
 
-    applyConnection(null);
+    void setConnection(null);
     setReposText("");
     setStatusMessage("Disconnected GitHub agent access.");
     setBusy(false);
-  }, [applyConnection, clearToken, runRequest]);
+  }, [clearToken, runRequest, setConnection]);
 
-  const connected = Boolean(connection);
-  const replacing = connected && formOpen;
+  const state: SummaryState =
+    connection === undefined
+      ? statusError
+        ? "unknown"
+        : "checking"
+      : connection
+        ? "connected"
+        : "off";
+  const replacing = state === "connected" && formOpen;
+  const fade = {
+    initial: reduceMotion ? false : { opacity: 0 },
+    animate: {
+      opacity: 1,
+      transition: { duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" },
+    },
+    exit: {
+      opacity: 0,
+      transition: { duration: reduceMotion ? 0 : CONNECTOR_STATUS_EXIT_SECONDS, ease: "easeIn" },
+    },
+  } as const;
 
   return (
-    <div className="mt-3 min-w-0 space-y-3 rounded-xl border border-border/60 bg-background/80 p-4 organic-focus-scope">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <span className="flex size-8 items-center justify-center rounded-lg border border-border/60 bg-background">
-            <KeyRound aria-hidden="true" className="size-4" />
-          </span>
-          GitHub agent access
+    <div className="min-w-0 space-y-stack-xs rounded-lg border border-border/60 bg-muted/10 p-inset-lg organic-focus-scope">
+      <div className="flex min-h-11 items-center justify-between gap-inline-sm">
+        <div className="flex min-w-0 flex-1 items-center gap-inline-sm text-xs">
+          <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 font-medium text-foreground">GitHub</span>
+          {/* Both states share one grid cell, so checking → known is a crossfade, never a reflow. */}
+          <div aria-live="polite" className="grid min-w-0 flex-1">
+            <AnimatePresence initial={false}>
+              <motion.span
+                key={state}
+                {...fade}
+                className={cn(
+                  "col-start-1 row-start-1 truncate text-muted-foreground",
+                  state === "connected" && "text-foreground",
+                  state === "checking" && "animate-pulse motion-reduce:animate-none"
+                )}
+              >
+                {summaryText(state, connection, profileHandle)}
+              </motion.span>
+            </AnimatePresence>
+          </div>
         </div>
         <button
+          aria-controls={expanded ? detailsId : undefined}
           aria-expanded={expanded}
-          disabled={busy}
-          aria-label={
-            expanded ? "Hide GitHub agent access details" : "Show GitHub agent access details"
-          }
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-3 text-xs font-medium organic-focus organic-lumen-interactive"
+          aria-label={expanded ? "Hide GitHub details" : "Show GitHub details"}
+          className="inline-flex min-h-11 shrink-0 items-center gap-inline-sm rounded-full px-inset-sm text-xs font-medium organic-focus organic-lumen-interactive"
           type="button"
           onClick={() => setExpanded((value) => !value)}
         >
-          <span className="sr-only sm:not-sr-only">
-            {expanded ? "Hide details" : "Show details"}
-          </span>
-          <ChevronDown className={expanded ? "size-4 rotate-180" : "size-4"} aria-hidden="true" />
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              "size-4 transition-transform motion-reduce:transition-none",
+              expanded && "rotate-180"
+            )}
+          />
         </button>
       </div>
 
-      {!expanded ? (
-        <p className="text-xs text-muted-foreground">
-          Let Arcadia read code, pull requests and checks in repositories you select. Main chat also
-          supports these reads for admins.
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
-          {statusLoading ? (
-            <span>Checking…</span>
-          ) : loadFailed ? (
-            <span>Connection status unknown. Disconnect here or revoke your token on GitHub.</span>
-          ) : connected ? (
-            <span className="inline-flex items-center gap-2 break-all text-foreground">
-              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
-              Connected · @{connection?.login}
-            </span>
-          ) : (
-            <span>No agent token</span>
-          )}
-          <span>GitHub MCP · Read-only · Encrypted on the server</span>
-        </div>
-      )}
-
       {expanded && (
-        <>
-          {connected && connection && !formOpen && (
-            <div className="space-y-2 border-t border-border/60 pt-4">
-              <p className="text-xs font-medium text-foreground">Selected repositories</p>
-              <ul className="space-y-stack-xs">
+        <div className="space-y-stack-md border-t border-border/60 pt-inset-md" id={detailsId}>
+          <div className="space-y-stack-sm">
+            <p className="text-xs font-medium text-foreground">Agent access · read-only</p>
+
+            {state === "connected" && connection && !formOpen && (
+              <ul className="flex flex-wrap gap-inline-sm">
                 {connection.repos.map((repo) => (
                   <li key={repo} className="break-all font-mono text-xs text-muted-foreground">
                     {repo}
                   </li>
                 ))}
               </ul>
+            )}
+
+            {state === "unknown" && !formOpen && (
               <p className="text-xs text-muted-foreground">
-                Verified {new Date(connection.verifiedAt).toLocaleString()}
+                {failureMessage(statusError?.code)} You can still disconnect.
               </p>
-            </div>
-          )}
+            )}
 
-          {!statusLoading && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-              {!loadFailed && (!connected || formOpen) && (
-                <a
-                  className="inline-flex min-h-10 items-center gap-1 rounded-lg font-medium text-foreground underline underline-offset-4 organic-focus"
-                  href={PAT_CREATE_URL}
-                  rel="noreferrer"
-                  target="_blank"
-                  aria-label="GitHub fine-grained tokens"
-                >
-                  Create a token on GitHub <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
-              )}
-              <a
-                className="inline-flex min-h-10 items-center gap-1 rounded-lg text-muted-foreground organic-focus hover:text-foreground"
-                href={PAT_MANAGE_URL}
-                rel="noreferrer"
-                target="_blank"
-                aria-label="Personal access tokens"
-              >
-                Manage or revoke tokens <ExternalLink className="size-3" aria-hidden="true" />
-              </a>
-            </div>
-          )}
+            {formOpen && (
+              <div className="space-y-stack-sm">
+                <div className="space-y-stack-xs">
+                  <label className="text-xs font-medium text-foreground" htmlFor={tokenFieldId}>
+                    Fine-grained personal access token
+                  </label>
+                  <input
+                    autoComplete="off"
+                    className={FIELD}
+                    disabled={busy}
+                    id={tokenFieldId}
+                    maxLength={260}
+                    placeholder="github_pat_…"
+                    spellCheck={false}
+                    type="password"
+                    value={token}
+                    onChange={(event) => {
+                      const next = event.target.value;
 
-          {formOpen && (
-            <div className="space-y-4 border-t border-border/60 pt-4">
-              <div className="space-y-stack-xs">
-                <label className="text-xs font-medium text-foreground" htmlFor={tokenFieldId}>
-                  Fine-grained personal access token
-                </label>
-                <input
-                  autoComplete="off"
-                  className="w-full rounded-lg border border-border bg-background px-inset-md py-inset-sm text-sm text-foreground placeholder:text-muted-foreground/60 outline-none organic-focus"
-                  id={tokenFieldId}
-                  disabled={busy}
-                  maxLength={260}
-                  placeholder="github_pat_…"
-                  spellCheck={false}
-                  type="password"
-                  value={token}
-                  onChange={(event) => {
-                    const next = event.target.value;
-
-                    tokenRef.current = next;
-                    setToken(next);
-                  }}
-                />
-              </div>
-
-              <div className="space-y-stack-xs">
-                <label className="text-xs font-medium text-foreground" htmlFor={reposFieldId}>
-                  Repositories{" "}
-                  <span className="font-normal text-muted-foreground">
-                    (owner/repo, one per line, up to {MAX_REPOS})
-                  </span>
-                </label>
-                <textarea
-                  className="min-h-24 w-full resize-y rounded-lg border border-border bg-background px-inset-md py-inset-sm font-mono text-sm text-foreground placeholder:text-muted-foreground/60 outline-none organic-focus"
-                  id={reposFieldId}
-                  disabled={busy}
-                  maxLength={2048}
-                  placeholder={"example/site\nexample/docs"}
-                  spellCheck={false}
-                  value={reposText}
-                  onChange={(event) => setReposText(event.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Choose the same repositories when you create the token. Grant read access to
-                  Contents, Pull requests, Checks and Commit statuses.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-inline-sm sm:flex-row sm:flex-wrap">
-                <button
-                  aria-label={
-                    replacing ? "Save GitHub agent access" : "Confirm GitHub agent access"
-                  }
-                  className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-foreground px-inset-md py-inset-sm text-xs font-medium text-background transition-opacity organic-focus organic-lumen-interactive hover:opacity-90 disabled:opacity-50"
-                  disabled={busy}
-                  type="button"
-                  onClick={() => void handleSubmit()}
-                >
-                  <Link2 aria-hidden="true" className={`size-3.5 ${busy ? "animate-pulse" : ""}`} />
-                  {busy ? "Verifying…" : replacing ? "Replace connection" : "Connect"}
-                </button>
-                <button
-                  aria-label="Cancel GitHub agent access form"
-                  className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
-                  disabled={busy}
-                  type="button"
-                  onClick={handleCancel}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!statusLoading && !formOpen && (
-            <div className="flex flex-col gap-inline-sm sm:flex-row sm:flex-wrap">
-              {connected || loadFailed ? (
-                <>
-                  {connected && (
-                    <button
-                      aria-label="Replace GitHub agent access token"
-                      className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
-                      disabled={busy || statusLoading}
-                      type="button"
-                      onClick={openConnectForm}
-                    >
-                      <KeyRound aria-hidden="true" className="size-3.5" />
-                      Replace token
-                    </button>
-                  )}
+                      tokenRef.current = next;
+                      setToken(next);
+                    }}
+                  />
+                </div>
+                <div className="space-y-stack-xs">
+                  <label className="text-xs font-medium text-foreground" htmlFor={reposFieldId}>
+                    Repositories{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (owner/repo, one per line, up to {MAX_REPOS})
+                    </span>
+                  </label>
+                  <textarea
+                    className={cn(FIELD, "min-h-24 resize-y font-mono")}
+                    disabled={busy}
+                    id={reposFieldId}
+                    maxLength={2048}
+                    placeholder={"example/site\nexample/docs"}
+                    spellCheck={false}
+                    value={reposText}
+                    onChange={(event) => setReposText(event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Read access to Contents, Pull requests, Checks and Commit statuses.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-inline-sm">
                   <button
-                    aria-label="Disconnect GitHub agent access"
-                    className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
-                    disabled={busy || statusLoading}
+                    aria-label={
+                      replacing ? "Save GitHub agent access" : "Confirm GitHub agent access"
+                    }
+                    className={PRIMARY_BUTTON}
+                    disabled={busy}
                     type="button"
-                    onClick={() => void handleDisconnect()}
+                    onClick={() => void handleSubmit()}
                   >
-                    <Unplug aria-hidden="true" className="size-3.5" />
-                    {busy ? "Disconnecting…" : "Disconnect"}
+                    <Link2
+                      aria-hidden="true"
+                      className={cn("size-3.5", busy && "animate-pulse motion-reduce:animate-none")}
+                    />
+                    {busy ? "Verifying…" : replacing ? "Replace" : "Connect"}
                   </button>
-                </>
-              ) : (
-                <button
-                  aria-label="Connect GitHub agent access"
-                  className="inline-flex w-full items-center justify-center gap-inline-sm rounded-lg border border-border bg-foreground px-inset-md py-inset-sm text-xs font-medium text-background transition-opacity sm:w-auto organic-focus organic-lumen-interactive hover:opacity-90 disabled:opacity-50"
-                  disabled={busy || statusLoading}
-                  type="button"
-                  onClick={openConnectForm}
-                >
-                  <Link2 aria-hidden="true" className="size-3.5" />
-                  Connect for agents
-                </button>
-              )}
-            </div>
-          )}
+                  <button
+                    aria-label="Cancel GitHub agent access form"
+                    className={SECONDARY_BUTTON}
+                    disabled={busy}
+                    type="button"
+                    onClick={handleCancel}
+                  >
+                    Cancel
+                  </button>
+                  <a
+                    aria-label="GitHub fine-grained tokens"
+                    className={QUIET_LINK}
+                    href={PAT_CREATE_URL}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    Create token <ExternalLink aria-hidden="true" className="size-3" />
+                  </a>
+                </div>
+              </div>
+            )}
 
-          {statusMessage && (
-            <div
-              className="flex items-start gap-inline-sm py-inset-sm text-xs text-foreground"
-              role="status"
-            >
-              <CheckCircle2 aria-hidden="true" className="mt-stack-xs size-3.5 shrink-0" />
-              <p>{statusMessage}</p>
-            </div>
-          )}
+            {/* Holds the action row's height until the first answer, so nothing below moves. */}
+            {!formOpen && state === "checking" && <div aria-hidden="true" className="min-h-11" />}
 
-          {error && (
-            <div
-              className="flex items-start gap-inline-sm py-inset-sm text-xs text-destructive"
-              role="alert"
-            >
-              <Info aria-hidden="true" className="mt-stack-xs size-3.5 shrink-0" />
-              <p>{error}</p>
+            {!formOpen && state !== "checking" && (
+              <div className="flex flex-wrap items-center gap-inline-sm">
+                {state === "off" ? (
+                  <button
+                    aria-label="Connect GitHub agent access"
+                    className={PRIMARY_BUTTON}
+                    disabled={busy}
+                    type="button"
+                    onClick={openConnectForm}
+                  >
+                    <Link2 aria-hidden="true" className="size-3.5" />
+                    Connect
+                  </button>
+                ) : (
+                  <>
+                    {state === "connected" && (
+                      <button
+                        aria-label="Replace GitHub agent access token"
+                        className={SECONDARY_BUTTON}
+                        disabled={busy}
+                        type="button"
+                        onClick={openConnectForm}
+                      >
+                        <KeyRound aria-hidden="true" className="size-3.5" />
+                        Replace token
+                      </button>
+                    )}
+                    <button
+                      aria-label="Disconnect GitHub agent access"
+                      className={SECONDARY_BUTTON}
+                      disabled={busy}
+                      type="button"
+                      onClick={() => void handleDisconnect()}
+                    >
+                      <Unplug aria-hidden="true" className="size-3.5" />
+                      {busy ? "Disconnecting…" : "Disconnect"}
+                    </button>
+                    <a
+                      aria-label="Personal access tokens"
+                      className={QUIET_LINK}
+                      href={PAT_MANAGE_URL}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      Revoke on GitHub <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
+
+            {statusMessage && (
+              <div className="flex items-start gap-inline-sm text-xs text-foreground" role="status">
+                <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
+                <p>{statusMessage}</p>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex items-start gap-inline-sm text-xs text-destructive" role="alert">
+                <Info aria-hidden="true" className="size-3.5 shrink-0" />
+                <p>{error}</p>
+              </div>
+            )}
+          </div>
+
+          {profile && (
+            <div className="space-y-stack-sm border-t border-border/60 pt-inset-md">
+              <p className="text-xs font-medium text-foreground">Public profile</p>
+              {profile}
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );

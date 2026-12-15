@@ -13,6 +13,7 @@ web URLs supplied by the connector.
 | Motion | Value | Range |
 |---|---|---|
 | Verb or status settle | 160ms, ease-out | 100–200ms for short functional feedback, following [motion and text timing](./motion-and-text-timing.md) |
+| Outgoing status in a crossfade | 120ms, ease-in | Faster than the settle, so the old state clears first |
 
 The opacity settle has no delay, translation or layout animation. Reduced-motion preferences
 skip it and use the shared Organic Agent mark's reduced-motion behavior. A polite status

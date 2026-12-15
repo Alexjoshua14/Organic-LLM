@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent } from "@testing-library/react";
+import { SWRConfig } from "swr";
 
 import { DossierAiAction } from "@/components/settings/connectors/DossierAiAction";
 import { ConnectorsSettingsTab } from "@/components/settings/connectors/ConnectorsSettingsTab";
@@ -33,16 +34,19 @@ async function openMenu(button: HTMLElement) {
 
 test("each dossier action exports the matching request without sending or replacing existing profile text", async () => {
   const fetchImpl = mock(async () => new Response(JSON.stringify({ data: {} })));
+  const cache = new Map();
   const view = render(
-    <ConnectorsSettingsTab
-      fetchImpl={fetchImpl as typeof fetch}
-      initialProfile={{
-        educationAndTranscripts: "PRIVATE EDUCATION",
-        careerHistory: "PRIVATE CAREER",
-        resumeText: "PRIVATE RESUME",
-        workingPreferences: "PRIVATE PREFERENCES",
-      }}
-    />
+    <SWRConfig value={{ provider: () => cache, onErrorRetry: () => {} }}>
+      <ConnectorsSettingsTab
+        fetchImpl={fetchImpl as typeof fetch}
+        initialProfile={{
+          educationAndTranscripts: "PRIVATE EDUCATION",
+          careerHistory: "PRIVATE CAREER",
+          resumeText: "PRIVATE RESUME",
+          workingPreferences: "PRIVATE PREFERENCES",
+        }}
+      />
+    </SWRConfig>
   );
 
   for (const field of Object.keys(DOSSIER_PROMPTS) as DossierField[]) {
@@ -70,7 +74,13 @@ test("each dossier action exports the matching request without sending or replac
   expect(view.getByLabelText(/Career History/)).toHaveProperty("value", "PRIVATE CAREER");
   expect(view.getByLabelText(/Resume \/ CV/)).toHaveProperty("value", "PRIVATE RESUME");
   expect(view.getByLabelText(/Working Preferences/)).toHaveProperty("value", "PRIVATE PREFERENCES");
-  expect(fetchImpl).not.toHaveBeenCalled();
+  // Opening the tab reads only the GitHub agent status; no dossier text leaves the page.
+  const calls = fetchImpl.mock.calls as unknown as Array<[RequestInfo | URL, RequestInit?]>;
+
+  expect(calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "GET /api/profile/connectors/github/mcp",
+  ]);
+  expect(calls.some(([, init]) => String(init?.body ?? "").includes("PRIVATE"))).toBe(false);
 });
 
 test("Gemini copies the complete prompt before navigating and removes the new window's opener", async () => {
