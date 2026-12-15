@@ -16,6 +16,11 @@ Enter adds a line. Other CoreInput surfaces keep Enter until they opt in (COA-85
 - Custom: one key combination, or two in a row (Emacs style, e.g. Ctrl+X then Ctrl+S), recorded
   from real presses.
 - The send button always works. Reset returns to the default.
+- The picker shows only the chord. The heading above already names the setting, so the picker
+  carries no "Send with" label (screen readers still hear "Send key").
+- **Touch devices have no send key.** Without a fine pointer or hover (`useSubmitOnEnter`), the
+  setting is hidden, Return adds a line and Send sends, whatever binding is saved. No lesson,
+  Guide row or trick teaches a send chord there.
 
 ## Safety rules
 

@@ -56,6 +56,34 @@ read aloud. Lessons call controls by their own names (Web search, Memory, Refere
 Composer settings save per thread and seed new threads, so the memory and search facts name no
 scope.
 
+## Guided run
+
+**Start lessons** (Guide → Composer, the lab) runs every lesson the composer on screen can teach,
+one after another (`startLessonRun` in `lib/onboarding/lesson-runtime.ts`).
+
+- **Leaves out, never stalls.** A lesson that can't run here (another surface, no reply yet, a
+  key lesson on touch) is left out at the start. A lesson whose control is missing when its turn
+  comes is skipped.
+- **Advances by doing.** Each lesson finishes the usual way. Its fact holds for `factHoldMs`,
+  then the next lesson waits like any asked-for lesson, and also waits out a reply on its way.
+- **Stays with you.** A send or a streaming reply doesn't end a run's lesson. Esc, a thread
+  change or something opening elsewhere ends the run.
+- **Progress is dots,** one per lesson, before the line: done ones solid, the current one in
+  Lumen, the rest faint. On screen, state is never words; the Guide's rows use the same dot, and
+  screen readers hear the word.
+- **A calm close.** After the last lesson, every dot lights and one line says where to find the
+  lessons again. No sweep, no praise.
+- A run is asked for, so it spends no push budget.
+
+## Cues
+
+Every lesson with a control points at it: the search and memory chips (Options first on a
+compact layout), Send (`data-lesson-target="send"`) and the + menu (`data-lesson-target="add"`).
+`/btw` is typed, so it has none. A control inside a Lumen chip host lights through its rim. Any
+other control, such as the full footer's Send, takes a soft Lumen glow around itself in dark
+mode and the hover lift in light mode. It is never a line or an outline, except under forced
+colours.
+
 ## Dismissal and recall
 
 - **Doing it** completes the lesson.
