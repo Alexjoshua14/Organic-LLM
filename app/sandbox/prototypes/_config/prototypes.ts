@@ -34,6 +34,16 @@ export type PrototypeEntry = {
 
 export const prototypes: PrototypeEntry[] = [
   {
+    slug: "ergon-mark",
+    title: "Ergon mark",
+    description: "Compare three marks in the ticket sheet and tool card.",
+    about: {
+      what: "Ergon at 12, 14 and 16 pixels in light and dark themes.",
+      howToUse: "Compare the dot and stroke gaps at actual size against the original checklist.",
+      adminQuestion: "Which mark reads most clearly at the smallest size?",
+    },
+  },
+  {
     slug: "molecules",
     title: "Molecules",
     description:

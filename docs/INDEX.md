@@ -51,6 +51,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 ## Design & UI
 
 - **[Design backbone](./design/README.md)** — agent-facing design standards (start here for UI/motion quality)
+- [Ergon mark](./design/ergon-mark.md) — shared identity and comparison lab
 - [Sidebar session signals](./design/sidebar-session-signals.md) — experience glyphs, working / new signals, gaze hierarchy
   - [Code blocks](./design/code-blocks.md) — default fenced-code block, palettes, highlighting
   - [Lumen](./design/lumen.md) — natural light in dark mode, shadow in light mode; tokens and rules

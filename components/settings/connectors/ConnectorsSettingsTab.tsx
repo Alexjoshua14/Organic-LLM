@@ -15,6 +15,7 @@ import {
 
 import { DOSSIER_FIELDS, DossierFieldEditor } from "./DossierFieldEditor";
 
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { QuickSettingRow } from "@/components/settings/quick-setting-row";
 import { SettingsHelp } from "@/components/settings/settings-help";
 import { Switch } from "@/components/design-system/switch";
@@ -465,7 +466,7 @@ export function ConnectorsSettingsTab({
           <div className="space-y-stack-xs rounded-lg border border-border/60 bg-muted/10 p-inset-lg">
             <div className="flex flex-wrap items-center justify-between gap-inline-sm">
               <div className="flex items-center gap-inline-sm text-xs font-medium text-foreground">
-                <Link2 className="size-3.5 text-muted-foreground" />
+                <ErgonMark className="size-3.5 text-muted-foreground" />
                 Ergon
               </div>
               {ergonStatus.connected ? (

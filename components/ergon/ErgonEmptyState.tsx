@@ -1,14 +1,15 @@
 "use client";
 
-import { CalendarDays, CheckCircle2, ListTodo, Sparkles } from "lucide-react";
+import { CalendarDays, CheckCircle2, Sparkles } from "lucide-react";
 
 import { ChatStyleCard } from "@/components/chat/chat-style-card";
 import { glass } from "@/components/design-system/primitives";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { cn } from "@/lib/utils";
 
 const STARTER_CARDS = [
   {
-    icon: <ListTodo className="size-4" />,
+    icon: <ErgonMark className="size-4" />,
     label: "Plan today",
     description: "Capture what you want to get done today.",
     prompt: "Plan my day with a few focused tasks.",
