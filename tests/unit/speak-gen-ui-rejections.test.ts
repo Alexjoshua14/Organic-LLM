@@ -7,7 +7,11 @@ import {
 } from "@/lib/llm/compile-speak-tools";
 import { GenUIBlockSchema } from "@/lib/schemas/gen-ui";
 import { genUiBlockSignature } from "@/lib/speak/gen-ui-signature";
-import { buildSpeakToolTraceRecord, redactedShape } from "@/lib/speak/tool-trace";
+import {
+  buildSpeakToolTraceRecord,
+  formatSpeakToolTraceLog,
+  redactedShape,
+} from "@/lib/speak/tool-trace";
 import { SPEAK_GEN_UI_TYPES } from "@/lib/system-prompt/gen-ui";
 
 /**
@@ -148,8 +152,12 @@ describe("rejection trace record", () => {
       instanceId: "str(9)",
     });
 
-    const logged = JSON.stringify(record);
+    const logged = formatSpeakToolTraceLog(record);
 
+    // The emitted line keeps the full outline, not a depth-limited `[Array]`.
+    expect(logged.startsWith("speak_tool_rejected render_gen_ui {")).toBe(true);
+    expect(logged).toContain('"ingredients":["str(16)"]');
+    expect(logged).not.toContain("\n");
     expect(logged).not.toContain("Rosa");
     expect(logged).not.toContain("lemons");
     expect(logged).not.toContain("rosa-bars");

@@ -29,6 +29,7 @@ import { createLogger } from "@/lib/logger";
 import {
   buildSpeakToolTraceRecord,
   formatArgIssues,
+  formatSpeakToolTraceLog,
   type SpeakToolSurface,
 } from "@/lib/speak/tool-trace";
 import { ARCADIA_MEMORY_MIN_SCORE, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
@@ -92,8 +93,12 @@ export async function executeSpeakRealtimeTool(
     effects: result.clientEffects.map((effect) => effect.type),
   });
 
-  if (result.ok) logger.log("tool", `${args.name} ok`, record);
-  else logger.warn("tool", `${record.event} ${args.name}`, record);
+  // One JSON line: an object argument is printed only to depth 2, which cuts the input outline
+  // off exactly where a rejection is explained, and wraps across lines that grep cannot follow.
+  const line = formatSpeakToolTraceLog(record);
+
+  if (result.ok) logger.log("tool", line);
+  else logger.warn("tool", line);
 
   return result;
 }

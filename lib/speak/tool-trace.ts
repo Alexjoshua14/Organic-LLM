@@ -158,6 +158,11 @@ export function buildSpeakToolTraceRecord(args: {
   };
 }
 
+/** `speak_tool_rejected render_gen_ui {…}`: greppable by event and tool, the record whole. */
+export function formatSpeakToolTraceLog(record: SpeakToolTraceRecord): string {
+  return `${record.event} ${record.tool} ${JSON.stringify(record)}`;
+}
+
 /** Housekeeping the model always has; listing them hides the tools that matter. */
 const ALWAYS_PRESENT = new Set(["update_thread_title", "summarize_thread"]);
 
