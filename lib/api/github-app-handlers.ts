@@ -35,8 +35,8 @@ export type GithubRouteDeps = {
   store: GithubConnectionStore;
   limit: (owner: string) => Promise<{ success: boolean }>;
   cookies: () => Promise<GithubCookieJar>;
-  callbackUrl: (requestUrl: string) => string;
-  settingsUrl: (requestUrl: string, result: string) => URL;
+  callbackUrl: (req: Request) => string;
+  settingsUrl: (result: string) => string;
   now?: () => number;
 };
 
@@ -54,7 +54,10 @@ function sameOrigin(req: Request): boolean {
 
   if (!origin) return false;
   const url = new URL(req.url);
-  const host = req.headers.get("host") || url.host;
+  const host =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    req.headers.get("host") ||
+    url.host;
 
   return (
     origin === "https://" + host ||
@@ -69,9 +72,10 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     req: Request,
     owner: string,
     service: GithubAppServiceDeps,
-    stage: GithubConnectState["stage"]
+    stage: GithubConnectState["stage"],
+    explicit: boolean
   ): Promise<Response> {
-    const state = createGithubConnectState(owner, stage, deps.callbackUrl(req.url), now());
+    const state = createGithubConnectState(owner, stage, deps.callbackUrl(req), now(), explicit);
     const jar = await deps.cookies();
 
     jar.set(GITHUB_CONNECT_COOKIE, sealGithubConnectState(state), {
@@ -96,9 +100,9 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     if ("error" in who) return who.error;
     const service = deps.service();
 
-    if (!service) return redirect(deps.settingsUrl(req.url, "unconfigured"));
+    if (!service) return redirect(deps.settingsUrl("unconfigured"));
     if (!(await deps.limit(who.owner)).success) {
-      return redirect(deps.settingsUrl(req.url, "rate-limited"));
+      return redirect(deps.settingsUrl("rate-limited"));
     }
     const intent = new URL(req.url).searchParams.get("intent");
 
@@ -107,10 +111,11 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
         req,
         who.owner,
         service,
-        intent === "add-org" ? "install" : "authorize"
+        intent === "add-org" ? "install" : "authorize",
+        true
       );
     } catch {
-      return redirect(deps.settingsUrl(req.url, "error"));
+      return redirect(deps.settingsUrl("error"));
     }
   }
 
@@ -129,7 +134,7 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     if ("error" in who) return who.error;
     const service = deps.service();
 
-    if (!service) return redirect(deps.settingsUrl(req.url, "unconfigured"));
+    if (!service) return redirect(deps.settingsUrl("unconfigured"));
     const params = new URL(req.url).searchParams;
     const jar = await deps.cookies();
     const cookie = jar.get(GITHUB_CONNECT_COOKIE);
@@ -137,7 +142,7 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     if (params.has("error")) {
       jar.delete(GITHUB_CONNECT_COOKIE);
 
-      return redirect(deps.settingsUrl(req.url, "denied"));
+      return redirect(deps.settingsUrl("denied"));
     }
 
     const code = params.get("code");
@@ -152,9 +157,9 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
       );
 
       jar.delete(GITHUB_CONNECT_COOKIE);
-      if (!pending) return redirect(deps.settingsUrl(req.url, "error"));
+      if (!pending) return redirect(deps.settingsUrl("error"));
       if (!(await deps.limit(who.owner)).success) {
-        return redirect(deps.settingsUrl(req.url, "rate-limited"));
+        return redirect(deps.settingsUrl("rate-limited"));
       }
 
       try {
@@ -162,15 +167,17 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
           code,
           redirectUri: pending.redirectUri,
           verifier: pending.verifier,
+          explicit: pending.explicit,
         });
 
-        if (result.needsInstall) return await startStage(req, who.owner, service, "install");
+        if (result.needsInstall) {
+          return await startStage(req, who.owner, service, "install", pending.explicit);
+        }
 
-        return redirect(deps.settingsUrl(req.url, "connected"));
+        return redirect(deps.settingsUrl("connected"));
       } catch (error) {
         return redirect(
           deps.settingsUrl(
-            req.url,
             error instanceof GithubAppError && error.code === "rate_limited"
               ? "rate-limited"
               : "error"
@@ -185,20 +192,31 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
       jar.delete(GITHUB_CONNECT_COOKIE);
       await markGithubOrgRequest(service, who.owner).catch(() => undefined);
 
-      return redirect(deps.settingsUrl(req.url, "pending"));
+      return redirect(deps.settingsUrl("pending"));
     }
 
     if (setup || params.has("installation_id")) {
+      // Back from an install Organic started (Connect with no installation, or Add organization):
+      // that click was explicit. Any other return, such as saving "Change repos" on GitHub,
+      // relinks nothing the user disconnected.
+      const started = openGithubConnectState(
+        cookie,
+        who.owner,
+        params.get("state"),
+        "install",
+        now()
+      );
+
       try {
-        return await startStage(req, who.owner, service, "authorize");
+        return await startStage(req, who.owner, service, "authorize", started?.explicit === true);
       } catch {
-        return redirect(deps.settingsUrl(req.url, "error"));
+        return redirect(deps.settingsUrl("error"));
       }
     }
 
     jar.delete(GITHUB_CONNECT_COOKIE);
 
-    return redirect(deps.settingsUrl(req.url, "error"));
+    return redirect(deps.settingsUrl("error"));
   }
 
   /** GET …/status — the card's background check; reconciles with GitHub on every call. */

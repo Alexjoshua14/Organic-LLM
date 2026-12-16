@@ -89,11 +89,12 @@ function world() {
   return { gh, store, deps: serviceDeps(gh, store) };
 }
 
-async function connect(w: ReturnType<typeof world>, owner = ALICE, userId = 7) {
+async function connect(w: ReturnType<typeof world>, owner = ALICE, userId = 7, explicit = true) {
   return completeGithubAuthorization(w.deps, owner, {
     code: w.gh.code(userId),
     redirectUri: CALLBACK,
     verifier: VERIFIER,
+    explicit,
   });
 }
 
@@ -110,7 +111,7 @@ function handlers(w: ReturnType<typeof world>, owner = ALICE) {
       delete: (name) => void jar.delete(name),
     }),
     callbackUrl: () => CALLBACK,
-    settingsUrl: (url, result) => new URL(`/settings?tab=connectors&github=${result}`, url),
+    settingsUrl: (result) => `/settings?tab=connectors&github=${result}`,
   });
 
   return { jar, routes };
@@ -389,6 +390,51 @@ describe("GitHub App: organizations", () => {
     await connect(w);
     expect((await githubConnectionStatus(w.deps, ALICE)).accounts).toHaveLength(2);
   });
+
+  test("saving Change repos on GitHub doesn't relink an account the user disconnected", async () => {
+    const w = world();
+
+    await connect(w);
+    await disconnectGithub(w.deps, ALICE, 22);
+    const { routes } = handlers(w);
+    // GitHub's Setup URL fires on update, with no state of Organic's.
+    const restart = await routes.callback(
+      get("/api/profile/connectors/github/callback?installation_id=22&setup_action=update")
+    );
+    const state = new URL(restart.headers.get("location")!).searchParams.get("state");
+    const done = await routes.callback(
+      get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=${state}`)
+    );
+
+    expect(done.headers.get("location")).toContain("github=connected");
+    expect((await githubConnectionStatus(w.deps, ALICE)).accounts.map((a) => a.login)).toEqual([
+      "alice-gh",
+    ]);
+    expect((await w.store.listLinks(ALICE)).find((l) => l.installationId === 22)?.status).toBe(
+      "unlinked"
+    );
+  });
+
+  test("returning from an install Organic started is explicit and relinks", async () => {
+    const w = world();
+
+    await connect(w);
+    await disconnectGithub(w.deps, ALICE, 22);
+    const { routes } = handlers(w);
+    const start = await routes.connect(get("/api/profile/connectors/github/connect?intent=add-org"));
+    const installState = new URL(start.headers.get("location")!).searchParams.get("state");
+    const restart = await routes.callback(
+      get(
+        `/api/profile/connectors/github/callback?installation_id=22&setup_action=install&state=${installState}`
+      )
+    );
+    const state = new URL(restart.headers.get("location")!).searchParams.get("state");
+
+    await routes.callback(
+      get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=${state}`)
+    );
+    expect((await githubConnectionStatus(w.deps, ALICE)).accounts).toHaveLength(2);
+  });
 });
 
 describe("GitHub App: drift and refresh", () => {
@@ -616,6 +662,47 @@ describe("GitHub App: main chat and tools", () => {
 
     expect(failed).toMatchObject({ ok: false, code: "github_error" });
     expect(used).not.toContain("deploy");
+  });
+
+  test("before the migration is applied, admins keep the deployment path and others get nothing", async () => {
+    const missingTable = async () => {
+      throw new Error('relation "github_installation_links" does not exist');
+    };
+    const settings = () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "acme/book", GITHUB_READ_TOKEN: "deploy" } as NodeJS.ProcessEnv);
+    const access = { loadSettings: settings, loadAppAccounts: missingTable, loadConnection: missingTable, loadUsername: async () => "admin-gh" };
+
+    expect(await githubMainChatAccess(ALICE, { ...access, isAdmin: async () => true })).toEqual({
+      username: "admin-gh",
+      repos: ["acme/book"],
+    });
+    expect(await githubMainChatAccess(ALICE, { ...access, isAdmin: async () => false })).toBeNull();
+
+    const used: (string | null)[] = [];
+    const deps = (admin: boolean): GithubExecuteDeps => ({
+      userId: ALICE,
+      loadSettings: settings,
+      resolveAppAccess: missingTable,
+      loadConnection: missingTable,
+      canUseDeploymentToken: async () => admin,
+      checkRateLimit: async () => ({ success: true }),
+      createClient: (token) => {
+        used.push(token);
+
+        return {
+          repo: async () => ({ fullName: "acme/book", description: null, defaultBranch: "main", private: false, htmlUrl: "", language: null, pushedAt: null }),
+          rootEntries: async () => [],
+        } as unknown as ReturnType<GithubExecuteDeps["createClient"]>;
+      },
+      evaluate: async () => ({}) as never,
+      distill: async () => ({}) as never,
+    });
+
+    expect((await executeGithubRepoOverview({ owner: "acme", repo: "book" }, deps(true))).ok).toBe(true);
+    expect(await executeGithubRepoOverview({ owner: "acme", repo: "book" }, deps(false))).toMatchObject({
+      ok: false,
+      code: "not_allowlisted",
+    });
+    expect(used).toEqual(["deploy"]);
   });
 });
 

@@ -259,7 +259,7 @@ export type GithubConnectResult = { links: GithubInstallationLink[]; needsInstal
 export async function completeGithubAuthorization(
   deps: GithubAppServiceDeps,
   owner: string,
-  input: { code: string; redirectUri: string; verifier: string }
+  input: { code: string; redirectUri: string; verifier: string; explicit?: boolean }
 ): Promise<GithubConnectResult> {
   const tokens = await exchangeGithubCode(deps.config, input, deps.fetch, now(deps));
   const user = await readGithubUser(tokens.accessToken, deps.fetch);
@@ -282,7 +282,11 @@ export async function completeGithubAuthorization(
 
   if (auth.pendingOrgRequestAt)
     await deps.store.setPendingOrgRequest(owner, auth.pendingOrgRequestAt);
-  const links = await reconcileInstallations(deps, auth, installations, { explicit: true });
+  // Only a Connect, Reconnect or Add organization click relinks accounts the user unlinked; a
+  // return from GitHub's repo settings ("Change repos") must not.
+  const links = await reconcileInstallations(deps, auth, installations, {
+    explicit: input.explicit === true,
+  });
 
   return { links, needsInstall: !links.some((link) => link.status === "active") };
 }

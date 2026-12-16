@@ -85,8 +85,8 @@ Read-only GitHub access for an allowlisted repository. The user-selected chat mo
 
 Credentials, in order (COA-506, [`lib/github/app/`](../lib/github/app/)):
 
-1. **The user's GitHub App connection.** The installation whose account owns the repository mints a token that lasts under an hour, covers that one repository and carries read-only permissions (contents, metadata, pull requests, checks, statuses). The user's own token must first be able to read the repository, so installation access never exceeds what an organization member may see. A 401, 403 or 404 reconciles the user's installations and retries once. A broken connection never falls back to the deployment token.
-2. **A legacy fine-grained token**, only for the repositories saved with it, until the user reconnects or 14 days pass.
+1. **The user's GitHub App connection.** The installation whose account owns the repository mints a token that lasts under an hour, covers that one repository and carries read-only permissions (contents, metadata, pull requests, checks, statuses). The user's own token must first be able to read the repository, so installation access never exceeds what an organization member may see. A 401, 403 or 404 reconciles the user's installations and retries once. A broken GitHub connection (reconnect needed, GitHub unavailable) never falls back to the deployment token. If Organic's own store fails, for example before the migration is applied, the read goes on to step 3, which stays admin-gated.
+2. **A legacy fine-grained token**, only for the repositories saved with it, until the user reconnects or 14 days pass. The row is deleted when that user's connection next loads; the sweep for everyone else is in [`docs/migrations/github_app_connections.sql`](migrations/github_app_connections.sql).
 3. **The deployment allowlist** (`GITHUB_READ_TOKEN` / `GITHUB_READ_ALLOWLIST`), admins only when a token is set.
 
 Results carry `fetchedAt`, and pull requests carry `headSha`, so a claim can cite what it was read from.

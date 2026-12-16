@@ -78,7 +78,7 @@ test("each dossier action exports the matching request without sending or replac
   const calls = fetchImpl.mock.calls as unknown as Array<[RequestInfo | URL, RequestInit?]>;
 
   expect(calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
-    "GET /api/profile/connectors/github/mcp",
+    "GET /api/profile/connectors/github/status",
   ]);
   expect(calls.some(([, init]) => String(init?.body ?? "").includes("PRIVATE"))).toBe(false);
 });

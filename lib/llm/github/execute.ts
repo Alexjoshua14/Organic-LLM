@@ -124,16 +124,17 @@ async function openClient(
       };
     }
   } catch (error) {
-    // A connector failure never authorizes a fallback to a more privileged credential.
-    if (error instanceof GithubAppError && error.code === "reconnect") {
-      return {
-        ok: false,
-        code: "github_error",
-        error: "GitHub needs reconnecting. Reconnect in Settings → Connectors.",
-      };
+    if (error instanceof GithubAppError) {
+      return error.code === "reconnect"
+        ? {
+            ok: false,
+            code: "github_error",
+            error: "GitHub needs reconnecting. Reconnect in Settings → Connectors.",
+          }
+        : unavailable;
     }
-
-    return unavailable;
+    // Organic's own store failed (for example before its migration is applied). That says
+    // nothing about this user's GitHub, so fall through: step 3 stays admin-gated as before.
   }
 
   // 2. A legacy token connection, only for the repositories it was saved with, until the user
@@ -143,7 +144,7 @@ async function openClient(
   try {
     legacy = (await deps.loadConnection?.(deps.userId)) ?? null;
   } catch {
-    return unavailable;
+    legacy = null;
   }
   if (legacy?.repos.includes((owner + "/" + repo).toLowerCase())) {
     return {

@@ -1,6 +1,10 @@
 -- GitHub App connection (COA-506). Additive: run after github_connections.sql.
 -- Existing rows are legacy fine-grained tokens (kind 'pat'). They show "Reconnect" and are
 -- purged on reconnect or 14 days after this migration (created_at defaults to now()).
+-- After 14 days a token is never read again, and its row is deleted the next time that user's
+-- connection loads. Rows of users who never come back stay sealed until this sweep is run:
+--   DELETE FROM public.github_connections
+--    WHERE kind = 'pat' AND created_at < now() - interval '14 days';
 -- Tokens stay inside the sealed `enc:` ciphertext; every new column is non-secret.
 BEGIN;
 SET LOCAL lock_timeout = '2s';

@@ -25,6 +25,8 @@ const stateSchema = z
     stage: z.enum(["authorize", "install"]),
     redirectUri: z.string().url(),
     createdAt: z.number(),
+    /** A Connect, Reconnect or Add organization click: relink accounts the user had unlinked. */
+    explicit: z.boolean(),
   })
   .strict();
 
@@ -40,7 +42,8 @@ export function createGithubConnectState(
   owner: string,
   stage: GithubConnectState["stage"],
   redirectUri: string,
-  now = Date.now()
+  now = Date.now(),
+  explicit = false
 ): GithubConnectState {
   return {
     state: randomBytes(32).toString("base64url"),
@@ -49,6 +52,7 @@ export function createGithubConnectState(
     stage,
     redirectUri,
     createdAt: now,
+    explicit,
   };
 }
 

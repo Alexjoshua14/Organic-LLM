@@ -17,11 +17,16 @@ export function RegisterGithubApp({
   defaultName,
   envVars,
   missing,
+  urls,
+  secure,
 }: {
   configured: boolean;
   defaultName: string;
   envVars: string[];
   missing: string[];
+  /** What the manifest registers, shown before the click so a wrong host is caught first. */
+  urls: { callback: string; webhook: string };
+  secure: boolean;
 }) {
   const [name, setName] = useState(defaultName);
   const [organization, setOrganization] = useState("");
@@ -81,6 +86,22 @@ export function RegisterGithubApp({
           <p className="text-xs text-muted-foreground">Missing: {missing.join(", ")}</p>
         ) : null}
       </div>
+      <dl className="flex flex-col gap-stack-xs text-xs">
+        <div className="flex flex-wrap gap-inline-sm">
+          <dt className="text-muted-foreground">Callback and Setup URL</dt>
+          <dd className="break-all font-mono text-foreground">{urls.callback}</dd>
+        </div>
+        <div className="flex flex-wrap gap-inline-sm">
+          <dt className="text-muted-foreground">Webhook URL</dt>
+          <dd className="break-all font-mono text-foreground">{urls.webhook}</dd>
+        </div>
+      </dl>
+      {secure ? null : (
+        <p className="text-sm text-destructive" role="alert">
+          These aren’t https. Set NEXT_PUBLIC_APP_URL to this host’s public https address first, or
+          GitHub will call back to the wrong place.
+        </p>
+      )}
       <form
         className="flex flex-col gap-stack-md"
         onSubmit={(event) => {

@@ -62,14 +62,17 @@ export async function githubMainChatAccess(
 
   if (!profileId.trim()) return null;
 
+  // A failed connection lookup (for example before the migration is applied) falls through to
+  // the admin-only deployment path below instead of hiding the tools from admins too.
+  const app = await (deps.loadAppAccounts ?? loadGithubAppAccounts)(profileId).catch(() => null);
+
+  if (app) return { username: app.login, repos: [], accounts: app.accounts };
+
+  const account = await (deps.loadConnection ?? loadGitHubAccount)(profileId).catch(() => null);
+
+  if (account) return { username: account.login, repos: account.repos };
+
   try {
-    const app = await (deps.loadAppAccounts ?? loadGithubAppAccounts)(profileId);
-
-    if (app) return { username: app.login, repos: [], accounts: app.accounts };
-
-    const account = await (deps.loadConnection ?? loadGitHubAccount)(profileId);
-
-    if (account) return { username: account.login, repos: account.repos };
     if (!settings.enabled) return null;
     if (!(await (deps.isAdmin ?? isAdminProfile)(profileId))) return null;
 

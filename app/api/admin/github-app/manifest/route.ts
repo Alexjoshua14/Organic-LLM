@@ -8,6 +8,7 @@ import {
   GITHUB_MANIFEST_COOKIE,
   githubManifestFormAction,
 } from "@/lib/github/app/manifest";
+import { githubPublicOrigin } from "@/lib/github/app/runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 /**
  * POST /api/admin/github-app/manifest — admin only. Returns the manifest and the GitHub form
  * action for the browser to submit, and sets a ten-minute state cookie the return page checks.
- * Every URL in the manifest comes from this request's host, so dev and prod each register their
+ * Every URL in the manifest comes from this host's public origin, so dev and prod each register their
  * own App by running this once on that host.
  */
 export async function POST(req: Request) {
@@ -24,12 +25,11 @@ export async function POST(req: Request) {
 
   if (!admin) return Response.json({ error: "Not found" }, { status: 404, headers: noStore });
   const origin = req.headers.get("origin");
-  const self = new URL(req.url).origin;
+  const publicOrigin = githubPublicOrigin(req);
 
-  if (
-    !origin ||
-    (origin !== self && origin !== process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, ""))
-  ) {
+  // The browser's origin must be this host as users reach it: the tunnel's public host, or
+  // NEXT_PUBLIC_APP_URL when set.
+  if (!origin || (origin !== publicOrigin && origin !== new URL(req.url).origin)) {
     return Response.json({ error: "Forbidden" }, { status: 403, headers: noStore });
   }
 
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     {
       action: githubManifestFormAction(state, organization || null),
       manifest: buildGithubAppManifest({
-        origin: process.env.NEXT_PUBLIC_APP_URL?.trim() || self,
+        origin: publicOrigin,
         name,
       }),
     },
