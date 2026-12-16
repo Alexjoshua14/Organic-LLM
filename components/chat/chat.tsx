@@ -312,7 +312,6 @@ export const Chat: React.FC<ChatProps> = ({
   const {
     messages,
     sendMessage,
-    regenerate,
     id,
     status,
     setMessages,
@@ -357,7 +356,7 @@ export const Chat: React.FC<ChatProps> = ({
               : persona === "strata"
                 ? "/api/chat"
                 : (endpoint ?? (persona ? `/api/chat/${persona}` : "/api/chat")),
-      prepareSendMessagesRequest({ messages, id, body }) {
+      prepareSendMessagesRequest({ messages, id }) {
         const lastMessage = messages[messages.length - 1];
         const message = isClientPIIRedactionEnabled()
           ? redactUIMessages([lastMessage])[0]
@@ -400,8 +399,6 @@ export const Chat: React.FC<ChatProps> = ({
               : {}),
             experience: requestedExperience,
             ...(experience === "arcadia" ? { chatStyle: getChatStyle(id) } : {}),
-            // Arcadia Jev "Respond anyway" (passed through `regenerate({ body })`).
-            ...(body?.jevOverride ? { jevOverride: body.jevOverride } : {}),
             ...(strataPageId ? { strataPageId } : {}),
             zeroDataRetention: settings.zeroDataRetention,
             coalescenceMode: settings.coalescenceMode,
@@ -672,29 +669,6 @@ export const Chat: React.FC<ChatProps> = ({
     [sendMessageWithPersona]
   );
 
-  /** Arcadia Jev mode: replace an acknowledgement with a real reply to the same user message. */
-  const handleJevRespondAnyway = useCallback(
-    (messageId: string) => {
-      const current = sendStateRef.current;
-
-      if (
-        current.isCheckingStream ||
-        current.status === "submitted" ||
-        current.status === "streaming" ||
-        pendingSendRef.current?.threadId === current.id
-      )
-        return;
-
-      const submission = { threadId: current.id };
-
-      pendingSendRef.current = submission;
-      void regenerate({ messageId, body: { jevOverride: { messageId } } }).finally(() => {
-        if (pendingSendRef.current === submission) pendingSendRef.current = null;
-      });
-    },
-    [regenerate]
-  );
-
   useEffect(() => {
     if (!onRegisterSend) return;
     onRegisterSend(async (text) => {
@@ -877,7 +851,6 @@ export const Chat: React.FC<ChatProps> = ({
                 contentClassName={persona === "remy" ? MEMORY_PANEL_RESERVE_PADDING : undefined}
                 heardMarks={heardMarks}
                 messages={messages}
-                onJevRespondAnyway={experience === "arcadia" ? handleJevRespondAnyway : undefined}
                 renderEmptyState={
                   personaActive && !confineInMultitaskDashboard
                     ? () => <PersonaStarters />
