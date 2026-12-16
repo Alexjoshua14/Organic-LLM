@@ -662,6 +662,33 @@ describe("GitHub App: main chat and tools", () => {
 
     expect(failed).toMatchObject({ ok: false, code: "github_error" });
     expect(used).not.toContain("deploy");
+
+    // GitHub unreachable: still no fallback.
+    const w2 = world();
+
+    await connect(w2);
+    clearGithubInstallationTokenCache();
+    const down = await executeGithubRepoOverview(
+      { owner: "alice-gh", repo: "notes" },
+      {
+        ...deps,
+        resolveAppAccess: (profile, owner, repo) =>
+          resolveGithubRepoAccess(
+            {
+              ...w2.deps,
+              fetch: async () => {
+                throw new TypeError("fetch failed");
+              },
+            },
+            profile,
+            owner,
+            repo
+          ),
+      }
+    );
+
+    expect(down).toMatchObject({ ok: false, code: "github_error" });
+    expect(used).not.toContain("deploy");
   });
 
   test("before the migration is applied, admins keep the deployment path and others get nothing", async () => {
