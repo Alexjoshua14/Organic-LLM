@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ExternalLink, Globe, Link2, Info, RefreshCw, Unplug } from "lucide-react";
 
 import { DOSSIER_FIELDS, DossierFieldEditor } from "./DossierFieldEditor";
-import { GithubMcpConnection } from "./GithubMcpConnection";
+import { GithubConnection } from "./GithubConnection";
 
 import { SettingsHelp } from "@/components/settings/settings-help";
 import { Switch } from "@/components/design-system/switch";
@@ -30,7 +30,7 @@ export type ConnectorsSettingsTabProps = {
   initialProfile?: Partial<UserConnectorsProfile>;
   onSave?: (profile: UserConnectorsProfile) => void;
   fetchImpl?: typeof fetch;
-  /** Clears in-progress GitHub MCP token state when the signed-in account changes. */
+  /** Scopes the cached GitHub status to the signed-in account. */
   accountId?: string | null;
 };
 
@@ -515,7 +515,7 @@ export function ConnectorsSettingsTab({
           </div>
 
           {/* GitHub: agent access and the public profile share one card. */}
-          <GithubMcpConnection
+          <GithubConnection
             accountId={accountId}
             fetchImpl={doFetch}
             profileHandle={normalizedGithubHandle || null}
