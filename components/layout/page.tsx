@@ -3,6 +3,7 @@ import React from "react";
 
 import { useSidebar } from "../third-party/ui/sidebar";
 
+import { useIsTallViewport } from "@/hooks/use-is-tall-viewport";
 import { TTSDockBar } from "@/lib/context/tts-context";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ export default function Page({
   className,
 }: PageProps) {
   const { open } = useSidebar();
+  const { isTall } = useIsTallViewport();
   const insetChrome = chrome === "inset";
 
   return (
@@ -45,7 +47,8 @@ export default function Page({
         // Carry the sidebar surface into the gap above the card and behind its rounded corner.
         // A ring paints only outside the card, so see-through pages aren't tinted; it overshoots
         // the gap to keep the corner solid, and the shell's `overflow-hidden` clips the rest.
-        open && insetChrome && "md:ring-32 md:ring-background-secondary",
+        // A floating (tall viewport) sidebar has no edge to continue, so the gap stays as is.
+        open && insetChrome && !isTall && "md:ring-32 md:ring-background-secondary",
         className
       )}
     >
