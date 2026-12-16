@@ -23,7 +23,11 @@ const repoName = z
     );
   });
 
-export const githubConnectionInput = z
+/**
+ * A legacy token connection (COA-506, before the GitHub App). New ones can no longer be created:
+ * existing rows are read until the user reconnects with the App, or for 14 days, then purged.
+ */
+export const githubConnection = z
   .object({
     token: z
       .string()
@@ -34,21 +38,12 @@ export const githubConnectionInput = z
       .min(1)
       .max(10)
       .transform((names) => [...new Set(names)]),
+    login: ownerName,
+    verifiedAt: z.string().datetime(),
   })
   .strict();
 
-export const githubConnection = githubConnectionInput.extend({
-  login: ownerName,
-  verifiedAt: z.string().datetime(),
-});
-
 export type GithubConnection = z.infer<typeof githubConnection>;
-export type GithubConnectionStatus = Omit<GithubConnection, "token">;
 
-export function connectionStatus({
-  login,
-  repos,
-  verifiedAt,
-}: GithubConnection): GithubConnectionStatus {
-  return { login, repos, verifiedAt };
-}
+/** How long a legacy token row survives without a reconnect. */
+export const GITHUB_LEGACY_TTL_MS = 14 * 24 * 60 * 60_000;

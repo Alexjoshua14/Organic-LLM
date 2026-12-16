@@ -30,6 +30,8 @@ export type EncryptionFieldName =
   | "threads.subagent_worktable"
   | "user_connectors.profile"
   | "github_connection.payload"
+  | "github_connection.app_tokens"
+  | "github_connect.state"
   | "ergon_connection.token"
   | "ergon_connection.oauth"
   | "threads.research_ledger"
