@@ -6,7 +6,7 @@ import type { ToolOutputBreakdown, ToolOutputRow } from "@/lib/dissection/tool-b
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useRef, type ReactNode, type Touch, type TouchEvent } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
