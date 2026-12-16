@@ -1,6 +1,7 @@
 import type { GithubConnection } from "@/lib/github/connection";
 
 import { createLogger } from "@/lib/logger";
+import { GithubAppError } from "@/lib/github/app/api";
 import { GithubApiError, type GithubReadClient } from "@/lib/github/read-client";
 import {
   GITHUB_LIST_CAPS,
@@ -31,8 +32,14 @@ export type GithubToolFailure = {
 export type GithubExecuteDeps = PresentRepositoryDeps & {
   userId: string;
   loadSettings: () => GithubReadSettings;
+  /** A legacy token connection (read until reconnect or purge). */
   loadConnection?: (owner: string) => Promise<GithubConnection | null>;
-  createMcpClient?: (record: GithubConnection) => GithubReadClient;
+  /** A per-read App token for `owner/repo`, or null when no installation covers it. */
+  resolveAppAccess?: (
+    profileId: string,
+    owner: string,
+    repo: string
+  ) => Promise<{ token: string; login: string } | null>;
   canUseDeploymentToken?: (owner: string) => Promise<boolean>;
   checkRateLimit: (userId: string) => Promise<{ success: boolean; error?: string }>;
   createClient: (token: string | null) => GithubReadClient;
@@ -86,55 +93,12 @@ async function openClient(
   }
 
   const settings = deps.loadSettings();
-
-  let account: GithubConnection | null = null;
-
-  try {
-    account = (await deps.loadConnection?.(deps.userId)) ?? null;
-  } catch {
-    // Public, explicitly allowlisted reads don't require the connector store.
-    if (
-      !settings.enabled ||
-      settings.token ||
-      settings.allowAny ||
-      !githubRepoAllowed(settings, owner, repo)
-    ) {
-      return {
-        ok: false,
-        code: "github_error",
-        error: "GitHub connection unavailable. Check Settings → Connectors.",
-      };
-    }
-  }
-  const personal = account?.repos.includes((owner + "/" + repo).toLowerCase()) ? account : null;
-
-  if (!personal) {
-    if (!settings.enabled && !account) {
-      return {
-        ok: false,
-        code: "not_configured",
-        error: "Connect GitHub agent access in Settings → Connectors.",
-      };
-    }
-
-    // An account token is never used outside the selection. Independently configured
-    // public repositories remain readable without the user's credential.
-    if (
-      !settings.enabled ||
-      !githubRepoAllowed(settings, owner, repo) ||
-      (account && (settings.token || settings.allowAny)) ||
-      (settings.token &&
-        deps.canUseDeploymentToken &&
-        !(await deps.canUseDeploymentToken(deps.userId).catch(() => false)))
-    ) {
-      return {
-        ok: false,
-        code: "not_allowlisted",
-        error: "This repository is outside the permitted GitHub selection.",
-      };
-    }
-  }
-
+  const unavailable: GithubToolFailure = {
+    ok: false,
+    code: "github_error",
+    error: "GitHub connection unavailable. Check Settings → Connectors.",
+  };
+  // Every path below may call GitHub, so the budget is checked first.
   const limit = await deps.checkRateLimit(deps.userId);
 
   if (!limit.success) {
@@ -145,17 +109,73 @@ async function openClient(
     };
   }
 
-  if (personal && deps.createMcpClient) {
+  // 1. The GitHub App: a read-only token minted for this one repository, from the installation
+  //    that owns it, after checking the user can see the repository.
+  try {
+    const access = await deps.resolveAppAccess?.(deps.userId, owner, repo);
+
+    if (access) {
+      return {
+        client: deps.createClient(access.token),
+        owner,
+        repo,
+        token: access.token,
+        login: access.login,
+      };
+    }
+  } catch (error) {
+    // A connector failure never authorizes a fallback to a more privileged credential.
+    if (error instanceof GithubAppError && error.code === "reconnect") {
+      return {
+        ok: false,
+        code: "github_error",
+        error: "GitHub needs reconnecting. Reconnect in Settings → Connectors.",
+      };
+    }
+
+    return unavailable;
+  }
+
+  // 2. A legacy token connection, only for the repositories it was saved with, until the user
+  //    reconnects with the App or it is purged.
+  let legacy: GithubConnection | null = null;
+
+  try {
+    legacy = (await deps.loadConnection?.(deps.userId)) ?? null;
+  } catch {
+    return unavailable;
+  }
+  if (legacy?.repos.includes((owner + "/" + repo).toLowerCase())) {
     return {
-      client: deps.createMcpClient(personal),
+      client: deps.createClient(legacy.token),
       owner,
       repo,
-      token: personal.token,
-      login: personal.login,
+      token: legacy.token,
+      login: legacy.login,
     };
   }
-  if (!settings.enabled || personal)
-    return { ok: false, code: "github_error", error: "GitHub client unavailable." };
+
+  // 3. The deployment allowlist: admins only when it carries a token.
+  if (!settings.enabled) {
+    return {
+      ok: false,
+      code: "not_configured",
+      error: "Connect GitHub in Settings → Connectors, then choose repositories on GitHub.",
+    };
+  }
+  if (
+    !githubRepoAllowed(settings, owner, repo) ||
+    (settings.token &&
+      deps.canUseDeploymentToken &&
+      !(await deps.canUseDeploymentToken(deps.userId).catch(() => false)))
+  ) {
+    return {
+      ok: false,
+      code: "not_allowlisted",
+      error:
+        "This repository isn't in your GitHub connection. Choose it on GitHub with Change repos in Settings → Connectors.",
+    };
+  }
 
   return {
     client: deps.createClient(settings.token),

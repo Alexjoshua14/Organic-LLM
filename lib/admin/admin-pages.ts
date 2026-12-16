@@ -4,6 +4,7 @@ import {
   Brain,
   Gauge,
   HeartPulse,
+  KeyRound,
   MailPlus,
   type LucideIcon,
 } from "lucide-react";
@@ -81,6 +82,14 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     blurb: "Invite people onto the free plan and see which invitations are still open.",
     group: "access",
     icon: MailPlus,
+  },
+  {
+    slug: "github-app",
+    href: "/admin/github-app",
+    title: "GitHub App",
+    blurb: "Register this host's read-only GitHub App in one click and copy its env vars.",
+    group: "access",
+    icon: KeyRound,
   },
 ];
 

@@ -2,7 +2,8 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
 import { isAdminProfile } from "@/lib/admin/read-admin-profile";
-import { createGithubMcpReadClient } from "@/lib/github/mcp-read-client";
+import { githubAppDeps } from "@/lib/github/app/runtime";
+import { resolveGithubRepoAccess } from "@/lib/github/app/service";
 import { loadGitHubAccount, loadGithubUsername } from "@/lib/github/access";
 import { createGithubReadClient } from "@/lib/github/read-client";
 import { loadGithubReadSettings, type GithubFidelityRequest } from "@/lib/github/policy";
@@ -35,7 +36,11 @@ function defaultDeps(userId: string, overrides?: Partial<GithubExecuteDeps>): Gi
     userId,
     loadSettings: loadGithubReadSettings,
     loadConnection: loadGitHubAccount,
-    createMcpClient: createGithubMcpReadClient,
+    resolveAppAccess: async (profileId, owner, repo) => {
+      const app = githubAppDeps();
+
+      return app ? resolveGithubRepoAccess(app, profileId, owner, repo) : null;
+    },
     canUseDeploymentToken: isAdminProfile,
     checkRateLimit: async (id) => checkExternalFetchLimit(id),
     createClient: (token) => createGithubReadClient({ token }),
@@ -59,7 +64,7 @@ export function createGithubReadTools(options: {
   return {
     github_pr_status: tool({
       description:
-        "Live status of pull requests on an allowlisted GitHub repository: checks, reviews, mergeability and head SHA. Pass number for one, omit it for open ones, and mine: true for the user's own. Read-only.",
+        "Live status of pull requests on a connected or allowlisted GitHub repository: checks, reviews, mergeability and head SHA. Pass number for one, omit it for open ones, and mine: true for the user's own. Read-only.",
       inputSchema: z.object({
         ...RepoSchema,
         number: z.number().int().positive().optional(),
@@ -72,7 +77,7 @@ export function createGithubReadTools(options: {
     }),
     github_repo_overview: tool({
       description:
-        "Read an allowlisted GitHub repository: description, default branch, and root file listing. Read-only.",
+        "Read a connected or allowlisted GitHub repository: description, default branch, and root file listing. Read-only.",
       inputSchema: z.object({
         ...RepoSchema,
         ref: z
@@ -84,7 +89,7 @@ export function createGithubReadTools(options: {
     }),
     github_recent_commits: tool({
       description:
-        "Read recent commits on an allowlisted GitHub repository. Large logs are distilled by a smaller zero-data-retention model before they reach you. Read-only.",
+        "Read recent commits on a connected or allowlisted GitHub repository. Large logs are distilled by a smaller zero-data-retention model before they reach you. Read-only.",
       inputSchema: z.object({
         ...RepoSchema,
         ref: z.string().optional().describe("Branch, tag, or commit SHA."),
@@ -109,7 +114,7 @@ export function createGithubReadTools(options: {
     }),
     github_pull_requests: tool({
       description:
-        "List pull requests, or read one pull request and its changed files, on an allowlisted GitHub repository. Detail views are distilled unless fidelity is raw. Read-only.",
+        "List pull requests, or read one pull request and its changed files, on a connected or allowlisted GitHub repository. Detail views are distilled unless fidelity is raw. Read-only.",
       inputSchema: z.object({
         ...RepoSchema,
         state: z
@@ -137,7 +142,7 @@ export function createGithubReadTools(options: {
     }),
     github_read_file: tool({
       description:
-        "Read a file or directory in an allowlisted GitHub repository. auto/summary/excerpts distill through a smaller zero-data-retention model (Luna, Terra, Haiku, or Kimi). raw returns a capped source slice. Read-only.",
+        "Read a file or directory in a connected or allowlisted GitHub repository. auto/summary/excerpts distill through a smaller zero-data-retention model (Luna, Terra, Haiku, or Kimi). raw returns a capped source slice. Read-only.",
       inputSchema: z.object({
         ...RepoSchema,
         path: z.string().min(1).describe("Repository-relative path, such as lib/github/policy.ts"),
