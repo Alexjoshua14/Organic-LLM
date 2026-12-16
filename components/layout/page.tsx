@@ -42,6 +42,10 @@ export default function Page({
         open &&
           insetChrome &&
           "md:mt-4 md:h-[calc(100dvh-1rem)] md:rounded-tl-xl md:border-l-1 md:border-t-1 md:border-border",
+        // Carry the sidebar surface into the gap above the card and behind its rounded corner.
+        // A ring paints only outside the card, so see-through pages aren't tinted; it overshoots
+        // the gap to keep the corner solid, and the shell's `overflow-hidden` clips the rest.
+        open && insetChrome && "md:ring-32 md:ring-background-secondary",
         className
       )}
     >
