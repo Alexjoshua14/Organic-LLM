@@ -13,8 +13,6 @@ import { cleanup } from "@testing-library/react";
  * A hook registered from a preload applies to every test file. Calling `cleanup()` twice is safe,
  * so files that already clean up keep working unchanged.
  */
-export function registerDomCleanup(): void {
-  afterEach(() => {
-    cleanup();
-  });
-}
+afterEach(() => {
+  cleanup();
+});

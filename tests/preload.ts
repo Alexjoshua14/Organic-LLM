@@ -14,7 +14,6 @@ process.env.SUPABASE_SERVICE_ROLE_KEY =
 // agent accounts and change admin, plan and gate outcomes, so tests always start without it.
 delete process.env.AGENT_TEST_CLERK_USER_IDS;
 
-import { registerDomCleanup } from "./helpers/dom-cleanup";
 import { registerUpstashRateLimitMocks } from "./helpers/rate-limit-upstash";
 
 declare global {
@@ -26,9 +25,6 @@ declare global {
 
 // Capture settings before UI suites register process-wide behavioral mocks.
 globalThis.__realUserSettings = { ...(await import("@/lib/user-settings")) };
-
-// Every file shares one JSDOM document; renders a file leaves behind slow every later query.
-registerDomCleanup();
 
 mock.module("server-only", () => ({}));
 // next/font loaders only run under the Next compiler; components that mount a font variable
