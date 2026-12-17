@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, isValidElement, useState, type ReactNode } from "react";
+import { Children, isValidElement, useRef, useState, type ReactNode } from "react";
 
 import { ErgonTicketQuickViewDialog } from "@/components/chat/ergon-ticket-quick-view-dialog";
 import { parseErgonTicketId, splitErgonTicketMentions } from "@/lib/chat/ergon-ticket-id";
@@ -18,10 +18,12 @@ type ErgonTicketPillProps = {
 export function ErgonTicketPill({ id, className }: ErgonTicketPillProps) {
   const ticketId = parseErgonTicketId(id) ?? id.toUpperCase();
   const [open, setOpen] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
       <button
+        ref={openerRef}
         type="button"
         className={cn(
           "organic-focus organic-lumen-interactive inline-flex max-w-full items-center rounded-md border border-accent/30 bg-accent/10 px-inset-sm py-0 align-baseline font-mono text-xs font-medium leading-none text-accent",
@@ -36,7 +38,12 @@ export function ErgonTicketPill({ id, className }: ErgonTicketPillProps) {
         {ticketId}
       </button>
       {open ? (
-        <ErgonTicketQuickViewDialog ticketId={ticketId} open={open} onOpenChange={setOpen} />
+        <ErgonTicketQuickViewDialog
+          ticketId={ticketId}
+          open={open}
+          onOpenChange={setOpen}
+          returnFocusRef={openerRef}
+        />
       ) : null}
     </>
   );

@@ -82,6 +82,84 @@ describe("loadTicketQuickView", () => {
     ]);
   });
 
+  const privatePullIssue = () =>
+    recordingErgonCalls(() => ({
+      id: "COA-2",
+      title: "Private PR",
+      description: "https://github.com/Alexjoshua14/Private-Repo/pull/3",
+      url: "/issue/COA-2",
+    }));
+  const deploymentGithub = (fetched: Array<string | null>) => ({
+    loadGithubSettings: () => ({
+      enabled: true as const,
+      token: "deployment-token",
+      allowAny: true,
+      repos: new Set<string>(),
+    }),
+    checkRateLimit: async () => ({ success: true, remaining: 9 }),
+    createGithubClient: ({ token }: { token: string | null }) => {
+      fetched.push(token);
+
+      return {
+        pull: async () => ({
+          number: 3,
+          title: "Secret private title",
+          state: "open",
+          draft: false,
+          author: "alex",
+          url: "https://github.com/Alexjoshua14/Private-Repo/pull/3",
+          updatedAt: null,
+          body: "",
+        }),
+      } as never;
+    },
+  });
+
+  for (const [label, access] of [
+    ["omitted", undefined],
+    ["denied", async () => false],
+    ["failing", async () => Promise.reject(new Error("profile service down"))],
+  ] as const) {
+    test(`never fetches a private PR with the deployment token for a non-admin (${label})`, async () => {
+      const { callTool } = privatePullIssue();
+      const fetched: Array<string | null> = [];
+      const result = await loadTicketQuickView(ERGON_TEST_OWNER, "COA-2", {
+        callTool,
+        ...deploymentGithub(fetched),
+        ...(access ? { canUseDeploymentGithub: access } : {}),
+      });
+
+      expect(fetched).toEqual([]);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.pullRequests).toEqual([
+        {
+          owner: "Alexjoshua14",
+          repo: "Private-Repo",
+          number: 3,
+          url: "https://github.com/Alexjoshua14/Private-Repo/pull/3",
+          verified: false,
+        },
+      ]);
+      expect(JSON.stringify(result)).not.toContain("Secret private title");
+    });
+  }
+
+  test("an admin reads the PR with the deployment token", async () => {
+    const { callTool } = privatePullIssue();
+    const fetched: Array<string | null> = [];
+    const result = await loadTicketQuickView(ERGON_TEST_OWNER, "COA-2", {
+      callTool,
+      ...deploymentGithub(fetched),
+      canUseDeploymentGithub: async () => true,
+    });
+
+    expect(fetched).toEqual(["deployment-token"]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pullRequests[0]).toMatchObject({ verified: true, title: "Secret private title" });
+  });
+
   test("marks allowlisted PR metadata as verified", async () => {
     const { callTool } = recordingErgonCalls(() => ({
       id: "COA-1",
@@ -92,6 +170,7 @@ describe("loadTicketQuickView", () => {
 
     const result = await loadTicketQuickView(ERGON_TEST_OWNER, "COA-1", {
       callTool,
+      canUseDeploymentGithub: async () => true,
       loadGithubSettings: () => ({
         enabled: true,
         token: null,

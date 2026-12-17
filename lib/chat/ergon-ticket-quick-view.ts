@@ -29,6 +29,11 @@ export type TicketQuickViewDeps = ErgonConfigDeps & {
   loadGithubSettings?: typeof loadGithubReadSettings;
   checkRateLimit?: typeof checkExternalFetchLimit;
   createGithubClient?: typeof createGithubReadClient;
+  /**
+   * Trusted server-side check that the signed-in user may spend the deployment's GitHub read
+   * access (an admin). Omitted means no: linked PRs come back unverified and GitHub is not called.
+   */
+  canUseDeploymentGithub?: () => Promise<boolean>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -163,6 +168,19 @@ async function resolvePulls(
   const checkRate = deps.checkRateLimit ?? checkExternalFetchLimit;
   const createClient = deps.createGithubClient ?? createGithubReadClient;
   const results: TicketQuickViewPull[] = [];
+  let deploymentAccess: Promise<boolean> | null = null;
+  // The deployment token can read private repositories, so only a trusted admin check may
+  // unlock it. Fails closed when the check is missing or throws.
+  const hasDeploymentAccess = () => {
+    deploymentAccess ??= Promise.resolve()
+      .then(() => deps.canUseDeploymentGithub?.() ?? false)
+      .then(
+        (allowed) => allowed === true,
+        () => false
+      );
+
+    return deploymentAccess;
+  };
 
   for (const ref of refs.slice(0, 8)) {
     const base: TicketQuickViewPull = {
@@ -174,6 +192,11 @@ async function resolvePulls(
     };
 
     if (!settings.enabled || !githubRepoAllowed(settings, ref.owner, ref.repo)) {
+      results.push(base);
+      continue;
+    }
+
+    if (!(await hasDeploymentAccess())) {
       results.push(base);
       continue;
     }

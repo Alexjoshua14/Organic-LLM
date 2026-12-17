@@ -6,7 +6,7 @@ import type {
   TicketQuickViewResult,
 } from "@/lib/chat/ergon-ticket-quick-view-types";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type RefObject } from "react";
 import { ArrowUpRight, ExternalLink, ListTodo } from "lucide-react";
 import { useAuth } from "@clerk/nextjs";
 
@@ -37,6 +37,11 @@ type ErgonTicketQuickViewDialogProps = {
   ticketId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Element that opened the dialog. There is no Radix `Trigger`, so without it focus falls to
+   * the page body on Escape or close instead of returning to the pill.
+   */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 };
 
 /** Project, then labels, then the remaining facts: one line to scan instead of labelled rows. */
@@ -98,6 +103,7 @@ export function ErgonTicketQuickViewDialog({
   ticketId,
   open,
   onOpenChange,
+  returnFocusRef,
 }: ErgonTicketQuickViewDialogProps) {
   const { userId } = useAuth();
   const titleId = useId();
@@ -177,6 +183,13 @@ export function ErgonTicketQuickViewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-labelledby={titleId}
+        onCloseAutoFocus={(event) => {
+          const opener = returnFocusRef?.current;
+
+          if (!opener?.isConnected) return;
+          event.preventDefault();
+          opener.focus({ preventScroll: true });
+        }}
         className={cn(
           glass(),
           "max-h-dvh w-full max-w-lg gap-stack-md overflow-y-auto border-border/50 p-inset-md sm:rounded-xl"
