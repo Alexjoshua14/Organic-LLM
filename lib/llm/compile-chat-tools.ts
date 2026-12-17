@@ -18,7 +18,10 @@ import { KANBAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/kanban";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
-import { ERGON_CHECKPOINT_INSTRUCTIONS } from "@/lib/llm/ergon-checkpoint-tools";
+import {
+  ERGON_CHECKPOINT_INSTRUCTIONS,
+  ERGON_RESUME_CHECKPOINT_INSTRUCTIONS,
+} from "@/lib/llm/ergon-checkpoint-tools";
 import { reminderTimeInstructions } from "@/lib/ergon/reminder-time";
 import { createChronosTools, CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
@@ -313,7 +316,6 @@ async function compileBaseChatTools({
   if (Object.keys(ticketTools).length > 0) {
     Object.assign(tools, ticketTools);
     toolInstructions += `${ERGON_TICKET_INSTRUCTIONS}\n`;
-    toolInstructions += `${ERGON_CHECKPOINT_INSTRUCTIONS}\n${reminderTimeInstructions(userTimeZone)}\n`;
   }
 
   // Owner-gated connections to Coalescence apps; each returns {} unless configured for sbUserId.
@@ -334,10 +336,18 @@ async function compileBaseChatTools({
   if (Object.keys(ergonAgentTools).length > 0) {
     Object.assign(tools, ergonAgentTools);
     toolInstructions += `${ERGON_AGENT_INSTRUCTIONS}\n`;
-    // Mira's toolset includes ticket reminders and checkpoints; keep their instructions too.
-    if ("ergon_resume_checkpoint" in ergonAgentTools || "ergon_list_reminders" in ergonAgentTools) {
-      toolInstructions += `${ERGON_CHECKPOINT_INSTRUCTIONS}\n${reminderTimeInstructions(userTimeZone)}\n`;
-    }
+  }
+
+  if ("ergon_resume_checkpoint" in tools) {
+    const instructions =
+      "ergon_save_checkpoint" in tools
+        ? ERGON_CHECKPOINT_INSTRUCTIONS
+        : ERGON_RESUME_CHECKPOINT_INSTRUCTIONS;
+
+    toolInstructions += `${instructions}\n`;
+  }
+  if ("ergon_set_reminder" in tools) {
+    toolInstructions += `${reminderTimeInstructions(userTimeZone)}\n`;
   }
 
   if (useGetMoreMessages && chatId != null && initialMessageCount != null) {
