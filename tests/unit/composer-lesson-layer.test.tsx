@@ -161,13 +161,19 @@ function renderComposer(
 }
 
 const lessonTab = () => document.querySelector<HTMLElement>('[data-composer-lesson][data-state="open"]');
+/**
+ * Whether a lesson tab is open. Assert on this, never `expect(lessonTab())`: when that fails,
+ * Bun formats the jsdom element into the error, which takes seconds. Inside `waitFor` every
+ * poll before the tab changes fails that way, so a 1 s wait times out on one slow message.
+ */
+const lessonOpen = () => lessonTab() !== null;
 const record = (id: Parameters<typeof getLessonRecord>[1]) =>
   getLessonRecord(getOnboardingSnapshot().state, id);
 
 async function replyLands() {
   act(() => setStatus("streaming"));
   act(() => setStatus("ready"));
-  await waitFor(() => expect(lessonTab()).not.toBeNull());
+  await waitFor(() => expect(lessonOpen()).toBe(true));
 }
 
 const originalMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
@@ -221,10 +227,9 @@ describe("ComposerLessonLayer", () => {
     expect(lessonTab()?.textContent).toContain("Memory on.");
     expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(0);
     expect(record("search-memory").via).toBe("lesson");
-    // The fact holds, then the tab leaves. Generous: the first render in a file is slow on CI,
-    // and the full suite starves timers on a busy machine.
-    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 8000 });
-  }, 20_000);
+    // The fact holds, then the tab leaves.
+    await waitFor(() => expect(lessonOpen()).toBe(false));
+  });
 
   test("a slip (Enter, then Backspace) teaches the send key; a key send finishes it", async () => {
     const signals = renderComposer();
@@ -255,7 +260,7 @@ describe("ComposerLessonLayer", () => {
     fireEvent.keyDown(field, { key: "a", code: "KeyA" });
     await new Promise((resolve) => setTimeout(resolve, FAST_MOTION.slipPauseMs * 3));
 
-    expect(lessonTab()).toBeNull();
+    expect(lessonOpen()).toBe(false);
     expect(record("send-key").slipAt).toBeUndefined();
   });
 
@@ -270,7 +275,7 @@ describe("ComposerLessonLayer", () => {
     }
     await new Promise((resolve) => setTimeout(resolve, FAST_MOTION.slipPauseMs * 3));
 
-    expect(lessonTab()).toBeNull();
+    expect(lessonOpen()).toBe(false);
     expect(record("send-key").slipAt).toBeUndefined();
   });
 
@@ -280,7 +285,7 @@ describe("ComposerLessonLayer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Esc, hide this lesson" }));
 
-    await waitFor(() => expect(lessonTab()).toBeNull());
+    await waitFor(() => expect(lessonOpen()).toBe(false));
     expect(record("search-memory").declinedAt).toBeNumber();
   });
 
@@ -291,11 +296,11 @@ describe("ComposerLessonLayer", () => {
 
     document.body.dispatchEvent(outside);
     expect(outside.defaultPrevented).toBe(false);
-    expect(lessonTab()).not.toBeNull();
+    expect(lessonOpen()).toBe(true);
 
     fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Escape", code: "Escape" });
 
-    await waitFor(() => expect(lessonTab()).toBeNull());
+    await waitFor(() => expect(lessonOpen()).toBe(false));
     expect(record("search-memory").declinedAt).toBeNumber();
   });
 
@@ -309,7 +314,7 @@ describe("ComposerLessonLayer", () => {
     await new Promise((resolve) => setTimeout(resolve, FAST.recheckMs * 3));
 
     expect(escape.defaultPrevented).toBe(false);
-    expect(lessonTab()).not.toBeNull();
+    expect(lessonOpen()).toBe(true);
     expect(record("search-memory").declinedAt).toBeUndefined();
   });
 
@@ -345,7 +350,7 @@ describe("ComposerLessonLayer", () => {
     act(() => setStatus("streaming"));
     act(() => setStatus("ready"));
     await new Promise((resolve) => setTimeout(resolve, FAST.pollMs * 10));
-    expect(lessonTab()).toBeNull();
+    expect(lessonOpen()).toBe(false);
   });
 
   test("Show me from the Guide runs the lesson without spending its push budget", async () => {
@@ -382,9 +387,7 @@ describe("ComposerLessonLayer", () => {
     expect(lessonTab()?.dataset.composerLesson).toBe("search-memory");
 
     act(() => signals.emit({ type: "toggle", field: "webSearch", on: false }));
-    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("thread-reference"), {
-      timeout: 4000,
-    });
+    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("thread-reference"));
     expect(dots()).toEqual(["done", "current"]);
     await waitFor(() =>
       expect(document.querySelector("[data-lesson-cue]")?.getAttribute("data-lesson-target")).toBe(
@@ -393,13 +396,13 @@ describe("ComposerLessonLayer", () => {
     );
 
     act(() => signals.emit({ type: "thread-reference" }));
-    await waitFor(() => expect(lessonTab()?.dataset.phase).toBe("finished"), { timeout: 4000 });
+    await waitFor(() => expect(lessonTab()?.dataset.phase).toBe("finished"));
     expect(lessonTab()?.textContent).toContain(LESSON_RUN_DONE);
     expect(dots()).toEqual(["done", "done"]);
     // Asked for: a run never spends the push budget.
     expect(getOnboardingSnapshot().state.tipLog).toEqual([]);
-    await waitFor(() => expect(lessonTab()).toBeNull(), { timeout: 4000 });
-  }, 20_000);
+    await waitFor(() => expect(lessonOpen()).toBe(false));
+  });
 
   test("the Guide explains a lesson this composer can't run", async () => {
     renderComposer("chat");
@@ -414,7 +417,7 @@ describe("ComposerLessonLayer", () => {
     fireEvent.click(row.querySelector("button") as HTMLButtonElement);
 
     expect(row.textContent).toContain("This one is for Arcadia.");
-    expect(lessonTab()).toBeNull();
+    expect(lessonOpen()).toBe(false);
   });
 });
 
@@ -436,7 +439,7 @@ describe("on a touch device", () => {
     );
 
     await waitFor(() =>
-      expect(document.querySelector('[data-composer-lesson-row="send-key"]')).toBeNull()
+      expect(document.querySelector('[data-composer-lesson-row="send-key"]') !== null).toBe(false)
     );
     expect(document.querySelector('[data-composer-lesson-row="search-memory"]')).not.toBeNull();
     expect(guide.queryByText("Pick your own send key")).toBeNull();
@@ -493,7 +496,7 @@ describe("Aion's composer lesson", () => {
     render(<ComposerLessonCard output={{ kind: "composer-lesson", lessonId: "thread-reference" }} />);
 
     await new Promise((resolve) => setTimeout(resolve, FAST.pollMs * 4));
-    expect(lessonTab()).toBeNull();
+    expect(lessonOpen()).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Show me" }));
     await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("thread-reference"));
