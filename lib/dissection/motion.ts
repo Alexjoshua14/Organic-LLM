@@ -17,3 +17,9 @@ export const DISSECTION_CLOSE_MS = 320;
 
 /** The title swapping from the instant heuristic to the model-written line. */
 export const DISSECTION_TITLE_SWAP_S = 0.18;
+
+/**
+ * Downward header swipe that dismisses the card on touch devices. Past a finger-width so
+ * ordinary scroll attempts on the header don't close it; below a full card flick.
+ */
+export const DISSECTION_DISMISS_SWIPE_DISTANCE = 56;

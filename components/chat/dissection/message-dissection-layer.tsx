@@ -15,12 +15,16 @@ import { MessageDissectionCard } from "./message-dissection-card";
 import { useDissectionTitle } from "@/hooks/use-dissection-title";
 import { buildMessageDissection } from "@/lib/dissection/model";
 import { DISSECTION_CLOSE_MS } from "@/lib/dissection/motion";
+import { triggerInsetY } from "@/lib/layout/nav-chrome";
+import { cn } from "@/lib/utils";
 
 export type DissectionPhase = "open" | "closing";
 
 type MessageDissectionLayerProps = {
   /** The positioned box the conversation fills; the card morphs within it. */
   stageRef: RefObject<HTMLDivElement | null>;
+  /** Arcadia's dock overlays only the extended transcript, outside the stage. */
+  overlayComposer: boolean;
   messageId: string;
   phase: DissectionPhase;
   messages: readonly UIMessage[];
@@ -41,6 +45,7 @@ function originElement(stage: HTMLElement, messageId: string): HTMLElement | nul
  */
 export function MessageDissectionLayer({
   stageRef,
+  overlayComposer,
   messageId,
   phase,
   messages,
@@ -104,7 +109,7 @@ export function MessageDissectionLayer({
     return () => window.clearTimeout(id);
   }, [phase, measure, morphTo, onClosed, reduceMotion]);
 
-  // Follow the column while open (window resize, sidebar toggle).
+  // Follow the column while open (window resize, sidebar toggle, composer height).
   useEffect(() => {
     const stage = stageRef.current;
 
@@ -112,13 +117,18 @@ export function MessageDissectionLayer({
     const observer = new ResizeObserver(() => {
       const boxes = measure();
 
-      if (boxes) morphTo(boxes.to);
+      if (!boxes) return;
+      if (reduceMotion) reset(boxes.to);
+      else morphTo(boxes.to);
     });
 
     observer.observe(stage);
+    const target = targetRef.current;
+
+    if (target) observer.observe(target);
 
     return () => observer.disconnect();
-  }, [stageRef, phase, measure, morphTo]);
+  }, [stageRef, phase, measure, morphTo, reduceMotion, reset]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -135,13 +145,18 @@ export function MessageDissectionLayer({
   return (
     <div className="pointer-events-none absolute inset-0 z-20" data-dissection-layer={phase}>
       {/*
-       * The column the card fills: the thread's width and the composer's gutters, measured, not
-       * hard-coded. The Arcadia stage ends above the composer dock. Other layouts can overlap
-       * the stage with the composer, so the column keeps bottom clearance.
+       * Measure the stage, never the transcript's extension behind Arcadia's dock. In
+       * ordinary chat the dock overlaps the stage by -mt-10. Keep the full nav band
+       * on desktop too, where the card can span both corners of a narrow window.
        */}
       <div
         aria-hidden
-        className="invisible absolute inset-0 mx-auto w-full max-w-232 px-4 pb-12 pt-stack-md sm:px-7"
+        className={cn(
+          "invisible absolute inset-0 mx-auto w-full max-w-232 px-4 sm:px-7",
+          triggerInsetY,
+          "md:pt-16",
+          overlayComposer ? "pb-inset-sm" : "pb-12"
+        )}
       >
         <div ref={targetRef} className="h-full w-full" />
       </div>

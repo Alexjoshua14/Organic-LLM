@@ -8,6 +8,10 @@ export function formatTokens(value: number | null | undefined): string {
   return value.toLocaleString("en-US");
 }
 
+/**
+ * Compact USD for non-official displays. Prefer {@link formatGatewayUsd} for billed totals —
+ * those must keep the precision the Gateway reported, not a rounded split.
+ */
 export function formatUsd(value: number | null | undefined): string {
   if (value == null) return "—";
   if (value === 0) return "$0";
@@ -16,6 +20,17 @@ export function formatUsd(value: number | null | undefined): string {
   if (value < 1) return `$${value.toFixed(3)}`;
 
   return `$${value.toFixed(2)}`;
+}
+
+// Suppress binary addition noise across steps without rounding small nonzero charges to zero.
+const gatewayAmount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 15 });
+
+export function formatGatewayUsd(value: number | null | undefined): string {
+  if (value == null) return "—";
+  if (value === 0) return "$0";
+  if (!Number.isFinite(value) || value < 0) return "—";
+
+  return "$" + gatewayAmount.format(value);
 }
 
 export function formatPercent(ratio: number | null | undefined): string {
