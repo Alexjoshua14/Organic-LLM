@@ -54,7 +54,7 @@ describe("connected Ergon tickets", () => {
     });
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, { callTool });
 
-    expect(Object.keys(tools)).toHaveLength(7);
+    expect(Object.keys(tools)).toHaveLength(12);
     const created = await tools.ergon_save_issue!.execute!({ title: "Ship the bridge" }, options);
 
     expect(created).toMatchObject({

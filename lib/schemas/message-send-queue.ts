@@ -37,6 +37,7 @@ export const MessageSendQueuePayloadSchema = z.object({
   zeroDataRetention: z.boolean().optional(),
   experience: QueueExperienceSchema.optional(),
   messageSearch: z.boolean().optional(),
+  timeZone: z.string().max(64).optional(),
 });
 
 export type MessageSendQueuePayload = z.infer<typeof MessageSendQueuePayloadSchema>;
