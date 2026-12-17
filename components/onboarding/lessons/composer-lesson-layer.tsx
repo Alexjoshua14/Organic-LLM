@@ -200,9 +200,15 @@ function cueTargets(root: HTMLElement, lesson: LessonTarget): HTMLElement[] {
     .filter((target): target is HTMLElement => target != null);
 }
 
+/**
+ * The Options panel, in either of its homes: the Popover's panel carries the class, the inline
+ * panel (CoreInput Next) carries the attribute.
+ */
+const OPTIONS_PANEL = ".core-input-options-panel, [data-core-input-options-panel]";
+
 /** The step a lesson opens on: search-memory on a compact layout starts at Options. */
 function openingStep(root: HTMLElement, id: ComposerLessonId, condensed: boolean): 0 | 1 {
-  const optionsOpen = root.querySelector(".core-input-options-panel") != null;
+  const optionsOpen = root.querySelector(OPTIONS_PANEL) != null;
 
   return id === "search-memory" && condensed && !optionsOpen ? 0 : 1;
 }
@@ -410,6 +416,21 @@ export function ComposerLessonLayer({
     [announce, setActive]
   );
 
+  /** The search lesson's step follows Options: 1 while the panel is open (its chips), else 0. */
+  const moveStep = useCallback(
+    (step: 0 | 1) => {
+      const current = activeRef.current;
+
+      if (current?.id !== "search-memory" || current.phase !== "teach") return;
+      if (current.step === step) return;
+      const next = { ...current, step } as ActiveLesson;
+
+      setActive(next);
+      announce(lessonPartsText(partsFor(next)));
+    },
+    [announce, partsFor, setActive]
+  );
+
   const show = useCallback(
     (id: ComposerLessonId, source: LessonSource, userId: string): boolean => {
       const element = rootRef.current;
@@ -562,21 +583,28 @@ export function ComposerLessonLayer({
           }
           case "options": {
             if (current?.id !== "search-memory" || !latest.current.condensed) return;
-            const step = signal.open ? 1 : 0;
-
-            if (current.step !== step) {
-              const next = { ...current, step } as ActiveLesson;
-
-              setActive(next);
-              announce(lessonPartsText(partsFor(next)));
-            }
+            moveStep(signal.open ? 1 : 0);
 
             return;
           }
         }
       }),
-    [announce, apple, binding, close, complete, partsFor, setActive, setPending, signals]
+    [apple, binding, close, complete, moveStep, setPending, signals]
   );
+
+  // The panel itself is the other witness to Options opening: it also moves the step when the
+  // panel mounts or leaves without a signal (the inline panel, a panel already open).
+  useEffect(() => {
+    if (!root || active?.id !== "search-memory" || active.phase !== "teach") return;
+    const follow = () => {
+      if (latest.current.condensed) moveStep(root.querySelector(OPTIONS_PANEL) ? 1 : 0);
+    };
+    const observer = new MutationObserver(follow);
+
+    observer.observe(root, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, [active?.id, active?.phase, moveStep, root]);
 
   // A reply landed: the moment for a reply-time lesson (after a pause, with the draft empty).
   // Only within one thread: closing /btw mid-stream hands the composer back to a thread that was
@@ -897,9 +925,7 @@ export function ComposerLessonLayer({
       if (event.key !== "Escape" || event.defaultPrevented || isImeComposing(event)) return;
       const current = activeRef.current;
 
-      if (!current || root.querySelector(".core-input-options-panel, .core-input-slash-menu")) {
-        return;
-      }
+      if (!current || root.querySelector(`${OPTIONS_PANEL}, .core-input-slash-menu`)) return;
       event.preventDefault();
       close(current.phase === "teach" ? "declined" : "silent");
     };

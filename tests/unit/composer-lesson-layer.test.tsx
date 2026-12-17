@@ -83,21 +83,32 @@ function Chip({ chip, on }: { chip: string; on: boolean }) {
 }
 
 let setStatus: (status: string) => void = () => {};
+let setPanel: (open: boolean) => void = () => {};
 
 function Composer({
   signals,
   surface = "arcadia",
+  condensed = false,
+  panelOpen = false,
 }: {
   signals: ComposerSignals;
   surface?: "chat" | "arcadia";
+  condensed?: boolean;
+  panelOpen?: boolean;
 }) {
   const [status, update] = useState("ready");
+  const [panel, updatePanel] = useState(panelOpen);
 
   setStatus = update;
+  setPanel = updatePanel;
 
   return (
     <div data-core-input-root="">
       <div className="contents" data-core-input-panel-slot="" />
+      {panel ? (
+        // The inline Options panel (CoreInput Next): the attribute, no `.core-input-options-panel`.
+        <div aria-label="Composer settings" data-core-input-options-panel="" tabIndex={-1} />
+      ) : null}
       <form>
         <div data-prompt-input-shell="">
           <textarea aria-label="Message" defaultValue="hello" name="message" />
@@ -106,13 +117,16 @@ function Composer({
           <button data-lesson-target="add" type="button">
             +
           </button>
+          <button aria-label="Composer options" type="button">
+            ...
+          </button>
         </div>
       </form>
       <ComposerLessonLayer
         anchorProbe={() => true}
         binding={surface === "arcadia" ? SHIFT_ENTER : undefined}
         blockedProbe={() => false}
-        condensed={false}
+        condensed={condensed}
         draftEmpty
         hasReply
         motion={FAST_MOTION}
@@ -126,12 +140,20 @@ function Composer({
   );
 }
 
-function renderComposer(surface: "chat" | "arcadia" = "arcadia") {
+function renderComposer(
+  surface: "chat" | "arcadia" = "arcadia",
+  options: { condensed?: boolean; panelOpen?: boolean } = {}
+) {
   const signals = createComposerSignals();
 
   render(
     <OnboardingContext.Provider value={context}>
-      <Composer signals={signals} surface={surface} />
+      <Composer
+        condensed={options.condensed}
+        panelOpen={options.panelOpen}
+        signals={signals}
+        surface={surface}
+      />
     </OnboardingContext.Provider>
   );
 
@@ -275,6 +297,43 @@ describe("ComposerLessonLayer", () => {
 
     await waitFor(() => expect(lessonTab()).toBeNull());
     expect(record("search-memory").declinedAt).toBeNumber();
+  });
+
+  test("Escape inside the inline Options panel is the panel's own, not a decline", async () => {
+    renderComposer("arcadia", { panelOpen: true });
+    await replyLands();
+    const panel = screen.getByLabelText("Composer settings");
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+    panel.dispatchEvent(escape);
+    await new Promise((resolve) => setTimeout(resolve, FAST.recheckMs * 3));
+
+    expect(escape.defaultPrevented).toBe(false);
+    expect(lessonTab()).not.toBeNull();
+    expect(record("search-memory").declinedAt).toBeUndefined();
+  });
+
+  test("search-memory on a compact layout opens on the chips when the inline panel is already open", async () => {
+    renderComposer("arcadia", { condensed: true, panelOpen: true });
+
+    await replyLands();
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(2));
+    expect(document.querySelector('[data-lesson-cue] [data-chip="search"]')).not.toBeNull();
+  });
+
+  test("search-memory moves from Options to the chips when the inline panel appears", async () => {
+    renderComposer("arcadia", { condensed: true });
+
+    await replyLands();
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(1));
+    expect(document.querySelector('[data-lesson-cue][aria-label="Composer options"]')).not.toBeNull();
+
+    act(() => setPanel(true));
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(2));
+    expect(document.querySelector('[aria-label="Composer options"][data-lesson-cue]')).toBeNull();
+
+    act(() => setPanel(false));
+    await waitFor(() => expect(document.querySelectorAll("[data-lesson-cue]").length).toBe(1));
   });
 
   test("using a skill unprompted retires its lesson before it is ever shown", async () => {
