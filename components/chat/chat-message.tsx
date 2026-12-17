@@ -407,7 +407,10 @@ const AIMessage: FC<ChatMessageProps> = ({
                     onTogglePin={pinToggle(toolCallId)}
                   />
                   {part.state === "output-available" && parsed.kind === "ok" ? (
-                    <MermaidToolDiagram output={part.output} toolCallId={toolCallId} />
+                    <MermaidToolDiagram
+                      output={stable(`${toolCallId}:diagram`, part.output)}
+                      toolCallId={toolCallId}
+                    />
                   ) : null}
                 </div>
               );

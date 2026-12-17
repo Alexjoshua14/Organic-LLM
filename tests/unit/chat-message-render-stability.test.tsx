@@ -7,6 +7,7 @@ import { ChatMessage } from "@/components/chat/chat-message";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { render } from "../helpers/render";
 
+import * as mermaidDiagram from "@/components/blog/mermaid-diagram";
 import * as toolResultInline from "@/components/chat/tool-result-inline";
 import * as ttsContext from "@/lib/context/tts-context";
 
@@ -61,8 +62,20 @@ mockModulePreservingReal("@/components/chat/tool-result-inline", toolResultInlin
   },
 }));
 
+// The real diagram loads mermaid; a stub that counts renders is enough to see re-renders.
+let diagramRenders = 0;
+
+mockModulePreservingReal("@/components/blog/mermaid-diagram", mermaidDiagram, {
+  MermaidDiagram: () => {
+    diagramRenders += 1;
+
+    return null;
+  },
+});
+
 beforeEach(() => {
   cardRenders = 0;
+  diagramRenders = 0;
 });
 afterEach(() => cleanup());
 
@@ -169,6 +182,37 @@ describe("AIMessage tool card render stability", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Unpin tool output" }));
     expect(view.getAllByRole("button", { name: "Pin tool output" })).toHaveLength(2);
+  });
+
+  test("a finished mermaid diagram renders once while later chunks stream", () => {
+    const diagram: Part = {
+      type: "tool-make_mermaid_diagram",
+      toolCallId: "call-diagram",
+      state: "output-available",
+      input: { code: "graph TD; A-->B" },
+      output: { success: true, overviewCode: "graph TD; A-->B", title: "Flow" },
+    };
+    const view = render(<ChatMessage message={streamingMessage(diagram, 1)} />);
+
+    expect(diagramRenders).toBe(1);
+    expect(cardRenders).toBe(1);
+
+    for (let i = 2; i <= CHUNKS + 1; i += 1) {
+      view.rerender(<ChatMessage message={nextChunk(diagram, i)} />);
+    }
+
+    expect(view.container.textContent).toContain("x".repeat(CHUNKS + 1));
+    expect(diagramRenders).toBe(1);
+    expect(cardRenders).toBe(1);
+
+    // A changed diagram still re-renders.
+    const changed = {
+      ...diagram,
+      output: { success: true, overviewCode: "graph TD; A-->C", title: "Flow" },
+    } as Part;
+
+    view.rerender(<ChatMessage message={nextChunk(changed, CHUNKS + 2)} />);
+    expect(diagramRenders).toBe(2);
   });
 
   test("a finished card re-renders when its output changes", () => {
