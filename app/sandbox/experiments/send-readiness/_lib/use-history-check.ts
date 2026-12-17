@@ -2,7 +2,7 @@
 
 import type { JevTypingResponse } from "@/lib/experiments/jev-typing/handler";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { normalizeDraft } from "@/lib/experiments/jev-typing/scheduler";
 
@@ -16,7 +16,11 @@ export type HistoryCheck = {
   probability: number | null;
   calls: number;
   costUsd: number;
+  /** Forget calls, cost and cached answers, and drop any request still on its way. */
+  reset: () => void;
 };
+
+const EMPTY_STATE = { probability: null, calls: 0, costUsd: 0 } as const;
 
 /**
  * One extra Jev question, asked only while compaction is a candidate: does this draft depend on
@@ -24,9 +28,16 @@ export type HistoryCheck = {
  */
 export function useHistoryCheck(text: string, active: boolean): HistoryCheck {
   const cache = useRef(new Map<string, number>());
-  const [state, setState] = useState<HistoryCheck>({ probability: null, calls: 0, costUsd: 0 });
+  const [state, setState] = useState<Omit<HistoryCheck, "reset">>(EMPTY_STATE);
+  // Bumped on reset so the effect re-runs: its cleanup aborts a request from before the reset.
+  const [generation, setGeneration] = useState(0);
   const key = normalizeDraft(text);
   const cached = cache.current.get(key);
+  const reset = useCallback(() => {
+    cache.current.clear();
+    setState(EMPTY_STATE);
+    setGeneration((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     if (!active || !key || cache.current.has(key)) return;
@@ -41,7 +52,7 @@ export function useHistoryCheck(text: string, active: boolean): HistoryCheck {
       }).catch(() => null);
       const body = (await response?.json().catch(() => null)) as JevTypingResponse | null;
 
-      if (!body?.ok) return;
+      if (controller.signal.aborted || !body?.ok) return;
       const history = body.answers.find((answer) => answer.id === "history");
       const probability =
         history?.options.find((option) => option.key === "true")?.probability ?? 0;
@@ -58,7 +69,7 @@ export function useHistoryCheck(text: string, active: boolean): HistoryCheck {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [active, key]);
+  }, [active, key, generation]);
 
-  return { ...state, probability: active ? (cached ?? null) : null };
+  return { ...state, probability: active ? (cached ?? null) : null, reset };
 }

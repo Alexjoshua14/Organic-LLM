@@ -26,6 +26,7 @@ import { glass } from "@/components/design-system/primitives";
 import Page from "@/components/layout/page";
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { MIN_DRAFT_CHARS, normalizeDraft } from "@/lib/experiments/jev-typing/scheduler";
+import { isQueueEnter } from "@/lib/experiments/steer-or-queue/queue-enter";
 import {
   DRAFT_MARKER,
   framedStreamDraft,
@@ -67,12 +68,15 @@ export function SteerOrQueueExperiment() {
   const { snapshot } = useDashboardTick(session.snapshot);
   const fixture = STREAM_FIXTURES.find((f) => f.id === fixtureId) ?? STREAM_FIXTURES[0];
   const fixtureRef = useRef(fixture);
+  // The composer's text as typed, before framing: what a queued Enter is labelled with.
+  const draftRef = useRef("");
 
   fixtureRef.current = fixture;
 
   const { onTextChange: push } = session;
   const onTextChange = useCallback(
     (text: string) => {
+      draftRef.current = text;
       // Below the scheduler's minimum the framing alone would still be sent: send nothing.
       push(text.trim().length < MIN_DRAFT_CHARS ? "" : framedStreamDraft(fixtureRef.current, text));
     },
@@ -114,10 +118,23 @@ export function SteerOrQueueExperiment() {
 
   // CoreInput holds a plain Enter while a reply streams; here that Enter is the "queue" label.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!streaming || event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (!(event.target instanceof HTMLTextAreaElement)) return;
-    record("queue", event.target.value);
+    const { key, shiftKey, metaKey, ctrlKey, altKey, target } = event;
+
+    if (
+      !streaming ||
+      !isQueueEnter({
+        key,
+        shiftKey,
+        metaKey,
+        ctrlKey,
+        altKey,
+        target,
+        isComposing: event.nativeEvent.isComposing,
+      })
+    ) {
+      return;
+    }
+    record("queue", draftRef.current);
   };
 
   const scored = verdicts.filter((v) => v.predicted != null);

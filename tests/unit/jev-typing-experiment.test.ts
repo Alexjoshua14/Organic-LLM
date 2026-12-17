@@ -238,6 +238,54 @@ describe("DecisionScheduler", () => {
   });
 });
 
+describe("DecisionScheduler refresh", () => {
+  test("a preset switch aborts open requests and their late answers are dropped", async () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 4 });
+
+    h.scheduler.push("hi there");
+    h.scheduler.refresh("hi there");
+    expect(h.calls.map((c) => c.text)).toEqual(["hi there", "hi there"]);
+    expect(h.calls[0].signal.aborted).toBe(true);
+
+    h.calls[0].resolve("OLD");
+    await flush();
+    expect(h.applied).toEqual([]);
+
+    h.calls[1].resolve("NEW");
+    await flush();
+    expect(h.applied).toEqual(["NEW"]);
+    expect(h.telemetry.snapshot(0).outcomes).toMatchObject({ ok: 1, aborted: 1, stale: 0 });
+  });
+
+  test("an answer from before the refresh is not remembered for the new preset", async () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 8, cache: true });
+
+    h.scheduler.push("hi there");
+    h.scheduler.refresh("hi there");
+    h.calls[0].resolve("OLD");
+    await flush();
+
+    h.scheduler.push("hi there!");
+    h.scheduler.push("hi there");
+    // Both go out: had "OLD" been cached, the retyped "hi there" would be a hit, not a call.
+    expect(h.calls.map((c) => c.text)).toEqual(["hi there", "hi there", "hi there!", "hi there"]);
+    expect(h.applied).toEqual([]);
+    expect(h.telemetry.snapshot(0).cacheHits).toBe(0);
+  });
+
+  test("aborted requests no longer hold an in-flight slot", async () => {
+    const h = harness({ minIntervalMs: 0, maxInFlight: 1 });
+
+    h.scheduler.push("aa");
+    expect(h.scheduler.inFlight).toBe(1);
+    h.scheduler.refresh("aa");
+    expect(h.calls).toHaveLength(2);
+    expect(h.scheduler.inFlight).toBe(1);
+    await flush();
+    expect(h.scheduler.inFlight).toBe(1);
+  });
+});
+
 describe("DecisionScheduler cost gates", () => {
   test("word gate holds mid-word drafts until a boundary or a pause", async () => {
     const h = harness({ minIntervalMs: 0, maxInFlight: 8, wordGate: true });

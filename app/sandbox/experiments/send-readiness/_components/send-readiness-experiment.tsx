@@ -167,6 +167,7 @@ export function SendReadinessExperiment() {
     cost: getModelCost(plan.chosen.modelId),
   });
   const history = useHistoryCheck(draft, compaction.pays);
+  const { reset: resetHistory } = history;
   const compactNow = compaction.pays && (history.probability == null || history.probability < 0.5);
 
   // The send handler reads the latest plan without re-creating ComposerStage's callback.
@@ -345,6 +346,7 @@ export function SendReadinessExperiment() {
                       onClick={() => {
                         setScenario(DEFAULT_SCENARIO);
                         setSends([]);
+                        resetHistory();
                         session.reset();
                       }}
                     >

@@ -118,8 +118,14 @@ export class DecisionScheduler<T> {
     }, WORD_PAUSE_MS);
   }
 
-  /** Re-send the current draft even if unchanged (preset switch). */
+  /**
+   * Re-send the current draft even if unchanged (preset switch). Requests still open belong to
+   * the old preset: abort them and let go of them, so a late answer is neither applied nor
+   * remembered under the new one, and they stop counting against `maxInFlight`.
+   */
   refresh(text: string): void {
+    for (const controller of this.open.values()) controller.abort();
+    this.open.clear();
     this.lastSentText = null;
     this.lastSentKey = null;
     this.cache.clear();
