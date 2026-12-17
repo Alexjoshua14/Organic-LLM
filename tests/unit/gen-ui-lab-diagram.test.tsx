@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 /**
  * Mermaid's real `render()` needs browser-only globals JSDOM lacks (see mermaid-diagram.test.tsx),
@@ -125,9 +126,7 @@ describe("Gen UI Lab Diagram page", () => {
     // No lab card heading: the only chrome is the component's own well.
     expect(within(section).queryByRole("heading")).toBeNull();
 
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")).not.toBeNull();
-    });
+    await waitUntil(() => section.querySelector(".mermaid svg") !== null, { label: "diagram svg" });
     expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
       "Remy dinner route"
     );
@@ -142,11 +141,10 @@ describe("Gen UI Lab Diagram page", () => {
     fireEvent.click(next);
     expect(within(section).getByLabelText(`State 2 of ${count}`)).toBeTruthy();
     expect(within(section).getByText("Sequence · Speak")).toBeTruthy();
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
-        "Speak realtime turn"
-      );
-    });
+    await waitUntil(
+      () => section.querySelector(".mermaid svg")?.getAttribute("aria-label") === "Speak realtime turn",
+      { label: "Speak realtime turn diagram" }
+    );
     expect(renderedSources.at(-1)).toContain("sequenceDiagram");
 
     // Skip ahead to the Arcadia overview state (index 4).
@@ -154,11 +152,10 @@ describe("Gen UI Lab Diagram page", () => {
     fireEvent.click(next);
     fireEvent.click(next);
     expect(within(section).getByText("Overview · Arcadia")).toBeTruthy();
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
-        "Arcadia tool path"
-      );
-    });
+    await waitUntil(
+      () => section.querySelector(".mermaid svg")?.getAttribute("aria-label") === "Arcadia tool path",
+      { label: "Arcadia tool path diagram" }
+    );
     // Inline always draws the overview source, as in chat.
     expect(renderedSources.at(-1)).toContain('You["You"] --> Arcadia["Arcadia"]');
     expect(renderedSources.at(-1)).toContain(MERMAID_ARCADIA_OVERVIEW.split("\n").at(-1)!.trim());

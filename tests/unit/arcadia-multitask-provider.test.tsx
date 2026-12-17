@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+
+import { waitUntil } from "../helpers/wait";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 
@@ -95,7 +97,7 @@ describe("Arcadia multitask view", () => {
     const app = render(<App />);
 
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     await act(async () => {
       oldPoll.resolve(viewResponse(false));
     });
@@ -123,7 +125,7 @@ describe("Arcadia multitask view", () => {
 
     await act(async () => {});
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     const readsBeforePoll = reads;
 
     act(() => poll());
@@ -147,7 +149,7 @@ describe("Arcadia multitask view", () => {
     const app = render(<App />);
 
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     serverEnabled = false;
     await act(async () => poll());
     expect(app.getByRole("button").textContent).toBe("overlay");

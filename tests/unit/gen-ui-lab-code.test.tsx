@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, within } from "@testing-library/react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 import { GenUiLabShell } from "@/app/sandbox/prototypes/gen-ui-lab/_components/GenUiLabShell";
 import { LAB_CODE_PRESETS } from "@/app/sandbox/prototypes/gen-ui-lab/_components/GenUiCodeDemo";
@@ -172,11 +173,14 @@ describe("Gen UI Lab Code page", () => {
     expect(within(section).getByText("Snippet")).toBeTruthy();
     fireEvent.click(generate);
 
-    await waitFor(() => expect(within(section).getByText("Fixture")).toBeTruthy());
-    await waitFor(() =>
-      expect(
-        within(section).getByRole("heading", { level: 3, name: "Generated change for the lab" })
-      ).toBeTruthy()
+    await waitUntil(() => within(section).queryByText("Fixture") !== null, { label: "Fixture slide" });
+    await waitUntil(
+      () =>
+        within(section).queryByRole("heading", {
+          level: 3,
+          name: "Generated change for the lab",
+        }) !== null,
+      { label: "generated heading" }
     );
     fetchSpy.mockRestore();
   });

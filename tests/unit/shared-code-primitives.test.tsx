@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 import { CodeCopyButton, CodeWrapButton } from "@/components/shared/code/code-actions";
 import { CodeScroll, CodeSurface } from "@/components/shared/code/code-surface";
@@ -149,7 +150,7 @@ describe("CodeCopyButton and CodeWrapButton", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Copy diff of a.ts" }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Copied" })).toBeTruthy());
+    await waitUntil(() => view.queryByRole("button", { name: "Copied" }) !== null);
     expect(writeText).toHaveBeenCalledWith("line one\nline two");
     expect(view.getByRole("status").textContent).toBe("Diff copied");
   });

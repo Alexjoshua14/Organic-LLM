@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import { GenUIMarkdown } from "@/components/chat/gen-ui/GenUIMarkdown";
@@ -106,7 +107,7 @@ describe("CodeBlock", () => {
     fireEvent.click(copy);
     await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1));
     expect(copyText.mock.calls[0][0]).toBe(SOURCE);
-    await waitFor(() => expect(view.getByRole("status").textContent).toBe("Code copied"));
+    await waitUntil(() => view.queryByRole("status")?.textContent === "Code copied");
     expect(copy.textContent).toBe("");
     expect(copy.getAttribute("title")).toBe("Copied");
   });
@@ -169,7 +170,7 @@ describe("CodeBlock", () => {
     const view = block(SOURCE, "ts");
 
     fireEvent.click(view.getByRole("button", { name: "Copy code" }));
-    await waitFor(() => expect(view.getByRole("status").textContent).toBe("Could not copy the code"));
+    await waitUntil(() => view.queryByRole("status")?.textContent === "Could not copy the code");
   });
 
   test("wrap starts from the prop and the header toggles it", () => {

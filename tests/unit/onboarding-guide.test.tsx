@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import * as clerk from "@clerk/nextjs";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { render } from "../helpers/render";
+import { waitForElement, waitUntil } from "../helpers/wait";
 
 // No session id, so admin visibility resolves to false without a network call.
 mockModulePreservingReal("@clerk/nextjs", clerk, {
@@ -102,7 +103,7 @@ afterEach(() => {
 async function openGuide(app: ReturnType<typeof render>) {
   fireEvent.click(app.getByRole("button", { name: /open the guide/i }));
 
-  return app.findByRole("dialog", { name: "Guide" });
+  return waitForElement(() => app.queryByRole("dialog", { name: "Guide" }));
 }
 
 describe("Guide", () => {
@@ -154,7 +155,7 @@ describe("Guide", () => {
 
     fireEvent.click(within(guide).getByRole("button", { name: "Jump to an idea" }));
 
-    await waitFor(() => expect(app.queryByRole("dialog", { name: "Guide" })).toBeNull());
+    await waitUntil(() => app.queryByRole("dialog", { name: "Guide" }) === null);
     expect(app.getByTestId("launcher").textContent).toBe("open");
     // Opening the launcher is the real action for that step.
     expect(getOnboardingSnapshot().state.checklist.done["switch-ideas"]).toBeNumber();
@@ -247,7 +248,7 @@ describe("WelcomeCard", () => {
 
     fireEvent.click(within(card).getByRole("button", { name: "Open the Guide" }));
 
-    expect(await app.findByRole("dialog", { name: "Guide" })).toBeTruthy();
+    expect(await waitForElement(() => app.queryByRole("dialog", { name: "Guide" }))).toBeTruthy();
     expect(app.queryByRole("complementary", { name: "Welcome to Organic LLM" })).toBeNull();
     expect(getOnboardingSnapshot().state.welcomeDismissedAt).toBeNumber();
   });
