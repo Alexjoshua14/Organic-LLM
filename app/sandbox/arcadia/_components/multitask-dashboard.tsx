@@ -6,7 +6,7 @@ import type { ArcadiaMultitaskSendTarget } from "@/lib/arcadia/multitask/layout-
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Layers3, MessageSquare, X } from "lucide-react";
+import { Layers3, MessageSquare } from "lucide-react";
 
 import { MultitaskComposerSlotProvider } from "./multitask-composer-slot";
 import { MultitaskSidebarGate } from "./multitask-sidebar-gate";
@@ -85,7 +85,6 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
     endSpeak,
     sendTarget,
     setSendTarget,
-    toggleMultitaskView,
     toggleBlockedReason,
   } = useArcadiaMultitask();
 
@@ -366,14 +365,20 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
           className={cn(
             "relative flex w-full shrink-0 items-center justify-between gap-2 px-2 sm:px-4",
             !hasBoardContent && "mx-auto max-w-5xl",
-            condensed ? "pb-1" : "pb-3"
+            condensed ? "pb-0" : "pb-3"
           )}
         >
           <FeatureTip
             id="arcadia-multiagent"
             showWhen={!viewingNowId && !voiceConnecting && !voiceConnected}
           >
-            <div className="min-w-0 flex-1 select-none">
+            <div
+              className={cn(
+                "min-w-0 flex-1 select-none",
+                // One line on a phone: the running count sits beside the name, not under it.
+                condensed && "flex items-center gap-inline-sm"
+              )}
+            >
               <SendTargetPicker
                 agents={agents}
                 sendTarget={viewingNowId ? { kind: "subagent", agentId: viewingNowId } : sendTarget}
@@ -385,7 +390,12 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 onChange={viewingNowId ? switchChat : setSendTarget}
               />
               {runningCount > 0 ? (
-                <p className="select-none truncate ps-2 text-xs text-muted-foreground">
+                <p
+                  className={cn(
+                    "select-none truncate text-xs text-muted-foreground",
+                    condensed ? "shrink-0" : "ps-2"
+                  )}
+                >
                   {runningCount} running
                 </p>
               ) : null}
@@ -400,7 +410,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             {condensed ? (
               <div
                 aria-label="Multiagent view"
-                className="flex select-none rounded-full border border-border/50 bg-background/60 p-0.5"
+                className={cn(glass({ border: "none" }), "flex select-none rounded-full")}
                 role="group"
               >
                 <button
@@ -452,19 +462,6 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 </PanelToggle>
               </>
             )}
-            <button
-              aria-label="Exit multiagent view"
-              className={cn(
-                glass({ opaque: true }),
-                "inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-border/60 text-xs font-medium organic-focus organic-lumen-interactive transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none",
-                condensed ? "size-11" : "min-h-10 px-2.5"
-              )}
-              type="button"
-              onClick={() => void toggleMultitaskView()}
-            >
-              <X aria-hidden className="size-3.5" />
-              {!condensed ? "Exit" : null}
-            </button>
           </div>
         </header>
       ) : null}

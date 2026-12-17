@@ -132,6 +132,10 @@ describe("mobile multiagent controls", () => {
       ).toBe("false");
       expect(app.queryByRole("heading", { name: "Multitask dashboard" })).toBeNull();
       expect(app.queryByText(/Ctrl\+Q/) === null).toBe(true);
+      // Multiagent is left from the sidebar settings or by using ordinary chat, never from here.
+      expect(app.queryByRole("button", { name: /exit/i })).toBeNull();
+      expect(app.queryByText("Exit")).toBeNull();
+      expect(app.queryByRole("group", { name: "Multiagent view" }) !== null).toBe(condensed);
       if (!condensed) {
         expect(
           app.getByRole("button", { name: "Hide chat" }).getAttribute("aria-keyshortcuts")
