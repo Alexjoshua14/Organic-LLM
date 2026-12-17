@@ -24,6 +24,11 @@ import { SubagentCard } from "./subagent-card";
 import { SubagentDetail } from "./subagent-detail";
 import { SubagentSwipeRow } from "./subagent-swipe-row";
 import { useVisibleSubagents } from "./use-visible-subagents";
+import {
+  MULTITASK_HEADER_HEIGHT_VAR,
+  multitaskHeaderInsetInitial,
+  useMultitaskHeaderInset,
+} from "./use-multitask-header-inset";
 import { useMultitaskCondensed } from "./use-multitask-condensed";
 
 import { glass } from "@/components/design-system/primitives";
@@ -224,6 +229,10 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const bothOpen = chatOpen && shellOpen;
   const wideSplit = bothOpen && hasBoardContent;
   const mobileAgentsActive = enabled && condensed && !chatOpen;
+  // On a phone the header floats over the transcript on glass, so messages scroll under it; the
+  // chat clears it with --arcadia-header-height. The Agents board has no transcript, so it stays in flow.
+  const headerOverlay = enabled && condensed && chatOpen;
+  const { rootRef, headerRef } = useMultitaskHeaderInset(headerOverlay);
   // Condensed with chat open: the board becomes the swipe row above CoreInput.
   const swipeRowActive = enabled && condensed && bothOpen && hasBoardContent;
   // Agents-only (chat hidden) still mounts the board so the tab is not a dead end when idle.
@@ -343,7 +352,8 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
 
   return (
     <div
-      className={cn("h-full min-h-0 w-full", enabled && "flex flex-col overflow-x-hidden")}
+      ref={rootRef}
+      className={cn("h-full min-h-0 w-full", enabled && "relative flex flex-col overflow-x-hidden")}
       data-multitask-enabled={enabled ? "true" : "false"}
       style={
         enabled
@@ -353,7 +363,11 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 ? "4px"
                 : `${MULTITASK_DESKTOP_PAD_TOP_PX}px`,
               ["--multitask-gutter" as string]: `${MULTITASK_DESKTOP_GUTTER_PX}px`,
-              paddingTop: "max(var(--multitask-pad-top), env(safe-area-inset-top, 0px))",
+              [MULTITASK_HEADER_HEIGHT_VAR as string]: multitaskHeaderInsetInitial(headerOverlay),
+              // A floating header carries the clearance itself, so the root adds none.
+              paddingTop: headerOverlay
+                ? undefined
+                : "max(var(--multitask-pad-top), env(safe-area-inset-top, 0px))",
             } as CSSProperties)
           : undefined
       }
@@ -362,11 +376,19 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
 
       {enabled ? (
         <header
+          ref={headerRef}
           className={cn(
             "relative flex w-full shrink-0 items-center justify-between gap-2 px-2 sm:px-4",
             !hasBoardContent && "mx-auto max-w-5xl",
-            condensed ? "pb-0" : "pb-3"
+            condensed ? "pb-0" : "pb-3",
+            headerOverlay &&
+              cn(glass({ border: "none" }), "absolute inset-x-0 top-0 z-20 max-w-none pb-1")
           )}
+          style={
+            headerOverlay
+              ? { paddingTop: "max(var(--multitask-pad-top), env(safe-area-inset-top, 0px))" }
+              : undefined
+          }
         >
           <FeatureTip
             id="arcadia-multiagent"
