@@ -1,3 +1,4 @@
+import { ERGON_TICKET_READ_TOOLS } from "@/lib/llm/ergon-read-tools";
 import { models } from "@/lib/schemas/chat-models";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 
@@ -5,11 +6,8 @@ export const JEV_READ_APPROVAL_USD = 0.5;
 
 const READ_TOOLS = new Set([
   "read_ergon",
-  "ergon_list_projects",
-  "ergon_list_issues",
-  "ergon_get_issue",
-  "ergon_list_issue_statuses",
-  "ergon_list_issue_labels",
+  "search_ergon_tickets",
+  ...ERGON_TICKET_READ_TOOLS,
   "list_rabbit_holes",
   "search_rabbit_holes",
   "get_rabbit_hole",

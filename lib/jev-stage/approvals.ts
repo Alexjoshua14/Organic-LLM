@@ -20,6 +20,7 @@ import type { JevApprovalCard, JevApprovalDecision } from "./approval-schema";
 const APPROVAL_TTL_SECONDS = 15 * 60;
 
 export type PendingJevApproval = JevApprovalCard & {
+  requestId: string;
   toolName: string;
   toolCallId: string;
   input: unknown;
@@ -62,7 +63,7 @@ export async function saveJevApproval(ownerId: string, approval: PendingJevAppro
     .exec();
 }
 
-export async function listJevApprovals(ownerId: string): Promise<JevApprovalCard[]> {
+export async function listJevApprovals(ownerId: string, requestId?: string): Promise<JevApprovalCard[]> {
   const { index } = keys(ownerId, "");
   const ids = await redis.zrange<string[]>(index, Date.now(), "+inf", { byScore: true });
 
@@ -72,7 +73,7 @@ export async function listJevApprovals(ownerId: string): Promise<JevApprovalCard
   return ids.flatMap((id, i) => {
     const approval = decode(ownerId, id, values[i]);
 
-    return approval
+    return approval && (requestId === undefined || approval.requestId === requestId)
       ? [
           {
             id,

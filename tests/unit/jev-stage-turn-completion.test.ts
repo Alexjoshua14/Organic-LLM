@@ -15,6 +15,8 @@ const respond = { ...(await import("@/lib/jev-stage/respond")) };
 const orchestrate = { ...(await import("@/lib/jev-stage/orchestrate")) };
 const budget = { ...(await import("@/lib/api/plan-budget-gate")) };
 const limiter = { ...(await import("@/lib/rate-limit/llm")) };
+const stageWorkers = { ...(await import("@/lib/stage/subagents")) };
+const scheduleWorkers = mock(stageWorkers.scheduleStageSubagents);
 
 let bundle: JevStageBundle;
 let action: JevStageActionKind;
@@ -39,6 +41,7 @@ const response = {
   model: "test",
   call,
   limitError: null,
+  approvalCount: 0,
 };
 const orchestration = {
   text: "",
@@ -67,9 +70,17 @@ mock.module("@/lib/jev-stage/store", () => ({
     bundle = next;
   },
   hasJevStageRequest: async () => false,
+  mutateJevStage: async (_owner: string, update: Parameters<typeof store.mutateJevStage>[1]) => {
+    bundle = await update(bundle);
+    return bundle;
+  },
   readJevStage: async () => bundle,
   releaseJevStageLease: async () => undefined,
   waitForJevStageLease: async () => "lease",
+}));
+mock.module("@/lib/stage/subagents", () => ({
+  ...stageWorkers,
+  scheduleStageSubagents: scheduleWorkers,
 }));
 mock.module("@/lib/jev-stage/steering", () => ({
   ...steering,
@@ -115,6 +126,7 @@ mock.module("@/lib/rate-limit/llm", () => ({
 }));
 
 const { JevStageTurnError, runJevStageTurn } = await import("@/lib/jev-stage/turn");
+const { scheduleJevStageSpecialists } = await import("@/lib/jev-stage/specialists");
 
 afterAll(() => {
   mock.module("@/lib/jev-stage/store", () => store);
@@ -124,11 +136,13 @@ afterAll(() => {
   mock.module("@/lib/jev-stage/orchestrate", () => orchestrate);
   mock.module("@/lib/api/plan-budget-gate", () => budget);
   mock.module("@/lib/rate-limit/llm", () => limiter);
+  mock.module("@/lib/stage/subagents", () => stageWorkers);
 });
 beforeEach(() => {
   bundle = emptyJevStageBundle();
   action = "respond";
   admission = 1;
+  scheduleWorkers.mockReset().mockImplementation(() => undefined);
   streamRespond.mockReset().mockResolvedValue(response);
   applyEffects.mockReset().mockImplementation(respond.applyJevRespondEffects);
   streamOrchestrate.mockReset().mockResolvedValue(orchestration);
@@ -149,6 +163,45 @@ async function runTurn(message: string, voiceTurn?: boolean) {
 }
 
 const walkthrough = `The turn starts at the router. ${"Respond then streams the answer and the designer lays it out. ".repeat(6)}`;
+
+test("a turn preserves the Arcadia parent created during dispatch and on later saves", async () => {
+  const threadId = crypto.randomUUID();
+  action = "orchestrate";
+  streamOrchestrate.mockImplementationOnce(async () => {
+    bundle = { ...bundle, arcadiaThreadId: threadId };
+    return { ...orchestration, arcadiaThreadId: threadId, text: "Dispatched." };
+  });
+  await runTurn("Ask for a plan.");
+  expect(bundle.arcadiaThreadId).toBe(threadId);
+
+  action = "respond";
+  streamRespond.mockResolvedValue({ ...response, text: "Here it is." });
+  await runTurn("Show the plan.");
+  expect(bundle.arcadiaThreadId).toBe(threadId);
+});
+
+test("a specialist's usage update keeps the Arcadia parent and records the call", async () => {
+  const threadId = crypto.randomUUID();
+  streamRespond.mockResolvedValue({
+    ...response,
+    effects: { ...respond.emptyJevRespondEffects(), subagents: [{ name: "Mira", goal: "Read" }] },
+  });
+  await runTurn("Ask Mira to read the brief.");
+  bundle = { ...bundle, arcadiaThreadId: threadId };
+  scheduleJevStageSpecialists({ ownerId: "turn-owner", clerkUserId: "turn-clerk" }, bundle.stage);
+  const runtime = scheduleWorkers.mock.calls[0]![2]!;
+  const job = bundle.stage.subagents![0]!;
+
+  await runtime.onUsage!(job, {
+    model: "test",
+    inputTokens: 2,
+    outputTokens: 1,
+    steps: [],
+    clock: { started: performance.now(), firstTokenAt: null },
+  });
+  expect(bundle.insights.at(-1)?.calls.at(-1)?.id).toBe(job.id);
+  expect(bundle.arcadiaThreadId).toBe(threadId);
+});
 
 test("a voice turn keeps the unclipped answer and its brief for the voice to narrate", async () => {
   streamRespond.mockResolvedValue({ ...response, text: walkthrough, designBrief: "Router → Respond" });

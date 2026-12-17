@@ -567,6 +567,7 @@ export async function runJevStageTurn(args: {
       const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
         streamJevRespond({
           steering,
+          requestId: turnId,
           userRequest: args.userRequest,
           priorToolContext: priorToolResults.length
             ? JSON.stringify(priorToolResults).slice(0, 2400)
@@ -738,6 +739,7 @@ export async function runJevStageTurn(args: {
         ...(args.voiceTurn && voiceSource ? { voiceSource } : {}),
       };
       const next: JevStageBundle = {
+        ...current,
         stage: merged.state,
         insights: [...current.insights, insight].slice(-JEV_STAGE_MAX_TURN_INSIGHTS),
       };

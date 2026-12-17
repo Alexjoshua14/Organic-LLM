@@ -48,7 +48,7 @@ export async function runJevSpeakTurn(args: {
     });
     scheduleJevStageDesign(identity, bundle.stage);
     scheduleJevStageSpecialists(identity, bundle.stage);
-    const approvals = await listJevApprovals(args.ownerId);
+    const approvals = await listJevApprovals(args.ownerId, requestId);
 
     return {
       ok: true,

@@ -495,14 +495,18 @@ export function JevStageInsightPanel({
                         setNoteDrafts((drafts) => ({ ...drafts, [insight.turnId]: value }));
                       }}
                     />
+                    {/* A note belongs to a rating; it never records one on its own. */}
                     <button
-                      className="text-2xs text-foreground underline-offset-2 hover:underline"
+                      className="text-2xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground disabled:no-underline"
+                      disabled={!insight.eval.signal}
                       type="button"
-                      onClick={() =>
-                        void onEval(insight.turnId, insight.eval.signal ?? "up", note || null)
-                      }
+                      onClick={() => {
+                        const signal = insight.eval.signal;
+
+                        if (signal) void onEval(insight.turnId, signal, note || null);
+                      }}
                     >
-                      Save note
+                      {insight.eval.signal ? "Save note" : "Rate the turn to save a note"}
                     </button>
                   </Popover.Content>
                 </Popover.Portal>

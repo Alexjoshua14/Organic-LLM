@@ -373,6 +373,7 @@ export function jevRespondSpeechLines(args: {
 export async function streamJevRespond(args: {
   ownerId: string;
   clerkUserId: string;
+  requestId: string;
   state: StageState;
   message: string;
   settings?: StageTurnSettings;
@@ -644,6 +645,7 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
       return [{
         ...reason,
         id: part.approvalId,
+        requestId: args.requestId,
         toolName: part.toolCall.toolName,
         toolCallId: part.toolCall.toolCallId,
         title: jevApprovalTitle(part.toolCall.toolName),

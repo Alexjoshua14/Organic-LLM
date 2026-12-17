@@ -47,16 +47,9 @@ function ndjsonStream(run: (emit: (event: JevStageStreamEvent) => void) => Promi
         try {
           await run(emit);
         } catch (error) {
-          const message =
-            error instanceof JevStageTurnError
-              ? error.message
-              : error instanceof Error
-                ? error.message
-                : "Jev Stage turn failed";
-
           emit({
             type: "error",
-            message,
+            message: error instanceof JevStageTurnError ? error.message : "Jev Stage turn failed",
             ...(error instanceof JevStageTurnError && error.code ? { code: error.code } : {}),
           });
         } finally {

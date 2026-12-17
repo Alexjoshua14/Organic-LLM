@@ -3,7 +3,8 @@ import { generateText, tool, type ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
 
-import { createJevApprovalPolicy } from "@/lib/jev-stage/approval-policy";
+import { createJevApprovalPolicy, JEV_READ_APPROVAL_USD } from "@/lib/jev-stage/approval-policy";
+import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { JevApprovalDecisionSchema } from "@/lib/jev-stage/approval-schema";
 
 describe("Jev Stage approval policy", () => {
@@ -85,6 +86,35 @@ describe("Jev Stage approval policy", () => {
         true
       )
     ).toBeNull();
+  });
+
+  test("Ergon reads from Stage's own tools count toward the request's read budget", () => {
+    const policy = createJevApprovalPolicy("anthropic/claude-opus-5.5", "What is open on COA-123?");
+    const reads = ["search_ergon_tickets", "ergon_list_reminders", "ergon_resume_checkpoint"];
+    const requests = Array.from({ length: 30 }, (_, index) =>
+      policy(reads[index % reads.length]!, { issue: "COA-123" }, false)
+    );
+    const firstPrompt = requests.findIndex((request) => request !== null);
+
+    expect(requests.slice(0, reads.length)).toEqual([null, null, null]);
+    expect(firstPrompt).toBeGreaterThan(0);
+    expect(requests[firstPrompt]?.estimatedUsd).toBeGreaterThan(JEV_READ_APPROVAL_USD);
+  });
+
+  test("Ergon writes still need review once the routine write is used", () => {
+    const policy = createJevApprovalPolicy("openai/gpt-5-mini", "Move COA-123 to In Review.");
+    const update = { id: "COA-123", state: "In Review" };
+
+    expect(policy("ergon_save_issue", update, true)).toBeNull();
+    expect(policy("ergon_save_issue", update, true)).not.toBeNull();
+    expect(policy("ergon_save_comment", { issueId: "COA-123", body: "Done" }, true)).not.toBeNull();
+  });
+
+  test("Stage-dispatched specialists keep Ergon reads and lose Ergon writes", () => {
+    expect(isErgonAgentReadTool("ergon_get_issue")).toBe(true);
+    expect(isErgonAgentReadTool("ergon_resume_checkpoint")).toBe(true);
+    for (const write of ["ergon_save_issue", "ergon_save_comment", "ergon_start_agent_run"])
+      expect(isErgonAgentReadTool(write)).toBe(false);
   });
 
   test("accepts only a decision and optional note from the client", () => {

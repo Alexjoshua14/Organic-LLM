@@ -462,6 +462,7 @@ export function useJevStage(): StageController & {
               ].sort((a, b) => a.at.localeCompare(b.at)).slice(-JEV_STAGE_MAX_TURN_INSIGHTS);
 
               accept({
+                ...currentBundle,
                 stage: event.stage.revision >= currentBundle.stage.revision
                   ? event.stage
                   : currentBundle.stage,
@@ -714,15 +715,27 @@ export function useJevStage(): StageController & {
 
   const setEval = useCallback(
     async (turnId: string, signal: "up" | "down", note?: string | null) => {
-      const data = await stageRequest<{ bundle: JevStageBundle }>(
-        "/api/prototypes/jev-stage/eval",
-        {
-          method: "POST",
-          body: JSON.stringify({ turnId, signal, note: note ?? null }),
-        }
-      );
+      const data = await stageRequest<{
+        bundle: JevStageBundle | null;
+        durable: { signal: "up" | "down"; note: string | null };
+      }>("/api/prototypes/jev-stage/eval", {
+        method: "POST",
+        body: JSON.stringify({ turnId, signal, note: note ?? null }),
+      });
 
-      accept(data.bundle);
+      if (data.bundle) return accept(data.bundle);
+      // Saved, but a running turn held the Stage: show the stored rating locally.
+      if (!mounted.current) return;
+      const saved = { signal: data.durable.signal, note: data.durable.note };
+      const next = {
+        ...current.current,
+        insights: current.current.insights.map((insight) =>
+          insight.turnId === turnId ? { ...insight, eval: saved } : insight
+        ),
+      };
+
+      current.current = next;
+      setBundle(next);
     },
     [accept]
   );

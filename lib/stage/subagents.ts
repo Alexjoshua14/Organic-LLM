@@ -21,6 +21,7 @@ import { availableStageChildSlot, repairStageLayout } from "./layout";
 import { redis } from "@/lib/redis/redis";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
+import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { createMemorySearchTool, createWebSearchTool } from "@/lib/llm/llm-tool-kit";
 import { plannerSubagent } from "@/lib/llm/subagents/hard-set/agents/planner";
 import { selectSubagentModel } from "@/lib/llm/subagents/orchestrator/cost-policy";
@@ -42,6 +43,7 @@ type WorkerSteering = { sdk: Experimental_Steering; pull: () => Promise<void> };
 export type StageSubagentRuntime = {
   namespace?: string;
   route?: string;
+  ergonReadOnly?: true;
   read: (ownerId: string) => Promise<{ state: StageState }>;
   mutate: typeof mutateStage;
   steer?: <T>(job: StageSubagent, run: (steering?: WorkerSteering) => Promise<T>) => Promise<T>;
@@ -134,7 +136,10 @@ export async function runStageSubagent(
     if (!claimed) return;
     if (!model.ok) throw new Error("Worker model unavailable");
     const mira = isStageMiraSubagent(job);
-    const ergonTools = mira ? await createErgonAgentTools(actor.ownerId) : {};
+    const available = mira ? await createErgonAgentTools(actor.ownerId) : {};
+    const ergonTools = runtime.ergonReadOnly
+      ? Object.fromEntries(Object.entries(available).filter(([name]) => isErgonAgentReadTool(name)))
+      : available;
 
     if (mira && !Object.keys(ergonTools).length) {
       await runtime.mutate(

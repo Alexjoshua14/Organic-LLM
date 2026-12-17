@@ -230,6 +230,7 @@ export async function streamJevOrchestrate(args: {
         modelId: model,
         zeroDataRetention: true,
         autonomous: false,
+        ergonReadOnly: true,
         currentUserMessage: { id: crypto.randomUUID(), text: args.message },
         alwaysIncludeReadSubagentThread: true,
       }
