@@ -31,6 +31,7 @@ type SettingsOverlayProps = {
 
 export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlayProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const versionButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const onErgonPage = pathname === "/ergon" || pathname.startsWith("/ergon/");
   const { userId } = useAuth();
@@ -75,7 +76,14 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
         open={knowledgeOpen}
         onOpenChange={setKnowledgeOpen}
       />
-      {isAdmin === true ? <ReleaseDialog open={releaseOpen} onOpenChange={setReleaseOpen} /> : null}
+      {isAdmin === true ? (
+        <ReleaseDialog
+          open={releaseOpen}
+          returnFocusRef={versionButtonRef}
+          onNavigate={() => onOpenChange(false)}
+          onOpenChange={setReleaseOpen}
+        />
+      ) : null}
       <Sheet open={open} onOpenChange={onOpenChange}>
         {trigger}
         <SheetContent
@@ -231,6 +239,7 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
               <button
                 aria-label={`App version ${APP_VERSION_LABEL}. Open running preview brief.`}
                 className="organic-focus organic-lumen-interactive ml-auto flex min-h-11 items-center rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground"
+                ref={versionButtonRef}
                 type="button"
                 onClick={() => setReleaseOpen(true)}
               >

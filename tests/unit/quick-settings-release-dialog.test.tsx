@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as clerk from "@clerk/nextjs";
 import * as navigation from "next/navigation";
 import * as settingsPersistence from "@/data/supabase/user-settings";
@@ -92,18 +92,42 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-async function openSettings() {
+async function openSettings(onOpenChange: (open: boolean) => void = mock(() => {})) {
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(
       <KnowledgeCacheProvider>
         <ThrottledThemeProvider>
-          <SettingsOverlay open onOpenChange={mock(() => {})} />
+          <SettingsOverlay open onOpenChange={onOpenChange} />
         </ThrottledThemeProvider>
       </KnowledgeCacheProvider>
     );
   });
   return view;
+}
+
+function briefResponse() {
+  return new Response(
+    JSON.stringify({
+      version: "0.29.0",
+      versionLabel: "v0.29.0",
+      sha: "abcdef12",
+      isPreview: true,
+      manifestAvailable: true,
+      deployedAt: null,
+      prs: [
+        {
+          number: 206,
+          title: "Rabbit Hole composer docking",
+          sha: "deadbeef",
+          description: "Dock the composer outside article scroll.",
+          path: "/rabbitholes",
+          prUrl: "https://github.com/Alexjoshua14/Organic-LLM/pull/206",
+        },
+      ],
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } }
+  );
 }
 
 test("non-admins keep the public release notes link on the version tag", async () => {
@@ -176,4 +200,44 @@ test("admins see a graceful empty brief when the manifest is missing", async () 
   await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
   expect(await view.findByText(/No preview inventory on this host/i, {}, { timeout: 2000 })).toBeTruthy();
   expect(view.getByRole("link", { name: "Public release notes" })).toBeTruthy();
+});
+
+test("Escape closes the brief and returns focus to the version button", async () => {
+  isAdmin = true;
+  fetchMock.mockImplementation(async () => briefResponse());
+
+  const view = await openSettings();
+  const versionButton = view.getByRole("button", { name: /App version/ });
+
+  versionButton.focus();
+  await act(async () => fireEvent.click(versionButton));
+  await view.findByRole("heading", { name: "v0.29.0" }, { timeout: 2000 });
+
+  await act(async () => {
+    fireEvent.keyDown(view.getByRole("dialog", { name: "v0.29.0" }), { key: "Escape" });
+  });
+
+  await waitFor(() => expect(view.queryByRole("dialog", { name: "v0.29.0" })).toBeNull());
+  await waitFor(() => expect(document.activeElement === versionButton).toBe(true));
+});
+
+test("internal brief links dismiss the Quick Settings sheet too", async () => {
+  isAdmin = true;
+  fetchMock.mockImplementation(async () => briefResponse());
+
+  const onOpenChange = mock((_open: boolean) => {});
+  const view = await openSettings(onOpenChange);
+
+  await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
+  await view.findByRole("heading", { name: "Rabbit Hole composer docking" }, { timeout: 2000 });
+
+  await act(async () => fireEvent.click(view.getByRole("link", { name: /Open rabbitholes/i })));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+
+  onOpenChange.mockClear();
+  await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
+  await act(async () =>
+    fireEvent.click(await view.findByRole("link", { name: "Public release notes" }))
+  );
+  expect(onOpenChange).toHaveBeenCalledWith(false);
 });

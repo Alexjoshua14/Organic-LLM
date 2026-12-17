@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 
@@ -36,6 +36,10 @@ type AdminReleasePayload = {
 type ReleaseDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Element that opened the dialog; receives focus when it closes without navigating. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  /** Called when an internal link is followed, so the host surface can dismiss too. */
+  onNavigate?: () => void;
 };
 
 const linkQuiet =
@@ -145,8 +149,14 @@ function ChangeRow({
   );
 }
 
-export function ReleaseDialog({ open, onOpenChange }: ReleaseDialogProps) {
+export function ReleaseDialog({
+  open,
+  onOpenChange,
+  returnFocusRef,
+  onNavigate,
+}: ReleaseDialogProps) {
   const isAdmin = useIsAdmin();
+  const navigatedRef = useRef(false);
   const [payload, setPayload] = useState<AdminReleasePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -206,7 +216,11 @@ export function ReleaseDialog({ open, onOpenChange }: ReleaseDialogProps) {
     () => curateBriefPrs(payload?.prs ?? []),
     [payload?.prs]
   );
-  const close = () => onOpenChange(false);
+  const close = () => {
+    navigatedRef.current = true;
+    onOpenChange(false);
+    onNavigate?.();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -216,6 +230,18 @@ export function ReleaseDialog({ open, onOpenChange }: ReleaseDialogProps) {
           "organic-focus-scope border-border/60 bg-background/95 backdrop-blur-sm"
         )}
         closeClassName="right-inset-sm top-inset-sm opacity-80 hover:opacity-100"
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusRef?.current;
+
+          if (navigatedRef.current || !target) {
+            navigatedRef.current = false;
+
+            return;
+          }
+
+          event.preventDefault();
+          target.focus();
+        }}
       >
         <DialogHeader className="shrink-0 space-y-stack-sm border-b border-border/70 px-inset-lg py-inset-lg pr-inset-2xl text-left sm:px-inset-xl">
           <p className={sectionLabel}>Running preview</p>
