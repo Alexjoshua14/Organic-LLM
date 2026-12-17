@@ -57,40 +57,11 @@ type ChatThreadProps = {
   heardMarks?: Readonly<Record<string, { label: string; pulseKey: number | null }>>;
 };
 
-/** Inline subagent dispatches render as their own rows, not as message parts. */
-function displayParts(
-  message: UIMessage,
-  dispatchesByMessage: ReadonlyMap<string, readonly unknown[]>
-): UIMessage["parts"] {
-  return dispatchesByMessage.get(message.id)?.length
-    ? message.parts.filter((part) => !inlineSubagentDispatch(part))
-    : message.parts;
-}
-
-/**
- * The row's message with its dispatch parts removed, cached per message object. A fresh object
- * on every render would defeat `ChatMessage`'s memo and re-render each such row on every
- * streamed chunk. `useChat` swaps in a new object when a message changes, the same assumption
- * that memo relies on.
- */
-const rowMessageWithoutDispatches = new WeakMap<UIMessage, UIMessage>();
-
-function rowMessage(message: UIMessage, rowParts: UIMessage["parts"]): UIMessage {
-  if (rowParts === message.parts) return message;
-
-  const cached = rowMessageWithoutDispatches.get(message);
-
-  if (cached) return cached;
-
-  const row = { ...message, parts: rowParts };
-
-  rowMessageWithoutDispatches.set(message, row);
-
-  return row;
-}
-
-function hasRowContent(parts: UIMessage["parts"]): boolean {
-  return parts.some((part) => part.type !== "step-start");
+/** Keep the original message for memoization and for the timing boundary at each dispatch. */
+function hasRowContent(message: UIMessage, hideInlineDispatches: boolean): boolean {
+  return message.parts.some(
+    (part) => part.type !== "step-start" && !(hideInlineDispatches && inlineSubagentDispatch(part))
+  );
 }
 
 export const ChatThread: FC<ChatThreadProps> = ({
@@ -138,7 +109,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   const liveAiAction = resolveThreadLiveAiAction({
     lastMessageRole: lastMessage?.role,
     lastMessageHasContent: lastMessage
-      ? hasRowContent(displayParts(lastMessage, dispatchesByMessage))
+      ? hasRowContent(lastMessage, Boolean(dispatchesByMessage.get(lastMessage.id)?.length))
       : false,
     status,
     aiActionPayload,
@@ -209,11 +180,11 @@ export const ChatThread: FC<ChatThreadProps> = ({
 
               const heard = heardMarks?.[message.id];
               const messageDispatches = dispatchesByMessage.get(message.id) ?? [];
-              const rowParts = displayParts(message, dispatchesByMessage);
+              const hideInlineDispatches = messageDispatches.length > 0;
 
               return (
                 <Fragment key={message.id}>
-                  {hasRowContent(rowParts) && (
+                  {hasRowContent(message, hideInlineDispatches) && (
                     <ChatMessage
                       aiActionPayload={
                         index === lastMessageIndex && liveAiAction.placement === "last-message"
@@ -221,10 +192,11 @@ export const ChatThread: FC<ChatThreadProps> = ({
                           : undefined
                       }
                       chatId={chatId}
+                      hideInlineDispatches={hideInlineDispatches}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined
                       }
-                      message={rowMessage(message, rowParts)}
+                      message={message}
                       showActions={showActions}
                       showModelBadge={!modelSummary.shouldUseThreadBadge}
                     />
