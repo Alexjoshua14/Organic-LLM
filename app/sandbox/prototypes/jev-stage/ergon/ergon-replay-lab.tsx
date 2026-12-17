@@ -42,7 +42,9 @@ export function ErgonReplayLab() {
     setEvent(null);
     setVerdict(null);
     setFailed(false);
-    setReplayStatus(following ? "Watch cleared." : `Following DEMO-42 for ${destination}.`);
+    setReplayStatus(
+      following ? "Sample watch cleared." : `Simulating a ${destination} watch for ${ticket.id}.`
+    );
   }
 
   async function deliver(update: ErgonReplay) {
@@ -84,8 +86,8 @@ export function ErgonReplayLab() {
       setVerdict(result);
       setReplayStatus(
         result.outcome === "quiet"
-          ? "Quiet. The main model stayed asleep."
-          : "Notable. Jev woke the main model."
+          ? "Quiet. No sample reply needed."
+          : "Notable. Jev requested a sample reply."
       );
     } catch {
       setFailed(true);
@@ -136,11 +138,14 @@ export function ErgonReplayLab() {
         className="grid gap-stack-md rounded-xl border bg-card p-inset-md"
       >
         <h2 id="replay-title" className="font-semibold">
-          Sample watch
+          Simulated watch
         </h2>
+        <p className="text-sm text-muted-foreground">
+          Replies appear only here. The demo never sends updates to your threads.
+        </p>
         <fieldset className="flex flex-wrap gap-inline-md" disabled={following}>
           <legend className="mb-stack-sm text-sm text-muted-foreground">
-            Heartbeat destination
+            Simulated destination
           </legend>
           {ERGON_REPLAY_DESTINATIONS.map((target) => (
             <label key={target} className="flex min-h-11 items-center gap-inline-sm text-sm">
@@ -236,8 +241,8 @@ export function ErgonReplayLab() {
         ) : null}
         {verdict?.outcome === "notable" ? (
           <div className="grid gap-stack-xs rounded-lg border p-inset-sm">
-            <h3 className="text-sm font-medium">{destination} · Sample wakeup</h3>
-            <p className="text-sm">{verdict.reply ?? "The main model did not return a reply."}</p>
+            <h3 className="text-sm font-medium">{destination} · Sample reply</h3>
+            <p className="text-sm">{verdict.reply ?? "The model did not return a sample reply."}</p>
           </div>
         ) : null}
       </section>
@@ -247,8 +252,12 @@ export function ErgonReplayLab() {
         className="grid gap-stack-md rounded-xl border bg-card p-inset-md"
       >
         <h2 id="search-title" className="font-semibold">
-          Connected Ergon workspace
+          Ergon workspace search
         </h2>
+        <p className="text-sm text-muted-foreground">
+          Search reads live tickets from your connected workspace. Only DEMO-42 can be followed
+          here.
+        </p>
         <form onSubmit={search} className="grid gap-stack-sm">
           <label htmlFor="ergon-search" className="text-sm">
             Ticket ID or keywords

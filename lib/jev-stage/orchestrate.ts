@@ -6,7 +6,7 @@ import { ensureJevArcadiaOrchestratorThread } from "./arcadia-host";
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import { stageErgonReadTool } from "./ergon-read";
+import { createStageErgonReadTools } from "./ergon-read";
 
 import {
   contextManifest,
@@ -69,7 +69,7 @@ Examples:
 
 Rules:
 - Prefer one economy specialist first; explain briefly what you delegated.
-- Use search_ergon_tickets for quick Ergon lookups. For a clear Ergon assignment the user asks to delegate, prefer Mira when available.
+- For a clear Ergon assignment the user asks to delegate, prefer Mira when available.
 - Specialists are durable Arcadia child threads: reuse the same agent when continuing related work so their prior input can stay cached.
 - Never invent Stage widget IDs. Use update_summary / set_design_brief for durable Stage state. Preserve content groups such as procedures, code examples, and references in the design brief.
 - Check official documentation for version-sensitive API examples when web search is available. Include relevant links alongside examples in the design brief.
@@ -138,7 +138,10 @@ export async function streamJevOrchestrate(args: {
   call: JevStageModelCallTrace;
   arcadiaThreadId: string | null;
 }> {
-  const model = await resolveRespondModel(args);
+  const [model, ergonTools] = await Promise.all([
+    resolveRespondModel(args),
+    createStageErgonReadTools(args.ownerId),
+  ]);
   const packed = packMessagesForInputBudget(
     [
       ...args.state.messages.map((message) => ({ role: message.role, text: message.text })),
@@ -173,7 +176,7 @@ export async function streamJevOrchestrate(args: {
   const newestPart = `Newest user message:\n${args.message}`;
 
   const stageTools: ToolSet = {
-    search_ergon_tickets: stageErgonReadTool(args.ownerId),
+    ...ergonTools,
     ...(memory ? { memory_search: memory } : {}),
     ...(web ? { web_search: web } : {}),
     update_summary: tool({

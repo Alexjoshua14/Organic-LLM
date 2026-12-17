@@ -17,9 +17,10 @@ export default function JevStageErgonPage() {
             <ArrowLeft aria-hidden className="size-4" />
             Jev Stage
           </Link>
-          <h1 className="text-2xl font-semibold">Ergon ticket watch</h1>
+          <h1 className="text-2xl font-semibold">Ergon ticket watch demo</h1>
           <p className="text-sm text-muted-foreground">
-            Replay two sample ticket updates and see which one wakes the main model.
+            Replay two simulated updates to DEMO-42. Jev uses real model calls to evaluate updates
+            and generate sample replies. The watch ends when you leave this page.
           </p>
         </header>
         <ErgonReplayLab />
