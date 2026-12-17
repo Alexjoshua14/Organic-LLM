@@ -37,7 +37,6 @@ const run = (tool: unknown, input: unknown) =>
   });
 
 const mockAdd = mock(async (): Promise<any> => ({ data: null, error: "unset" }));
-const mockOwned = mock(async (): Promise<any> => ({ data: null, error: "unset" }));
 afterEach(() => {
   delete process.env.WRITE_RECEIPTS_DISABLED;
 });
@@ -314,23 +313,23 @@ describe("memory writes", () => {
         chatId: "chat",
         writer: { write: (part) => writes.push(part) },
       },
-      { memory: { add: mockAdd, read: mockOwned } }
+      { memory: { add: mockAdd } }
     );
 
     return { writes, result: run(tools.commit_memory, { text }) };
   };
 
+  const stored = { results: [{ id: "m1", memory: "x" }] };
+  const added = (receipt?: unknown) =>
+    mockAdd.mockResolvedValue({ data: stored, error: null, ...(receipt ? { receipt } : {}) });
+
   beforeEach(() => {
     mockAdd.mockClear();
-    mockOwned.mockClear();
-    mockAdd.mockResolvedValue({ data: { results: [{ id: "m1", memory: "x" }] }, error: null });
+    added();
   });
 
-  const owned = (results: unknown[]) =>
-    mockOwned.mockResolvedValue({ data: { results }, error: null });
-
-  test("stores only the text and verifies it among the user's own memories", async () => {
-    owned([{ id: "m1", memory: "Prefers tea", createdAt: NOW }]);
+  test("stores only the text and asks the write itself to verify it", async () => {
+    added({ store: "memory", id: "m1", timestamp: NOW, status: "verified" });
     const { result, writes } = commit("Prefers tea");
 
     expect(await result).toMatchObject({
@@ -340,14 +339,14 @@ describe("memory writes", () => {
     expect((mockAdd.mock.calls[0] as unknown[])[1]).toMatchObject({
       messages: [{ role: "user", content: "Prefers tea" }],
       infer: false,
+      verifyVerbatim: true,
     });
     expect((mockAdd.mock.calls[0] as any)[1].messages).toHaveLength(1);
-    expect(mockOwned).toHaveBeenCalledWith("sb-user");
     expect(writes.map((w) => w.type)).toEqual(["data-memoryCommitted"]);
   });
 
-  test("is pending, with no filed chip, when the memory is not this user's to read", async () => {
-    owned([]);
+  test("is pending, with no filed chip, when the write's read-back is not confirmed", async () => {
+    added({ store: "memory", id: "m1", timestamp: NOW, status: "pending", reason: "missing" });
     const { result, writes } = commit("Prefers tea");
     const body = await result;
 
@@ -356,12 +355,19 @@ describe("memory writes", () => {
     expect(writes).toEqual([]);
   });
 
-  test("an empty snapshot never verifies a memory or publishes a success chip", async () => {
-    mockOwned.mockResolvedValueOnce({ data: null, error: null });
+  test("a write that returns no receipt never verifies or publishes a success chip", async () => {
     const { result, writes } = commit("Prefers tea");
 
     expect(await result).toMatchObject({ status: "pending", receipt: { reason: "unavailable" } });
     expect(writes).toEqual([]);
+  });
+
+  test("with receipts off the write is not asked to verify", async () => {
+    process.env.WRITE_RECEIPTS_DISABLED = "true";
+    const { result } = commit("Prefers tea");
+
+    expect(await result).toMatchObject({ success: true });
+    expect((mockAdd.mock.calls[0] as any)[1]).not.toHaveProperty("verifyVerbatim");
   });
 
   test("refuses filler without writing", async () => {

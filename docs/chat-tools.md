@@ -41,7 +41,7 @@ queued, retried or stored for it.
 
 | Write | Read back with |
 |-------|----------------|
-| `commit_memory` | The user's own memory list, comparing the stored text |
+| `commit_memory` | The one record the write returned, read by id; verified only when its owner is this user and the stored (redacted) text matches |
 | `ergon_save_issue`, `ergon_save_comment` | `get_issue` over the user's own Ergon connection, comparing each sent field |
 | `manage_tasks` | The user's task list, comparing each sent field |
 | `create_rabbit_hole`, `create_rabbit_hole_node`, `generate_rabbit_hole_node` | The owned session: the node, its question and parent. Not its article |

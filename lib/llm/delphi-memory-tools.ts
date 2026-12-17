@@ -11,18 +11,14 @@ import {
   requireDelphiToolText,
 } from "@/lib/llm/delphi-memory-tool-schemas";
 import {
-  confirmWrite,
   PENDING_WRITE_GUIDANCE,
   pendingReceipt,
   placeholderError,
   placeholderField,
-  ReadBackDenied,
   writeReceiptsEnabled,
-  type WriteReceipt,
 } from "@/lib/llm/write-receipts";
 import { createLogger } from "@/lib/logger";
-import { addMemoryForUser, getMemoriesOwnershipSnapshotForUser } from "@/lib/memory/operations";
-import { isRedactPIIInMemoryEnabled, redactPII } from "@/lib/pii/redact";
+import { addMemoryForUser } from "@/lib/memory/operations";
 
 const logger = createLogger("lib/llm/delphi-memory-tools.ts");
 
@@ -60,7 +56,6 @@ export type DelphiMemoryToolsOptions = {
   includeDeferredTools?: boolean;
   memory?: {
     add: typeof addMemoryForUser;
-    read: typeof getMemoriesOwnershipSnapshotForUser;
   };
 };
 
@@ -69,37 +64,6 @@ export type DelphiMemoryToolsOptions = {
  * defined inline in `createDelphiMemoryTools` (they need request context: `sbUserId` /
  * `chatId`) and registered when `includeDeferredTools` is set.
  */
-
-/** Find the new memory among this user's own and compare it with what the store was given. */
-async function confirmMemory(
-  sbUserId: string,
-  id: string | undefined,
-  text: string,
-  read = getMemoriesOwnershipSnapshotForUser
-): Promise<WriteReceipt> {
-  if (!id) return pendingReceipt("memory", null, "missing");
-
-  const expected = isRedactPIIInMemoryEnabled() ? redactPII(text) : text;
-
-  return confirmWrite({
-    store: "memory",
-    id,
-    read: async () => {
-      const owned = await read(sbUserId);
-
-      if (owned.error != null) {
-        if (/unauthor|forbidden|not signed in/i.test(owned.error)) throw new ReadBackDenied();
-        throw new Error("Memory read-back failed");
-      }
-
-      if (!owned.data) throw new Error("Memory read-back returned no data");
-
-      return owned.data.results.find((memory) => memory.id === id);
-    },
-    mismatched: (memory) => (memory.memory === expected ? [] : ["text"]),
-    timestamp: (memory) => memory.createdAt,
-  });
-}
 
 /**
  * Delphi-only tools (plus `search_memories` registered separately in compileChatTools).
@@ -164,10 +128,13 @@ export function createDelphiMemoryTools(
       // With infer off, Mem0 stores every message as its own memory, so send only the text.
       const messages: Message[] = [{ role: "user", content: body }];
 
+      const verify = writeReceiptsEnabled();
+      // The write reads back only the id it produced, owner-checked, inside the same operation.
       const result = await (options?.memory?.add ?? addMemoryForUser)(sbUserId, {
         messages,
         metadata,
         infer: false,
+        ...(verify ? { verifyVerbatim: true } : {}),
       });
 
       if (result.error != null) {
@@ -194,9 +161,7 @@ export function createDelphiMemoryTools(
       }
 
       const stored = result.data?.results ?? [];
-      const receipt = writeReceiptsEnabled()
-        ? await confirmMemory(sbUserId, stored[0]?.id, body, options?.memory?.read)
-        : null;
+      const receipt = verify ? (result.receipt ?? pendingReceipt("memory", null)) : null;
 
       // No `success` flag and no "Filed" chip: neither a save nor a failure was established.
       if (receipt?.status === "pending") {
