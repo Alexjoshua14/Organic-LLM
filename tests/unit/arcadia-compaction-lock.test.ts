@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as ai from "ai";
 
+import * as chat from "@/data/supabase/chat";
+import { runArcadiaManualCompaction } from "@/lib/api/run-arcadia-manual-compaction";
 import { claimArcadiaCompaction } from "@/lib/chat/arcadia-compaction-lock";
 import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
 import { decryptFromStorage, isEncryptedPayload } from "@/lib/crypto/message-encryption";
+import { regenerateChatSummary, updateChatSummary } from "@/lib/llm/chat-helpers";
+import * as metrics from "@/lib/llm/metrics";
+import * as budgets from "@/lib/plans/llm-budget-hooks";
 import * as supabase from "@/lib/supabase/server";
 
 type Row = Record<string, unknown>;
-const threadId = "synthetic-thread";
+const threadId = "00000000-0000-4000-8000-000000000001";
 const ownerId = "synthetic-owner";
 const draft = {
   ownerId,
@@ -21,7 +27,7 @@ function fakeDatabase() {
   let revision = 0;
   const state = {
     row: null as Row | null,
-    thread: { id: threadId, owner_id: ownerId } as Row,
+    thread: { id: threadId, owner_id: ownerId, feature: "arcadia" } as Row,
     denied: false,
     failMirror: false,
     mirrorWrites: 0,
@@ -35,8 +41,17 @@ function fakeDatabase() {
       let row = isSummary ? state.row : state.thread;
 
       if (state.denied) return { error: { code: "42501" }, data: null };
+      if (table === "messages") return { data: { id: "m14" }, error: null };
       if (insert && row) return { error: { code: "23505" }, data: null };
-      if (insert) row = state.row = {};
+      if (insert) {
+        row = state.row = {
+          id: "00000000-0000-4000-8000-000000000002",
+          created_at: new Date().toISOString(),
+          last_summarized_message_id: null,
+          last_summarized_at: null,
+          status: "idle",
+        };
+      }
       if (!row || !filters.every(([key, value]) => row?.[key] === value)) {
         return { data: null, error: null };
       }
@@ -49,10 +64,16 @@ function fakeDatabase() {
         if (isSummary) row.updated_at = new Date(Date.now() + ++revision).toISOString();
       }
 
-      return { data: { last_summarized_message_id: null, ...row }, error: null };
+      return { data: { ...row }, error: null };
     };
     const query = {
       select() {
+        return query;
+      },
+      order() {
+        return query;
+      },
+      limit() {
         return query;
       },
       eq(key: string, value: unknown) {
@@ -201,5 +222,122 @@ describe("Arcadia compaction lease and encrypted mirrors", () => {
     expect(await saveArcadiaSummary({ claim, ...draft })).toBe("mirror_failed");
     expect(db.state.mirrorWrites).toBe(0);
     await claim.release();
+  });
+
+  describe("Settings and Aion summary refresh", () => {
+    const messages: ai.UIMessage[] = [
+      { id: "m13", role: "user", parts: [{ type: "text", text: "What changed?" }] },
+      { id: "m14", role: "assistant", parts: [{ type: "text", text: "The lens." }] },
+    ];
+    const generated = "We replaced the telescope lens.";
+    const spies: Array<{ mockRestore(): void }> = [];
+    const mockGeneration = () => {
+      const generate = spyOn(ai, "generateText").mockResolvedValue({ text: generated } as never);
+
+      spies.push(
+        generate,
+        spyOn(ai, "generateObject").mockResolvedValue({ object: { valid: true } } as never),
+        spyOn(budgets, "createLlmBudgetHooks").mockReturnValue({
+          prepareStep: async () => ({}),
+          onStepFinish: async () => {},
+        }),
+        spyOn(metrics, "recordLlmCall").mockImplementation(() => {}),
+        spyOn(chat, "getMessages").mockResolvedValue({ data: messages, error: null }),
+        spyOn(chat, "getMessageCount").mockResolvedValue({ data: messages.length, error: null })
+      );
+
+      return generate;
+    };
+
+    afterEach(() => {
+      for (const spy of spies.splice(0)) spy.mockRestore();
+    });
+
+    test("regenerating refreshes both encrypted copies without moving or creating a boundary", async () => {
+      const generate = mockGeneration();
+
+      for (const marker of [null, draft.lastMessageId]) {
+        if (marker) {
+          const claim = await acquire();
+
+          expect(await saveArcadiaSummary({ claim, ...draft })).toBe("saved");
+          await claim.release();
+        }
+
+        expect(await regenerateChatSummary(threadId)).toMatchObject({ data: generated, error: null });
+        expect(db.state.row).toMatchObject({ status: "idle", last_summarized_message_id: marker });
+        expect(decryptFromStorage(String(db.state.row?.summary_text), {
+          userId: ownerId, threadId, fieldName: "thread_summaries.summary_text",
+        })).toBe(generated);
+        expect(decryptFromStorage(String(db.state.thread.conversation_summary), {
+          userId: ownerId, threadId, fieldName: "threads.conversation_summary",
+        })).toBe(generated);
+      }
+      expect(generate).toHaveBeenCalledTimes(2);
+    });
+
+    test("the first no-op compact leaves Aion able to refresh a summary with a null marker", async () => {
+      db.state.thread.feature = "aion";
+      const generate = mockGeneration();
+
+      expect(await runArcadiaManualCompaction({ chatId: threadId, modelId: "synthetic" }))
+        .toMatchObject({ status: "noop" });
+      expect(generate).not.toHaveBeenCalled();
+      expect(await updateChatSummary(threadId)).toMatchObject({ data: generated, error: null });
+      expect(db.state.row).toMatchObject({ status: "idle", last_summarized_message_id: null });
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    test("neither regeneration nor a cadence refresh can spend or write during compaction", async () => {
+      const generate = mockGeneration();
+      const active = await acquire();
+      const stamp = db.state.row?.updated_at;
+
+      expect(await regenerateChatSummary(threadId)).toMatchObject({ busy: true });
+      db.state.thread.feature = "aion";
+      await updateChatSummary(threadId);
+      expect(generate).not.toHaveBeenCalled();
+      expect(db.state.row).toMatchObject({ status: "running", updated_at: stamp });
+      expect(db.state.mirrorWrites).toBe(0);
+      expect(await saveArcadiaSummary({ claim: active, ...draft })).toBe("saved");
+      await active.release();
+      expect(db.state.row?.status).toBe("idle");
+    });
+
+    test("a failed model call releases the lease without changing the previous summary", async () => {
+      mockGeneration().mockRejectedValueOnce(new Error("sensitive failure detail"));
+      const previous = await acquire();
+
+      expect(await saveArcadiaSummary({ claim: previous, ...draft })).toBe("saved");
+      await previous.release();
+      const encrypted = db.state.row?.summary_text;
+      const result = await regenerateChatSummary(threadId);
+
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+      expect(result.error).not.toContain("sensitive");
+      expect(db.state.row).toMatchObject({ status: "idle", summary_text: encrypted });
+      expect(db.state.mirrorWrites).toBe(1);
+    });
+
+    test("an expired regeneration cannot overwrite the new owner's preview or release its lease", async () => {
+      const generate = mockGeneration();
+      let replacement: Awaited<ReturnType<typeof acquire>> | undefined;
+
+      generate.mockImplementationOnce(async () => {
+        const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+
+        replacement = await acquire().finally(() => clock.mockRestore());
+        return { text: generated } as never;
+      });
+      const result = await regenerateChatSummary(threadId);
+
+      expect(result.error).toBeTruthy();
+      expect(replacement).toBeDefined();
+      expect(db.state.row?.status).toBe("running");
+      expect(db.state.mirrorWrites).toBe(0);
+      await replacement?.release();
+      expect(db.state.row?.status).toBe("idle");
+    });
   });
 });

@@ -272,6 +272,7 @@ export async function runQueuedChatTurn(args: {
         experience,
         chatId,
         initialMessageCount,
+        contextMessageIds: validatedMessages.map((contextMessage) => contextMessage.id),
         sbUserId,
         writer,
       });

@@ -20,6 +20,8 @@ import {
   convertToolCallsToTextForSummarizer,
 } from "@/lib/llm/summarizer-message-format";
 import { createLogger } from "@/lib/logger";
+import { claimArcadiaCompaction } from "@/lib/chat/arcadia-compaction-lock";
+import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
 import { getTokenEncoder } from "@/lib/chat/tokenizer";
 import { convertMessageToUIMessage } from "@/lib/chat/message-transform";
 import {
@@ -428,26 +430,21 @@ export async function generateChatTitle(
   };
 }
 
-export async function summarizeChat(chatId: string): Promise<Result<string, string>> {
-  const owner = await getThreadOwnerContext(chatId);
+type SummaryDraft = { text: string; tokens: number; lastMessageId: string };
 
-  if (!owner.data || owner.error) return { data: null, error: "Thread owner unavailable" };
-  const ownerId = owner.data.ownerId;
-
+/** Generate and validate first. The caller controls the order of the two encrypted writes. */
+async function summarizeChat(
+  chatId: string,
+  ownerId: string
+): Promise<Result<SummaryDraft, string>> {
   logger.log("summarizeChat", `Summarizing chat ${chatId}`);
-  // Get all chat messages
   let { data: messages, error } = await getMessages(chatId);
 
-  let summaryGenerationCount = 0;
+  if (error || !messages) return { data: null, error: "Failed to load messages" };
+  const lastMessageId = messages.at(-1)?.id;
 
-  if (error || !messages) {
-    return {
-      data: null,
-      error: "No messages found for chat",
-    };
-  }
+  if (!lastMessageId) return { data: null, error: "No messages found for chat" };
 
-  // Safeguard for development, cap messages to 200
   if (messages.length > 75) {
     logger.warn("summarizeChat", `Chat ${chatId} has more than 75 messages, truncating`);
     messages = messages.slice(-75);
@@ -457,11 +454,6 @@ export async function summarizeChat(chatId: string): Promise<Result<string, stri
   // Preserves tool semantics (name, args, result) for the summarizer.
   const messagesForSummary = convertToolCallsToTextForSummarizer(messages);
   const modelMessages = await convertToModelMessages(messagesForSummary);
-
-  // logger.log(
-  //   "summarizeChat",
-  //   `Messages to be summarized\n${JSON.stringify(modelMessages)}`
-  // );
 
   logger.log("summarizeChat", `Summarizing chat ${chatId} with ${modelMessages.length} messages`);
 
@@ -487,219 +479,100 @@ export async function summarizeChat(chatId: string): Promise<Result<string, stri
     metadata: { operation: "chat-summary", contextId: chatId },
   });
 
-  let conversationSummary = summarizeResult.text ?? "";
+  const validated = await validateSummary(ownerId, summarizeResult.text ?? "", modelMessages);
 
-  summaryGenerationCount++;
-
-  logger.log(
-    "summarizeChat",
-    `Generated initial conversation summary for chat ${chatId}\n`
-    //`Conversation Summary (v${summaryGenerationCount}): ${conversationSummary}`,
-  );
-
-  const validatedSummaryRes = await validateSummary(ownerId, conversationSummary, modelMessages);
-
-  if (validatedSummaryRes.error || !validatedSummaryRes.data) {
-    return {
-      data: null,
-      error: validatedSummaryRes.error,
-    };
+  if (validated.error || !validated.data) {
+    return { data: null, error: validated.error ?? "No validated summary" };
   }
 
-  conversationSummary = validatedSummaryRes.data;
+  const tokens = (await estimateTokenCount(validated.data)) ?? 600;
 
-  if (conversationSummary === null) {
-    logger.error("summarizeChat", "Conversation summary could not be generated.");
-
-    return {
-      data: null,
-      error: "Conversation summary could not be generated.",
-    };
-  }
-
-  const { error: sbError } = await updateConversationSummary(chatId, conversationSummary);
-
-  if (sbError) {
-    logger.error("summarizeChat", "Conversation summary could not be updated.", sbError);
-
-    return {
-      data: conversationSummary,
-      error: `Conversation summary could not be updated. ${sbError}`,
-    };
-  }
-
-  return {
-    data: conversationSummary,
-    error: null,
-  };
-}
-
-export async function summarizeNewChat(chatId: string): Promise<Result<string, string>> {
-  logger.log("summarizeChatNEW", `Summarizing chat ${chatId}`);
-
-  const { data: summary, error } = await summarizeChat(chatId);
-
-  if (error || !summary) {
-    return {
-      data: null,
-      error: error,
-    };
-  }
-
-  const sb = await supabaseServer();
-
-  // TEMPORARY OVERHEAD
-  const { data: latest_message, error: messagesError } = await sb
-    .from("messages")
-    .select("id")
-    .eq("thread_id", chatId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
-
-  if (messagesError || !latest_message) {
-    return {
-      data: null,
-      error: messagesError.message ?? "No latest message id found",
-    };
-  }
-
-  let tokens = await estimateTokenCount(summary);
-
-  if (tokens === null) {
-    tokens = 600;
-  }
-
-  const threadOwnerContext = await getThreadOwnerContext(chatId);
-
-  if (threadOwnerContext.error || !threadOwnerContext.data) {
-    return {
-      data: null,
-      error: threadOwnerContext.error?.message ?? "Thread owner not found",
-    };
-  }
-
-  const ownerId = threadOwnerContext.data.ownerId;
-
-  // logger.log("summarizeChatNEW", `Generated summary: ${summary}`);
-  const { error: sbError } = await sb.from("thread_summaries").insert({
-    thread_id: chatId,
-    summary_text: encryptThreadSummary(summary, ownerId, chatId),
-    summary_tokens: tokens,
-    last_summarized_message_id: latest_message.id,
-    last_summarized_at: new Date().toISOString(),
-  });
-
-  if (sbError) {
-    return {
-      data: null,
-      error: sbError.message,
-    };
-  }
-
-  return {
-    data: summary,
-    error: null,
-  };
+  return { data: { text: validated.data, tokens, lastMessageId }, error: null };
 }
 
 export async function updateChatSummary(chatId: string): Promise<Result<string, string>> {
-  logger.log("updateChatSummary", `Updating chat summary for chat ${chatId}`);
   const sb = await supabaseServer();
-  const threadOwnerContext = await getThreadOwnerContext(chatId);
+  const { data: thread, error: threadError } = await sb
+    .from("threads")
+    .select("owner_id, feature")
+    .eq("id", chatId)
+    .single();
 
-  if (threadOwnerContext.error || !threadOwnerContext.data) {
-    return {
-      data: null,
-      error: threadOwnerContext.error?.message ?? "Thread owner not found",
-    };
+  if (threadError || !thread) return { data: null, error: "Thread owner unavailable" };
+
+  const messageCountResult = await getMessageCount(chatId);
+  const exchangeCount = exchangeCountFromPersistedMessageCount(messageCountResult.data ?? 0);
+
+  if (messageCountResult.error) {
+    logger.error("updateChatSummary", "Error getting message count for summary refresh");
+  }
+  if (!shouldRefreshSummary(exchangeCount)) return { data: null, error: null };
+
+  // Aion presence and voice can refresh an Arcadia thread outside the chat send path.
+  const ownerId = thread.owner_id;
+
+  if (thread.feature === "arcadia" || thread.feature === "aion") {
+    return refreshArcadiaSummary(chatId, ownerId, "update");
   }
 
-  const ownerId = threadOwnerContext.data.ownerId;
-
-  const { data: threadSummaryData, error } = await sb
+  const { data: row, error } = await sb
     .from("thread_summaries")
-    .select(
-      `
-      *
-      `
-    )
+    .select("*")
     .eq("thread_id", chatId)
     .maybeSingle();
 
-  if (error) {
-    logger.error("updateChatSummary", `Error getting thread summary: ${error.message}`);
+  if (error) return { data: null, error: error.message };
 
-    return {
-      data: null,
-      error: error.message,
-    };
-  } else if (!threadSummaryData) {
-    const messageCountResult = await getMessageCount(chatId);
-    const persistedMessageCount = messageCountResult.data ?? 0;
+  const previous =
+    row?.last_summarized_message_id && row.last_summarized_at
+      ? ThreadSummarySchema.parse({
+          ...row,
+          summary_text: decryptThreadSummary(row.summary_text, ownerId, chatId),
+        })
+      : null;
+  const result = previous
+    ? await updateSummaryDraft(
+        chatId,
+        ownerId,
+        previous.last_summarized_message_id,
+        previous.summary_text
+      )
+    : await summarizeChat(chatId, ownerId);
 
-    if (messageCountResult.error) {
-      logger.error(
-        "updateChatSummary",
-        `Error getting message count for initial summary: ${messageCountResult.error}`
-      );
-    }
+  if (!result.data) return { data: null, error: result.error };
+  const { text, tokens, lastMessageId } = result.data;
 
-    const exchangeCount = exchangeCountFromPersistedMessageCount(persistedMessageCount);
+  if (!previous) {
+    const preview = await updateConversationSummary(chatId, text, ownerId);
 
-    if (!shouldRefreshSummary(exchangeCount)) {
-      logger.log(
-        "updateChatSummary",
-        `Skipping initial thread summary: exchangeCount=${exchangeCount} (not a refresh milestone)`
-      );
-
-      return {
-        data: null,
-        error: null,
-      };
-    }
-
-    return await summarizeNewChat(chatId);
+    if (preview.error) return { data: null, error: "Conversation summary could not be updated" };
   }
 
-  const threadSummary = ThreadSummarySchema.parse({
-    ...threadSummaryData,
-    summary_text: decryptThreadSummary(threadSummaryData.summary_text, ownerId, chatId),
-  });
+  const values = {
+    summary_text: encryptThreadSummary(text, ownerId, chatId),
+    summary_tokens: tokens,
+    last_summarized_message_id: lastMessageId,
+    last_summarized_at: new Date().toISOString(),
+  };
+  const saved = row
+    ? await sb.from("thread_summaries").update(values).eq("thread_id", chatId)
+    : await sb.from("thread_summaries").insert({ thread_id: chatId, ...values });
 
-  // logger.log(
-  //   "updateChatSummary",
-  //   `Current thread summary: ${JSON.stringify(threadSummary)}`,
-  // );
+  return saved.error ? { data: null, error: saved.error.message } : { data: text, error: null };
+}
 
-  const messageCountResult = await getMessageCount(chatId);
-  const persistedMessageCount = messageCountResult.data ?? 0;
-
-  if (messageCountResult.error) {
-    logger.error(
-      "updateChatSummary",
-      `Error getting message count for summary refresh: ${messageCountResult.error}`
-    );
-  }
-
-  const exchangeCount = exchangeCountFromPersistedMessageCount(persistedMessageCount);
-
-  if (!shouldRefreshSummary(exchangeCount)) {
-    logger.log(
-      "updateChatSummary",
-      `Skipping summary refresh: exchangeCount=${exchangeCount} (not a milestone)`
-    );
-
-    return {
-      data: null,
-      error: null,
-    };
-  }
-
+async function updateSummaryDraft(
+  chatId: string,
+  ownerId: string,
+  lastMessageId: string,
+  previousSummary: string
+): Promise<Result<SummaryDraft, string>> {
+  const sb = await supabaseServer();
   const latestMessageRes = await sb
     .from("messages")
     .select("created_at")
-    .eq("id", threadSummary.last_summarized_message_id)
+    .eq("id", lastMessageId)
+    .eq("thread_id", chatId)
     .single();
 
   if (latestMessageRes.error) {
@@ -758,10 +631,7 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
       modelId: MODEL_SELECTION.updater as string,
       operation: "chat-summary-update",
     }),
-    instructions: UpdateSummarizerSystemPrompt.replace(
-      "{{conversationSummary}}",
-      threadSummary.summary_text
-    ),
+    instructions: UpdateSummarizerSystemPrompt.replace("{{conversationSummary}}", previousSummary),
     temperature: 0.3,
     messages: appendSummarizerTask(
       modelMessages,
@@ -802,31 +672,8 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
     };
   }
 
-  logger.log("updateChatSummary", `Estimated tokens: ${tokens}`);
-
-  const { error: sbError } = await sb
-    .from("thread_summaries")
-    .update({
-      summary_text: encryptThreadSummary(
-        validatedSummaryRes.data,
-        threadOwnerContext.data.ownerId,
-        chatId
-      ),
-      summary_tokens: tokens,
-      last_summarized_message_id: messagesRes.data[0].id,
-      last_summarized_at: new Date().toISOString(),
-    })
-    .eq("thread_id", chatId);
-
-  if (sbError) {
-    return {
-      data: null,
-      error: sbError.message,
-    };
-  }
-
   return {
-    data: validatedSummaryRes.data,
+    data: { text: validatedSummaryRes.data, tokens, lastMessageId: messagesRes.data[0].id },
     error: null,
   };
 }
@@ -957,108 +804,61 @@ const validateSummary = async (
   };
 };
 
-/**
- * Regenerates the full conversation summary from all messages and syncs both
- * `threads.conversation_summary` (via summarizeChat) and `thread_summaries`.
- */
-export async function regenerateChatSummary(chatId: string): Promise<Result<string, string>> {
-  const summarizeResult = await summarizeChat(chatId);
+type ArcadiaSummaryResult = Result<string, string> & { busy?: boolean; previewUpdated?: boolean };
 
-  if (summarizeResult.error || !summarizeResult.data) {
-    return {
-      data: null,
-      error: summarizeResult.error,
-    };
+/** Regeneration refreshes the text only. The compact marker belongs to the condenser. */
+export async function regenerateChatSummary(chatId: string): Promise<ArcadiaSummaryResult> {
+  const owner = await getThreadOwnerContext(chatId);
+
+  if (owner.error || !owner.data) return { data: null, error: "Thread owner unavailable" };
+
+  return refreshArcadiaSummary(chatId, owner.data.ownerId, "regenerate");
+}
+
+async function refreshArcadiaSummary(
+  chatId: string,
+  ownerId: string,
+  mode: "regenerate" | "update"
+): Promise<ArcadiaSummaryResult> {
+  const claim = await claimArcadiaCompaction(chatId);
+
+  if (!claim.ok) {
+    return claim.reason === "busy"
+      ? { data: null, error: "Summary update already in progress", busy: true }
+      : { data: null, error: "Cannot check the summary lease" };
   }
 
-  const summary = summarizeResult.data;
-  const sb = await supabaseServer();
-  const threadOwnerContext = await getThreadOwnerContext(chatId);
+  try {
+    // A first no-op compact leaves an empty row. A regenerated summary can also have no
+    // marker. Neither is an incremental cursor, and neither needs a second insert.
+    const result =
+      mode === "update" && claim.lastSummarizedMessageId
+        ? await updateSummaryDraft(
+            chatId,
+            ownerId,
+            claim.lastSummarizedMessageId,
+            decryptThreadSummary(claim.encryptedSummary, ownerId, chatId)
+          )
+        : await summarizeChat(chatId, ownerId);
 
-  if (threadOwnerContext.error || !threadOwnerContext.data) {
-    return {
-      data: null,
-      error: threadOwnerContext.error?.message ?? "Thread owner not found",
-    };
-  }
+    if (!result.data) return { data: null, error: result.error ?? "Summary generation failed" };
 
-  const ownerId = threadOwnerContext.data.ownerId;
-
-  const { data: latestMessage, error: messagesError } = await sb
-    .from("messages")
-    .select("id")
-    .eq("thread_id", chatId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
-
-  if (messagesError || !latestMessage) {
-    return {
-      data: null,
-      error: messagesError?.message ?? "No latest message id found",
-    };
-  }
-
-  let tokens = await estimateTokenCount(summary);
-
-  if (tokens === null) {
-    tokens = 600;
-  }
-
-  const encryptedSummary = encryptThreadSummary(summary, ownerId, chatId);
-  const lastSummarizedAt = new Date().toISOString();
-
-  const { data: existingRow, error: existingError } = await sb
-    .from("thread_summaries")
-    .select("thread_id")
-    .eq("thread_id", chatId)
-    .maybeSingle();
-
-  if (existingError) {
-    return {
-      data: null,
-      error: existingError.message,
-    };
-  }
-
-  if (existingRow) {
-    const { error: updateError } = await sb
-      .from("thread_summaries")
-      .update({
-        summary_text: encryptedSummary,
-        summary_tokens: tokens,
-        last_summarized_message_id: latestMessage.id,
-        last_summarized_at: lastSummarizedAt,
-      })
-      .eq("thread_id", chatId);
-
-    if (updateError) {
-      return {
-        data: null,
-        error: updateError.message,
-      };
-    }
-  } else {
-    const { error: insertError } = await sb.from("thread_summaries").insert({
-      thread_id: chatId,
-      summary_text: encryptedSummary,
-      summary_tokens: tokens,
-      last_summarized_message_id: latestMessage.id,
-      last_summarized_at: lastSummarizedAt,
+    const { text, tokens } = result.data;
+    const saved = await saveArcadiaSummary({
+      claim,
+      ownerId,
+      summaryText: text,
+      summaryTokens: tokens,
     });
 
-    if (insertError) {
-      return {
-        data: null,
-        error: insertError.message,
-      };
-    }
-  }
+    if (saved === "failed") return { data: null, error: "Could not save the summary" };
 
-  return {
-    data: summary,
-    error: null,
-  };
+    return { data: text, error: null, previewUpdated: saved === "saved" };
+  } catch {
+    return { data: null, error: "Could not refresh the summary" };
+  } finally {
+    await claim.release();
+  }
 }
 
 export const estimateTokenCount = async (text: string): Promise<number | null> => {

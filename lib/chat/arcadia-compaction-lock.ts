@@ -5,8 +5,8 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 const logger = createLogger("lib/chat/arcadia-compaction-lock.ts");
 
-// Longer than either caller's request lifetime. The database trigger refreshes the
-// timestamp on every update, including a stale lease takeover and a successful save.
+// Longer than the 300s chat/queue requests as well as the 60s Settings and compact routes.
+// The database trigger refreshes the timestamp on every update, including a stale takeover.
 const LEASE_MS = 10 * 60 * 1_000;
 const CLAIM_FIELDS = "updated_at, summary_text, last_summarized_message_id";
 
@@ -18,7 +18,7 @@ export type ArcadiaCompactionLease = {
   save: (value: {
     summary_text: string;
     summary_tokens: number;
-    last_summarized_message_id: string;
+    last_summarized_message_id?: string;
     last_summarized_at: string;
   }) => Promise<boolean>;
   release: () => Promise<void>;
@@ -32,7 +32,7 @@ const busy = { ok: false, reason: "busy" } as const;
 const unavailable = { ok: false, reason: "unavailable" } as const;
 
 /**
- * Serialize the manual and background condensers before either can spend money.
+ * Serialize Arcadia summary writers before any of them can spend money.
  * thread_id is unique. Compare exact database timestamps, including sub-millisecond
  * precision, so a late worker cannot save over or release a replacement lease.
  */

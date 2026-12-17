@@ -613,6 +613,7 @@ export async function POST(req: Request) {
           chatStyle,
           chatId: id,
           initialMessageCount,
+          contextMessageIds: validatedMessages.map((contextMessage) => contextMessage.id),
           sbUserId,
           writer,
           rabbitHoleSessionId,
