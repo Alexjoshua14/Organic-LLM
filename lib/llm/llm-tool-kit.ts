@@ -348,8 +348,16 @@ export function createListRecentMemoriesTool(userId: string, writer?: WebSearchS
  *
  * @param chatId - Current chat/thread ID
  * @param alreadySentCount - Number of messages already in context (so we fetch only older ones)
+ * @param contextMessageIds - Ids already in context. When given, those are skipped by id, so
+ *   old pinned turns in context don't push the newest omitted turns out of the page.
  */
-export function createGetMoreMessagesTool(chatId: string, alreadySentCount: number) {
+export function createGetMoreMessagesTool(
+  chatId: string,
+  alreadySentCount: number,
+  contextMessageIds?: readonly string[]
+) {
+  const inContext = new Set(contextMessageIds ?? []);
+
   return tool({
     description:
       "Fetch older messages from this conversation when you need more context to answer the user. Call this when the user refers to something earlier in the chat that you don't have in your current context (e.g. a prior decision, topic, or detail).",
@@ -373,7 +381,12 @@ export function createGetMoreMessagesTool(chatId: string, alreadySentCount: numb
           };
         }
         const all = result.data ?? [];
-        const olderOnly = all.slice(0, clampedLimit);
+        // The newest sent + limit rows hold at least `limit` omitted ones once in-context ids
+        // are dropped. Without ids, assume the context is the newest contiguous block.
+        const olderOnly =
+          inContext.size > 0
+            ? all.filter((message) => !inContext.has(message.id)).slice(-clampedLimit)
+            : all.slice(0, clampedLimit);
         const { formatted, messagesUsed, tokenCount } = await formatAndCapMessagesByTokens(
           olderOnly,
           MAX_TOKENS_FOR_HISTORY
