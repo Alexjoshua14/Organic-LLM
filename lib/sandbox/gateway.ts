@@ -61,6 +61,14 @@ export const sandboxGatewayEntries: SandboxEntry[] = [
     size: "large",
   },
   {
+    title: "Experiments",
+    description:
+      "Measured questions about how the product could behave, each with a live dashboard: what happens, how fast, and what it costs.",
+    href: "/sandbox/experiments",
+    size: "small",
+    badge: "experimental",
+  },
+  {
     title: "Tasks",
     description:
       "Task board sandbox with client and server paths — create, edit, and exercise task flows end to end.",
