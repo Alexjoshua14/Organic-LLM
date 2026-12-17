@@ -81,6 +81,7 @@ export function TTSPlaybackBar({
 
   const isPlaying = status === "playing";
   const isBusy = status === "processing";
+  const isError = status === "error";
   const canTransport =
     status === "playing" ||
     status === "paused" ||
@@ -355,7 +356,7 @@ export function TTSPlaybackBar({
           type="button"
           className={cn(control, "text-foreground")}
           aria-label={isPlaying ? "Pause" : "Play"}
-          disabled={isBusy && !deferPlaybackToUserGesture}
+          disabled={(isBusy && !deferPlaybackToUserGesture) || isError}
           onClick={togglePlay}
         >
           {isBusy ? (
@@ -368,7 +369,17 @@ export function TTSPlaybackBar({
         </button>
         <div className="hidden @sm/tts:contents">{skip(true)}</div>
         <div className="hidden @xl/tts:contents">{restart}</div>
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+        {isError ? (
+          <p role="alert" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            Couldn&apos;t load the audio. Close this and try again.
+          </p>
+        ) : null}
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground",
+            isError && "hidden"
+          )}
+        >
           <span className="hidden @3xs/tts:inline">{formatAudioSnippetTime(currentTime)}</span>
           <div className="relative flex h-11 min-w-0 flex-1 items-center">
             <div

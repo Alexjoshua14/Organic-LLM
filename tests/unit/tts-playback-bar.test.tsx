@@ -73,6 +73,14 @@ describe("TTSPlaybackBar", () => {
     expect(view.getByRole("button", { name: "Stop playback" })).toBeTruthy();
   });
 
+  test("a failed request shows an error and keeps Play from firing", () => {
+    const onPlay = mock(() => {});
+    const view = render(<Harness status="error" onPlay={onPlay} />);
+
+    expect(view.getByRole("alert").textContent).toContain("Couldn't load the audio");
+    expect((view.getByRole("button", { name: "Play" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("play and pause call the provided handlers", () => {
     const onPlay = mock(() => {});
     const onPause = mock(() => {});

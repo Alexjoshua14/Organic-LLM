@@ -12,6 +12,7 @@ import {
 import { getTTSCacheKey, getTTSFromCache, setTTSInCache } from "@/lib/tts/audio-cache";
 import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
 import { ELEVENLABS_V3_SPEECH_MODEL_ID } from "@/lib/tts/elevenlabs-v3-speech";
+import { SILENT_MP3 } from "@/lib/tts/silent-primer";
 
 // Create a logger instance for this hook file
 const logger = createLogger("hooks/use-tts.tsx");
@@ -73,7 +74,35 @@ export function useTTS({
   // Bumped on close / new stream so in-flight fetches cannot play after interruption.
   const pendingStream = useRef<AbortController | null>(null);
 
-  useEffect(() => () => pendingStream.current?.abort(), []);
+  // The one blob / MediaSource URL we created for the element. Tracked here because `prime()`
+  // overwrites `audio.src`, so reading the URL back off the element misses it and leaks it.
+  const objectUrlRef = useRef<string | null>(null);
+
+  const releaseObjectUrl = useCallback(() => {
+    if (!objectUrlRef.current) return;
+    URL.revokeObjectURL(objectUrlRef.current);
+    objectUrlRef.current = null;
+  }, []);
+
+  const createObjectUrl = useCallback(
+    (source: Blob | MediaSource) => {
+      releaseObjectUrl();
+      const url = URL.createObjectURL(source);
+
+      objectUrlRef.current = url;
+
+      return url;
+    },
+    [releaseObjectUrl]
+  );
+
+  useEffect(
+    () => () => {
+      pendingStream.current?.abort();
+      releaseObjectUrl();
+    },
+    [releaseObjectUrl]
+  );
   // Ref to remove previous audio listeners when setting up again (avoids duplicates)
   const audioListenersRef = useRef<{
     el: HTMLAudioElement;
@@ -134,22 +163,21 @@ export function useTTS({
     return indices;
   }, [mergedAlignment, currentTime]);
 
-  // Minimal valid MP3 frame (silence, ~0.03s)
-  const SILENT_MP3 =
-    "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7//////////////////////////////////////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYYoRBqpAAAAAAD/+1DEAAAHAALJ9AAAJMIYaz80IAQAABY+gn/BwfB8HwfB8EAQBA5/ygIAgCAIfg+D4Pg+D58EAQBA5/KAgCAIHwfB8HwfB8+CAIAgc/lAQBAED4Pg+D4Pg+fBAEAQOfygIAgCB8HwfB8HwfPggCAIHP+sEAQBA+D4Pg+D5/0AQBA5/KAgCAIHwfB8HwfB8+CAIAgc/5QEAQBA+D4Pg+D4Pn/+1DEMwPAAADSAAAAIAAAGkAAAAQBAEAQOfygIAgCB8HwfB8HwfPggCAIHP5QEAQBAEHwfB8HwfB8+CAIAgc/lAQBAED4Pg+D4Pg+fBAEAQOfygIAgCB8HwfB8HwfPggCAIHP5QEAQBA+D4Pg+D4Pn/QBAEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
   /**
    * "Primes" the audio element to allow programmatic playback on platforms
    * with strict autoplay/user-gesture policies (notably iOS Safari).
-   * Plays a short silent MP3 frame to "unlock" playback.
+   * Plays a short silent MP3 to "unlock" playback. The element's own events are ignored while
+   * it holds the primer (see `setupAudioEventListeners`), so the clip never reaches the UI state.
    */
   const prime = useCallback(() => {
     const audio = audioRef?.current;
 
     if (!audio) return;
+    // Setting `src` below drops the element's reference to a previous read-aloud's blob URL.
+    releaseObjectUrl();
     audio.src = SILENT_MP3;
     audio.play().catch(() => {});
-  }, [audioRef]);
+  }, [audioRef, releaseObjectUrl]);
 
   /**
    * Callback triggered when enough audio is buffered for playback.
@@ -195,14 +223,7 @@ export function useTTS({
         logger.error("streamAudio", `Error pausing audio: ${err}`);
       }
 
-      // Remove event listeners if any (in case you attached some outside React effect)
-      // Optionally: audioRef.current.src = ''
-      // Revoke object URL if present
-      const src = audioRef.current.src;
-
-      if (src && src.startsWith("blob:")) {
-        URL.revokeObjectURL(src);
-      }
+      releaseObjectUrl();
       audioRef.current.src = "";
       audioRef.current.load();
     }
@@ -222,7 +243,7 @@ export function useTTS({
     setStatus("ready");
     setDuration(0);
     setCurrentTime(0);
-  }, [audioRef, removeAttachedAudioListeners]);
+  }, [audioRef, removeAttachedAudioListeners, releaseObjectUrl]);
 
   /**
    * Set up audio element event listeners (shared between MediaSource and blob approaches).
@@ -240,7 +261,14 @@ export function useTTS({
 
       const handlers: Array<{ type: string; fn: EventListener }> = [];
 
-      const add = (type: string, fn: EventListener) => {
+      const add = (type: string, handler: EventListener) => {
+        // The primer is a silent unlock clip, not the read-aloud: its play / pause / ended / error
+        // must not move status (a rejected primer used to flip a loading bar to "error").
+        const fn: EventListener = (event) => {
+          if (audio.src === SILENT_MP3) return;
+          handler(event);
+        };
+
         audio.addEventListener(type, fn);
         handlers.push({ type, fn });
       };
@@ -319,8 +347,9 @@ export function useTTS({
       pendingStream.current = request;
       const { signal } = request;
       const isCurrentStream = () => !signal.aborted;
-      const failStream = () => {
+      const failStream = (reason?: unknown) => {
         if (signal.aborted) return;
+        logger.error("streamAudio", `Read-aloud stream failed: ${reason}`);
         setStatus("error");
         onStatusChange?.("error");
       };
@@ -332,12 +361,8 @@ export function useTTS({
       setStatus("processing");
       onStatusChange?.("processing");
 
-      // Cleanup old object URLs if any to prevent memory leaks
-      const oldSrc = audio.src;
-
-      if (oldSrc && oldSrc.startsWith("blob:")) {
-        URL.revokeObjectURL(oldSrc);
-      }
+      // Revoke the previous read-aloud's blob / MediaSource URL (if `prime()` has not already).
+      releaseObjectUrl();
 
       // Set up event listeners (shared)
       setupAudioEventListeners(audio);
@@ -358,9 +383,7 @@ export function useTTS({
 
       if (cached && cached.size > 0) {
         logger.log("streamAudio", "Playing from local cache");
-        const blobUrl = URL.createObjectURL(cached);
-
-        audio.src = blobUrl;
+        audio.src = createObjectUrl(cached);
         audio.load();
         setStatus("readyToPlay");
         onStatusChange?.("readyToPlay");
@@ -413,9 +436,8 @@ export function useTTS({
           const mediaSource = new MediaSource();
 
           mediaSourceRef.current = mediaSource;
-          const blobUrl = URL.createObjectURL(mediaSource);
 
-          audio.src = blobUrl;
+          audio.src = createObjectUrl(mediaSource);
 
           const mediaSourceAudioChunks: Uint8Array[] = [];
 
@@ -577,9 +599,8 @@ export function useTTS({
             logger.error("streamAudio", `Failed to cache audio: ${err}`)
           );
           if (!isCurrentStream()) return;
-          const blobUrl = URL.createObjectURL(blob);
 
-          audio.src = blobUrl;
+          audio.src = createObjectUrl(blob);
 
           // Wait for metadata to load
           await new Promise<void>((resolve, reject) => {
@@ -635,6 +656,8 @@ export function useTTS({
       onReadyToPlay,
       setupAudioEventListeners,
       processChunkAlignment,
+      createObjectUrl,
+      releaseObjectUrl,
     ]
   );
 

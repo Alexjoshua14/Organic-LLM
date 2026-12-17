@@ -59,7 +59,6 @@ const TTSInternalContext = createContext<TTSInternalContextValue | null>(null);
 
 export function TTSProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const speakGenerationRef = useRef(0);
   const [currentText, setCurrentText] = useState<string | null>(null);
   const [dockContainer, setDockContainer] = useState<HTMLElement | null>(null);
   /** iOS WebKit: avoid autoplay after async TTS work — user taps play (gesture). */
@@ -73,7 +72,6 @@ export function TTSProvider({ children }: { children: ReactNode }) {
   });
 
   const stop = useCallback(() => {
-    speakGenerationRef.current += 1;
     setCurrentText(null);
     void close();
   }, [close]);
@@ -94,7 +92,6 @@ export function TTSProvider({ children }: { children: ReactNode }) {
       if (voiceOwnsDrawerRef.current) return;
 
       setCurrentText(text);
-      const gen = ++speakGenerationRef.current;
 
       const audio = audioRef.current;
 
@@ -103,11 +100,12 @@ export function TTSProvider({ children }: { children: ReactNode }) {
         prime(); // bless the element while still in gesture stack
       }
 
-      void streamAudio({ text }).catch(() => {
-        if (gen === speakGenerationRef.current) stop();
-      });
+      // A failed request leaves status "error" (set by the stream) so the bar can say so; the
+      // user dismisses it, or taps Read aloud again to retry. Stopping here would clear it
+      // before anyone saw it.
+      void streamAudio({ text }).catch(() => {});
     },
-    [streamAudio, prime, stop]
+    [streamAudio, prime]
   );
 
   const value = useMemo(

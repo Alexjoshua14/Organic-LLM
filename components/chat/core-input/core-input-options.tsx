@@ -27,15 +27,22 @@ export function CoreInputOptions({
   ready = true,
   contextBudget,
   inline = false,
+  onOpenChange,
 }: {
   placement: FooterPlacementMap;
   ready?: boolean;
   contextBudget?: ReactNode;
   /** Keep the controls in document flow when the composer has content beneath it. */
   inline?: boolean;
+  /** Called whenever the panel opens or closes, in both the popover and the inline layout. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
   const [align, setAlign] = useState<"start" | "center">("start");
   const [shell, setShell] = useState<HTMLElement | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -93,7 +100,7 @@ export function CoreInputOptions({
 
   if (inline) {
     return (
-      <Collapsible.Root className="contents" open={open} onOpenChange={setOpen}>
+      <Collapsible.Root className="contents" open={open} onOpenChange={changeOpen}>
         <span ref={hostRef} className="contents" />
         {trigger}
         {root &&
@@ -101,6 +108,7 @@ export function CoreInputOptions({
             <Collapsible.Content
               aria-label="Composer settings"
               role="region"
+              data-core-input-options-panel=""
               className={cn(
                 homeComposerGlassSurface,
                 "mt-stack-sm flex min-w-0 flex-col gap-stack-md rounded-xl p-inset-md"
@@ -108,7 +116,7 @@ export function CoreInputOptions({
               onKeyDown={(event) => {
                 if (event.key !== "Escape" || event.defaultPrevented) return;
                 event.stopPropagation();
-                setOpen(false);
+                changeOpen(false);
                 shell?.querySelector<HTMLButtonElement>('[aria-label="Composer options"]')?.focus();
               }}
             >
@@ -125,7 +133,7 @@ export function CoreInputOptions({
       open={open}
       onOpenChange={(next) => {
         if (next) setAlign(panelAlign());
-        setOpen(next);
+        changeOpen(next);
       }}
     >
       <span ref={hostRef} className="contents" />
