@@ -21,10 +21,9 @@ into a card showing what went into it. The card covers:
 - The conversation stays mounted underneath with `opacity: 0`, `inert`, `aria-hidden`, no
   selection and no pointer events, so its scroll position survives. The card sits above it in
   its own layer.
-- Shell chrome (sidebar trigger, control cluster, composer) does not move. The column clears
-  that chrome with the shared nav insets (`triggerInsetY` from `lib/layout/nav-chrome.ts`) and
-  ends above the composer dock (`--arcadia-composer-height`, with `pb-12` when the dock still
-  overlaps the stage).
+- Shell chrome (sidebar trigger, control cluster, composer) does not move. The column uses
+  `triggerInsetY` from `lib/layout/nav-chrome.ts` for the phone safe area and keeps the full
+  `md:pt-16` band on desktop so a narrow card clears both corners and Arcadia's Multiagent button.
 - Closing restores the scroll position recorded when the card opened, before the card springs
   back, so it lands on its reply. Sending a message also closes it. On touch, a downward swipe
   on the header also dismisses (`DISSECTION_DISMISS_SWIPE_DISTANCE`).
@@ -81,10 +80,11 @@ into a card showing what went into it. The card covers:
   on their own path; dissection does not reuse them as money.
 - **Close control.** The close button sits on the left of the header at the 44px touch target
   (`size-11`), clear of the preferences cluster.
-- **Bottom clearance.** In Arcadia, the card is measured in the stage above the composer dock.
-  The transcript extends behind the dock using its measured height. The card's column keeps
-  `pb-12` for layouts where the composer still overlaps the stage. Gutters match the composer's
-  (`px-4`, `sm:px-7`).
+- **Bottom clearance.** The measured column fills the stage with `inset-0`. In Arcadia only
+  the transcript extends behind the dock using `--arcadia-composer-height`. The stage already
+  ends at the dock, so the card needs just `pb-inset-sm`. Ordinary chat uses `pb-12` to clear
+  the dock's `-mt-10` overlap and leave the same gap. Gutters match the composer's (`px-4`,
+  `sm:px-7`).
 
 ## Lumen
 

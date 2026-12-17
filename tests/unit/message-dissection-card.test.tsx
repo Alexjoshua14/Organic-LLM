@@ -23,6 +23,9 @@ afterEach(() => {
 const { MessageDissectionCard } = await import(
   "@/components/chat/dissection/message-dissection-card"
 );
+const { MessageDissectionLayer } = await import(
+  "@/components/chat/dissection/message-dissection-layer"
+);
 const { buildMessageDissection } = await import("@/lib/dissection/model");
 const { render } = await import("@/tests/helpers/render");
 
@@ -96,6 +99,39 @@ const prompt: UIMessage = { id: "u2", role: "user", parts: [{ type: "text", text
 function dissectionFor(message: UIMessage = reply, thread: UIMessage[] = [history, prompt, reply]) {
   return buildMessageDissection({ message, threadMessages: thread });
 }
+
+describe("dissection layer", () => {
+  test.each([
+    { layout: "chat", overlayComposer: false, clearance: "pb-12" },
+    { layout: "Arcadia", overlayComposer: true, clearance: "pb-inset-sm" },
+  ])(
+    "measures inside the $layout stage and clears the dock and header",
+    ({ overlayComposer, clearance }) => {
+      const { container } = render(
+        <MessageDissectionLayer
+          messageId={reply.id}
+          messages={[reply]}
+          overlayComposer={overlayComposer}
+          phase="open"
+          stageRef={{ current: null }}
+          threadId={undefined}
+          onClosed={() => {}}
+          onRequestClose={() => {}}
+        />
+      );
+
+      // JSDOM has no layout. Guard the constraints on the box the spring actually measures.
+      const column = container.querySelector("[data-dissection-layer] > [aria-hidden]");
+
+      expect(column?.classList.contains("inset-0")).toBe(true);
+      expect(column?.className).not.toContain("--arcadia-composer-height");
+      expect(column?.classList.contains(clearance)).toBe(true);
+      expect(column?.className).toContain("safe-area-inset-top");
+      expect(column?.classList.contains("md:pt-16")).toBe(true);
+      expect(column?.firstElementChild?.classList.contains("h-full")).toBe(true);
+    }
+  );
+});
 
 describe("dissection card", () => {
   test("closes on tap or a downward header swipe and keeps body gestures for scrolling", () => {

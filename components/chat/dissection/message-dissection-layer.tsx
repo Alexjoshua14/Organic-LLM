@@ -23,6 +23,8 @@ export type DissectionPhase = "open" | "closing";
 type MessageDissectionLayerProps = {
   /** The positioned box the conversation fills; the card morphs within it. */
   stageRef: RefObject<HTMLDivElement | null>;
+  /** Arcadia's dock overlays only the extended transcript, outside the stage. */
+  overlayComposer: boolean;
   messageId: string;
   phase: DissectionPhase;
   messages: readonly UIMessage[];
@@ -43,6 +45,7 @@ function originElement(stage: HTMLElement, messageId: string): HTMLElement | nul
  */
 export function MessageDissectionLayer({
   stageRef,
+  overlayComposer,
   messageId,
   phase,
   messages,
@@ -114,7 +117,9 @@ export function MessageDissectionLayer({
     const observer = new ResizeObserver(() => {
       const boxes = measure();
 
-      if (boxes) morphTo(boxes.to);
+      if (!boxes) return;
+      if (reduceMotion) reset(boxes.to);
+      else morphTo(boxes.to);
     });
 
     observer.observe(stage);
@@ -123,7 +128,7 @@ export function MessageDissectionLayer({
     if (target) observer.observe(target);
 
     return () => observer.disconnect();
-  }, [stageRef, phase, measure, morphTo]);
+  }, [stageRef, phase, measure, morphTo, reduceMotion, reset]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,17 +145,17 @@ export function MessageDissectionLayer({
   return (
     <div className="pointer-events-none absolute inset-0 z-20" data-dissection-layer={phase}>
       {/*
-       * The column the card fills: thread width, composer gutters, and clearances for the
-       * app chrome (sidebar toggle + preferences cluster) and the composer dock. Measured,
-       * not hard-coded — Arcadia sets --arcadia-composer-height; other layouts keep pb-12.
+       * Measure the stage, never the transcript's extension behind Arcadia's dock. In
+       * ordinary chat the dock overlaps the stage by -mt-10. Keep the full nav band
+       * on desktop too, where the card can span both corners of a narrow window.
        */}
       <div
         aria-hidden
         className={cn(
-          "invisible absolute inset-x-0 top-0 mx-auto w-full max-w-232 px-4 sm:px-7",
-          "-bottom-(--arcadia-composer-height)",
+          "invisible absolute inset-0 mx-auto w-full max-w-232 px-4 sm:px-7",
           triggerInsetY,
-          "pb-12"
+          "md:pt-16",
+          overlayComposer ? "pb-inset-sm" : "pb-12"
         )}
       >
         <div ref={targetRef} className="h-full w-full" />
