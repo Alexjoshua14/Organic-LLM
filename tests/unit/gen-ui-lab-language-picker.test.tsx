@@ -38,8 +38,12 @@ afterEach(() => {
   Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
+/**
+ * Mounts the Code page only: every test here is about it, and mounting the other pages costs about
+ * a second per test in jsdom on the Pi. The archetype list still names every page.
+ */
 function renderShell() {
-  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} />);
+  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} pages={["code-diff"]} />);
   const page = (archetype: string) =>
     view.container.querySelector<HTMLElement>(`[data-archetype="${archetype}"]`)!;
 

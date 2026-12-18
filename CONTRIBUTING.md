@@ -60,6 +60,11 @@ failed `expect(el).toBeNull()` and a missed `getByRole` takes 70–400 ms on the
 times out on its first failed poll. Assert on a boolean (`waitUntil(() => !view.queryByRole("dialog"))`)
 and don't raise a timeout to hide a slow poll.
 
+jsdom drops its computed styles on every DOM change, and a role query recomputes them for each
+ancestor (about 1.7 ms per element on the Pi). In a test that changes the DOM many times, find the
+controls once before the loop, or by label, instead of by role after each change. Mount only the
+pages under test where a component offers it (`GenUiLabShell`'s `pages`).
+
 CI runs tests on PRs to `main`, with `TEST_VERBOSE=1`; changes under `llm/morph-physics/` trigger a separate workflow.
 
 ## Where to read architecture

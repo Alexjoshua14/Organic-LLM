@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
@@ -78,8 +79,13 @@ afterEach(() => {
   Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-function renderShell() {
-  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} />);
+/**
+ * Mounts the gallery. Pass `pages` to mount only the page under test: all of them cost about a
+ * second in jsdom on the Pi, and the archetype list and dots still name every page. Leave it out
+ * where the test is about the whole gallery.
+ */
+function renderShell(pages?: ComponentProps<typeof GenUiLabShell>["pages"]) {
+  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} pages={pages} />);
   const section = view.container.querySelector<HTMLElement>(
     `[data-archetype="${LAB_DIAGRAM_ARCHETYPE}"]`
   )!;
@@ -118,7 +124,7 @@ describe("Gen UI Lab Diagram page", () => {
   });
 
   test("the page renders the real tool diagram, unwrapped, under its state toolbar", async () => {
-    const { section } = renderShell();
+    const { section } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const toolbar = within(section).getByRole("group", { name: "Diagram states" });
 
     expect(within(toolbar).getByText("Glance · flowchart")).toBeTruthy();
@@ -134,7 +140,7 @@ describe("Gen UI Lab Diagram page", () => {
   });
 
   test("prev/next cycle diagram types and densities, wrap, and redraw", async () => {
-    const { section } = renderShell();
+    const { section } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const next = within(section).getByRole("button", { name: "Next state" });
     const count = LAB_DIAGRAM_PRESETS.length;
 
@@ -188,7 +194,7 @@ describe("Gen UI Lab Diagram page", () => {
   });
 
   test("Generate with AI stays in place but is a no-op on the Diagram page", () => {
-    const { view } = renderShell();
+    const { view } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const archetypes = view.getByRole("navigation", { name: "Gen UI archetypes" });
     const sidebar = within(archetypes.closest("aside")!);
     const generate = sidebar.getByRole<HTMLButtonElement>("button", { name: "Generate with AI" });
