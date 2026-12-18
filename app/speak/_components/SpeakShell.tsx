@@ -11,6 +11,9 @@ import Page from "@/components/layout/page";
 
 export function SpeakShell() {
   const [mode, setMode] = useState<SpeakMode>("live");
+  // The Read aloud draft outlives the mode switch (Live and back keeps it). Memory only: the
+  // pasted text is never written to storage.
+  const [readAloudDraft, setReadAloudDraft] = useState("");
 
   return (
     <Page
@@ -24,7 +27,11 @@ export function SpeakShell() {
         {mode === "live" ? (
           <LiveVoiceStage onExit={() => setMode("read")} />
         ) : (
-          <ReadAloudStage onExit={() => setMode("live")} />
+          <ReadAloudStage
+            text={readAloudDraft}
+            onExit={() => setMode("live")}
+            onTextChange={setReadAloudDraft}
+          />
         )}
       </div>
     </Page>
