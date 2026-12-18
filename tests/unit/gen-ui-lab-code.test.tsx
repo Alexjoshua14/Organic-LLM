@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 import { GenUiLabShell } from "@/app/sandbox/prototypes/gen-ui-lab/_components/GenUiLabShell";
 import { LAB_CODE_PRESETS } from "@/app/sandbox/prototypes/gen-ui-lab/_components/GenUiCodeDemo";
@@ -39,17 +41,33 @@ function blocks(section: HTMLElement) {
   return Array.from(section.querySelectorAll<HTMLElement>("[data-wrap]"));
 }
 
-function renderShell() {
-  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} />);
+/**
+ * Mounts the gallery. Pass `pages` to mount only the page under test: all of them cost about a
+ * second in jsdom on the Pi, and the archetype list and dots still name every page. Leave it out
+ * where the test is about the whole gallery.
+ */
+function renderShell(pages?: ComponentProps<typeof GenUiLabShell>["pages"]) {
+  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} pages={pages} />);
   const section = view.container.querySelector<HTMLElement>(`[data-archetype="${PAGE}"]`)!;
 
   return { view, section };
 }
 
+const nextButtons = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
+ * Clicks Next preset. The button is found by role once per page: jsdom drops its computed styles on
+ * every DOM change, so a role query after each click recomputes them (about 130 ms each on the Pi).
+ */
 function step(section: HTMLElement, times: number) {
-  for (let i = 0; i < times; i += 1) {
-    fireEvent.click(within(section).getByRole("button", { name: "Next preset" }));
+  let next = nextButtons.get(section);
+
+  if (!next) {
+    next = within(section).getByRole("button", { name: "Next preset" });
+    nextButtons.set(section, next);
   }
+
+  for (let i = 0; i < times; i += 1) fireEvent.click(next);
 }
 
 describe("Gen UI Lab Code page", () => {
@@ -79,7 +97,7 @@ describe("Gen UI Lab Code page", () => {
   });
 
   test("Snippet is one real fenced block with the language dropdown beside it", () => {
-    const { section } = renderShell();
+    const { section } = renderShell([PAGE]);
     const toolbar = within(section).getByRole("group", { name: "Code presets" });
 
     expect(within(toolbar).getByText("Snippet")).toBeTruthy();
@@ -92,7 +110,7 @@ describe("Gen UI Lab Code page", () => {
   });
 
   test("Diff is the same language as a unified diff, through the code diff block", () => {
-    const { section } = renderShell();
+    const { section } = renderShell([PAGE]);
 
     step(section, 1);
     expect(within(section).getByText("Diff")).toBeTruthy();
@@ -105,7 +123,7 @@ describe("Gen UI Lab Code page", () => {
   });
 
   test("Fixture is the page's schema fixture, and the language controls step aside", () => {
-    const { section } = renderShell();
+    const { section } = renderShell([PAGE]);
 
     step(section, 2);
     expect(within(section).getByText("Fixture")).toBeTruthy();
@@ -116,7 +134,7 @@ describe("Gen UI Lab Code page", () => {
   });
 
   test("the layout slides: gutter, shell, wide lines, plain and a very long block", () => {
-    const { section } = renderShell();
+    const { section } = renderShell([PAGE]);
 
     step(section, 3);
     expect(within(section).getByText("Reference")).toBeTruthy();
@@ -159,21 +177,27 @@ describe("Gen UI Lab Code page", () => {
         { status: 200, headers: { "content-type": "application/json" } }
       )
     );
-    const { view, section } = renderShell();
+    const { view, section } = renderShell([PAGE]);
     const nav = view.getByRole("navigation", { name: "Gen UI archetypes" });
 
     fireEvent.click(within(nav).getByRole("button", { name: /^Code.*code diff$/ }));
-    const generate = view.getByRole("button", { name: "Generate with AI" }) as HTMLButtonElement;
+    // Scoped to the side column: a whole-page role query styles every gallery button in jsdom.
+    const generate = within(nav.closest("aside")!).getByRole("button", {
+      name: "Generate with AI",
+    }) as HTMLButtonElement;
 
     expect(generate.disabled).toBe(false);
     expect(within(section).getByText("Snippet")).toBeTruthy();
     fireEvent.click(generate);
 
-    await waitFor(() => expect(within(section).getByText("Fixture")).toBeTruthy());
-    await waitFor(() =>
-      expect(
-        within(section).getByRole("heading", { level: 3, name: "Generated change for the lab" })
-      ).toBeTruthy()
+    await waitUntil(() => within(section).queryByText("Fixture") !== null, { label: "Fixture slide" });
+    await waitUntil(
+      () =>
+        within(section).queryByRole("heading", {
+          level: 3,
+          name: "Generated change for the lab",
+        }) !== null,
+      { label: "generated heading" }
     );
     fetchSpy.mockRestore();
   });

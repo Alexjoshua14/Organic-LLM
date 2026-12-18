@@ -79,10 +79,17 @@ describe("dissection title", () => {
 
   test("the heuristic is instant even for very long replies", () => {
     const long = `${"word ".repeat(20_000)}\n\nend`;
-    const started = performance.now();
+    // Best of five: one cold-JIT or GC pause under a busy full-suite run measured 160ms for a
+    // call that takes ~4ms on the Pi. A backtracking regex would be slow on every run, not one.
+    const runs = Array.from({ length: 5 }, () => {
+      const started = performance.now();
 
-    heuristicTitle(long);
-    expect(performance.now() - started).toBeLessThan(50);
+      heuristicTitle(long);
+
+      return performance.now() - started;
+    });
+
+    expect(Math.min(...runs)).toBeLessThan(50);
   });
 
   test("model output is cleaned to one line", () => {

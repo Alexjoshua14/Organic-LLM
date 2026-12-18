@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 
 import { render } from "../helpers/render";
+import { waitForElement, waitUntil } from "../helpers/wait";
 
 import { CoreInput } from "@/components/chat/core-input";
 import { ChatModels } from "@/lib/schemas/chat";
@@ -231,6 +232,9 @@ async function renderLab() {
   return { ...result, rerenderLab: () => result.rerender(makeUi()) };
 }
 
+// Multi-step voice and scope changes can exceed Bun’s default on slower hosts.
+const SLOW_UI_TEST_MS = 30_000;
+
 describe("CoreInput lab", () => {
   afterEach(() => {
     cleanup();
@@ -260,14 +264,14 @@ describe("CoreInput lab", () => {
 
   test("a send runs the simulated submitted → streaming timeline", async () => {
     const user = userEvent.setup();
-    const { container, getByRole, findByRole, getByText } = await renderLab();
+    const { container, getByRole, queryByRole, getByText } = await renderLab();
     const textarea = container.querySelector("textarea[name='message']") as HTMLTextAreaElement;
 
     await user.type(textarea, "hello lab");
     await user.click(getByRole("button", { name: "Submit" }));
 
     // Stop button appears while the simulated request is in flight.
-    expect(await findByRole("button", { name: "Abort" })).toBeTruthy();
+    expect(await waitForElement(() => queryByRole("button", { name: "Abort" }))).toBeTruthy();
     expect(getByText("“hello lab”")).toBeTruthy();
 
     await waitFor(() => expect(getByText("streaming")).toBeTruthy(), { timeout: 3_000 });
@@ -301,31 +305,50 @@ describe("CoreInput lab", () => {
     expect(getByRole("button", { name: "Show all" })).toBeTruthy();
   });
 
-  test("the live voice bar toggle renders the real bar in the composer's drawer slot", async () => {
-    const user = userEvent.setup();
-    const { findByRole, findByText, queryByRole, getByRole } = await renderLab();
-    const voiceBar = within(getByRole("radiogroup", { name: "Live voice bar" }));
+  test(
+    "the live voice bar toggle renders the real bar in the composer's drawer slot",
+    async () => {
+      const user = userEvent.setup();
+      const { container, getByRole } = await renderLab();
+      // Only the composer drawer should expose these controls, even with the lab panel open.
+      const composer = container.querySelector<HTMLElement>("[data-core-input-root]")!;
+      const { findByText, queryByRole } = within(composer);
+      const voiceBar = within(getByRole("radiogroup", { name: "Live voice bar" }));
 
-    expect(queryByRole("button", { name: "End voice session" })).toBeNull();
+      expect(queryByRole("button", { name: "End voice session" })).toBeNull();
 
-    await user.click(voiceBar.getByRole("radio", { name: "Live" }));
-    expect(await findByRole("button", { name: "End voice session" })).toBeTruthy();
+      await user.click(voiceBar.getByRole("radio", { name: "Live" }));
+      expect(
+        await waitForElement(() => queryByRole("button", { name: "End voice session" }))
+      ).toBeTruthy();
 
-    await user.click(voiceBar.getByRole("radio", { name: "Connecting" }));
-    expect(await findByText("Connecting voice session")).toBeTruthy();
+      await user.click(voiceBar.getByRole("radio", { name: "Connecting" }));
+      expect(await findByText("Connecting voice session")).toBeTruthy();
 
-    // Paused shows the real Resume button, and pressing it goes live, as the real bar would.
-    // The drawer slot is aria-hidden unless connected (or Stage), so query hidden elements.
-    await user.click(voiceBar.getByRole("radio", { name: "Paused" }));
-    await user.click(await findByRole("button", { name: "Resume voice session", hidden: true }));
-    expect(await findByRole("button", { name: "End voice session" })).toBeTruthy();
+      // Paused shows the real Resume button, and pressing it goes live, as the real bar would.
+      // The drawer slot is aria-hidden unless connected (or Stage), so query hidden elements.
+      await user.click(voiceBar.getByRole("radio", { name: "Paused" }));
+      await user.click(
+        await waitForElement(() =>
+          queryByRole("button", { name: "Resume voice session", hidden: true })
+        )
+      );
+      expect(
+        await waitForElement(() => queryByRole("button", { name: "End voice session" }))
+      ).toBeTruthy();
 
-    // The bar's own End button turns the toggle back off.
-    await user.click(await findByRole("button", { name: "End voice session" }));
-    await waitFor(() =>
-      expect(voiceBar.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("true")
-    );
-  });
+      // The bar's own End button turns the toggle back off.
+      await user.click(
+        await waitForElement(() => queryByRole("button", { name: "End voice session" }))
+      );
+      await waitFor(() =>
+        expect(voiceBar.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe(
+          "true"
+        )
+      );
+    },
+    SLOW_UI_TEST_MS
+  );
 
   test("interactive chips drive lab state while pinned cells hold theirs", async () => {
     search = "view=focus&control=tool-toggles";
@@ -502,9 +525,8 @@ describe("CoreInput snapshot scopes", () => {
    * waits three times and took 5.5s on the Linux runner against Bun's 5s default, so these tests
    * carry an explicit limit, and a timed-out test no longer leaves work running into later files.
    */
-  const SLOW_UI_TEST_MS = 30_000;
   const settled = (view: ReturnType<typeof render>) =>
-    waitFor(() => expect(view.container.querySelector("[data-core-input-morph]")).toBeNull(), {
+    waitUntil(() => view.container.querySelector("[data-core-input-morph]") === null, {
       timeout: 8_000,
     });
 
@@ -791,7 +813,7 @@ describe("CoreInput shared compact layout", () => {
         const options = app.getByRole("button", { name: "Composer options" });
         await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
         fireEvent.click(options);
-        const panel = await app.findByRole("dialog", { name: "Composer settings" });
+        const panel = await waitForElement(() => app.queryByRole("dialog", { name: "Composer settings" }));
         expect(panel.classList.contains("organic-glass-smoke")).toBe(true);
         expect(within(panel).getByRole("combobox", { name: "Model" })).toBeTruthy();
         // Photos & files live in the compact row beside the mic and send, not in the panel.
@@ -815,9 +837,7 @@ describe("CoreInput shared compact layout", () => {
         // No heading or close button: Escape dismisses the panel and returns focus to the trigger.
         expect(within(panel).queryByRole("button", { name: "Close composer settings" })).toBeNull();
         fireEvent.keyDown(panel, { key: "Escape" });
-        await waitFor(() =>
-          expect(app.queryByRole("dialog", { name: "Composer settings" })).toBeNull()
-        );
+        await waitUntil(() => app.queryByRole("dialog", { name: "Composer settings" }) === null);
         expect(document.activeElement).toBe(options);
       } finally {
         rect.mockRestore();
@@ -948,7 +968,7 @@ describe("CoreInput steer tab", () => {
 
         await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
         fireEvent.click(options);
-        const panel = await app.findByRole("dialog", { name: "Composer settings" });
+        const panel = await waitForElement(() => app.queryByRole("dialog", { name: "Composer settings" }));
 
         expect(within(panel).queryByRole("button", { name: "Tune" })).toBeNull();
         // Nothing in the compact row carries steer either.

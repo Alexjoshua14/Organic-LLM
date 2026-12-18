@@ -6,6 +6,7 @@ import { HeartbeatDashboard } from "@/app/admin/heartbeats/_components/Heartbeat
 import { HEARTBEAT_PAGE_SIZE, HEARTBEAT_ALL_TIME } from "@/lib/admin/heartbeat-telemetry";
 import { heartbeatDashboardFixture } from "../fixtures/heartbeat-dashboard";
 import { render } from "../helpers/render";
+import { waitForElement, waitUntil } from "../helpers/wait";
 
 const originalFetch = globalThis.fetch;
 
@@ -60,7 +61,7 @@ test("dashboard requests All time while preserving outcome and paging from full 
   const outcome = view.getByRole("button", { name: "Outcome: All outcomes" });
   outcome.focus();
   fireEvent.keyDown(outcome, { key: "ArrowDown" });
-  const notable = await view.findByRole("menuitemradio", { name: /Notable/ });
+  const notable = await waitForElement(() => view.queryByRole("menuitemradio", { name: /Notable/ }));
   notable.focus();
   fireEvent.keyDown(notable, { key: "Enter" });
   await waitFor(() =>
@@ -97,8 +98,6 @@ test("forbidden responses stay private and never show poll details", async () =>
     Promise.resolve(jsonResponse({ error: "Forbidden" }, 403))
   ) as typeof fetch;
   const view = renderDashboard();
-  await waitFor(() =>
-    expect(view.getByRole("alert").textContent).toBe("Admin access is required.")
-  );
+  await waitUntil(() => view.queryByRole("alert")?.textContent === "Admin access is required.");
   expect(view.queryByText("Individual polls")).toBeNull();
 });

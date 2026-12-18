@@ -4,6 +4,7 @@ import { SWRConfig } from "swr";
 
 import { createFetchResponse, createMockFetch } from "../helpers/mock-fetch";
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 const authState: { isLoaded: boolean; userId: string | null } = { isLoaded: true, userId: "user_a" };
 
@@ -315,9 +316,7 @@ describe("ChatProvider sidebar chats", () => {
 
     fireEvent.click(view.getByText("Remove"));
 
-    await waitFor(() => {
-      expect(view.queryByText(/Patched/)).toBeNull();
-    });
+    await waitUntil(() => view.queryByText(/Patched/) === null);
 
     expect(view.getByText(/Other\|false/)).toBeDefined();
     expect(fetchController.calls).toHaveLength(1);

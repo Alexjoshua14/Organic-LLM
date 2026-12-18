@@ -3,6 +3,8 @@
 import type { GenUIBlock } from "@/lib/schemas/gen-ui";
 import type { GenUiShowcaseType } from "@/lib/sandbox/gen-ui-lab-showcases";
 
+import { memo } from "react";
+
 import {
   GenUiBlockShowcasePreview,
   GenUiBlockShowcaseToolbar,
@@ -26,7 +28,7 @@ type GenUiShowcaseGalleryItemProps = {
  * One gallery snap page with a Component-states toolbar (when the archetype has more than
  * one preset). Owns its arrangement cycle so the shell does not call hooks in a loop.
  */
-export function GenUiShowcaseGalleryItem({
+export const GenUiShowcaseGalleryItem = memo(function GenUiShowcaseGalleryItem({
   type,
   liveBlock,
   active,
@@ -54,4 +56,4 @@ export function GenUiShowcaseGalleryItem({
       </GenUiArchetypeViewTabs>
     </GenUiGallerySection>
   );
-}
+});
