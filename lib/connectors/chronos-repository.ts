@@ -2,6 +2,11 @@ import "server-only";
 
 import { z } from "zod";
 
+import {
+  limitChronosRepositoryRead,
+  type ChronosRepositoryLimiter,
+} from "@/lib/rate-limit/chronos-repository";
+
 const MAX_GRANT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const READ_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_BYTES = 4096;
@@ -24,6 +29,15 @@ const summarySchema = z.strictObject({
     .regex(/^[^\x00-\x20\x7f]+$/),
   headSha: z.string().regex(/^[0-9a-f]{40}$/),
 });
+
+export type ChronosRepositorySummary = z.infer<typeof summarySchema>;
+
+type ReadOptions = {
+  env?: NodeJS.ProcessEnv;
+  fetch?: typeof globalThis.fetch;
+  now?: () => number;
+  limit?: ChronosRepositoryLimiter;
+};
 
 function readConfig(env: NodeJS.ProcessEnv, now: number) {
   if (!env.CHRONOS_REPO_READ_ORIGIN || !env.CHRONOS_REPO_READ_GRANT) return null;
@@ -57,6 +71,24 @@ function readConfig(env: NodeJS.ProcessEnv, now: number) {
   } catch {
     return null;
   }
+}
+
+function configForUser(userId: string, env: NodeJS.ProcessEnv, now: number) {
+  const config = readConfig(env, now);
+
+  return config?.subject === userId ? config : null;
+}
+
+/** Only the authorized user gets the repository and graph link. */
+export function chronosRepositoryForUser(userId: string) {
+  const config = configForUser(userId, process.env, Date.now());
+
+  if (!config) return null;
+
+  return {
+    repository: config.repository,
+    href: new URL(`/repo/${config.repository}`, config.origin).href,
+  };
 }
 
 async function readSummary(response: Response) {
@@ -97,7 +129,7 @@ function json(body: unknown, status: number, retryAfter?: string | null) {
 export async function handleChronosRepositoryRead(
   request: Request,
   getUserId: () => Promise<string | null>,
-  options: { env?: NodeJS.ProcessEnv; fetch?: typeof globalThis.fetch; now?: () => number } = {}
+  options: ReadOptions = {}
 ) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   let userId: string | null;
@@ -109,20 +141,39 @@ export async function handleChronosRepositoryRead(
   }
   if (!userId) return json({ error: "Unauthorized" }, 401);
 
-  const now = options.now ?? Date.now;
-  const config = readConfig(options.env ?? process.env, now());
   const params = new URL(request.url).searchParams;
+  const now = options.now ?? Date.now;
+  const config = configForUser(userId, options.env ?? process.env, now());
 
-  if (
-    !config ||
-    userId !== config.subject ||
-    params.size !== 1 ||
-    params.get("repo") !== config.repository
-  ) {
+  if (!config || params.size !== 1 || params.get("repo") !== config.repository) {
     return json({ error: "Repository unavailable" }, 404);
   }
 
+  try {
+    const limit = await (options.limit ?? limitChronosRepositoryRead)(config.subject);
+
+    if (limit.reason === "timeout" || typeof limit.success !== "boolean") {
+      return json({ error: "Repository temporarily unavailable" }, 503);
+    }
+    if (!limit.success) {
+      const retryAfter = Math.max(1, Math.ceil((limit.reset - now()) / 1000));
+
+      if (!Number.isSafeInteger(retryAfter)) {
+        return json({ error: "Repository temporarily unavailable" }, 503);
+      }
+
+      return json({ error: "Too many requests" }, 429, String(retryAfter));
+    }
+  } catch {
+    return json({ error: "Repository temporarily unavailable" }, 503);
+  }
+
+  const remaining = config.expiresAt - now();
+
+  if (remaining <= 0) return json({ error: "Repository unavailable" }, 404);
+
   const url = new URL("/api/integrations/organic/repository", config.origin);
+  const deadline = AbortSignal.timeout(Math.min(remaining, READ_TIMEOUT_MS));
 
   url.searchParams.set("repo", config.repository);
 
@@ -136,7 +187,7 @@ export async function handleChronosRepositoryRead(
       },
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]),
+      signal: AbortSignal.any([request.signal, deadline]),
     });
 
     if (upstream.status !== 200) {
