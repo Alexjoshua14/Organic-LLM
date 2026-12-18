@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 
 import { GET } from "@/app/on-device/route";
-import { createLocalModel, mountLocalChat } from "../../public/organic-on-device.mjs";
+import { createLocalModel, LocalModelError, mountLocalChat } from "../../public/organic-on-device.mjs";
 
 const requestID = "b7cab3c8-0974-4ca1-899b-19fe90737200";
 type Message = { version: number; type: string; id?: string; prompt?: string };
@@ -69,6 +69,20 @@ describe("on-device web adapter", () => {
     await expect(model.generate("another", turn.signal)).rejects.toThrow();
     expect(postMessage).toHaveBeenCalledTimes(2);
   });
+
+  test("shows fixed retry and readiness messages for native errors", async () => {
+    for (const [code, message] of [
+      ["rateLimited", "The on-device model is temporarily rate limited. Try again in a moment."],
+      ["timedOut", "The on-device model took too long to reply. Try again."],
+      ["modelNotReady", "The model is still preparing. Check availability again in a moment."],
+      ["unknownError", "The Organic iPhone app returned an invalid model response."],
+    ]) {
+      const model = createLocalModel({
+        postMessage: async () => ({ version: 1, id: requestID, code, text: "Private diagnostics" }),
+      }, () => requestID)!;
+      await expect(model.generate("test")).rejects.toThrow(new LocalModelError(message));
+    }
+  });
 });
 
 describe("isolated on-device page", () => {
@@ -89,6 +103,9 @@ describe("isolated on-device page", () => {
       expect(scripts[0]?.getAttribute("src")).toBe("/organic-on-device.mjs");
       expect(policy).toContain(`script-src 'nonce-${scripts[0]?.nonce}'`);
       expect(dom.window.document.querySelector("textarea")?.name).toBe("");
+      const prompt = dom.window.document.querySelector("textarea");
+      const description = dom.window.document.getElementById(prompt?.getAttribute("aria-describedby") ?? "");
+      expect(description?.textContent).toContain("keyboard with Full Access can send what you type");
     } finally {
       dom.window.close();
     }

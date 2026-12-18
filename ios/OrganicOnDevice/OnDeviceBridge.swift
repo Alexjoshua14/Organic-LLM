@@ -111,16 +111,8 @@ final class OnDeviceBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return ("failed", nil)
             }
             return ("ok", text)
-        } catch let error as LanguageModelSession.GenerationError {
-            switch error {
-            case .assetsUnavailable: return ("modelNotReady", nil)
-            case .exceededContextWindowSize: return ("context", nil)
-            case .guardrailViolation, .refusal: return ("blocked", nil)
-            case .unsupportedLanguageOrLocale: return ("language", nil)
-            default: return ("failed", nil)
-            }
         } catch {
-            return ("failed", nil)
+            return (ModelGenerationFailure.classify(error).rawValue, nil)
         }
     }
 }

@@ -9,6 +9,7 @@
         62800D290000000000000001 /* OrganicOnDeviceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62800D290000000000000011; };
         62800D290000000000000002 /* OnDeviceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62800D290000000000000012; };
         62800D290000000000000003 /* BridgePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62800D290000000000000013; };
+        62800D290000000000000004 /* ModelGenerationFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62800D290000000000000017; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -18,6 +19,7 @@
         62800D290000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         62800D290000000000000015 /* OrganicOnDevice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = OrganicOnDevice.app; sourceTree = BUILT_PRODUCTS_DIR; };
         62800D290000000000000016 /* Build.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Build.xcconfig; sourceTree = "<group>"; };
+        62800D290000000000000017 /* ModelGenerationFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGenerationFailure.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -28,7 +30,7 @@
         };
         62800D290000000000000021 /* OrganicOnDevice */ = {
             isa = PBXGroup;
-            children = (62800D290000000000000011, 62800D290000000000000012, 62800D290000000000000013, 62800D290000000000000014, 62800D290000000000000016);
+            children = (62800D290000000000000011, 62800D290000000000000012, 62800D290000000000000013, 62800D290000000000000014, 62800D290000000000000016, 62800D290000000000000017);
             path = OrganicOnDevice;
             sourceTree = "<group>";
         };
@@ -74,7 +76,7 @@
         62800D290000000000000032 /* Sources */ = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (62800D290000000000000001, 62800D290000000000000002, 62800D290000000000000003);
+            files = (62800D290000000000000001, 62800D290000000000000002, 62800D290000000000000003, 62800D290000000000000004);
             runOnlyForDeploymentPostprocessing = 0;
         };
 /* End PBXSourcesBuildPhase section */

@@ -18,6 +18,8 @@ const errorMessages = new Map([
   ["context", "This prompt is too long for the on-device model. Try a shorter prompt."],
   ["blocked", "The on-device model declined this prompt."],
   ["language", "The on-device model does not support the language of this prompt."],
+  ["rateLimited", "The on-device model is temporarily rate limited. Try again in a moment."],
+  ["timedOut", "The on-device model took too long to reply. Try again."],
   ["failed", "The on-device model could not complete this request."],
 ]);
 

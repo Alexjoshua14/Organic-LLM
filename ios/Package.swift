@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// Exercise the same policy source used by the iOS target without requiring UIKit or a model.
+// Exercise the iOS bridge policy and error mapping without UIKit or running a model.
 let package = Package(
     name: "OrganicOnDevicePolicy",
     targets: [
@@ -9,7 +9,7 @@ let package = Package(
             name: "OrganicOnDevicePolicy",
             path: "OrganicOnDevice",
             exclude: ["OrganicOnDeviceApp.swift", "OnDeviceBridge.swift", "Info.plist", "Build.xcconfig"],
-            sources: ["BridgePolicy.swift"]
+            sources: ["BridgePolicy.swift", "ModelGenerationFailure.swift"]
         ),
         .testTarget(
             name: "OrganicOnDevicePolicyTests",

@@ -31,7 +31,7 @@ export function GET() {
 <body>
   <main>
     <h1>On-device chat</h1>
-    <p>Prompts and replies stay on this iPhone. Each prompt starts a new turn.</p>
+    <p>Organic processes prompts and replies on this iPhone. Each prompt starts a new turn.</p>
     <form id="local-chat">
       <p>
         <label for="model">Model</label>
@@ -43,7 +43,8 @@ export function GET() {
       <p id="availability" role="status">Open this page in the Organic iPhone app.</p>
       <button id="check" type="button" hidden>Check availability</button>
       <p><label for="prompt">Prompt</label></p>
-      <textarea id="prompt" rows="4" required disabled autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" dir="auto"></textarea>
+      <p id="keyboard-privacy">A third-party keyboard with Full Access can send what you type to its provider.</p>
+      <textarea id="prompt" rows="4" required disabled autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="keyboard-privacy" dir="auto"></textarea>
       <p>
         <button id="send" type="submit" disabled>Send</button>
         <button id="stop" type="button" hidden>Stop</button>
