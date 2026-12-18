@@ -10,6 +10,8 @@ import {
   installFakeMediaSource,
   mediaCalls,
   uninstallFakeMediaElement,
+  until,
+  untilRequests,
 } from "../helpers/fake-media";
 import { ensureDom } from "../helpers/render";
 
@@ -81,11 +83,11 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
 
       const body = speech.requests[0]!.stream();
 
-      await act(() => flush());
+      await act(() => until(() => FakeMediaSource.instances.length > 0, "MediaSource"));
       act(() => FakeMediaSource.instances[0]!.open());
       // Enough audio buffers to start playback before the download is done.
       await act(async () => {
@@ -113,10 +115,10 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       const body = speech.requests[0]!.stream();
 
-      await act(() => flush());
+      await act(() => until(() => FakeMediaSource.instances.length > 0, "MediaSource"));
       act(() => FakeMediaSource.instances[0]!.open());
 
       await act(async () => {
@@ -143,7 +145,7 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       const request = speech.requests[0]!;
 
       await act(async () => {
@@ -173,7 +175,7 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       unmount();
 
       expect(speech.requests[0]!.signal?.aborted).toBe(true);
@@ -185,11 +187,11 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 2));
 
       expect(speech.requests).toHaveLength(2);
       expect(speech.requests[0]!.signal?.aborted).toBe(true);
@@ -204,10 +206,10 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       await act(async () => {
         speech.requests[0]!.fail(429);
-        await flush();
+        await until(() => statuses.at(-1) === "error", "error status");
       });
 
       expect(result.current.status).toBe("error");
@@ -226,10 +228,10 @@ describe("useTTS read-aloud lifetime", () => {
           settled = true;
         });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       await act(async () => {
         speech.requests[0]!.reject();
-        await flush();
+        await until(() => settled, "streamAudio to settle");
       });
 
       expect(settled).toBe(true);
@@ -244,7 +246,7 @@ describe("useTTS read-aloud lifetime", () => {
       act(() => {
         void result.current.streamAudio({ text: TEXT() });
       });
-      await act(() => flush());
+      await act(() => untilRequests(speech, 1));
       await act(async () => {
         speech.requests[0]!.respond();
         await flush(10);

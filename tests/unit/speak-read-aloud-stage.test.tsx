@@ -8,7 +8,10 @@ import {
   installControlledSpeechFetch,
   installFakeMediaElement,
   mediaCalls,
+  tick,
   uninstallFakeMediaElement,
+  until,
+  untilRequests,
 } from "../helpers/fake-media";
 import { render } from "../helpers/render";
 
@@ -50,13 +53,41 @@ async function settle(times = 8) {
 }
 
 /** Answer the newest speech request and let its clip load and start playing. */
+/** Waits for something React renders: each tick runs inside act so updates commit. */
+async function waitForUi(condition: () => boolean, label: string) {
+  for (let i = 0; i < 500; i += 1) {
+    if (condition()) return;
+    await act(() => tick());
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+/** Answer the newest speech request and let its clip load and start playing. */
 async function deliverClip(speech: ReturnType<typeof installControlledSpeechFetch>) {
+  const previous = audioEl().src;
+
   await act(async () => {
     speech.requests.at(-1)!.respond();
-    await flush(10);
+    await until(() => audioEl().src !== previous && audioEl().src.startsWith("blob:"), "clip");
     audioEl().dispatchEvent(new Event("loadedmetadata"));
     await flush();
   });
+}
+
+/** A response arrives for a request that was cancelled: give it time to (not) do anything. */
+async function deliverLateClip(speech: ReturnType<typeof installControlledSpeechFetch>) {
+  await act(async () => {
+    speech.requests.at(-1)!.respond();
+    await flush(30);
+    audioEl().dispatchEvent(new Event("loadedmetadata"));
+    await flush();
+  });
+}
+
+/** Clicks Start reading and waits for the request it makes. */
+async function start(speech: ReturnType<typeof installControlledSpeechFetch>, count = 1) {
+  fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
+  await act(() => untilRequests(speech, count));
 }
 
 describe("ReadAloudStage", () => {
@@ -85,19 +116,25 @@ describe("ReadAloudStage", () => {
 
     render(<Harness />);
     expect(screen.getByText("Nothing to read yet")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(
+      true
+    );
 
     fireEvent.change(screen.getByLabelText("Text to read aloud"), { target: { value: text } });
 
     expect(passages).toBeGreaterThan(1);
     expect(screen.getByText(new RegExp(`${passages} passages`))).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(
+      false
+    );
   });
 
   test("over the limit: Start reading is disabled and the reason is shown", () => {
     render(<Harness initial={"word ".repeat(9_000)} />);
 
-    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(
+      true
+    );
     expect(screen.getByText(/Shorten or split/)).toBeTruthy();
     expect(screen.getByLabelText("Text to read aloud").getAttribute("aria-invalid")).toBe("true");
   });
@@ -105,15 +142,14 @@ describe("ReadAloudStage", () => {
   test("Stop is available while preparing, and a late response never plays", async () => {
     render(<Harness initial={longText()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
 
     expect(screen.getByRole("status").textContent).toContain("Preparing passage 1 of");
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await settle();
 
     expect(speech.requests[0]!.signal?.aborted).toBe(true);
-    await deliverClip(speech);
+    await deliverLateClip(speech);
 
     expect(mediaCalls(audioEl()).playCalls).toBe(0);
     // The draft is still there to read again.
@@ -128,6 +164,7 @@ describe("ReadAloudStage", () => {
 
     fireEvent.click(button);
     fireEvent.click(button);
+    await act(() => untilRequests(speech, 1));
     await settle();
 
     expect(speech.requests).toHaveLength(1);
@@ -138,8 +175,7 @@ describe("ReadAloudStage", () => {
     const passages = chunkTextForSpeak(text);
 
     render(<Harness initial={text} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
 
     expect(speech.requests[0]!.text).toBe(passages[0]!);
@@ -158,7 +194,7 @@ describe("ReadAloudStage", () => {
 
     for (let i = 1; i < passages.length; i += 1) {
       act(() => finishPlayback(audioEl()));
-      await settle();
+      await act(() => untilRequests(speech, i + 1));
       expect(speech.requests).toHaveLength(i + 1);
       expect(speech.requests[i]!.text).toBe(passages[i]!);
       expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
@@ -166,16 +202,16 @@ describe("ReadAloudStage", () => {
     }
 
     act(() => finishPlayback(audioEl()));
-    await settle();
-
-    expect(screen.getByRole("status").textContent).toContain("Finished reading.");
+    await waitForUi(
+      () => (screen.getByRole("status").textContent ?? "").includes("Finished reading."),
+      "finished"
+    );
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   test("Stop mid-playback silences the audio and returns to the draft", async () => {
     render(<Harness initial={longText()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
 
     expect(mediaCalls(audioEl()).paused).toBe(false);
@@ -188,8 +224,7 @@ describe("ReadAloudStage", () => {
 
   test("Escape stops from anywhere on the page", async () => {
     render(<Harness initial={longText()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -201,19 +236,18 @@ describe("ReadAloudStage", () => {
 
   test("Stop between passages cancels the next one", async () => {
     render(<Harness initial={longText()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
 
     act(() => finishPlayback(audioEl()));
-    await settle();
+    await act(() => untilRequests(speech, 2));
     expect(speech.requests).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await settle();
     expect(speech.requests[1]!.signal?.aborted).toBe(true);
 
-    await deliverClip(speech);
+    await deliverLateClip(speech);
     expect(mediaCalls(audioEl()).paused).toBe(true);
   });
 
@@ -222,16 +256,13 @@ describe("ReadAloudStage", () => {
     const passages = chunkTextForSpeak(text);
 
     render(<Harness initial={text} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
     act(() => finishPlayback(audioEl()));
-    await settle();
+    await act(() => untilRequests(speech, 2));
 
-    await act(async () => {
-      speech.requests[1]!.fail(500);
-      await flush();
-    });
+    act(() => speech.requests[1]!.fail(500));
+    await waitForUi(() => screen.queryByRole("alert") !== null, "error alert");
 
     const alert = screen.getByRole("alert");
 
@@ -239,7 +270,7 @@ describe("ReadAloudStage", () => {
     expect(screen.getByRole("button", { name: "Back to text" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await settle();
+    await act(() => untilRequests(speech, 3));
 
     expect(speech.requests).toHaveLength(3);
     expect(speech.requests[2]!.text).toBe(passages[1]!);
@@ -248,13 +279,10 @@ describe("ReadAloudStage", () => {
 
   test("a dropped connection is reported, not left spinning", async () => {
     render(<Harness initial={longText(2)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
 
-    await act(async () => {
-      speech.requests[0]!.reject();
-      await flush();
-    });
+    act(() => speech.requests[0]!.reject());
+    await waitForUi(() => screen.queryByRole("alert") !== null, "error alert");
 
     expect(screen.getByRole("alert").textContent).toContain("The connection dropped");
   });
@@ -262,8 +290,7 @@ describe("ReadAloudStage", () => {
   test("unmounting mid-playback stops audio and cancels requests", async () => {
     const view = render(<Harness initial={longText()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     await deliverClip(speech);
     const audio = audioEl();
 
@@ -277,8 +304,7 @@ describe("ReadAloudStage", () => {
   test("unmounting while preparing aborts the request; a late response never plays", async () => {
     const view = render(<Harness initial={longText()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await settle();
+    await start(speech);
     const audio = audioEl();
 
     view.unmount();

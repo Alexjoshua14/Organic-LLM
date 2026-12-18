@@ -285,3 +285,23 @@ export const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 export async function flush(times = 5) {
   for (let i = 0; i < times; i += 1) await tick();
 }
+
+/**
+ * Waits for a condition, one macrotask at a time. Fixed tick counts are not enough under a full
+ * suite: hashing the cache key and the cache lookup can take many ticks before `fetch` runs.
+ */
+export async function until(condition: () => boolean, label = "condition", maxTicks = 500) {
+  for (let i = 0; i < maxTicks; i += 1) {
+    if (condition()) return;
+    await tick();
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+/** Waits until the speech fetch has been called `count` times. */
+export function untilRequests(
+  speech: { requests: readonly unknown[] },
+  count: number
+): Promise<void> {
+  return until(() => speech.requests.length >= count, `${count} speech request(s)`);
+}

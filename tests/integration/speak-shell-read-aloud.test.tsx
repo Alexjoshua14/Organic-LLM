@@ -9,6 +9,8 @@ import {
   installFakeMediaElement,
   mediaCalls,
   uninstallFakeMediaElement,
+  until,
+  untilRequests,
 } from "../helpers/fake-media";
 import { render } from "../helpers/render";
 
@@ -91,11 +93,11 @@ describe("SpeakShell: Read aloud across mode switches", () => {
     openReadAloud();
     fireEvent.change(screen.getByLabelText("Text to read aloud"), { target: { value: DRAFT } });
     fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await act(() => flush(8));
+    await act(() => untilRequests(speech, 1));
 
     await act(async () => {
       speech.requests[0]!.respond();
-      await flush(10);
+      await until(() => document.querySelector("audio")!.src.startsWith("blob:"), "clip");
       document.querySelector("audio")!.dispatchEvent(new Event("loadedmetadata"));
       await flush();
     });
@@ -120,7 +122,7 @@ describe("SpeakShell: Read aloud across mode switches", () => {
     openReadAloud();
     fireEvent.change(screen.getByLabelText("Text to read aloud"), { target: { value: DRAFT } });
     fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
-    await act(() => flush(8));
+    await act(() => untilRequests(speech, 1));
     const audio = document.querySelector("audio")!;
 
     switchToLive();
