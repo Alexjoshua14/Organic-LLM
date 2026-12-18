@@ -51,7 +51,7 @@ describe("BlockNotepadSurface", () => {
       />
     );
 
-    fireEvent.click(getByText("Confirm search"));
+    fireEvent.click(getByText("Summarize link"));
     await waitFor(() => expect(onProcessLink).toHaveBeenCalled());
     rerender(
       <BlockNotepadSurface

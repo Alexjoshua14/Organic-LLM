@@ -12,7 +12,7 @@ import { compileSpeakRealtimeTools, isToolAllowedForSession } from "@/lib/llm/co
 import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
 import { emptyStageState } from "@/lib/stage/schema";
 import { stageVoiceContext } from "@/lib/stage/voice";
-import { createRealtimeVoiceHarness } from "../helpers/mock-realtime-voice";
+import { createRealtimeVoiceHarness, deferred } from "../helpers/mock-realtime-voice";
 
 const originalFetch = globalThis.fetch;
 let voice: VoiceSessionValue;
@@ -131,4 +131,63 @@ test("voice start, typed turns, screen refresh and end all stay on Stage", async
   expect(harness.transport.closed).toBe(true);
   expect(harness.callsTo("end")).toHaveLength(1);
   app.unmount();
+});
+
+test("switching to Jev waits for session settlement and ignores old tool results", async () => {
+  const oldEnd = deferred<{ ok: boolean }>();
+  const oldTool = deferred<{ ok: boolean; shouldClose: boolean }>();
+  const harness = createRealtimeVoiceHarness({
+    end: () => oldEnd.promise,
+    tool: () => oldTool.promise,
+    session: (body, call) => ({
+      clientSecret: "test",
+      sessionId: `stage-session-${call}`,
+      threadId: null,
+      stage: body.stage === true,
+      stageSettings: body.stageSettings,
+      modalities: DEFAULT_SPEAK_MODALITIES,
+    }),
+  });
+  harness.install();
+  function VoiceSurface() {
+    voice = useVoiceSession();
+
+    return null;
+  }
+
+  render(
+    <VoiceSessionProvider transportFactory={harness.transportFactory}>
+      <VoiceSurface />
+    </VoiceSessionProvider>
+  );
+  act(() => voice.connect({ stage: true }));
+  await waitFor(() => expect(voice.connected).toBe(true));
+  act(() =>
+    harness.transport.emit({
+      type: "response.function_call_arguments.done",
+      call_id: "old-call",
+      name: "stage_turn",
+      arguments: '{ "message": "Read my Stage" }',
+    })
+  );
+  await waitFor(() => expect(harness.callsTo("tool")).toHaveLength(1));
+
+  let switching: Promise<void>;
+  act(() => {
+    switching = Promise.resolve(voice.disconnect(true)).then(() => {
+      voice.connect({ stage: true, stageSettings: { jevStage: true } });
+    });
+  });
+  await waitFor(() => expect(harness.callsTo("end")).toHaveLength(1));
+  expect(harness.callsTo("session")).toHaveLength(1);
+  await act(async () => {
+    oldEnd.resolve({ ok: true });
+    await switching!;
+  });
+  await waitFor(() => expect(voice.jevStage).toBe(true));
+
+  await act(async () => oldTool.resolve({ ok: false, shouldClose: true }));
+  expect(voice.connected).toBe(true);
+  expect(voice.sessionId).toBe("stage-session-2");
+  expect(harness.transport.sent.some((event) => event.type === "response.create")).toBe(false);
 });

@@ -4,6 +4,10 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 
 import { isAgentAccount, isAgentWriteRequest } from "@/lib/agent-account/agent-account";
+import {
+  isPausedStrataApiRequest,
+  STRATA_PREVIEW_READ_ONLY_MESSAGE,
+} from "@/lib/strata/preview-read-only";
 
 // Require sign-in for product + APIs. Intentionally public (not listed here): `/`,
 // `/blog(.*)`, `/privacy-and-security`, `/showcase(.*)` — add a pattern above when
@@ -72,6 +76,13 @@ export default clerkMiddleware(async (auth, req) => {
     !req.nextUrl.pathname.startsWith("/api/cron/")
   ) {
     await auth.protect();
+  }
+
+  if (isPausedStrataApiRequest(req.method, req.nextUrl.pathname)) {
+    return NextResponse.json(
+      { error: STRATA_PREVIEW_READ_ONLY_MESSAGE },
+      { status: 423, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   // Agent test accounts: a whole-account throttle before any route runs. Every other account

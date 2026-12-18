@@ -56,6 +56,7 @@ export async function executeSpeakRealtimeTool(args: {
   argumentsJson: string;
   clerkUserId?: string;
   callId?: string;
+  utterance?: { id: string; text: string } | null;
 }): Promise<SpeakToolExecuteResult> {
   const session = await getSpeakRealtimeSession(args.sessionId);
 
@@ -134,7 +135,9 @@ export async function executeSpeakRealtimeTool(args: {
         import("@/lib/stage/store"),
         import("@/data/supabase/chat"),
       ]);
-      const { state } = await readStage(args.userId);
+      const state = session.stageSettings?.jevStage
+        ? (await (await import("@/lib/jev-stage/store")).readJevStage(args.userId)).stage
+        : (await readStage(args.userId)).state;
       const result = await buildStageRead(
         { ownerId: args.userId, state, read: parsed.data },
         { getThreadScreen }
@@ -155,6 +158,19 @@ export async function executeSpeakRealtimeTool(args: {
     const parsed = StageVoiceTurnSchema.safeParse(rawArgs);
 
     if (!parsed.success || !args.clerkUserId || !args.callId) return invalidArgs();
+    if (session.stageSettings?.jevStage) {
+      const { runJevSpeakTurn } = await import("@/lib/jev-stage/speak");
+
+      return runJevSpeakTurn({
+        ownerId: args.userId,
+        clerkUserId: args.clerkUserId,
+        sessionId: args.sessionId,
+        callId: args.callId,
+        message: parsed.data.message,
+        utterance: args.utterance,
+        settings: session.stageSettings,
+      });
+    }
     const { checkStageLimit } = await import("@/lib/stage/limit");
 
     if (!(await checkStageLimit(args.userId, true)))

@@ -1,115 +1,104 @@
 "use client";
 
-import type { RefObject } from "react";
 import type { StrataPageWithSections } from "@/lib/schemas/strata";
+import type { PersistRecording } from "@/lib/strata/narration";
 
-import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { motion } from "framer-motion";
+import { useState } from "react";
+import dynamic from "next/dynamic";
+import { Headphones } from "lucide-react";
 
-import {
-  StrataElaboratedSummaryTTSBar,
-  StrataElaboratedVerbatimTTSBar,
-} from "../StrataElaboratedTTSBar";
+import { StrataReader } from "./StrataReader";
 
-import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
+import { getGenerationContext } from "@/lib/strata/editor-document";
+import { Button } from "@/components/third-party/ui/button";
+
+const Narration = dynamic(
+  () => import("../StrataElaboratedTTSBar").then((m) => m.StrataNarration),
+  {
+    loading: () => (
+      <p role="status" className="text-sm text-muted-foreground">
+        Opening audio…
+      </p>
+    ),
+  }
+);
 
 export function StrataSynthesisTab({
-  elaboratedRef,
   pageId,
+  ownerId,
   sections,
   isGenerating,
   onPersistElaboratedJson,
+  onOpenSources,
+  hasSources,
+  changed,
 }: {
-  elaboratedRef: RefObject<HTMLElement | null>;
   pageId: string;
+  ownerId: string;
   sections: StrataPageWithSections["sections"];
   isGenerating: boolean;
-  onPersistElaboratedJson: (next: Record<string, unknown> | null) => Promise<void>;
+  onPersistElaboratedJson: PersistRecording;
+  onOpenSources: () => void;
+  hasSources: boolean;
+  changed: boolean;
 }) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const [isTtsPinned, setIsTtsPinned] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    let observer: IntersectionObserver | null = null;
-
-    const attach = () => {
-      const root = scrollRef.current;
-      const sentinel = sentinelRef.current;
-
-      if (!root || !sentinel || cancelled) return;
-
-      observer?.disconnect();
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          if (!entry) return;
-          setIsTtsPinned(!entry.isIntersecting);
-        },
-        { root, threshold: 0 }
-      );
-      observer.observe(sentinel);
-    };
-
-    attach();
-    const raf = requestAnimationFrame(attach);
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf);
-      observer?.disconnect();
-    };
-  }, [pageId, sections.elaborated.content, isGenerating]);
+  const [listening, setListening] = useState(false);
+  const { content, contentJson } = sections.elaborated;
+  const narration = {
+    disabled: isGenerating,
+    markdown: content,
+    contentJson,
+    onPersist: onPersistElaboratedJson,
+  };
 
   return (
-    <motion.section
-      ref={elaboratedRef}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      initial={{ opacity: 0, y: 16, scale: 0.99 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      className={cn(
-        "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl px-4 py-4 sm:px-6 sm:py-6",
-        glass({ tone: "brown", opaque: true }),
-        "border border-border/60 backdrop-blur-xl"
-      )}
-    >
-      <div
-        ref={scrollRef}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-y-contain"
-      >
-        <div ref={sentinelRef} aria-hidden className="h-px w-full shrink-0 pointer-events-none" />
-        <div
-          className={cn(
-            "sticky top-0 z-10 -mx-1 shrink-0 border-b border-border/50 px-1 py-1 sm:-mx-2 sm:px-2",
-            glass({ tone: "brown", opaque: true }),
-            isTtsPinned && "shadow-sm"
-          )}
+    <StrataReader
+      label="Synthesis"
+      markdown={content}
+      action={
+        <Button
+          variant={listening ? "outline" : "ghost"}
+          className="min-h-11 rounded-full"
+          aria-expanded={listening}
+          aria-label="Listen"
+          onClick={() => setListening((value) => !value)}
         >
-          <StrataElaboratedSummaryTTSBar
-            compact={isTtsPinned}
-            contentJson={sections.elaborated.contentJson}
-            disabled={isGenerating}
-            markdown={sections.elaborated.content}
+          <Headphones aria-hidden />
+          <span className="hidden @lg/reader:inline">Listen</span>
+        </Button>
+      }
+      empty={
+        isGenerating ? (
+          "Composing your synthesis…"
+        ) : (
+          <>
+            <p>
+              {hasSources
+                ? "Choose Generate to turn your sources into a refined draft and a synthesis."
+                : "Start with a note, a link or a file. Strata will keep the originals alongside your synthesis."}
+            </p>
+            <Button variant="outline" className="min-h-11 rounded-full" onClick={onOpenSources}>
+              Open sources
+            </Button>
+          </>
+        )
+      }
+    >
+      {changed && (
+        <p className="mx-auto max-w-prose pt-inset-lg text-sm leading-relaxed text-muted-foreground">
+          This synthesis is from an earlier draft. Choose Update to include your latest changes.
+        </p>
+      )}
+      {listening && (
+        <div className="mx-auto max-w-prose space-y-stack-sm pt-inset-md">
+          <Narration
+            key={getGenerationContext(sections.raw_text)?.lastGeneratedAt}
+            {...narration}
             pageId={pageId}
-            onPersist={onPersistElaboratedJson}
-          />
-          <StrataElaboratedVerbatimTTSBar
-            compact={isTtsPinned}
-            contentJson={sections.elaborated.contentJson}
-            disabled={isGenerating}
-            markdown={sections.elaborated.content}
-            onPersist={onPersistElaboratedJson}
+            ownerId={ownerId}
           />
         </div>
-        <article className="prose prose-neutral px-0 pt-4 pb-6 text-foreground dark:prose-invert">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {sections.elaborated.content || "No elaborated content yet."}
-          </ReactMarkdown>
-        </article>
-      </div>
-    </motion.section>
+      )}
+    </StrataReader>
   );
 }

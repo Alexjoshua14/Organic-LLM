@@ -4,10 +4,16 @@ import { useRef } from "react";
 
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { coreInputScopes } from "@/lib/core-input/scopes";
+import { JevStageTurnRequestSchema } from "@/lib/jev-stage/schema";
 import type { ChatModel } from "@/lib/schemas/chat";
+import { DEFAULT_SPEAK_MODALITIES } from "@/lib/schemas/speak-modalities";
+import { SpeakRealtimeSessionBodySchema } from "@/lib/schemas/speak-realtime-session";
+import { SpeakScreenContextBodySchema } from "@/lib/schemas/speak-screen-context";
+import { StageTurnSchema } from "@/lib/stage/schema";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { setComposerText } from "../helpers/composer";
+import { createRealtimeVoiceHarness } from "../helpers/mock-realtime-voice";
 
 let restoreMedia: () => void;
 let stored: [string, string][];
@@ -182,6 +188,10 @@ test("Stage returns to centered Organic, retains tucked pieces and applies serve
   await waitFor(() => expect(piece.hasAttribute("hidden")).toBe(true));
   expect(requests).toHaveLength(1);
   expect(requests[0].settings.presentation.view).toEqual({ kind: "author", id: source.id });
+  // The mock answers anything; the real route parses strictly, and the measured size carries
+  // layout-only fields the presentation must leave out.
+  expect(StageTurnSchema.safeParse(requests[0]).error?.issues).toBeUndefined();
+  expect(JevStageTurnRequestSchema.safeParse(requests[0]).error?.issues).toBeUndefined();
   expect(
     app.container.querySelector<HTMLElement>('[data-agent-id="organic"]')?.style.gridColumn
   ).toBe("13 / span 8");
@@ -288,3 +298,48 @@ test("saved placement is identical after closing inspection, hiding guides, swit
   expect(restored.style.gridColumn).toBe("16 / span 11");
   expect(restored.style.gridRow).toBe("6 / span 16");
 });
+
+test("Stage's voice call and screen context send presentations the server accepts", async () => {
+  const { emptyStageState } = await import("@/lib/stage/schema");
+  const { VoiceSessionProvider } = await import("@/components/voice/voice-session-provider");
+  const harness = createRealtimeVoiceHarness({
+    session: (body) => ({
+      clientSecret: "test",
+      sessionId: "stage-session",
+      threadId: null,
+      stage: body.stage === true,
+      stageSettings: body.stageSettings,
+      modalities: DEFAULT_SPEAK_MODALITIES,
+    }),
+  });
+  harness.install();
+  const voiceFetch = globalThis.fetch;
+  const state = emptyStageState();
+  globalThis.fetch = (async (url, init) =>
+    String(url).includes("/api/ai/speak/realtime/")
+      ? voiceFetch(url, init)
+      : Response.json({ state })) as typeof fetch;
+  const app = render(
+    <VoiceSessionProvider transportFactory={harness.transportFactory}>
+      <Stage />
+    </VoiceSessionProvider>
+  );
+  const start = () => app.getByRole("button", { name: "Start voice session" });
+  await waitFor(() => expect(start().hasAttribute("disabled")).toBe(false));
+  fireEvent.click(start());
+  await waitFor(() => expect(harness.callsTo("session")).toHaveLength(1));
+  const session = harness.callsTo("session")[0].body;
+  expect(session.stageSettings).toMatchObject({
+    presentation: { view: { kind: "organic", id: null } },
+  });
+  expect(SpeakRealtimeSessionBodySchema.safeParse(session).error?.issues).toBeUndefined();
+  await waitFor(() =>
+    expect(harness.callsTo("context").at(-1)?.body.surface).toMatchObject({
+      kind: "stage",
+      presentation: { view: { kind: "organic", id: null } },
+    })
+  );
+  for (const { body } of harness.callsTo("context")) {
+    expect(SpeakScreenContextBodySchema.safeParse(body).error?.issues).toBeUndefined();
+  }
+}, 10_000);

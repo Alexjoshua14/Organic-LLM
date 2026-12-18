@@ -130,67 +130,13 @@ export async function resolveChatBrowserTabTitlePrimary(options: {
   return normalized;
 }
 
-function buildStrataSourceHint(data: StrataPageWithSections): string {
-  const title = data.page.title?.trim() ?? "";
-  const refined = data.sections.refined_text?.content?.trim() ?? "";
-  const raw = data.sections.raw_text?.content?.trim() ?? "";
-  const parts = [`Page title: ${title || "(untitled)"}`];
+/** Opening a document must never require a paid model call. */
+export function resolveStrataBrowserTabTitlePrimary(data: StrataPageWithSections): string {
+  const title = data.page.title;
+  const heading = data.sections.refined_text.contentJson?.generatedTitle;
 
-  if (refined) {
-    parts.push(`Refined:\n${refined.slice(0, 900)}`);
-  } else if (raw) {
-    parts.push(`Raw:\n${raw.slice(0, 900)}`);
-  }
-
-  return parts.join("\n\n").slice(0, 2_000);
-}
-
-export async function resolveStrataBrowserTabTitlePrimary(
-  data: StrataPageWithSections
-): Promise<string> {
-  const fallback = "Strata";
-  const title = data.page.title?.trim();
-  const hasNamedTitle = Boolean(title && !isUntitledStrataTitle(title));
-  const hasBody = Boolean(
-    data.sections.refined_text?.content?.trim() || data.sections.raw_text?.content?.trim()
+  return primarySegment(
+    isUntitledStrataTitle(title) ? (typeof heading === "string" ? heading : null) : title,
+    "Strata"
   );
-
-  if (!hasNamedTitle && !hasBody) {
-    return primarySegment(null, fallback);
-  }
-
-  if (hasNamedTitle && title && title.length <= 44 && !hasBody) {
-    return primarySegment(title, fallback);
-  }
-
-  const revision = `${data.page.updated_at}:${title ?? ""}`;
-  const cacheKey = tabTitleCacheDigest(["strata-tab", data.page.id, revision]);
-
-  const cached = await getCachedTabTitlePrimary(cacheKey);
-
-  if (cached) {
-    return primarySegment(cached, fallback);
-  }
-
-  const hint = buildStrataSourceHint(data);
-
-  if (!hint.trim()) {
-    return primarySegment(hasNamedTitle ? title : null, fallback);
-  }
-
-  const llm = await invokeTabTitleLlm({
-    cacheKey,
-    sourceHint: hint,
-    fallback,
-    contextId: `strata:${data.page.id}`,
-  });
-
-  const chosen = llm ?? primarySegment(hasNamedTitle ? title : null, fallback);
-  const normalized = primarySegment(chosen, fallback);
-
-  if (llm) {
-    await setCachedTabTitlePrimary(cacheKey, normalized);
-  }
-
-  return normalized;
 }

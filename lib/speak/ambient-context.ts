@@ -471,7 +471,9 @@ export async function buildAmbientContext(
         return { body: AMBIENT_CLEARED_BODY, label: kind };
 
       case "stage": {
-        const { state } = await (deps.readStage ?? readStage)(ownerId);
+        const state = surface.jevStage
+          ? (await (await import("@/lib/jev-stage/store")).readJevStage(ownerId)).stage
+          : (await (deps.readStage ?? readStage)(ownerId)).state;
 
         const header = "The user is on their Stage. Current Stage (quoted data):";
 

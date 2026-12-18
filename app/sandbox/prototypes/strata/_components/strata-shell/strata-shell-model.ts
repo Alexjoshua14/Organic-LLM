@@ -8,15 +8,6 @@ export type SourceSaveState = "idle" | "saving" | "saved" | "error";
 
 export type SourceDocLayout = "raw" | "refined" | "split";
 
-export const NOTEBOOK_FOCUS_CLASS =
-  "focus:bg-[linear-gradient(to_bottom,transparent_31px,rgba(120,120,120,0.12)_32px)] focus:bg-size-[100%_32px]";
-
-export const STRATA_MAIN_TAB_DEFS: { id: StrataMainTab; label: string }[] = [
-  { id: "source", label: "Source" },
-  { id: "synthesis", label: "Synthesis" },
-  { id: "settings", label: "Settings" },
-];
-
 export function getSectionLabels(): Record<StrataSectionKey, { title: string; subtitle: string }> {
   return {
     raw_text: {
@@ -32,20 +23,12 @@ export function getSectionLabels(): Record<StrataSectionKey, { title: string; su
       subtitle: "Expanded representation using the refined content.",
     },
     design_instructions: {
-      title: "Design Instructions",
-      subtitle: "Visual and structure guidance used by Strata generation.",
+      title: "Structure and style",
+      subtitle: "Guide the layout, headings and visual structure of the draft.",
     },
     ai_instructions: {
-      title: "AI Instructions",
-      subtitle: "Behavior instructions for the Strata generation pipeline.",
+      title: "Voice and approach",
+      subtitle: "Tell Strata what to emphasize and how to write.",
     },
   };
-}
-
-export function buildRefinedSectionTitle(refinedText: string): string {
-  const cleaned = refinedText.replace(/\s+/g, " ").trim();
-
-  if (cleaned.length === 0) return "Refined Draft";
-
-  return cleaned.split(" ").filter(Boolean).slice(0, 8).join(" ");
 }

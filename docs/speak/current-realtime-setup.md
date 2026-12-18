@@ -97,7 +97,7 @@ environment getters live in the [Realtime limiter](../../lib/rate-limit/speak-re
 | Output voice | `alloy`, fixed in the route |
 | Input transcription | `gpt-transcribe`, fixed in the route |
 | Turn detection | `server_vad`; no explicit threshold, silence duration, or interruption override |
-| Output token limit | `800` per response |
+| Output token limit | `2,000` per response (`SPEAK_REALTIME_MAX_OUTPUT_TOKENS`; about 75–80 seconds of speech including transcript tokens). Ceiling, not a target. |
 | Tool choice | `auto` with the compiled tools |
 | Temporary credential expiry | `600` seconds after creation; separate from the app's session deadline |
 | Speak spend cap | `SPEAK_MONTHLY_COST_CAP_USD`, default `20` |
@@ -105,11 +105,21 @@ environment getters live in the [Realtime limiter](../../lib/rate-limit/speak-re
 | Session maximum | `SPEAK_SESSION_MAX_MINUTES`, default `8` minutes |
 | Concurrent sessions | `SPEAK_CONCURRENT_SESSIONS`, default `1` per user |
 
-[`buildSpeakRealtimeInstructions`](../../lib/system-prompt/speak-realtime.ts) is the entire
-session instruction source. It asks for warm, concise, voice-first replies, short natural
-prose without spoken markdown, and optional visuals according to the toggles. It describes
-the available tools. It does not invoke chat's context builder or inject memory, profile
-context, previous messages, or a thread summary.
+[`buildSpeakRealtimeInstructions`](../../lib/system-prompt/speak-realtime.ts) is the Speak
+session instruction source. Shared voice pieces (product intent, conversation style, screen
+awareness) live in
+[`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts). Speak composes those
+with its own tool, Ergon and memory sections. Jev Stage voice reuses the shared pieces plus a
+Jev-only addendum in [`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts) (`stage_turn` only;
+voice narrates from the unclipped answer `stage_turn` returns — fields `answer`,
+`stageDetail`). Speak's output is pinned byte-for-byte by
+`tests/unit/speak-realtime-pin.test.ts`. The Speak builder asks for voice-first replies whose
+length matches the ask (one or two short sentences for quick exchanges; usually four to eight
+spoken sentences for walk-through / explain / tell-me-about), natural prose without spoken
+markdown, padding and process narration banned, a brief acknowledgment before slow tools
+allowed, and optional visuals according to the toggles. It describes the available tools. It
+does not invoke chat's context builder or inject memory, profile context, previous messages, or
+a thread summary.
 
 Live requires `OPENAI_API_KEY`, Clerk/Supabase configuration, and Upstash Redis
 (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`). Usage-ledger access uses the Supabase

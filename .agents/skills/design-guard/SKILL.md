@@ -60,6 +60,16 @@ warnings you kept with reasons).
 - In CSS, a Tailwind-scale value is `calc(var(--spacing) * N)`; in class names it is the scale
   already used in the file (`min-h-11`, `size-9`).
 
+## Verify focus on writing surfaces
+
+A growing textarea needs a field treatment. Use `organic-lumen-field` for a standalone
+native editor or the existing CoreInput `LumenShell` adapter for a composer with a shared
+shell. Reserve `organic-focus` and its lower-edge cue for compact controls. For a writing
+surface, tab in and out with the field blank and with multiple lines. Dark mode should
+show a restrained outer light and light mode should cast the shared neutral shadow.
+Check that the fill stays stable and forced colors still show keyboard focus.
+[Focus feedback](../../../docs/design/focus-feedback.md) has implementation examples.
+
 ## What it cannot see
 
 It sees text, not pixels. Not covered: numbers inside a multi-line `style` object (only a

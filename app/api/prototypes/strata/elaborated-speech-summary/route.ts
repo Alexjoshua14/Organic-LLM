@@ -7,16 +7,17 @@ import { createLogger } from "@/lib/logger";
 import { markdownToTtsPlainText } from "@/lib/strata/elaborated-tts";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
+import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 
 export const maxDuration = 60;
 
 const logger = createLogger("app/api/prototypes/strata/elaborated-speech-summary/route.ts");
 
 const BodySchema = z.object({
-  elaboratedMarkdown: z.string(),
-  pageId: z.string().min(1).optional(),
+  elaboratedMarkdown: z.string().max(STRATA_TEXT_SOURCE_BODY_MAX),
+  pageId: z.string().min(1).max(128).optional(),
   /** When `eleven_v3`, the script may include ElevenLabs v3 square-bracket audio tags for pacing. */
-  ttsModel: z.string().min(1).optional(),
+  ttsModel: z.string().min(1).max(128).optional(),
 });
 
 export async function POST(req: Request) {
@@ -63,17 +64,20 @@ export async function POST(req: Request) {
   }
 
   const result = await generateStrataElaboratedSpeechSummaryScript({
+    ownerId: sbUserIdResult.data,
+    signal: req.signal,
     elaboratedPlain,
     contextId: parsed.data.pageId,
     ttsModelId: parsed.data.ttsModel,
   });
 
   if (result.error || result.data == null) {
-    const message = result.error?.message ?? "Failed to generate speech script";
+    logger.error("POST", result.error?.name ?? "Speech script failed");
 
-    logger.error("POST", message);
-
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: "Couldn’t prepare the audio summary. Try again." },
+      { status: 502 }
+    );
   }
 
   return NextResponse.json({ script: result.data });
