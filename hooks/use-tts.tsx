@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useMemo } from "react";
+import { useRef, useState, useCallback, useEffect, useMemo } from "react";
 
 import { AlignmentData, AudioStreamChunkSchema } from "@/lib/schemas/tts";
 import { createLogger } from "@/lib/logger";
@@ -29,6 +29,20 @@ function isMediaSourceSupported(): boolean {
   return typeof MediaSource !== "undefined" && MediaSource.isTypeSupported("audio/mpeg");
 }
 
+/** The browser refused to start audio without a fresh user gesture (iOS Safari, autoplay). */
+function isPlayBlockedError(err: unknown): boolean {
+  return (err as { name?: string })?.name === "NotAllowedError";
+}
+
+/**
+ * Why a read-aloud could not be heard. `http` and `network` end in status `error`;
+ * `playback-blocked` leaves the audio loaded and paused, so a tap on Play can start it.
+ */
+export type TTSError =
+  | { kind: "http"; httpStatus: number }
+  | { kind: "network" }
+  | { kind: "playback-blocked" };
+
 /** Lifecycle + playback status for TTS streaming. */
 export type TTSStatus =
   | "ready"
@@ -48,6 +62,8 @@ export function useTTS({
   onTimeUpdate,
   onDurationChange,
   onAlignment,
+  onEnded,
+  onError,
   audioRef,
   autoplay = true,
   /** When false, never sets `audio.controls` (app-level / hidden `<audio>`). Default true. */
@@ -56,6 +72,9 @@ export function useTTS({
   onStatusChange?: (status: TTSStatus) => void;
   onTimeUpdate?: (time: number) => void;
   onDurationChange?: (duration: number) => void;
+  /** Playback reached the end of the clip. (`onStatusChange` reports this as "ready".) */
+  onEnded?: () => void;
+  onError?: (error: TTSError) => void;
   onAlignment?: (alignment: {
     alignment?: AlignmentData;
     normalizedAlignment?: AlignmentData;
@@ -68,6 +87,11 @@ export function useTTS({
   const mediaSourceRef = useRef<MediaSource | null>(null);
   // Ref for a possible time update interval (not used directly)
   const timeUpdateIntervalRef = useRef<number | null>(null);
+  // The in-flight read-aloud. Aborted on close, on a new stream and on unmount, so a request
+  // that resolves late can never attach audio or call play() after the user stopped it.
+  const pendingStream = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pendingStream.current?.abort(), []);
   // Ref to remove previous audio listeners when setting up again (avoids duplicates)
   const audioListenersRef = useRef<{
     el: HTMLAudioElement;
@@ -145,35 +169,10 @@ export function useTTS({
     audio.play().catch(() => {});
   }, [audioRef]);
 
-  /**
-   * Callback triggered when enough audio is buffered for playback.
-   * Handles updating state and starting playback (autoplay), and ensures proper UI controls.
-   */
-  const onReadyToPlay = useCallback(async () => {
-    try {
-      setStatus("readyToPlay");
-      onStatusChange?.("readyToPlay");
-      if (audioRef?.current) {
-        if (showNativeControls) {
-          audioRef.current.controls = true;
-        }
-        if (autoplay) {
-          await audioRef.current.play();
-        }
-      }
-      logger.log(
-        "streamAudio",
-        `Ready to play audio, current duration of ready audio is: ${audioRef?.current?.duration}`
-      );
-    } catch (err) {
-      if (!isPlayAbortError(err)) {
-        logger.error("streamAudio", `Error playing audio early: ${err}`);
-      }
-    }
-  }, [audioRef, autoplay, onStatusChange, showNativeControls]);
-
   const close = useCallback(async () => {
     // Cleanup: abort stream, clear MediaSource, remove audio URL, reset state.
+    pendingStream.current?.abort();
+    pendingStream.current = null;
     // Detach first: `src=""` + `load()` can fire `error` asynchronously; a ref gate
     // cleared on microtasks loses to that on WebKit.
     removeAttachedAudioListeners();
@@ -259,6 +258,7 @@ export function useTTS({
       add("ended", () => {
         setStatus("complete");
         onStatusChange?.("ready");
+        onEnded?.();
         if (timeUpdateIntervalRef.current) {
           clearInterval(timeUpdateIntervalRef.current);
         }
@@ -271,7 +271,7 @@ export function useTTS({
 
       audioListenersRef.current = { el: audio, handlers };
     },
-    [onDurationChange, onTimeUpdate, onStatusChange]
+    [onDurationChange, onTimeUpdate, onStatusChange, onEnded]
   );
 
   /**
@@ -307,6 +307,31 @@ export function useTTS({
         return;
       }
 
+      // A new read-aloud supersedes any earlier one that is still loading.
+      pendingStream.current?.abort();
+      const request = new AbortController();
+
+      pendingStream.current = request;
+      const { signal } = request;
+      const isCurrentStream = () => !signal.aborted;
+      const failStream = (error: TTSError, reason?: unknown) => {
+        if (!isCurrentStream()) return;
+        logger.error("streamAudio", `Read-aloud stream failed: ${reason ?? error.kind}`);
+        setStatus("error");
+        onStatusChange?.("error");
+        onError?.(error);
+      };
+      // Autoplay that the browser refuses is not a failure: the audio is loaded and a tap plays it.
+      const reportPlayError = (err: unknown, where: string) => {
+        if (isPlayAbortError(err) || !isCurrentStream()) return;
+        if (isPlayBlockedError(err)) {
+          onError?.({ kind: "playback-blocked" });
+
+          return;
+        }
+        logger.error("streamAudio", `Error playing ${where}: ${err}`);
+      };
+
       const audio = audioRef.current;
       const useMediaSource = isMediaSourceSupported();
 
@@ -330,7 +355,11 @@ export function useTTS({
         skipTransform: !processText,
       };
       const cacheKey = await getTTSCacheKey(cacheKeyInput);
+
+      if (!isCurrentStream()) return;
       const cached = await getTTSFromCache(cacheKey).catch(() => null);
+
+      if (!isCurrentStream()) return;
 
       if (cached && cached.size > 0) {
         logger.log("streamAudio", "Playing from local cache");
@@ -345,11 +374,7 @@ export function useTTS({
             audioRef.current.controls = true;
           }
           if (autoplay) {
-            audioRef.current.play().catch((err) => {
-              if (!isPlayAbortError(err)) {
-                logger.error("streamAudio", `Error playing cached audio: ${err}`);
-              }
-            });
+            audioRef.current.play().catch((err) => reportPlayError(err, "cached audio"));
           }
         }
 
@@ -357,22 +382,33 @@ export function useTTS({
       }
 
       // Make TTS request to backend API (shared)
-      const res = await fetch("/api/ai/tts-v2", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          text,
-          model: "eleven_multilingual_v2",
-          skipTransform: !processText,
-        }),
-      });
+      let res: Response;
 
-      if (!res.body) {
-        logger.error("streamAudio", "No response body");
-        setStatus("error");
-        onStatusChange?.("error");
+      try {
+        res = await fetch("/api/ai/tts-v2", {
+          signal,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            text,
+            model: "eleven_multilingual_v2",
+            skipTransform: !processText,
+          }),
+        });
+      } catch (err) {
+        // Stop / a newer stream aborted the request: that is not a failure.
+        if (isPlayAbortError(err)) return;
+        failStream({ kind: "network" }, err);
+
+        return;
+      }
+
+      if (!isCurrentStream()) return;
+
+      if (!res.ok || !res.body) {
+        failStream({ kind: "http", httpStatus: res.status }, `HTTP ${res.status}`);
 
         return;
       }
@@ -390,19 +426,44 @@ export function useTTS({
         audio.src = blobUrl;
 
         const mediaSourceAudioChunks: Uint8Array[] = [];
+        // Set once playback has been started for this stream. After that the element belongs
+        // to the listener: a paused clip stays paused, a playing one keeps its "playing" status.
+        let startedPlayback = false;
 
-        mediaSource.addEventListener("sourceopen", async () => {
+        const handleOpen = async () => {
+          if (!isCurrentStream()) return;
+
           const sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
           const reader = res.body!.getReader();
+
+          signal.addEventListener("abort", () => void reader.cancel().catch(() => {}), {
+            once: true,
+          });
 
           const callbacks = {
             onAlignment,
             setAllAlignments,
-            onReadyToPlay,
+            onReadyToPlay: async () => {
+              if (!isCurrentStream()) return;
+              // Set before play(): the download finishing must not re-announce or replay a clip
+              // that has been started, even if the browser refused this first play().
+              startedPlayback = true;
+              setStatus("readyToPlay");
+              onStatusChange?.("readyToPlay");
+              const el = audioRef?.current;
+
+              if (!el) return;
+              if (showNativeControls) el.controls = true;
+              // A refused autoplay (Safari, NotAllowedError) is reported as playback-blocked,
+              // so the caller can offer Play instead of waiting on a clip that never starts.
+              if (autoplay) await el.play().catch((err) => reportPlayError(err, "audio early"));
+            },
             onAudioChunk: (bytes: Uint8Array) => mediaSourceAudioChunks.push(bytes),
           };
 
           const remainingBuffer = await processAudioStream(reader, sourceBuffer, callbacks);
+
+          if (!isCurrentStream()) return;
 
           const trimmed = remainingBuffer.trim();
 
@@ -416,7 +477,9 @@ export function useTTS({
             }
           }
 
+          if (!isCurrentStream()) return;
           await waitForSourceBuffer(sourceBuffer);
+          if (!isCurrentStream()) return;
           mediaSource.endOfStream();
 
           // Cache the full audio for next time (same message => no refetch)
@@ -436,10 +499,13 @@ export function useTTS({
             );
           }
 
-          // Always set readyToPlay when stream completes. onReadyToPlay may not have
-          // fired for short clips (< MIN_BUFFERED_SECONDS), so the UI can stay stuck
-          // on "processing" and the audio element hidden; calling play here covers
-          // autoplay for short clips and ensures the element is in a playable state.
+          // Playback already began while the rest downloaded: the download finishing changes
+          // nothing the listener can see. Re-announcing readyToPlay here used to drop a playing
+          // read-aloud back to "ready" (no Stop button), and play() would undo a user's pause.
+          if (startedPlayback) return;
+
+          // Short clips (< MIN_BUFFERED_SECONDS) never reach onReadyToPlay, so the UI could stay
+          // on "processing"; announce ready and start playback here instead.
           setStatus("readyToPlay");
           onStatusChange?.("readyToPlay");
           if (audioRef?.current) {
@@ -447,14 +513,18 @@ export function useTTS({
               audioRef.current.controls = true;
             }
             if (autoplay) {
-              audioRef.current.play().catch((err) => {
-                if (!isPlayAbortError(err)) {
-                  logger.error("streamAudio", `Error playing after stream complete: ${err}`);
-                }
-              });
+              audioRef.current.play().catch((err) => reportPlayError(err, "after stream complete"));
             }
           }
-        });
+        };
+
+        mediaSource.addEventListener(
+          "sourceopen",
+          () => {
+            void handleOpen().catch((err) => failStream({ kind: "network" }, err));
+          },
+          { once: true, signal }
+        );
       } else {
         // Blob path: collect all chunks, then create blob
         logger.log("streamAudio", "Using blob fallback (MediaSource not supported)");
@@ -465,7 +535,21 @@ export function useTTS({
         const audioChunks: Uint8Array[] = [];
 
         while (true) {
-          const { value, done } = await reader.read();
+          if (!isCurrentStream()) {
+            void reader.cancel().catch(() => {});
+
+            return;
+          }
+          let read: ReadableStreamReadResult<Uint8Array>;
+
+          try {
+            read = await reader.read();
+          } catch (err) {
+            failStream({ kind: "network" }, err);
+
+            return;
+          }
+          const { value, done } = read;
 
           if (done) break;
 
@@ -492,6 +576,8 @@ export function useTTS({
             }
           }
         }
+
+        if (!isCurrentStream()) return;
 
         // Process remaining buffer (only if it looks like a complete JSON object)
         const trimmedBuffer = buffer.trim();
@@ -531,22 +617,25 @@ export function useTTS({
         audio.src = blobUrl;
 
         // Wait for metadata to load
-        await new Promise<void>((resolve, reject) => {
-          const onLoadedMetadata = () => {
+        const loaded = await new Promise<boolean>((resolve) => {
+          const settle = (ok: boolean) => {
             audio.removeEventListener("loadedmetadata", onLoadedMetadata);
-            audio.removeEventListener("error", onError);
-            resolve();
+            audio.removeEventListener("error", onLoadError);
+            signal.removeEventListener("abort", onAbort);
+            resolve(ok);
           };
-          const onError = (e: Event) => {
-            audio.removeEventListener("loadedmetadata", onLoadedMetadata);
-            audio.removeEventListener("error", onError);
-            reject(e);
-          };
+          const onLoadedMetadata = () => settle(true);
+          // The element's own `error` listener already reports status "error".
+          const onLoadError = () => settle(false);
+          const onAbort = () => settle(false);
 
           audio.addEventListener("loadedmetadata", onLoadedMetadata);
-          audio.addEventListener("error", onError);
+          audio.addEventListener("error", onLoadError);
+          signal.addEventListener("abort", onAbort);
           audio.load();
         });
+
+        if (!loaded || !isCurrentStream()) return;
 
         setStatus("readyToPlay");
         onStatusChange?.("readyToPlay");
@@ -558,7 +647,7 @@ export function useTTS({
         }
 
         if (autoplay) {
-          await audio.play();
+          await audio.play().catch((err) => reportPlayError(err, "audio"));
         }
       }
     },
@@ -567,10 +656,10 @@ export function useTTS({
       autoplay,
       showNativeControls,
       onAlignment,
+      onError,
       onStatusChange,
       onDurationChange,
       onTimeUpdate,
-      onReadyToPlay,
       setupAudioEventListeners,
       processChunkAlignment,
     ]

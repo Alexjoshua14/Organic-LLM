@@ -34,10 +34,10 @@ export function SpeakModeSwitch({
             key={id}
             aria-pressed={active}
             className={cn(
-              "flex h-9 items-center gap-1.5 rounded-full px-inset-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex h-9 items-center gap-1.5 rounded-full px-inset-md text-xs transition-colors organic-focus",
               active
                 ? "bg-foreground/[0.1] font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground"
+                : "text-foreground/75 hover:text-foreground"
             )}
             type="button"
             onClick={() => {

@@ -235,7 +235,7 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
       statusExtra={
         personaActive ? (
           voice.connected ? (
-            <p aria-live="polite" className="min-h-4 text-2xs text-muted-foreground" role="status">
+            <p aria-live="polite" className="min-h-4 text-xs text-foreground/75" role="status">
               {turn && turn.state !== "listening" ? turn.label : ""}
             </p>
           ) : (
