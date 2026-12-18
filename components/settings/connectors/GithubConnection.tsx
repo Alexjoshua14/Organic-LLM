@@ -154,9 +154,18 @@ export function GithubConnection({
     // Runs once per mount: the redirect is a full page load.
   }, []);
 
+  // Only a real switch between accounts clears the result. Mount, a Strict Mode re-run and the
+  // signed-in account first resolving (null → id) must not erase what GitHub just reported.
+  const accountRef = useRef(accountId);
+
   useEffect(() => {
-    setMessage(null);
-    setBusy(null);
+    const previous = accountRef.current;
+
+    accountRef.current = accountId;
+    if (previous !== null && previous !== accountId) {
+      setMessage(null);
+      setBusy(null);
+    }
 
     return () => abortRef.current?.abort();
   }, [accountId]);

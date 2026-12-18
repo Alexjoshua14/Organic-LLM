@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { ReactElement, ReactNode } from "react";
+import { StrictMode, type ReactElement, type ReactNode } from "react";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 
@@ -131,6 +131,44 @@ test("a legacy token connection asks to reconnect", async () => {
   );
   fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
   expect(view.getByText(/Token connections are retired/)).toBeTruthy();
+});
+
+function returnFromGithub(result: string) {
+  window.history.replaceState(null, "", `/settings?tab=connectors&github=${result}`);
+}
+
+test("a ?github= result survives mount and Strict Mode, and the query is dropped", async () => {
+  for (const [result, text] of [
+    ["connected", "GitHub connected."],
+    ["error", "Couldn’t connect GitHub. Try again."],
+    ["denied", "Cancelled on GitHub. Nothing changed."],
+  ]) {
+    returnFromGithub(result);
+    const { fetchImpl } = fetchWith({ "/status": () => ({ ok: true, status: status() }) });
+    const view = render(
+      <StrictMode>
+        <GithubConnection accountId="a" fetchImpl={fetchImpl} />
+      </StrictMode>
+    );
+
+    expect(await view.findByText(text)).toBeTruthy();
+    await view.findByText("@octo-user · 3 repos");
+    expect(view.getByText(text)).toBeTruthy();
+    expect(window.location.search).toBe("?tab=connectors");
+    cleanup();
+  }
+});
+
+test("the result stays while sign-in resolves, and clears on a real account switch", async () => {
+  returnFromGithub("connected");
+  const { fetchImpl } = fetchWith({ "/status": () => ({ ok: true, status: status() }) });
+  const view = render(<GithubConnection accountId={null} fetchImpl={fetchImpl} />);
+
+  expect(await view.findByText("GitHub connected.")).toBeTruthy();
+  view.rerender(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+  expect(view.getByText("GitHub connected.")).toBeTruthy();
+  view.rerender(<GithubConnection accountId="b" fetchImpl={fetchImpl} />);
+  await waitFor(() => expect(view.queryByText("GitHub connected.")).toBeNull());
 });
 
 test("a failed check never implies a disconnected account", async () => {

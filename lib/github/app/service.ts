@@ -489,7 +489,15 @@ async function tryRepoAccess(
 /**
  * A read-only token for one repository, minted from the installation that owns it, or null
  * when the user has no App installation on that owner (the caller may fall back).
- * On a 401, 403 or 404 it reconciles once and retries, so GitHub-side drift heals mid-read.
+ *
+ * - A repository not selected for a working installation throws `not_selected` at once: the
+ *   installation is fine, so there is nothing to reconcile.
+ * - On a 401, 403 or 404 it reconciles once, so GitHub-side drift heals mid-read. It retries only
+ *   when the owner now resolves to a different installation; the same one would fail the same way.
+ * - An owner with no link still costs one installation list, so a newly approved organization
+ *   is found, but it is only recounted and saved when that list actually contains the owner.
+ * - Links left behind by a grant revoked on GitHub throw `reconnect`: a broken connection is not
+ *   "no connection", so the caller must not fall back.
  */
 export async function resolveGithubRepoAccess(
   deps: GithubAppServiceDeps,
@@ -498,12 +506,18 @@ export async function resolveGithubRepoAccess(
   repo: string
 ): Promise<GithubRepoAccess | null> {
   const stored = await deps.store.load(profileId);
-
-  if (stored?.kind !== "app") return null;
-  let auth = stored.authorization;
   const pick = (links: GithubInstallationLink[]) =>
     links.find((link) => link.status === "active" && sameLogin(link.accountLogin, owner));
-  let link = pick(await deps.store.listLinks(profileId));
+
+  if (!stored) {
+    if (pick(await deps.store.listLinks(profileId))) throw new GithubAppError("reconnect");
+
+    return null;
+  }
+  if (stored.kind !== "app") return null;
+  let auth = stored.authorization;
+  const link = pick(await deps.store.listLinks(profileId));
+  let failed: { installationId: number; error: GithubAppError } | null = null;
 
   if (link) {
     try {
@@ -515,6 +529,7 @@ export async function resolveGithubRepoAccess(
       ) {
         throw error;
       }
+      failed = { installationId: link.installationId, error };
     }
   }
 
@@ -524,10 +539,14 @@ export async function resolveGithubRepoAccess(
   );
 
   auth = listed.auth;
-  link = pick(await reconcileInstallations(deps, auth, listed.value));
-  if (!link) return null;
+  // No link and nothing on GitHub for this owner: skip the per-installation recount and save.
+  if (!link && !listed.value.some((entry) => sameLogin(entry.accountLogin, owner))) return null;
+  const next = pick(await reconcileInstallations(deps, auth, listed.value));
 
-  return tryRepoAccess(deps, auth, link, owner, repo);
+  if (!next) return null;
+  if (failed && next.installationId === failed.installationId) throw failed.error;
+
+  return tryRepoAccess(deps, auth, next, owner, repo);
 }
 
 /** The read-time view of a connection, for the main-chat gate. Database only, no GitHub call. */

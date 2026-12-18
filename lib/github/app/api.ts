@@ -30,6 +30,8 @@ export type GithubAppErrorCode =
   | "reconnect"
   | "denied"
   | "not_found"
+  /** The installation is fine, but the repository isn't among the ones chosen for it. */
+  | "not_selected"
   | "rate_limited"
   | "unavailable"
   | "invalid";
@@ -291,7 +293,13 @@ export async function mintGithubInstallationToken(
     }
   );
 
-  if (!response.ok) throw errorFromStatus(response);
+  if (!response.ok) {
+    // 422: the repository isn't selected for this installation. 401: the App's own credentials
+    // were refused, which no user reconnect can fix. A 404 (installation gone) stays not_found.
+    if (response.status === 422) throw new GithubAppError("not_selected", 422);
+    if (response.status === 401) throw new GithubAppError("unavailable", 401);
+    throw errorFromStatus(response);
+  }
   const body = await json(response);
 
   if (typeof body.token !== "string" || !body.token) throw new GithubAppError("invalid");

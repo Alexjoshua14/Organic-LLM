@@ -124,14 +124,31 @@ async function openClient(
       };
     }
   } catch (error) {
+    // None of these fall back: the App answered for this owner, or couldn't be asked.
     if (error instanceof GithubAppError) {
-      return error.code === "reconnect"
-        ? {
+      switch (error.code) {
+        case "reconnect":
+          return {
             ok: false,
             code: "github_error",
             error: "GitHub needs reconnecting. Reconnect in Settings → Connectors.",
-          }
-        : unavailable;
+          };
+        case "not_selected":
+        case "not_found":
+          return {
+            ok: false,
+            code: "not_allowlisted",
+            error: `Organic can't read ${owner}/${repo} through your GitHub connection. Check the name, or choose the repository with Change repos in Settings → Connectors.`,
+          };
+        case "rate_limited":
+          return {
+            ok: false,
+            code: "rate_limited",
+            error: "GitHub's rate limit was reached. Try again in a few minutes.",
+          };
+        default:
+          return unavailable;
+      }
     }
     // Organic's own store failed (for example before its migration is applied). That says
     // nothing about this user's GitHub, so fall through: step 3 stays admin-gated as before.

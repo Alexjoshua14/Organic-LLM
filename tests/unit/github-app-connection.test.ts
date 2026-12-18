@@ -733,6 +733,176 @@ describe("GitHub App: main chat and tools", () => {
   });
 });
 
+describe("GitHub App: read errors and lazy reconcile", () => {
+  /** Tool deps where the deployment token is allowlisted for `allow` and the caller is an admin. */
+  function toolDeps(
+    resolve: GithubExecuteDeps["resolveAppAccess"],
+    allow: string,
+    used: (string | null)[]
+  ): GithubExecuteDeps {
+    return {
+      userId: ALICE,
+      loadSettings: () =>
+        loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: allow, GITHUB_READ_TOKEN: "deploy" } as NodeJS.ProcessEnv),
+      resolveAppAccess: resolve,
+      canUseDeploymentToken: async () => true,
+      checkRateLimit: async () => ({ success: true }),
+      createClient: (token) => {
+        used.push(token);
+
+        return {
+          repo: async () => ({ fullName: allow, description: null, defaultBranch: "main", private: false, htmlUrl: "", language: null, pushedAt: null }),
+          rootEntries: async () => [],
+        } as unknown as ReturnType<GithubExecuteDeps["createClient"]>;
+      },
+      evaluate: async () => ({}) as never,
+      distill: async () => ({}) as never,
+    };
+  }
+  const listCalls = (w: ReturnType<typeof world>) =>
+    w.gh.calls.filter((c) => c.url.startsWith("/user/installations?")).length;
+  const countCalls = (w: ReturnType<typeof world>) =>
+    w.gh.calls.filter((c) => /^\/user\/installations\/\d+\/repositories/.test(c.url)).length;
+
+  test("a repo not selected for a working installation says so, without a reconcile or fallback", async () => {
+    const w = world();
+
+    await connect(w);
+    // Public, so the user can see it, but not chosen for the App on GitHub.
+    w.gh.users.get(7)!.canRead.push("alice-gh/draft");
+    const lists = listCalls(w);
+
+    await expect(resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "draft")).rejects.toMatchObject({
+      code: "not_selected",
+    });
+    expect(listCalls(w)).toBe(lists);
+
+    const used: (string | null)[] = [];
+    const result = await executeGithubRepoOverview(
+      { owner: "alice-gh", repo: "draft" },
+      toolDeps((p, o, r) => resolveGithubRepoAccess(w.deps, p, o, r), "alice-gh/draft", used)
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "not_allowlisted" });
+    expect(result.ok === false && result.error).toContain("Change repos");
+    expect(result.ok === false && result.error).not.toContain("reconnect");
+    expect(used).toEqual([]);
+  });
+
+  test("a repo the user can't see reconciles once and doesn't retry the same installation", async () => {
+    const w = world();
+
+    await connect(w);
+    w.gh.users.get(7)!.canRead = ["alice-gh/notes"];
+    await expect(resolveGithubRepoAccess(w.deps, ALICE, "coalescence-labs", "organic")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(w.gh.calls.filter((c) => c.url === "/repos/coalescence-labs/organic")).toHaveLength(1);
+  });
+
+  test("an owner with no installation costs one list: no recount, no save, no mint", async () => {
+    const w = world();
+
+    await connect(w);
+    const before = await w.store.listLinks(ALICE);
+    const lists = listCalls(w);
+    const counts = countCalls(w);
+
+    expect(await resolveGithubRepoAccess(w.deps, ALICE, "octocat", "hello")).toBeNull();
+    expect(listCalls(w)).toBe(lists + 1);
+    expect(countCalls(w)).toBe(counts);
+    expect(w.gh.mints()).toHaveLength(0);
+    expect(await w.store.listLinks(ALICE)).toEqual(before);
+  });
+
+  test("an organization installed or reinstalled since the last check is picked up on read", async () => {
+    const w = world();
+
+    w.gh.users.get(7)!.installations = [11];
+    await connect(w);
+    w.gh.users.get(7)!.installations = [11, 22];
+    expect((await resolveGithubRepoAccess(w.deps, ALICE, "coalescence-labs", "organic"))?.installationId).toBe(22);
+
+    // Removed, then installed again: the removed link recovers lazily.
+    w.gh.users.get(7)!.installations = [11];
+    await githubConnectionStatus(w.deps, ALICE);
+    expect((await w.store.listLinks(ALICE)).find((l) => l.installationId === 22)?.status).toBe("removed");
+    w.gh.users.get(7)!.installations = [11, 22];
+    clearGithubInstallationTokenCache();
+    expect((await resolveGithubRepoAccess(w.deps, ALICE, "coalescence-labs", "organic"))?.installationId).toBe(22);
+    expect((await w.store.listLinks(ALICE)).find((l) => l.installationId === 22)?.status).toBe("active");
+  });
+
+  test("an unlinked or suspended installation mints nothing (intended: the user or org turned it off)", async () => {
+    const w = world();
+
+    await connect(w);
+    await disconnectGithub(w.deps, ALICE, 22);
+    expect(await resolveGithubRepoAccess(w.deps, ALICE, "coalescence-labs", "organic")).toBeNull();
+
+    w.gh.installations.get(11)!.suspended = true;
+    await githubConnectionStatus(w.deps, ALICE);
+    expect(await resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "notes")).toBeNull();
+    expect(w.gh.mints()).toHaveLength(0);
+  });
+
+  test("GitHub down on a read for an unlinked owner: unavailable, never the deployment token", async () => {
+    const w = world();
+
+    await connect(w);
+    const down = { ...w.deps, fetch: async () => { throw new TypeError("fetch failed"); } };
+    const used: (string | null)[] = [];
+
+    await expect(resolveGithubRepoAccess(down, ALICE, "acme", "book")).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    const result = await executeGithubRepoOverview(
+      { owner: "acme", repo: "book" },
+      toolDeps((p, o, r) => resolveGithubRepoAccess(down, p, o, r), "acme/book", used)
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "github_error" });
+    expect(used).toEqual([]);
+  });
+
+  test("a grant revoked on GitHub asks to reconnect instead of falling back", async () => {
+    const w = world();
+
+    await connect(w);
+    await applyGithubWebhook(w.store, "github_app_authorization", { action: "revoked", sender: { id: 7 } });
+    await expect(resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "notes")).rejects.toMatchObject({
+      code: "reconnect",
+    });
+    // Another owner was never part of this connection.
+    expect(await resolveGithubRepoAccess(w.deps, ALICE, "acme", "book")).toBeNull();
+
+    const used: (string | null)[] = [];
+    const result = await executeGithubRepoOverview(
+      { owner: "alice-gh", repo: "notes" },
+      toolDeps((p, o, r) => resolveGithubRepoAccess(w.deps, p, o, r), "alice-gh/notes", used)
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "github_error" });
+    expect(result.ok === false && result.error).toContain("Reconnect");
+    expect(used).toEqual([]);
+  });
+
+  test("the App's own credentials refused at mint is unavailable, not a user reconnect", async () => {
+    const w = world();
+
+    await connect(w);
+    const refused = {
+      ...w.deps,
+      fetch: async (input: string, init?: RequestInit) =>
+        input.includes("/access_tokens") ? new Response("{}", { status: 401 }) : w.gh.fetch(input, init),
+    };
+
+    await expect(resolveGithubRepoAccess(refused, ALICE, "alice-gh", "notes")).rejects.toMatchObject({
+      code: "unavailable",
+    });
+  });
+});
+
 describe("GitHub App: legacy token reads", () => {
   test("a saved token reads only its saved repositories until reconnect", async () => {
     const used: (string | null)[] = [];
