@@ -61,7 +61,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Live voice UI | `app/speak/_components/LiveVoiceStage.tsx` (container) → `SpeakStage.tsx` (view); [stage design](./decisions/20261112-speak-stage-next.md) |
 | Stage view model | `lib/speak/speak-stage-view.ts` |
 | Stage lab | `app/sandbox/prototypes/speak-stage/` |
-| Read aloud | `app/speak/_components/ReadAloudStage.tsx` |
+| Read aloud | `app/speak/_components/ReadAloudStage.tsx` (dock, editor), `ReadAloudPassage.tsx` (reading view), session model in `lib/speak/read-aloud-session.ts` |
 | Realtime hook | `hooks/use-realtime-voice.ts` |
 | Server-event classifier | `lib/speak/realtime-events.ts` |
 | Session mint | `app/api/ai/speak/realtime/session/route.ts` |
