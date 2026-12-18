@@ -232,7 +232,7 @@ export function ReadAloudStage({
                   onChange={(event) => onTextChange(event.target.value)}
                 />
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-inline-sm border-t border-border/50 px-inset-lg py-stack-sm text-sm text-foreground/80">
-                  <p aria-live="polite" id={ids.count}>
+                  <p id={ids.count}>
                     {!trimmed ? (
                       "Nothing to read yet"
                     ) : validation.ok ? (
@@ -243,7 +243,9 @@ export function ReadAloudStage({
                         <span className="tabular-nums">about {limitText}</span>
                       </>
                     ) : (
-                      <span className="text-destructive">{validation.message}</span>
+                      <span className="text-destructive" role="alert">
+                        {validation.message}
+                      </span>
                     )}
                   </p>
                   {text ? (

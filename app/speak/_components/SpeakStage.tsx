@@ -301,7 +301,7 @@ function PrimaryButton({ action, onClick }: { action: SpeakPrimaryAction; onClic
     <button
       aria-label={label}
       className={cn(
-        "flex size-[4.5rem] items-center justify-center rounded-full shadow-lg transition-[transform,background-color,box-shadow] duration-200 organic-focus active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-wait",
+        "flex size-18 items-center justify-center rounded-full shadow-lg transition-[transform,background-color,box-shadow] duration-200 organic-focus active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-wait",
         ending
           ? "bg-rose-500 text-white shadow-rose-500/30 hover:bg-rose-500/90"
           : "bg-foreground text-background shadow-foreground/20 hover:scale-[1.04] motion-reduce:hover:scale-100"

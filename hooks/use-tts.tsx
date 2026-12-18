@@ -169,33 +169,6 @@ export function useTTS({
     audio.play().catch(() => {});
   }, [audioRef]);
 
-  /**
-   * Callback triggered when enough audio is buffered for playback.
-   * Handles updating state and starting playback (autoplay), and ensures proper UI controls.
-   */
-  const onReadyToPlay = useCallback(async () => {
-    try {
-      setStatus("readyToPlay");
-      onStatusChange?.("readyToPlay");
-      if (audioRef?.current) {
-        if (showNativeControls) {
-          audioRef.current.controls = true;
-        }
-        if (autoplay) {
-          await audioRef.current.play();
-        }
-      }
-      logger.log(
-        "streamAudio",
-        `Ready to play audio, current duration of ready audio is: ${audioRef?.current?.duration}`
-      );
-    } catch (err) {
-      if (!isPlayAbortError(err)) {
-        logger.error("streamAudio", `Error playing audio early: ${err}`);
-      }
-    }
-  }, [audioRef, autoplay, onStatusChange, showNativeControls]);
-
   const close = useCallback(async () => {
     // Cleanup: abort stream, clear MediaSource, remove audio URL, reset state.
     pendingStream.current?.abort();
@@ -472,8 +445,18 @@ export function useTTS({
             setAllAlignments,
             onReadyToPlay: async () => {
               if (!isCurrentStream()) return;
+              // Set before play(): the download finishing must not re-announce or replay a clip
+              // that has been started, even if the browser refused this first play().
               startedPlayback = true;
-              await onReadyToPlay();
+              setStatus("readyToPlay");
+              onStatusChange?.("readyToPlay");
+              const el = audioRef?.current;
+
+              if (!el) return;
+              if (showNativeControls) el.controls = true;
+              // A refused autoplay (Safari, NotAllowedError) is reported as playback-blocked,
+              // so the caller can offer Play instead of waiting on a clip that never starts.
+              if (autoplay) await el.play().catch((err) => reportPlayError(err, "audio early"));
             },
             onAudioChunk: (bytes: Uint8Array) => mediaSourceAudioChunks.push(bytes),
           };
@@ -677,7 +660,6 @@ export function useTTS({
       onStatusChange,
       onDurationChange,
       onTimeUpdate,
-      onReadyToPlay,
       setupAudioEventListeners,
       processChunkAlignment,
     ]

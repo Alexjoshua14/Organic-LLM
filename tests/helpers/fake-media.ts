@@ -25,6 +25,12 @@ function stateOf(el: HTMLMediaElement): MediaState {
 }
 
 let restoreMedia: (() => void) | null = null;
+const refusals: string[] = [];
+
+/** Makes the next `play()` reject, as Safari does for autoplay without a fresh gesture. */
+export function rejectNextPlay(name = "NotAllowedError") {
+  refusals.push(name);
+}
 
 /** Patches HTMLMediaElement so every `<audio>` (including ones React renders) is controllable. */
 export function installFakeMediaElement() {
@@ -44,6 +50,14 @@ export function installFakeMediaElement() {
       const state = stateOf(this);
 
       state.playCalls += 1;
+      if (refusals.length > 0) {
+        // The browser refused to start (autoplay policy): stays paused, no play event.
+        const error = new Error("play() was refused") as Error & { name: string };
+
+        error.name = refusals.shift()!;
+
+        return Promise.reject(error);
+      }
       if (state.paused) {
         state.paused = false;
         this.dispatchEvent(new Event("play"));
@@ -73,6 +87,7 @@ export function installFakeMediaElement() {
   });
 
   restoreMedia = () => {
+    refusals.length = 0;
     for (const [key, descriptor] of Object.entries(original)) {
       if (descriptor) Object.defineProperty(proto, key, descriptor);
     }

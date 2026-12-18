@@ -8,6 +8,7 @@ import {
   installControlledSpeechFetch,
   installFakeMediaElement,
   mediaCalls,
+  rejectNextPlay,
   tick,
   uninstallFakeMediaElement,
   until,
@@ -207,6 +208,25 @@ describe("ReadAloudStage", () => {
       "finished"
     );
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  test("iOS Safari refuses autoplay: Play and Stop are offered, and Play starts it", async () => {
+    render(<Harness initial={longText(2)} />);
+    rejectNextPlay("NotAllowedError");
+    await start(speech);
+    await deliverClip(speech);
+    await waitForUi(
+      () => (screen.getByRole("status").textContent ?? "").includes("Press Play to listen"),
+      "blocked state"
+    );
+
+    expect(mediaCalls(audioEl()).paused).toBe(true);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await settle();
+
+    expect(mediaCalls(audioEl()).paused).toBe(false);
+    expect(screen.getByRole("status").textContent).toContain("Reading");
   });
 
   test("Stop mid-playback silences the audio and returns to the draft", async () => {

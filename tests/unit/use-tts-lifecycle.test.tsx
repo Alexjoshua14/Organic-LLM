@@ -9,6 +9,7 @@ import {
   installFakeMediaElement,
   installFakeMediaSource,
   mediaCalls,
+  rejectNextPlay,
   uninstallFakeMediaElement,
   until,
   untilRequests,
@@ -105,6 +106,35 @@ describe("useTTS read-aloud lifetime", () => {
       });
 
       expect(mediaCalls(audio).paused).toBe(false);
+      expect(result.current.status).toBe("playing");
+      unmount();
+    });
+
+    test("Safari refuses autoplay: reports playback-blocked and stays loaded, not stuck", async () => {
+      const { result, audio, errors, unmount } = setup();
+
+      rejectNextPlay("NotAllowedError");
+      act(() => {
+        void result.current.streamAudio({ text: TEXT() });
+      });
+      await act(() => untilRequests(speech, 1));
+      const body = speech.requests[0]!.stream();
+
+      await act(() => until(() => FakeMediaSource.instances.length > 0, "MediaSource"));
+      act(() => FakeMediaSource.instances[0]!.open());
+      await act(async () => {
+        body.push("A passage the browser will not start on its own");
+        await until(() => errors.length > 0, "playback-blocked");
+        body.close();
+        await flush(10);
+      });
+
+      expect(errors).toEqual([{ kind: "playback-blocked" }]);
+      expect(mediaCalls(audio).paused).toBe(true);
+      expect(result.current.status).not.toBe("error");
+
+      // A tap (play()) starts it.
+      act(() => result.current.play());
       expect(result.current.status).toBe("playing");
       unmount();
     });
