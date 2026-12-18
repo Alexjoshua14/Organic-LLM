@@ -176,6 +176,13 @@ describe("colors, hover, focus and shadows", () => {
     expect(rulesOf([added("components/x.tsx", '<b className="outline-none organic-focus" />')])).toEqual([]);
   });
 
+  test("only zero-width focus resets with Organic feedback are exempt", () => {
+    const reset = "organic-focus focus:ring-0 focus:ring-offset-0";
+    expect(rulesOf([added("components/x.tsx", reset)])).toEqual([]);
+    expect(rulesOf([added("components/x.tsx", reset + " focus-visible:ring-2")])).toEqual(["error:focus-ring"]);
+    expect(rulesOf([added("components/x.tsx", "focus:ring-0")])).toEqual(["error:focus-ring"]);
+  });
+
   test("a new box-shadow asks about the Lumen steps; Lumen variables pass", () => {
     const f = audit([added("a.module.css", ".a { box-shadow: 0 2px 8px rgba(0,0,0,.2); }")], ctx());
     expect(f.map((x) => x.rule)).toEqual(["color-literal", "shadow-literal"]);

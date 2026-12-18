@@ -130,6 +130,42 @@ describe("dissection model", () => {
     expect(d.cost.totalUsd).toBe(0.02);
     expect(d.cost.totalSource).toBe("gateway");
     expect(d.memories.injected).toBe(3);
+    expect(d.runtime).toBeNull();
+  });
+
+  test("surfaces a recorded runtime snapshot for admin diagnostics", () => {
+    const reply: UIMessage = {
+      id: "a2",
+      role: "assistant",
+      parts: [
+        { type: "text", text: "Deeper take." },
+        {
+          type: "data-context-budget",
+          id: "context-budget",
+          data: {
+            ...budget(),
+            runtime: {
+              deployment: "aetherion",
+              sha: "89e5c90",
+              version: "0.29.0",
+              modelRoute: "google/gemini-4-neon",
+              memory: "available",
+              timeHourUtc: "2026-12-13T08:00Z",
+            },
+          },
+        } as never,
+      ],
+    };
+    const d = buildMessageDissection({ message: reply, threadMessages: [...thread, reply] });
+
+    expect(d.runtime).toEqual({
+      deployment: "aetherion",
+      sha: "89e5c90",
+      version: "0.29.0",
+      modelRoute: "google/gemini-4-neon",
+      memory: "available",
+      timeHourUtc: "2026-12-13T08:00Z",
+    });
   });
 
   test("ids it no longer holds are counted, not invented", () => {

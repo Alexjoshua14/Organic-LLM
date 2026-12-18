@@ -1,69 +1,95 @@
 "use client";
 
-import type { StrataPage } from "@/lib/schemas/strata";
-
 import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { Plus } from "lucide-react";
 
 import { createAndOpenStrataPageAction } from "../actions";
 
 import { glass } from "@/components/design-system/primitives";
+import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
-import { createLocalStrataPage, listLocalStrataPages } from "@/lib/strata/local-store";
-
-type StrataCreatePageFormProps = {
-  dbAvailable: boolean;
-  onLocalPagesUpdated: (pages: StrataPage[]) => void;
-};
+import { createLocalStrataPage } from "@/lib/strata/local-store";
 
 export function StrataCreatePageForm({
   dbAvailable,
-  onLocalPagesUpdated,
-}: StrataCreatePageFormProps) {
+  ownerId,
+}: {
+  dbAvailable: boolean;
+  ownerId: string;
+}) {
   const router = useRouter();
+  const creating = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  if (dbAvailable) {
-    return (
-      <form
-        action={createAndOpenStrataPageAction}
-        className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-center"
-      >
-        <input
-          className={cn(
-            glass(),
-            "h-10 w-full min-w-0 flex-1 rounded-lg border px-3 text-sm text-foreground placeholder:text-muted-foreground"
-          )}
-          name="title"
-          placeholder="Optional title"
-          type="text"
-        />
-        <button
-          className={cn(
-            glass({ opaque: true }),
-            "h-10 w-full shrink-0 rounded-lg border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted cursor-pointer select-none sm:w-auto"
-          )}
-          type="submit"
-        >
-          <p className="select-none">Create new page</p>
-        </button>
-      </form>
-    );
+  async function create(data: FormData) {
+    if (creating.current) return;
+    creating.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = dbAvailable
+        ? await createAndOpenStrataPageAction(data)
+        : {
+            pageId: (await createLocalStrataPage(String(data.get("title") ?? ""), ownerId)).page.id,
+          };
+
+      if (!result.pageId) {
+        setError(result.error || "Couldn’t create a page. Try again.");
+
+        return;
+      }
+      router.push(`/sandbox/prototypes/strata/${result.pageId}`);
+    } catch {
+      setError(
+        dbAvailable
+          ? "Couldn’t create a page. Check your connection and try again."
+          : "Couldn’t save a page on this device. Check your browser storage."
+      );
+    } finally {
+      creating.current = false;
+      setBusy(false);
+    }
   }
 
   return (
-    <button
-      className={cn(
-        glass({ opaque: true }),
-        "h-10 w-full rounded-lg border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted sm:w-auto cursor-pointer select-none"
-      )}
-      type="button"
-      onClick={async () => {
-        const page = await createLocalStrataPage();
-
-        onLocalPagesUpdated(await listLocalStrataPages());
-        router.push(`/sandbox/prototypes/strata/${page.page.id}`);
+    <form
+      className="relative w-full max-w-xl space-y-stack-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void create(new FormData(event.currentTarget));
       }}
     >
-      Create new local page
-    </button>
+      <div
+        className={cn(
+          glass({ opaque: true }),
+          "organic-lumen-interactive flex min-w-0 items-center gap-inline-sm rounded-full p-1"
+        )}
+      >
+        <input
+          name="title"
+          aria-label="Page title"
+          maxLength={255}
+          className="organic-focus min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base text-foreground placeholder:text-muted-foreground"
+          type="text"
+          autoComplete="off"
+          placeholder="Untitled"
+        />
+        <Button
+          type="submit"
+          disabled={busy}
+          className="min-h-11 shrink-0 rounded-full px-inset-lg"
+        >
+          <Plus aria-hidden />
+          {busy ? "Creating…" : dbAvailable ? "New page" : "New local page"}
+        </Button>
+      </div>
+      {error && (
+        <p className="px-inset-md text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

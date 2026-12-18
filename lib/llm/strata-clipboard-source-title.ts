@@ -2,8 +2,7 @@ import type { Result } from "@/types";
 
 import { generateText } from "ai";
 
-import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
-import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { createLogger } from "@/lib/logger";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { models } from "@/lib/schemas/chat-models";
@@ -32,6 +31,8 @@ function excerptForModel(excerpt: string): string {
  * Short title for pasted source text using GPT‑5 Nano with **forced** AI Gateway ZDR.
  */
 export async function generateStrataClipboardSourceTitle(options: {
+  ownerId: string;
+  signal?: AbortSignal;
   excerpt: string;
   contextId: string;
 }): Promise<Result<string>> {
@@ -44,15 +45,17 @@ export async function generateStrataClipboardSourceTitle(options: {
   try {
     const start = performance.now();
     const result = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(STRATA_CLIPBOARD_TITLE_MODEL),
+      ...strataCallOptions({
+        ownerId: options.ownerId,
+        signal: options.signal,
+        route: "/api/prototypes/strata/clipboard-source-title",
+        model: STRATA_CLIPBOARD_TITLE_MODEL,
         operation: "llm/strata-clipboard-source-title",
-      })),
+      }),
       model: STRATA_CLIPBOARD_TITLE_MODEL,
       instructions: CLIPBOARD_SOURCE_TITLE_SYSTEM,
       prompt,
       maxOutputTokens: 96,
-      providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
     });
     const durationMs = performance.now() - start;
 
@@ -79,12 +82,12 @@ export async function generateStrataClipboardSourceTitle(options: {
   } catch (err) {
     logger.error(
       "generateStrataClipboardSourceTitle",
-      err instanceof Error ? err.message : String(err)
+      err instanceof Error ? err.name : "Title failed"
     );
 
     return {
       data: null,
-      error: new Error(err instanceof Error ? err.message : "Failed to generate title"),
+      error: new Error("Couldn’t suggest a title. Try again."),
     };
   }
 }

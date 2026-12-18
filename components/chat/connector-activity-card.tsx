@@ -20,6 +20,7 @@ import {
 
 import { CONNECTOR_STATUS_SETTLE_SECONDS } from "./connector-activity-motion";
 
+import ShinyText from "@/components/ShinyText";
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { glass } from "@/components/design-system/primitives";
 import {
@@ -28,6 +29,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/third-party/ui/collapsible";
 import { cn } from "@/lib/utils";
+import "@/styles/ConnectorActivity.css";
 
 const PREVIEW_STEPS = 3;
 const CONNECTOR_ICONS = { ergon: ListTodo } as const;
@@ -40,7 +42,7 @@ const STEP_STATUS = {
   unconfirmed: { label: "Not confirmed", icon: CircleHelp, ink: "text-muted-foreground" },
 };
 
-function isLive({ status }: ConnectorActivityEntry) {
+function isLive(status: ConnectorActivityEntry["status"]) {
   return status === "preparing" || status === "running";
 }
 
@@ -74,28 +76,38 @@ function ActivitySteps({
       {entries.map(({ callId, verb, status, summary, ticket, tickets, details, write }) => {
         const { label, icon: Icon, ink } = STEP_STATUS[status];
         const linkInSummary = ticket?.url && summary.endsWith(ticket.id);
+        const live = isLive(status);
 
         return (
           <li
             key={callId}
             className={cn(
               "flex items-start gap-inline-sm border-s-2 border-border py-1 ps-inset-sm text-sm",
-              write && "border-s-accent",
+              (write || status === "running") && "border-s-accent",
               status === "failed" && "border-s-destructive"
             )}
             data-action-status={status}
           >
-            <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", ink)} />
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                "mt-0.5 size-4 shrink-0",
+                ink,
+                status === "running" && "motion-safe:animate-pulse"
+              )}
+            />
             <div className="min-w-0 flex-1">
               <motion.div
                 key={`${verb}-${status}`}
                 animate={{ opacity: 1 }}
                 className={cn("wrap-anywhere leading-snug", write && "font-semibold")}
-                initial={reduceMotion ? false : { opacity: 0.65 }}
+                initial={!live || reduceMotion ? false : { opacity: 0.65 }}
                 transition={{ duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" }}
               >
                 <span className="sr-only">{label}. </span>
-                {linkInSummary && ticket ? (
+                {live ? (
+                  <ShinyText as="span" className="connector-activity-shimmer" text={summary} />
+                ) : linkInSummary && ticket ? (
                   <>
                     {summary.slice(0, -ticket.id.length)}
                     <TicketLink ticket={ticket} />
@@ -146,16 +158,19 @@ export function ConnectorActivityCard({
   const AppIcon = Object.hasOwn(CONNECTOR_ICONS, connector.id)
     ? CONNECTOR_ICONS[connector.id as keyof typeof CONNECTOR_ICONS]
     : null;
-  const liveEntries = entries.filter(isLive);
+  const liveEntries = entries.filter(({ status }) => isLive(status));
   const failedCount = entries.filter(({ status }) => status === "failed").length;
-  const current = liveEntries.at(-1) ?? entries.at(-1)!;
+  const current =
+    liveEntries.findLast(({ status }) => status === "running") ??
+    liveEntries.at(-1) ??
+    entries.at(-1)!;
   const hasWrites = entries.some(({ write }) => write);
   const hasDetails =
     entries.length > PREVIEW_STEPS ||
     entries.some(({ details, tickets }) => details.length || tickets.length);
   // Keep room for the current live actions even when a later parallel call settles first.
   const previewIds = new Set(
-    [...entries.filter((entry) => !isLive(entry)), ...liveEntries]
+    [...entries.filter(({ status }) => !isLive(status)), ...liveEntries]
       .slice(-PREVIEW_STEPS)
       .map(({ callId }) => callId)
   );
@@ -183,6 +198,7 @@ export function ConnectorActivityCard({
     >
       <div className="flex items-center gap-inline-sm">
         <OrganicAgentMark
+          className="size-14"
           seed={connector.id}
           state={liveEntries.length ? "working" : failedCount ? "blocked" : "idle"}
         />

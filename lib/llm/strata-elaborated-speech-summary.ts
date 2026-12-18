@@ -1,11 +1,10 @@
-import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
 import "server-only";
 
 import type { Result } from "@/types";
 
 import { generateText } from "ai";
 
-import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { TITLE_PIPELINE_SUMMARIZER_MODEL } from "@/lib/llm/title-models";
 import { STRATA_ELABORATED_SPEECH_SUMMARY_INPUT_MAX_CHARS } from "@/lib/strata/elaborated-tts";
@@ -54,6 +53,8 @@ function clampInputForSummarizer(plain: string): string {
 }
 
 export async function generateStrataElaboratedSpeechSummaryScript(options: {
+  ownerId: string;
+  signal?: AbortSignal;
   elaboratedPlain: string;
   contextId?: string;
   /** When this is Eleven v3, the script may include ElevenLabs v3 square-bracket audio tags for pacing. */
@@ -69,14 +70,17 @@ export async function generateStrataElaboratedSpeechSummaryScript(options: {
 
   try {
     const result = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(TITLE_PIPELINE_SUMMARIZER_MODEL),
+      ...strataCallOptions({
+        ownerId: options.ownerId,
+        signal: options.signal,
+        route: "/api/prototypes/strata/elaborated-speech-summary",
+        model: TITLE_PIPELINE_SUMMARIZER_MODEL,
         operation: "llm/strata-elaborated-speech-summary",
-      })),
+      }),
       model: TITLE_PIPELINE_SUMMARIZER_MODEL,
       instructions: buildSpeechSummarySystem(options.ttsModelId),
       prompt: input,
-      maxOutputTokens: GUARDRAIL_MAX_OUTPUT_TOKENS,
+      maxOutputTokens: 512,
     });
     const durationMs = performance.now() - start;
 
