@@ -29,7 +29,7 @@ export function StrataShellHeader({
   surface: StrataSurface;
   title: string;
   pageId: string;
-  status: { state: SourceSaveState; message: string };
+  status: { download?: () => void; state: SourceSaveState; message: string };
   localOnly: boolean;
   onSave: () => Promise<boolean>;
   onRename: (value: string) => void;
@@ -63,14 +63,18 @@ export function StrataShellHeader({
   }, []);
   const failed = status.state === "error";
   const Storage = localOnly ? CloudOff : Cloud;
-  const label = failed ? "Retry save" : status.message || (localOnly ? "On this device" : "Synced");
+  const label = status.download
+    ? "Download draft"
+    : failed
+      ? "Retry save"
+      : status.message || (localOnly ? "On this device" : "Synced");
 
   return (
     <header className="shrink-0 space-y-stack-sm">
       <PageNavBack
         className="mb-0 gap-inline-sm"
         href={libraryHref}
-        onNavigate={surface === "stage" ? saveAndNavigate(libraryHref) : undefined}
+        onNavigate={saveAndNavigate(libraryHref)}
         trailing={
           <div className="flex min-w-0 items-center gap-inline-sm">
             <Button
@@ -81,9 +85,19 @@ export function StrataShellHeader({
                 "min-h-11 rounded-full text-xs text-muted-foreground",
                 failed && "text-destructive"
               )}
-              onClick={onSave}
-              title="Save now (⌘/Ctrl S)"
-              aria-label={failed ? "Retry save" : "Save now"}
+              onClick={status.download ?? onSave}
+              title={
+                status.download
+                  ? "Download unsynced draft as unencrypted JSON"
+                  : "Save now (⌘/Ctrl S)"
+              }
+              aria-label={
+                status.download
+                  ? "Download draft as unencrypted JSON"
+                  : failed
+                    ? "Retry save"
+                    : "Save now"
+              }
             >
               {failed ? <Save aria-hidden /> : <Storage aria-hidden />}
               <span role="status">{label}</span>

@@ -10,10 +10,14 @@ import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { ensureStrataAgentThread } from "@/data/supabase/strata-agent";
 import { decodeStrataChanges } from "@/lib/strata/save-payload";
 import {
+  assertStrataPreviewWritable,
+  isStrataPreviewReadOnly,
+  STRATA_PREVIEW_READ_ONLY_MESSAGE,
+} from "@/lib/strata/preview-read-only";
+import {
   createStrataPage,
   ownsStrataPage,
-  renameStrataPage,
-  upsertStrataSections,
+  saveStrataDocument,
   upsertStrataSection,
 } from "@/data/supabase/strata";
 import {
@@ -24,6 +28,7 @@ import {
 
 /** Only an explicit open should create a thread or read its history. */
 export async function openStrataAssistantAction(pageId?: string) {
+  if (isStrataPreviewReadOnly()) return null;
   if (pageId !== undefined && !z.uuid().safeParse(pageId).success) return null;
 
   try {
@@ -48,6 +53,7 @@ export async function openStrataAssistantAction(pageId?: string) {
 }
 
 export async function createAndOpenStrataPageAction(formData: FormData) {
+  if (isStrataPreviewReadOnly()) return { error: STRATA_PREVIEW_READ_ONLY_MESSAGE };
   const title = String(formData.get("title") ?? "")
     .trim()
     .slice(0, 255);
@@ -65,12 +71,14 @@ export async function createAndOpenStrataPageAction(formData: FormData) {
 
 /** Client-invoked: create page, save raw_text from homepage capture, return id (no redirect). */
 export async function createStrataPageWithRawTextAction(rawText: string) {
+  assertStrataPreviewWritable();
   const text = String(rawText ?? "").slice(0, STRATA_TEXT_SOURCE_BODY_MAX);
   const page = await createStrataPage();
 
   await upsertStrataSection({
     pageId: page.id,
     ownerId: page.owner_id,
+    baseRevision: page.revision,
     sectionKey: "raw_text",
     content: text,
   });
@@ -83,6 +91,8 @@ export async function createStrataPageWithRawTextAction(rawText: string) {
 
 const Changes = z.object({
   pageId: z.uuid(),
+  baseRevision: z.number().int().nonnegative(),
+  writeId: z.uuid(),
   title: z.string().trim().max(255).optional(),
   sections: z
     .array(
@@ -96,6 +106,7 @@ const Changes = z.object({
 });
 
 export async function saveStrataChangesAction(input: StrataChanges | Blob) {
+  assertStrataPreviewWritable();
   const { userId } = await auth();
 
   if (!userId) throw new Error("Sign in to save.");
@@ -103,11 +114,23 @@ export async function saveStrataChangesAction(input: StrataChanges | Blob) {
 
   if (!ownerId || error) throw new Error("Profile unavailable.");
 
-  const { pageId, sections, title } = Changes.parse(await decodeStrataChanges(input));
+  const { pageId, sections, title, baseRevision, writeId } = Changes.parse(
+    await decodeStrataChanges(input)
+  );
 
-  // The request-bound Supabase client enforces page ownership through RLS.
-  await upsertStrataSections(pageId, ownerId, sections);
-  if (title !== undefined) await renameStrataPage(pageId, title || STRATA_DEFAULT_UNTITLED_TITLE);
-  revalidateTag(`strata-pages:${ownerId}`, "max");
-  revalidateTag(`strata-page:${pageId}`, "max");
+  const receipt = await saveStrataDocument(
+    pageId,
+    ownerId,
+    sections,
+    baseRevision,
+    writeId,
+    title === undefined ? undefined : title || STRATA_DEFAULT_UNTITLED_TITLE
+  );
+
+  if (!receipt.conflict) {
+    revalidateTag(`strata-pages:${ownerId}`, "max");
+    revalidateTag(`strata-page:${pageId}`, "max");
+  }
+
+  return receipt;
 }

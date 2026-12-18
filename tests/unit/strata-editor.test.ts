@@ -1,10 +1,16 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { buildStrataPageDefaults } from "@/lib/schemas/strata";
-import { applyGeneration, draftNeedsRefresh, generationState, resolveEditorStart } from "@/lib/strata/editor-document";
+import {
+  applyGeneration,
+  draftNeedsRefresh,
+  generationState,
+  resolveEditorStart,
+} from "@/lib/strata/editor-document";
 import { createStrataSaveQueue } from "@/lib/strata/save-queue";
 
 const initial = buildStrataPageDefaults("page", "Untitled Strata page", "owner");
+initial.page.revision = 0;
 function note(content: string) {
   return {
     ...initial,
@@ -32,7 +38,12 @@ describe("Strata editor", () => {
 
   test("opening a page never writes a blank source", async () => {
     const write = mock(async () => {});
-    const queue = createStrataSaveQueue(initial, false, { device: write, cloud: write });
+    const queue = createStrataSaveQueue(initial, false, {
+      device: write,
+      cloud: async () => {
+        throw new Error("unexpected write");
+      },
+    });
 
     await Promise.all([queue.backup(), queue.sync()]);
     expect(write).not.toHaveBeenCalled();
@@ -45,7 +56,11 @@ describe("Strata editor", () => {
 
   test("separate backups and cloud saves serialize writes and coalesce queued edits", async () => {
     const first = Promise.withResolvers<void>();
-    const cloud = mock(async () => first.promise);
+    let revision = 0;
+    const cloud = mock(async () => {
+      await first.promise;
+      return { revision: ++revision, conflict: false };
+    });
     const device = mock(async () => {});
     const queue = createStrataSaveQueue(initial, false, { cloud, device });
     const second = note("second");
@@ -63,16 +78,18 @@ describe("Strata editor", () => {
     expect(cloud).toHaveBeenCalledTimes(2);
     expect(cloud).toHaveBeenLastCalledWith({
       pageId: "page",
+      baseRevision: 1,
+      writeId: expect.any(String),
       sections: [note("third").sections.raw_text],
       title: undefined,
     });
     expect(queue.cloudPending).toBe(false);
-    expect(queue.devicePending).toBe(true);
+    expect(queue.devicePending).toBe(false);
   });
 
   test("a cloud failure stays retryable without repeating successful backup work", async () => {
     const device = mock(async () => {});
-    const cloud = mock(async () => {});
+    const cloud = mock(async () => ({ revision: 1, conflict: false }));
     cloud.mockRejectedValueOnce(new Error("offline"));
     const queue = createStrataSaveQueue(initial, false, { device, cloud });
     queue.setDocument(note("pending"));
@@ -81,12 +98,12 @@ describe("Strata editor", () => {
     expect(queue.cloudPending).toBe(true);
     await Promise.all([queue.backup(), queue.sync()]);
     expect(queue.cloudPending).toBe(false);
-    expect(device).toHaveBeenCalledTimes(1);
+    expect(device).toHaveBeenCalledTimes(2);
     expect(cloud).toHaveBeenCalledTimes(2);
   });
 
   test("device-only pages never sync, including if a write is queued", async () => {
-    const cloud = mock(async () => {});
+    const cloud = mock(async () => ({ revision: 1, conflict: false }));
     const queue = createStrataSaveQueue(initial, false, { device: async () => {}, cloud });
     queue.setDocument(note("local"));
     const sync = queue.sync();
@@ -136,10 +153,14 @@ describe("Strata editor", () => {
     );
     expect(repeated.page.title).toBe("A new heading");
     expect(repeated.sections.elaborated).toBe(next.sections.elaborated);
-    const refreshed = applyGeneration(repeated, {
-      ...result,
-      rawGenerationContext: { ...result.rawGenerationContext, lastGeneratedRawText: "new edits" },
-    }, false);
+    const refreshed = applyGeneration(
+      repeated,
+      {
+        ...result,
+        rawGenerationContext: { ...result.rawGenerationContext, lastGeneratedRawText: "new edits" },
+      },
+      false
+    );
 
     expect(draftNeedsRefresh(refreshed.sections)).toBe(false);
     expect(generationState(refreshed.sections)).toBe("changed");
@@ -151,7 +172,7 @@ describe("Strata editor", () => {
 
 test("pausing cloud sync creates a device copy even before the first edit", async () => {
   const device = mock(async () => {});
-  const cloud = mock(async () => {});
+  const cloud = mock(async () => ({ revision: 1, conflict: false }));
   const queue = createStrataSaveQueue(initial, false, { device, cloud });
   queue.setLocalOnly(true);
   expect(queue.devicePending).toBe(true);

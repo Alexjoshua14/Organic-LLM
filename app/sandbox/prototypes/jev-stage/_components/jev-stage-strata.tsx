@@ -6,6 +6,7 @@ import { loadStrataDocument } from "../../strata/load-workspace";
 
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { JEV_STAGE_PATH, STAGE_STRATA_LIBRARY, strataHref } from "@/lib/strata/routes";
+import { isStrataPreviewReadOnly } from "@/lib/strata/preview-read-only";
 
 export function JevStageStrataStatus({ loading = false }: { loading?: boolean }) {
   return (
@@ -34,5 +35,12 @@ export async function JevStageStrata({ selection }: { selection: string }) {
 
   if (!document) return <JevStageStrataStatus />;
 
-  return <StrataPageClient key={selection} {...document} surface="stage" />;
+  return (
+    <StrataPageClient
+      key={selection}
+      {...document}
+      surface="stage"
+      readOnly={isStrataPreviewReadOnly()}
+    />
+  );
 }

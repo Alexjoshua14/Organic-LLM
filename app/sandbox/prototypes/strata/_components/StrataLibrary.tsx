@@ -8,14 +8,16 @@ import { StrataAssistantOpenHint, StrataWorkspace } from "./StrataWorkspace";
 
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { JEV_STAGE_PATH } from "@/lib/strata/routes";
+import { isStrataPreviewReadOnly } from "@/lib/strata/preview-read-only";
 
 export async function StrataLibrary({ surface = "standalone" }: { surface?: StrataSurface }) {
   const library = await loadStrataLibrary();
   const stage = surface === "stage";
+  const readOnly = isStrataPreviewReadOnly();
 
   return (
     <StrataWorkspace
-      enabled={"pages" in library && library.dbAvailable}
+      enabled={!readOnly && "pages" in library && library.dbAvailable}
       agentPanelTitle="Strata hub"
       agentPanel={<StrataAssistantPanel experience="strata_hub" />}
     >
@@ -36,6 +38,7 @@ export async function StrataLibrary({ surface = "standalone" }: { surface?: Stra
               ownerId={library.ownerId}
               pages={library.pages}
               surface={surface}
+              readOnly={readOnly}
             />
           ) : (
             <p className="text-destructive" role="alert">

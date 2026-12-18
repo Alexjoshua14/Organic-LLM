@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { StrataAssistantPanel } from "./StrataAssistantPanel";
+import { StrataReadOnlyPage } from "./StrataReadOnlyPage";
 import { StrataShell } from "./StrataShell";
 import { StrataWorkspace } from "./StrataWorkspace";
 
@@ -17,6 +18,7 @@ import {
 } from "@/lib/personas/strata-assistant";
 import { Button } from "@/components/third-party/ui/button";
 import { getLocalStrataPage, getLocalOnlyMode, setLocalOnlyMode } from "@/lib/strata/local-store";
+import { acceptStrataRevision } from "@/lib/strata/revision";
 import { resolveEditorStart, type EditorStart } from "@/lib/strata/editor-document";
 import { parseSourceComposerSettings } from "@/lib/strata/text-sources";
 import { JEV_STAGE_PATH, strataHref, type StrataSurface } from "@/lib/strata/routes";
@@ -28,9 +30,17 @@ type PageProps = {
   surface?: StrataSurface;
 };
 
-export function StrataPageClient(props: PageProps) {
+export function StrataPageClient({
+  readOnly = false,
+  ...props
+}: PageProps & { readOnly?: boolean }) {
+  return readOnly ? <StrataReadOnlyPage {...props} /> : <EditableStrataPage {...props} />;
+}
+
+function EditableStrataPage(props: PageProps) {
   const [start, setStart] = useState<EditorStart | null>(null);
   const [initial] = useState(props.initialData);
+  const [stale, setStale] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,7 +50,19 @@ export function StrataPageClient(props: PageProps) {
         const localOnly = getLocalOnlyMode(initial.page.id);
         const device = await getLocalStrataPage(initial.page.id);
 
-        if (active) setStart(resolveEditorStart(initial, device, props.dbAvailable, localOnly));
+        if (!active) return;
+        if (
+          props.dbAvailable &&
+          !initial.page.id.startsWith("local-") &&
+          (!acceptStrataRevision(initial.page) ||
+            (device?.page.owner_id === initial.page.owner_id &&
+              (device.page.revision ?? 0) > (initial.page.revision ?? 0)))
+        ) {
+          setStale(true);
+
+          return;
+        }
+        setStart(resolveEditorStart(initial, device, props.dbAvailable, localOnly));
       } catch {
         if (active)
           setStart({
@@ -56,6 +78,16 @@ export function StrataPageClient(props: PageProps) {
       active = false;
     };
   }, [initial, props.dbAvailable]);
+
+  if (stale)
+    return (
+      <div className="m-auto space-y-stack-sm">
+        <p role="alert">
+          This page is older than a version you already opened. Reload to get the latest copy.
+        </p>
+        <Button onClick={() => window.location.reload()}>Reload page</Button>
+      </div>
+    );
 
   if (start?.kind === "ready") {
     return <ReadyPage {...props} initialData={start.data} initialLocalOnly={start.localOnly} />;

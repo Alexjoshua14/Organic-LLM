@@ -165,6 +165,7 @@ export const StrataLinkBlockProcessRequestSchema = z.object({
 export type StrataLinkBlockProcessRequest = z.infer<typeof StrataLinkBlockProcessRequestSchema>;
 
 export type StrataPage = {
+  revision?: number; // Absent on device-only and pre-migration copies.
   id: string;
   title: string;
   owner_id: string;

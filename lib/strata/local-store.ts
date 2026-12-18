@@ -140,7 +140,10 @@ export async function getLocalStrataPage(pageId: string): Promise<StrataPageWith
   };
 }
 
-export async function saveLocalStrataPage(page: StrataPageWithSections): Promise<void> {
+export async function saveLocalStrataPage(
+  page: StrataPageWithSections,
+  recoveryKey?: string
+): Promise<void> {
   const encryptedSections = {} as LocalPageData["sections"];
 
   await Promise.all(
@@ -163,14 +166,37 @@ export async function saveLocalStrataPage(page: StrataPageWithSections): Promise
     updated_at: now,
   };
 
+  if (!recoveryKey) {
+    const existing = globalThis.localStorage.getItem(pageStorageKey(page.page.id));
+
+    if (existing) {
+      const prior = safeParse<LocalPageData>(existing);
+
+      if (
+        !prior?.page ||
+        prior.page.owner_id !== page.page.owner_id ||
+        (prior.page.revision ?? 0) > (page.page.revision ?? 0)
+      ) {
+        throw new Error("Cannot replace a newer or unreadable device copy");
+      }
+      if (prior.page.revision === undefined && page.page.revision !== undefined) {
+        // Preserve the original encrypted bytes before upgrading a legacy backup.
+        const key = `strata:legacy:${page.page.id}`;
+
+        if (globalThis.localStorage.getItem(key) === null)
+          globalThis.localStorage.setItem(key, existing);
+      }
+    }
+  }
   globalThis.localStorage.setItem(
-    pageStorageKey(page.page.id),
+    recoveryKey ?? pageStorageKey(page.page.id),
     JSON.stringify({
       page: nextPage,
       sections: encryptedSections,
     } satisfies LocalPageData)
   );
 
+  if (recoveryKey) return;
   const pages = readLocalPagesIndex();
   const withoutCurrent = pages.filter((p) => p.id !== nextPage.id);
 

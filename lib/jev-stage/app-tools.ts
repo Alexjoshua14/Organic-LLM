@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { StageState } from "@/lib/stage/schema";
+
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
@@ -20,12 +22,15 @@ import { safeFetch } from "@/lib/security/external-content/safe-fetch";
 import { createPrepPlanTool } from "@/lib/llm/prep-plan-tool";
 import { createRabbitHoleToolset } from "@/lib/llm/rabbit-hole-toolset";
 import { createStrataHubAssistantTools } from "@/lib/llm/strata-assistant-tools";
+import {
+  isStrataPreviewReadOnly,
+  STRATA_PREVIEW_READ_ONLY_MESSAGE,
+} from "@/lib/strata/preview-read-only";
 import { extractWines, MAX_WINES } from "@/lib/llm/sommelier";
 import { readSpeakErgon } from "@/lib/speak/ergon-read";
 import { SpeakErgonReadSchema } from "@/lib/schemas/speak-ergon";
 import { MiseCommandSchema } from "@/lib/schemas/mise";
 import { StageReadArgsSchema, buildStageRead } from "@/lib/stage/voice-read";
-import type { StageState } from "@/lib/stage/schema";
 import { strataHref } from "@/lib/strata/routes";
 import { StrataSectionKeySchema } from "@/lib/schemas/strata";
 
@@ -38,6 +43,7 @@ export async function createJevAppTools(ownerId: string, state: StageState): Pro
     createErgonTicketTools(ownerId, { connectionSnapshot }),
   ]);
   const rabbitHoles = createRabbitHoleToolset({ sbUserId: ownerId });
+
   async function ownedStrataPage(pageId: string) {
     const page = await getStrataPageById(pageId);
 
@@ -120,6 +126,7 @@ export async function createJevAppTools(ownerId: string, state: StageState): Pro
         return {
           ok: true,
           title: page.page.title,
+          revision: page.page.revision,
           sections: Object.values(page.sections)
             .filter((item) => !section || item.key === section)
             .map(({ key, content }) => ({ key, content: content.slice(0, 4000) })),
@@ -130,32 +137,49 @@ export async function createJevAppTools(ownerId: string, state: StageState): Pro
       description: "Create a Strata page with the title the user requested.",
       inputSchema: z.object({ title: z.string().trim().min(1).max(200) }),
       execute: async ({ title }) => {
+        if (isStrataPreviewReadOnly())
+          return { ok: false, error: STRATA_PREVIEW_READ_ONLY_MESSAGE };
         const page = await createStrataPage({ title });
 
         return { ok: true, pageId: page.id, path: strataHref("stage", page.id) };
       },
     }),
     rename_strata_page: tool({
-      description: "Rename a single owned Strata page.",
-      inputSchema: z.object({ pageId: z.uuid(), title: z.string().trim().min(1).max(200) }),
-      execute: async ({ pageId, title }) => {
+      description: "Rename using the revision returned by read_strata_page.",
+      inputSchema: z.object({
+        pageId: z.uuid(),
+        revision: z.number().int().nonnegative(),
+        title: z.string().trim().min(1).max(200),
+      }),
+      execute: async ({ pageId, title, revision }) => {
+        if (isStrataPreviewReadOnly())
+          return { ok: false, error: STRATA_PREVIEW_READ_ONLY_MESSAGE };
         if (!(await ownedStrataPage(pageId))) return { ok: false, error: "Strata page not found." };
-        await renameStrataPage(pageId, title);
+        await renameStrataPage(pageId, title, revision);
 
         return { ok: true, pageId, title };
       },
     }),
     replace_strata_section: tool({
       description:
-        "Replace an owned Strata page section with the supplied text. This overwrites the section.",
+        "Replace an owned Strata page section with the supplied text. Pass the revision from read_strata_page. This overwrites the section.",
       inputSchema: z.object({
         pageId: z.uuid(),
+        revision: z.number().int().nonnegative(),
         section: StrataSectionKeySchema,
         content: z.string().max(16000),
       }),
-      execute: async ({ pageId, section, content }) => {
+      execute: async ({ pageId, section, content, revision }) => {
+        if (isStrataPreviewReadOnly())
+          return { ok: false, error: STRATA_PREVIEW_READ_ONLY_MESSAGE };
         if (!(await ownedStrataPage(pageId))) return { ok: false, error: "Strata page not found." };
-        await upsertStrataSection({ pageId, ownerId, sectionKey: section, content });
+        await upsertStrataSection({
+          pageId,
+          ownerId,
+          baseRevision: revision,
+          sectionKey: section,
+          content,
+        });
 
         return { ok: true, pageId, section };
       },
