@@ -1,0 +1,9 @@
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+PRODUCT_NAME = OrganicOnDevice
+PRODUCT_BUNDLE_IDENTIFIER = app.coalescencelabs.organic.ondevice
+INFOPLIST_FILE = OrganicOnDevice/Info.plist
+SWIFT_VERSION = 5.0
+OTHER_LDFLAGS = $(inherited) -weak_framework FoundationModels
