@@ -5,16 +5,21 @@ import type { RankedPrototype } from "@/lib/prototypes/ranking";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useSandboxVisits } from "@/hooks/use-sandbox-visits";
 import { threadEntryPrefetch } from "@/lib/chat/thread-entry-navigation";
+import { orderBySandboxVisits } from "@/lib/sandbox/visits";
 import { cn } from "@/lib/utils";
 
 export function PrototypesSidebarNav({ prototypes }: { prototypes: RankedPrototype[] }) {
   const pathname = usePathname() ?? "";
+  const visits = useSandboxVisits(prototypes.map(({ href }) => href));
+  const ordered = orderBySandboxVisits(prototypes, ({ href }) => href, visits);
 
   return (
     <div className="flex flex-col gap-2">
-      {prototypes.map((prototype, index) => {
+      {ordered.map((prototype, index) => {
         const active = pathname === prototype.href || pathname.startsWith(`${prototype.href}/`);
+        const count = visits.get(prototype.href)?.count;
 
         return (
           <Link
@@ -34,9 +39,11 @@ export function PrototypesSidebarNav({ prototypes }: { prototypes: RankedPrototy
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <p className="min-w-0 truncate text-sm font-medium">{prototype.title}</p>
-                <span className="shrink-0 rounded-full border border-border/50 px-2 py-0.5 text-2xs text-muted-foreground">
-                  {Math.round(prototype.score)}
-                </span>
+                {count !== undefined && (
+                  <span className="shrink-0 rounded-full border border-border/50 px-2 py-0.5 text-2xs text-muted-foreground">
+                    {count} {count === 1 ? "visit" : "visits"}
+                  </span>
+                )}
               </div>
             </div>
             <p className="mt-2 line-clamp-2 text-center text-xs leading-4 text-muted-foreground">

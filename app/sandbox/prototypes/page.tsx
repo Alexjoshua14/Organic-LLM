@@ -1,21 +1,17 @@
 import type { Metadata } from "next";
 
-import { PrototypeCard } from "./_components/prototype-card";
-import { getPrototypeTiers, prototypes } from "./_config/prototypes";
+import { PrototypeGalleryTiers } from "./_components/prototype-gallery-tiers";
+import { prototypes } from "./_config/prototypes";
 
 import LiquidChromePage from "@/components/layout/liquid-chrome-page";
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
-import { cn } from "@/lib/utils";
 import { tabTitleMetadata } from "@/lib/metadata/tab-title";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   ...tabTitleMetadata(null, "Prototypes"),
 };
-
-/** Entrance stagger step; capped so late library cards don't feel like they lag the page. */
-const ENTER_STAGGER_MS = 45;
-const ENTER_STAGGER_CAP_MS = 500;
 
 function TierRule({ label, className }: { label: string; className?: string }) {
   return (
@@ -32,12 +28,6 @@ function TierRule({ label, className }: { label: string; className?: string }) {
 }
 
 export default function PrototypesGalleryPage() {
-  const { flagship, featured, library } = getPrototypeTiers();
-  const [spotlight, ...heroes] = flagship;
-
-  let enterIndex = 0;
-  const nextDelay = () => Math.min(enterIndex++ * ENTER_STAGGER_MS, ENTER_STAGGER_CAP_MS);
-
   return (
     <LiquidChromePage transparentBackground className="items-stretch justify-start overflow-hidden">
       <AdaptiveLiquidChrome dimIntensity={0.45} />
@@ -60,49 +50,13 @@ export default function PrototypesGalleryPage() {
             </p>
           </header>
 
-          <TierRule className="mt-0" label="Flagship" />
-          <div className="grid gap-4 sm:gap-5">
-            {spotlight && (
-              <PrototypeCard enterDelayMs={nextDelay()} prototype={spotlight} variant="spotlight" />
-            )}
-            {heroes.length > 0 && (
-              <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
-                {heroes.map((p) => (
-                  <PrototypeCard
-                    key={p.slug}
-                    enterDelayMs={nextDelay()}
-                    prototype={p}
-                    variant="hero"
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          <TierRule label="In rotation" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            {featured.map((p, i) => (
-              <PrototypeCard
-                key={p.slug}
-                className={cn(featured.length % 2 === 1 && i === 0 && "sm:col-span-2")}
-                enterDelayMs={nextDelay()}
-                prototype={p}
-                variant="featured"
-              />
-            ))}
-          </div>
-
-          <TierRule label="Library" />
-          <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-            {library.map((p) => (
-              <PrototypeCard
-                key={p.slug}
-                enterDelayMs={nextDelay()}
-                prototype={p}
-                variant="compact"
-              />
-            ))}
-          </div>
+          <PrototypeGalleryTiers
+            headings={{
+              flagship: <TierRule className="mt-0" label="Flagship" />,
+              featured: <TierRule label="In rotation" />,
+              library: <TierRule label="Library" />,
+            }}
+          />
         </PageContentFrame>
       </div>
     </LiquidChromePage>
