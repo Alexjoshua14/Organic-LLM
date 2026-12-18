@@ -108,10 +108,10 @@ export function StrataShellBottomChrome({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                variant={state === "current" ? "outline" : "default"}
+                variant={state === "changed" ? "default" : "outline"}
                 className="min-h-11 rounded-full"
               >
-                {state === "current" ? "Regenerate" : "Update"}
+                Update
                 <ChevronDown aria-hidden />
               </Button>
             </DropdownMenuTrigger>

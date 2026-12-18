@@ -7,16 +7,25 @@ import { StrataPageMark } from "./StrataPageMark";
 
 import { type StrataPage } from "@/lib/schemas/strata";
 import { formatStrataLibraryDate } from "@/lib/strata/library-presentation";
+import { strataHref, type StrataSurface } from "@/lib/strata/routes";
 import { cn } from "@/lib/utils";
 
-export function StrataPageCard({ page, deviceOnly }: { page: StrataPage; deviceOnly: boolean }) {
+export function StrataPageCard({
+  page,
+  deviceOnly,
+  surface,
+}: {
+  page: StrataPage;
+  deviceOnly: boolean;
+  surface: StrataSurface;
+}) {
   const dateLabel = formatStrataLibraryDate(page.updated_at);
 
   return (
     <li className="border-t border-border/50 first:border-t-0">
       <Link
         prefetch={false}
-        href={`/sandbox/prototypes/strata/${page.id}`}
+        href={strataHref(surface, page.id)}
         className={cn(
           "organic-focus organic-lumen-interactive group",
           "grid min-h-11 min-w-0 items-center gap-inline-md rounded-xl py-inset-md pl-inset-sm pr-inset-md",

@@ -36,6 +36,7 @@ import {
   saveLocalStrataPage,
 } from "@/lib/strata/local-store";
 import { strataBrowserChrome } from "@/lib/strata/workspace-layout";
+import type { StrataSurface } from "@/lib/strata/routes";
 import { cn } from "@/lib/utils";
 
 type Entry = { page: StrataPage; deviceOnly: boolean };
@@ -102,10 +103,12 @@ export function StrataBrowser({
   pages,
   dbAvailable,
   ownerId,
+  surface = "standalone",
 }: {
   pages: StrataPage[];
   dbAvailable: boolean;
   ownerId: string;
+  surface?: StrataSurface;
 }) {
   const router = useRouter();
   const [device, setDevice] = useState<StrataPage[]>([]);
@@ -239,7 +242,7 @@ export function StrataBrowser({
         <h1 className="font-commissioner text-3xl leading-none font-medium tracking-tight text-foreground @3xl:text-4xl">
           Strata
         </h1>
-        <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
+        <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} surface={surface} />
       </header>
 
       <section aria-labelledby="strata-library" className="min-w-0 space-y-stack-md">
@@ -376,7 +379,7 @@ export function StrataBrowser({
           <>
             <ul className="min-w-0 rounded-xl border border-border/50 bg-background/55 px-inset-sm py-inset-xs backdrop-blur-sm dark:bg-background/40">
               {visible.slice(0, limit).map((entry) => (
-                <StrataPageCard key={entry.page.id} {...entry} />
+                <StrataPageCard key={entry.page.id} {...entry} surface={surface} />
               ))}
             </ul>
             {limit < visible.length && (

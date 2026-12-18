@@ -10,7 +10,6 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { usePathname } from "next/navigation";
 import { PanelRight, X } from "lucide-react";
 
 import {
@@ -26,8 +25,6 @@ import {
   strataWorkspaceChrome,
 } from "@/lib/strata/workspace-layout";
 import { cn } from "@/lib/utils";
-
-const STRATA_PATH_PREFIX = "/sandbox/prototypes/strata";
 
 type StrataAgentUiContextValue = {
   open: boolean;
@@ -81,7 +78,6 @@ export function StrataAssistantOpenHint() {
  * Strata-wide layout: main column + optional right assistant (Cmd+Opt+B / Ctrl+Alt+B).
  * Below `lg` the assistant overlays as a full-viewport sheet so the browser stays
  * full-width; from `lg` up it docks beside the main column.
- * Keyboard listener only applies under `/sandbox/prototypes/strata`.
  */
 export function StrataWorkspace({
   children,
@@ -95,7 +91,6 @@ export function StrataWorkspace({
   /** Shown top-left when the assistant aside is open (e.g. active persona short label). */
   agentPanelTitle?: string;
 }) {
-  const pathname = usePathname() ?? "";
   const [requested, setOpen] = useState(false);
   const open = enabled && requested;
   const [docked, setDocked] = useState(false);
@@ -124,10 +119,9 @@ export function StrataWorkspace({
       opener.current = document.activeElement;
     setOpen(!open);
   }, [open]);
-  const isStrataRoute = pathname.startsWith(STRATA_PATH_PREFIX);
 
   useEffect(() => {
-    if (!isStrataRoute || !enabled) return;
+    if (!enabled) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -146,13 +140,9 @@ export function StrataWorkspace({
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isStrataRoute, toggle, enabled, open, docked]);
+  }, [toggle, enabled, open, docked]);
 
   const value = useMemo(() => ({ open, enabled, setOpen, toggle }), [open, enabled, toggle]);
-
-  if (!isStrataRoute) {
-    return <>{children}</>;
-  }
 
   return (
     <StrataAgentUiContext.Provider value={value}>

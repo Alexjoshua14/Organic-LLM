@@ -125,6 +125,7 @@ export function BlockNotepadSurface({
         };
 
         if (block.type === "text") {
+          // Keep space for the field's focus shadow inside the scrolling note.
           return (
             <textarea
               key={block.id}
@@ -157,7 +158,7 @@ export function BlockNotepadSurface({
                 remove(block.id);
               }}
               className={cn(
-                "organic-focus field-sizing-content min-h-24 w-full shrink-0 resize-none rounded-xl bg-transparent p-inset-md text-base leading-7 text-foreground placeholder:text-muted-foreground focus-visible:bg-foreground/5",
+                "organic-lumen-field field-sizing-content mx-inset-sm my-inset-sm min-h-24 shrink-0 resize-none rounded-xl bg-transparent p-inset-sm text-base leading-7 text-foreground placeholder:text-muted-foreground",
                 blocks.length === 1 && "grow"
               )}
             />

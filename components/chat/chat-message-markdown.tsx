@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { marked } from "marked";
 import { createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type ExtraProps } from "react-markdown";
@@ -6,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
 import { CodeBlock, CodeInline } from "@/components/shared/code-block";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
+import { JEV_STAGE_PATH } from "@/lib/strata/routes";
 import { parseThreadPointer } from "@/lib/chat/thread-reference";
 
 const InBlockCodeContext = createContext(false);
@@ -64,7 +66,19 @@ export const chatMarkdownCodeComponents = {
   code: InlineCode,
 };
 
-const markdownComponents = chatMarkdownCodeComponents;
+const markdownComponents = {
+  ...chatMarkdownCodeComponents,
+  a: ({ href, children, node: _node, ...props }: React.ComponentPropsWithoutRef<"a"> & ExtraProps) =>
+    href?.startsWith(`${JEV_STAGE_PATH}?strata=`) ? (
+      <Link href={href} prefetch={false} {...props}>
+        {children}
+      </Link>
+    ) : (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+};
 
 const MemoizedMarkdownBlock = memo(
   ({ content }: { content: string }) => {

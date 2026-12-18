@@ -102,6 +102,7 @@ export function Stage() {
 export function StageView({
   stage,
   scripted = false,
+  active = true,
   jevStage = false,
   approval,
   approvalBusy = false,
@@ -124,6 +125,7 @@ export function StageView({
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
   scripted?: boolean;
+  active?: boolean;
   jevStage?: boolean;
   approvalBusy?: boolean;
   approval?: {
@@ -204,7 +206,7 @@ export function StageView({
   const [toolsOpen, setToolsOpen] = useState(false);
 
   useEffect(() => {
-    if (!toolsOpen) return;
+    if (!active || !toolsOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setToolsOpen(false);
@@ -214,7 +216,7 @@ export function StageView({
     document.addEventListener("keydown", onKey);
 
     return () => document.removeEventListener("keydown", onKey);
-  }, [toolsOpen]);
+  }, [active, toolsOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { root, composer, wordmark, header, size } = useStageMeasurements();
   const Header = pageNavigation ? PageNavRow : "header";
@@ -357,6 +359,8 @@ export function StageView({
               : "Here, with you";
 
   useEffect(() => {
+    if (!active) return;
+
     function keydown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setPanel(null);
@@ -373,7 +377,7 @@ export function StageView({
     window.addEventListener("keydown", keydown);
 
     return () => window.removeEventListener("keydown", keydown);
-  }, []);
+  }, [active, composer]);
 
   async function toggleVoice() {
     if (!voice) return;

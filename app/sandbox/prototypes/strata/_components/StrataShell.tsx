@@ -1,6 +1,7 @@
 "use client";
 
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
+import type { StrataSurface } from "@/lib/strata/routes";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
 import { useEffect, useState } from "react";
@@ -12,6 +13,14 @@ import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter"
 import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
+import { Button } from "@/components/third-party/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/third-party/ui/dialog";
 import { needsCondensedDraft } from "@/lib/schemas/strata";
 import { PageContentFrame } from "@/components/layout/page-content-frame";
 
@@ -33,6 +42,7 @@ export function StrataShell({
   initialData,
   dbAvailable,
   initialLocalOnly,
+  surface,
   onStorageModeChange,
   assistantSession,
   onRegisterComposerPersist,
@@ -40,12 +50,22 @@ export function StrataShell({
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
   initialLocalOnly: boolean;
+  surface: StrataSurface;
   onStorageModeChange: (enabled: boolean) => void;
   assistantSession: StrataPageAssistantSession;
   onRegisterComposerPersist: (fn: (patch: Partial<StrataSourceComposerSettings>) => void) => void;
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
   const [selectedSource, selectSource] = useState<string>();
+  const sourceProps = {
+    pageId: shell.page.id,
+    selected: selectedSource,
+    setSelected: selectSource,
+    sections: shell.sections,
+    setSections: shell.setSections,
+    localOnlyMode: shell.localOnly,
+    reduceMotion: shell.reducedMotion,
+  };
 
   useEffect(() => {
     onRegisterComposerPersist(shell.applySourceComposerSettingsPatch);
@@ -61,6 +81,7 @@ export function StrataShell({
       className="@container flex h-full min-h-0 min-w-0 flex-col gap-stack-md overflow-y-auto overscroll-y-contain px-inset-md pb-inset-sm sm:gap-stack-lg sm:px-inset-xl sm:pb-inset-lg"
     >
       <StrataShellHeader
+        surface={surface}
         title={shell.page.title}
         pageId={shell.page.id}
         localOnly={shell.localOnly}
@@ -68,17 +89,46 @@ export function StrataShell({
         onSave={shell.flush}
         onRename={shell.rename}
       />
+      {shell.activeTab === "source" && shell.draftStale && (
+        <div className="flex shrink-0 flex-wrap items-center gap-inline-md gap-y-stack-xs text-sm">
+          <p role="status" className="text-muted-foreground">
+            The sources have changed since this draft was generated.
+          </p>
+          {shell.state !== "empty" && shell.state !== "long" && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 rounded-full"
+              disabled={shell.isGenerating}
+              onClick={() => void shell.runGenerate()}
+            >
+              Refresh draft
+            </Button>
+          )}
+        </div>
+      )}
+      {shell.activeTab === "source" && shell.sourceDocLayout === "refined" && (
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" className="min-h-11 self-start rounded-full">
+              Add sources
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="@container flex h-4/5 max-w-3xl flex-col gap-stack-lg overflow-hidden">
+            <div className="shrink-0">
+              <DialogTitle>Add sources</DialogTitle>
+              <DialogDescription>Write a note or import material for this page.</DialogDescription>
+            </div>
+            <StrataSourceTab {...sourceProps} sourceDocLayout="raw" />
+          </DialogContent>
+        </Dialog>
+      )}
       <div className="flex min-h-64 min-w-0 flex-1 flex-col">
         {shell.activeTab === "source" ? (
           <StrataSourceTab
-            pageId={shell.page.id}
-            selected={selectedSource}
-            setSelected={selectSource}
-            sections={shell.sections}
-            setSections={shell.setSections}
+            key={shell.sourceDocLayout === "refined" ? "reader" : "editor"}
+            {...sourceProps}
             sourceDocLayout={shell.sourceDocLayout}
-            localOnlyMode={shell.localOnly}
-            reduceMotion={shell.reducedMotion}
           />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab

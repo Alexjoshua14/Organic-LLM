@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+import { Suspense } from "react";
+
+import { JevStageStrata, JevStageStrataStatus } from "./_components/jev-stage-strata";
 import { JevStageLab } from "./_components/jev-stage-lab";
 import styles from "./jev-stage-chrome.module.css";
 
@@ -13,7 +16,14 @@ export const metadata: Metadata = {
   ...tabTitleMetadata(null, "Jev Stage"),
 };
 
-export default function JevStagePrototypePage() {
+export default async function JevStagePrototypePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ strata?: string | string[] }>;
+}) {
+  const { strata } = await searchParams;
+  const selection = typeof strata === "string" ? strata : null;
+
   return (
     <Page
       chrome="full-bleed"
@@ -34,7 +44,20 @@ export default function JevStagePrototypePage() {
         className={cn(glassFrost({ depth: "floating" }), "pointer-events-none absolute inset-0")}
       />
       <div className={cn(styles.surface, "relative z-10 flex min-h-0 flex-1")}>
-        <JevStageLab />
+        <JevStageLab
+          strata={
+            selection === null
+              ? undefined
+              : {
+                  selection,
+                  content: (
+                    <Suspense key={selection} fallback={<JevStageStrataStatus loading />}>
+                      <JevStageStrata selection={selection} />
+                    </Suspense>
+                  ),
+                }
+          }
+        />
       </div>
     </Page>
   );

@@ -161,18 +161,21 @@ export function StrataSourceTab({
 
   return (
     <div
-      className={cn("flex min-h-0 min-w-0 flex-1 gap-inline-lg", split && "flex-col @3xl:flex-row")}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 gap-inline-lg",
+        split && "min-h-fit flex-col @3xl:min-h-0 @3xl:flex-row"
+      )}
     >
       {split && (
         <section
           aria-label="Original sources"
           className={cn(
             glass({ opaque: true }),
-            "flex min-h-0 flex-1 flex-col gap-stack-sm rounded-3xl p-inset-lg @3xl:hidden"
+            "flex shrink-0 flex-col gap-stack-sm rounded-3xl p-inset-lg @3xl:hidden"
           )}
         >
           <h2 className="shrink-0 text-sm font-medium">Original sources · {nodes.length}</h2>
-          <div className="min-h-0 space-y-stack-md overflow-y-auto overscroll-y-contain text-sm leading-relaxed select-text">
+          <div className="max-h-64 space-y-stack-md overflow-y-auto overscroll-y-contain text-base leading-relaxed select-text">
             {nodes.length
               ? nodes.map((node) => (
                   <div key={node.id} className="space-y-stack-xs break-words">

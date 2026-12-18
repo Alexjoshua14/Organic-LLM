@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { buildStrataPageDefaults } from "@/lib/schemas/strata";
-import { applyGeneration, generationState, resolveEditorStart } from "@/lib/strata/editor-document";
+import { applyGeneration, draftNeedsRefresh, generationState, resolveEditorStart } from "@/lib/strata/editor-document";
 import { createStrataSaveQueue } from "@/lib/strata/save-queue";
 
 const initial = buildStrataPageDefaults("page", "Untitled Strata page", "owner");
@@ -128,6 +128,7 @@ describe("Strata editor", () => {
     expect(next.page.title).toBe("A new heading");
     expect(next.sections.raw_text.content).toBe("new edits");
     expect(generationState(next.sections)).toBe("changed");
+    expect(draftNeedsRefresh(next.sections)).toBe(true);
     const repeated = applyGeneration(
       next,
       { ...result, elaborated: "changed", refinedTitle: "Different" },
@@ -135,6 +136,13 @@ describe("Strata editor", () => {
     );
     expect(repeated.page.title).toBe("A new heading");
     expect(repeated.sections.elaborated).toBe(next.sections.elaborated);
+    const refreshed = applyGeneration(repeated, {
+      ...result,
+      rawGenerationContext: { ...result.rawGenerationContext, lastGeneratedRawText: "new edits" },
+    }, false);
+
+    expect(draftNeedsRefresh(refreshed.sections)).toBe(false);
+    expect(generationState(refreshed.sections)).toBe("changed");
     expect(generationState(applyGeneration(note("original"), result, false).sections)).toBe(
       "current"
     );

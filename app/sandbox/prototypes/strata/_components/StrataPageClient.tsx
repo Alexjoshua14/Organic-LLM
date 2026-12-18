@@ -19,11 +19,13 @@ import { Button } from "@/components/third-party/ui/button";
 import { getLocalStrataPage, getLocalOnlyMode, setLocalOnlyMode } from "@/lib/strata/local-store";
 import { resolveEditorStart, type EditorStart } from "@/lib/strata/editor-document";
 import { parseSourceComposerSettings } from "@/lib/strata/text-sources";
+import { JEV_STAGE_PATH, strataHref, type StrataSurface } from "@/lib/strata/routes";
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
 
 type PageProps = {
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
+  surface?: StrataSurface;
 };
 
 export function StrataPageClient(props: PageProps) {
@@ -61,6 +63,11 @@ export function StrataPageClient(props: PageProps) {
 
   return (
     <div className="mx-auto my-auto max-w-lg space-y-stack-lg overflow-y-auto p-inset-xl">
+      {props.surface === "stage" && (
+        <Link className="organic-focus text-sm" href={JEV_STAGE_PATH}>
+          ← Back to Stage
+        </Link>
+      )}
       {!start ? (
         <p role="status" className="text-sm text-muted-foreground">
           Opening page…
@@ -119,7 +126,7 @@ export function StrataPageClient(props: PageProps) {
             </>
           )}
           <Button variant="ghost" asChild>
-            <Link href="/sandbox/prototypes/strata">Back to Strata</Link>
+            <Link href={strataHref(props.surface ?? "standalone")}>Back to Strata</Link>
           </Button>
         </>
       )}
@@ -131,6 +138,7 @@ function ReadyPage({
   initialData,
   initialLocalOnly,
   dbAvailable,
+  surface = "standalone",
 }: PageProps & { initialLocalOnly: boolean }) {
   const [localOnly, setLocalOnly] = useState(initialLocalOnly);
 
@@ -217,6 +225,7 @@ function ReadyPage({
         dbAvailable={dbAvailable}
         initialData={initialData}
         initialLocalOnly={initialLocalOnly}
+        surface={surface}
         onStorageModeChange={setLocalOnly}
         onRegisterComposerPersist={registerComposerPersist}
       />

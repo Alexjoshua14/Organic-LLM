@@ -260,6 +260,16 @@ describe("scope and swaps", () => {
     expect(rulesOf([f])).toEqual(["warn:interaction-removed"]);
   });
 
+  test("a native field keeps focus feedback when adopting the field treatment", () => {
+    const f: FileDiff = {
+      file: "components/editor.tsx",
+      status: "modified",
+      added: [{ line: 1, text: '<textarea className="organic-lumen-field outline-none" />' }],
+      removed: ['<textarea className="organic-focus" />'],
+    };
+    expect(rulesOf([f])).toEqual([]);
+  });
+
   test("importedNames reads default, named, aliased and namespace imports", () => {
     expect(importedNames("A, { B, type C, D as E }")).toEqual(["B", "C", "E", "A"]);
     expect(importedNames("* as N")).toEqual(["N"]);

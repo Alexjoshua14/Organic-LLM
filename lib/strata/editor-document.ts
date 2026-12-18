@@ -82,6 +82,16 @@ export function getGenerationContext(
   return StrataGenerationContextSchema.safeParse(raw.contentJson?.generationContext).data;
 }
 
+export function draftNeedsRefresh(sections: Document["sections"], opened?: Document["sections"]) {
+  if (!sections.refined_text.content.trim()) return false;
+  const raw = sections.raw_text.content;
+  const baseline = getGenerationContext(sections.raw_text)?.lastGeneratedRawText;
+
+  return baseline === undefined
+    ? !!opened && opened.raw_text.content !== raw
+    : baseline !== raw.trimEnd() && baseline !== sanitizeRawUserInput(raw);
+}
+
 export function generationState(sections: Document["sections"], opened?: Document["sections"]) {
   const raw = sections.raw_text;
   const sources = raw.contentJson?.textSources;
@@ -100,9 +110,7 @@ export function generationState(sections: Document["sections"], opened?: Documen
   // Older pages can have a finished synthesis without a generation baseline.
   if (!baseline) return opened && opened.raw_text.content !== raw.content ? "changed" : "unknown";
 
-  return baseline === raw.content.trimEnd() || baseline === sanitizeRawUserInput(raw.content)
-    ? "current"
-    : "changed";
+  return draftNeedsRefresh(sections, opened) ? "changed" : "current";
 }
 
 export function generationSnapshot(sections: Document["sections"]) {

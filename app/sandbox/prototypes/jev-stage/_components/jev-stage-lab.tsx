@@ -1,11 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLumenActivity, useLumenPress } from "@coalescence-labs/design/lumen";
-import { ArrowLeft, ListTree } from "lucide-react";
+import { ArrowLeft, Layers, ListTree } from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { JevStageInterruptionNotice } from "./jev-stage-interruption";
@@ -24,9 +25,22 @@ import { StageView } from "@/components/stage/stage";
 import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
+import { strataHref } from "@/lib/strata/routes";
 import { cn } from "@/lib/utils";
 
-export function JevStageLab() {
+export function JevStageLab({ strata }: { strata?: { selection: string; content: ReactNode } }) {
+  const strataSelection = strata?.selection;
+  const strataActive = strataSelection !== undefined;
+  const openStrataRef = useRef<HTMLAnchorElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const wasInStrata = useRef(false);
+
+  useEffect(() => {
+    if (strataActive) workspaceRef.current?.focus();
+    else if (wasInStrata.current) openStrataRef.current?.focus();
+    wasInStrata.current = strataActive;
+  }, [strataActive, strataSelection]);
+
   const stage = useJevStage();
   const voice = useVoiceSessionOptional();
   const voiceWorking = voice?.jevStage && voice.phase === "thinking";
@@ -120,7 +134,7 @@ export function JevStageLab() {
   }, [pendingApproval, activeDesign, stage.state?.subagents]);
 
   const lab = (
-    <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
+    <Dialog.Root open={!strataActive && isMobile && insightOpen} onOpenChange={setInsightOpen}>
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
       <div ref={lumenScope} className="organic-lumen-scope @container relative flex min-h-0 flex-1">
         <div
@@ -132,6 +146,7 @@ export function JevStageLab() {
           </span>
           <StageView
             scripted
+            active={!strataActive}
             jevStage
             approvalBusy={stage.deciding}
             approval={
@@ -227,6 +242,16 @@ export function JevStageLab() {
             agentButtonProps={orbLumen.props}
             extraTools={
               <>
+                <Link
+                  ref={openStrataRef}
+                  href={strataHref("stage")}
+                  className="stage-tool w-11 justify-center md:w-auto md:px-inset-sm"
+                  aria-label="Strata"
+                  data-dim-background
+                >
+                  <Layers aria-hidden className="size-4" />
+                  <span className="hidden md:inline">Strata</span>
+                </Link>
                 <OrchestrationMapToggle
                   open={mapOpen}
                   onOpenChange={(next) => {
@@ -325,5 +350,25 @@ export function JevStageLab() {
     </Dialog.Root>
   );
 
-  return <RippleTextScope gate={ripple}>{lab}</RippleTextScope>;
+  return (
+    <>
+      <div
+        className={cn("flex min-h-0 min-w-0 flex-1", strataActive && "invisible absolute inset-0 overflow-hidden")}
+        inert={strataActive}
+        aria-hidden={strataActive || undefined}
+      >
+        <RippleTextScope gate={ripple}>{lab}</RippleTextScope>
+      </div>
+      {strata && (
+        <section
+          ref={workspaceRef}
+          tabIndex={-1}
+          aria-label="Strata workspace"
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
+          {strata.content}
+        </section>
+      )}
+    </>
+  );
 }
