@@ -136,6 +136,8 @@ async function githubJson(
   try {
     response = await fetchImpl(`${GITHUB_API_ROOT}${path}`, {
       headers: githubHeaders(token),
+      cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {
@@ -181,7 +183,7 @@ function numberOrZero(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function entryFromContents(value: unknown): GithubTreeEntry | null {
+export function entryFromContents(value: unknown): GithubTreeEntry | null {
   const record = asRecord(value);
 
   if (!record || typeof record.path !== "string" || typeof record.type !== "string") return null;
@@ -193,7 +195,7 @@ function entryFromContents(value: unknown): GithubTreeEntry | null {
   };
 }
 
-function commitFromApi(value: unknown): GithubCommitRecord | null {
+export function commitFromApi(value: unknown): GithubCommitRecord | null {
   const record = asRecord(value);
   const commit = asRecord(record?.commit);
   const author = asRecord(commit?.author);
@@ -213,7 +215,7 @@ function commitFromApi(value: unknown): GithubCommitRecord | null {
   };
 }
 
-function pullFromApi(value: unknown): GithubPullRecord | null {
+export function pullFromApi(value: unknown): GithubPullRecord | null {
   const record = asRecord(value);
   const user = asRecord(record?.user);
 
