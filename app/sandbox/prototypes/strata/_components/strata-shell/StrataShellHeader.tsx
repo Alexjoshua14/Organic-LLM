@@ -131,7 +131,7 @@ export function StrataShellHeader({
               aria-hidden
             />
           </button>
-          <StrataContour seed={pageId} small className="hidden h-10 w-32 shrink-0 @3xl:block" />
+          <StrataContour seed={pageId} className="hidden h-10 w-32 shrink-0 @3xl:block" />
         </h1>
       ) : (
         <form
