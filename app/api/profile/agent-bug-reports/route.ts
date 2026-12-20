@@ -8,8 +8,12 @@ import { isSameOriginRequest } from "@/lib/perf/request-guard";
 const Preference = z.strictObject({ enabled: z.boolean() });
 const headers = { "Cache-Control": "private, no-store" };
 
-export async function GET() {
-  const admin = await requireAdmin();
+function settingsAdmin(request: Request) {
+  return requireAdmin({ expectedSessionId: request.headers.get("x-organic-session-id") });
+}
+
+export async function GET(request: Request) {
+  const admin = await settingsAdmin(request);
 
   if (!admin) return new Response(null, { status: 403, headers });
 
@@ -20,7 +24,7 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   if (!isSameOriginRequest(request)) return new Response(null, { status: 403, headers });
-  const admin = await requireAdmin();
+  const admin = await settingsAdmin(request);
 
   if (!admin) return new Response(null, { status: 403, headers });
 

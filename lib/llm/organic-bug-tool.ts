@@ -3,6 +3,12 @@ import "server-only";
 import { tool, type ToolSet } from "ai";
 
 import {
+  RABBIT_HOLE_NODE_ADD_FAILED,
+  RABBIT_HOLE_START_FAILED,
+} from "./rabbit-hole-toolset/create-tools";
+import { LEDGER_UNAVAILABLE } from "./subagents/research/ledger";
+
+import {
   BugReportInput,
   REPORTABLE_OPERATIONS,
   submitBugReport,
@@ -15,6 +21,16 @@ export const BUG_REPORT_INSTRUCTIONS =
 
 type Operation = (typeof REPORTABLE_OPERATIONS)[number];
 type Failure = BugEvidence["failure"];
+
+// These tools use the same error field for local failures, policy refusals and
+// provider outages. Only their known local failures qualify as returned errors.
+const LOCAL_FAILURES: Partial<Record<Operation, string>> = {
+  create_rabbit_hole: RABBIT_HOLE_START_FAILED,
+  create_rabbit_hole_node: RABBIT_HOLE_NODE_ADD_FAILED,
+  research_search: LEDGER_UNAVAILABLE,
+  research_read: LEDGER_UNAVAILABLE,
+  research_publish: LEDGER_UNAVAILABLE,
+};
 
 // These tools return a mix of HTTP statuses, typed errors and plain-language refusals.
 // Only test the message locally. Never retain it, even as a diagnostic summary.
@@ -35,6 +51,11 @@ function classifyFailure(operation: Operation, value: unknown, threw: boolean): 
   const message = typeof error === "string" ? error : detail.message;
   const status = detail.status ?? detail.statusCode ?? result.status;
 
+  if (!threw) {
+    // web_search returns only rate-limit or provider errors.
+    if (operation === "web_search") return null;
+    if (operation in LOCAL_FAILURES && message !== LOCAL_FAILURES[operation]) return null;
+  }
   if (detail.name === "AbortError" || (typeof status === "number" && status >= 400 && status < 500))
     return null;
   if (typeof message === "string" && EXPECTED_ERRORS.some((pattern) => pattern.test(message)))

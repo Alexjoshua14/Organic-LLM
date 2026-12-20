@@ -82,11 +82,18 @@ describe("Preferences → Labs", () => {
     expect(view.getByText(/Chat text, files and account details stay out/)).toBeTruthy();
     expect(view.getByText("See an example report")).toBeTruthy();
     expect(view.container.querySelectorAll("input")).toHaveLength(1);
+    expect(new Headers(send.mock.calls[0][1]?.headers).get("x-organic-session-id")).toBe(
+      "admin-one-session"
+    );
     fireEvent.click(control);
     await waitFor(() => expect(control.checked).toBe(true));
     expect(send.mock.calls[1]).toMatchObject([
       "/api/profile/agent-bug-reports",
-      { method: "PUT", body: '{"enabled":true}' },
+      {
+        method: "PUT",
+        headers: { "x-organic-session-id": "admin-one-session" },
+        body: '{"enabled":true}',
+      },
     ]);
     fireEvent.click(control);
     await waitFor(() => expect(control.checked).toBe(false));

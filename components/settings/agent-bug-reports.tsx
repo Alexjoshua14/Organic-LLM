@@ -14,12 +14,16 @@ const PATH = "/api/profile/agent-bug-reports";
 
 type Preference = { enabled: boolean | null; configured: boolean };
 
-async function requestPreference(enabled?: boolean): Promise<Preference | null> {
+async function requestPreference(sessionId: string, enabled?: boolean): Promise<Preference | null> {
   const response = await fetch(PATH, {
     cache: "no-store",
+    redirect: "error",
+    headers: {
+      "x-organic-session-id": sessionId,
+      ...(enabled !== undefined && { "Content-Type": "application/json" }),
+    },
     ...(enabled !== undefined && {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
     }),
   });
@@ -42,8 +46,10 @@ export function useAgentBugReports() {
   const { userId, sessionId } = useAuth();
   const { visible } = useGatewayVisibility();
   // Gateway visibility includes lab guests. Only the admin-checked response reveals this tab.
-  const key = visible && userId && sessionId ? [PATH, userId, sessionId] : null;
-  const { data, mutate } = useSWR(key, () => requestPreference(), { keepPreviousData: false });
+  const key = visible && userId && sessionId ? { path: PATH, userId, sessionId } : null;
+  const { data, mutate } = useSWR(key, (identity) => requestPreference(identity.sessionId), {
+    keepPreviousData: false,
+  });
 
   if (!key || !data) return null;
 
@@ -51,7 +57,7 @@ export function useAgentBugReports() {
     ...data,
     save: async (enabled: boolean) => {
       try {
-        await mutate(requestPreference(enabled), { revalidate: false });
+        await mutate(requestPreference(key.sessionId, enabled), { revalidate: false });
       } catch (error) {
         // The write may have reached the server even if its response was lost.
         void mutate();

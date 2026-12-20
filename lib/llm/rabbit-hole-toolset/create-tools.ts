@@ -15,6 +15,8 @@ const logger = createLogger("lib/llm/rabbit-hole-toolset/create-tools.ts");
 
 export const CREATE_RABBIT_HOLE_TOOL_NAME = "create_rabbit_hole";
 export const CREATE_RABBIT_HOLE_NODE_TOOL_NAME = "create_rabbit_hole_node";
+export const RABBIT_HOLE_START_FAILED = "Could not start the rabbit hole.";
+export const RABBIT_HOLE_NODE_ADD_FAILED = "Could not add the node.";
 
 const ONE_PER_TURN = "Only one rabbit hole or node may be created per assistant turn.";
 const VALID_PARENTS_SHOWN = 40;
@@ -118,7 +120,7 @@ export function createRabbitHoleCreateTools({
       } catch (error) {
         logger.error("create_rabbit_hole", "Failed to start rabbit hole", error);
 
-        return { ok: false as const, error: "Could not start the rabbit hole." };
+        return { ok: false as const, error: RABBIT_HOLE_START_FAILED };
       } finally {
         if (!scheduled) release();
       }
@@ -232,7 +234,7 @@ export function createRabbitHoleCreateTools({
       } catch (error) {
         logger.error("create_rabbit_hole_node", "Failed to add rabbit hole node", error);
 
-        return { ok: false as const, error: "Could not add the node." };
+        return { ok: false as const, error: RABBIT_HOLE_NODE_ADD_FAILED };
       } finally {
         if (!scheduled) release();
       }
