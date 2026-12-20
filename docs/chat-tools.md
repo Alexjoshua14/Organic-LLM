@@ -154,13 +154,30 @@ An optional connection to a separate Ergon engineering workspace adds `ergon_lis
 **per-user MCP OAuth** in Settings → Connectors (`Connect with Ergon`; AuthKit / WorkOS Connect
 PKCE). Access and refresh tokens are stored encrypted and server-side only, in a durable
 per-user table. Tools call Ergon over MCP (`callErgonTool` / `@ai-sdk/mcp`) as that user when the
-connection includes Organic `write` scope. There is no shared or deployment-wide Ergon
-credential, and pasting a token is not supported (`PUT` returns 405). Other users cannot select
+connection includes Organic `write` scope. These tools only use the connected user's
+credential. Pasting a token is unsupported (`PUT` returns 405). Other users cannot select
 another profile through tool arguments. The personal todo tool
 remains independent. Operational notes: [`docs/ergon/README.md`](./ergon/README.md).
 Implementation: [`ergon-ticket-tools.ts`](../lib/llm/ergon-ticket-tools.ts) ·
 [`ergon-mcp-client.ts`](../lib/llm/ergon-mcp-client.ts) ·
 [`ergonConfigForUser`](../lib/llm/ergon-config.ts).
+
+### `report_organic_bug` (opt-in product feedback)
+
+Admins can turn on **Preferences → Labs → Agent bug reports**. The default is off.
+The [server tool](../lib/llm/organic-bug-tool.ts) is available in chat, queued turns and
+subagent workers when the account is eligible and the deployment is configured. It works
+without a personal Ergon connection. A lab grant alone does not enable it.
+
+The model can select a supported operation and the impact on the task. The server requires
+a failure observed while executing that operation in the current run. Chat history and
+client-provided tool results cannot establish evidence. The server adds a failure category,
+an occurrence count capped at ten, app version, surface, execution mode and a random report
+ID. No free text, tool arguments, raw output, files, chat IDs or account details are sent.
+
+Only one submission can be attempted per compiled tool set. The model sees only
+`{ sent: boolean }`. An unconfirmed write is never retried automatically.
+[Deployment and consent](./ergon/README.md#agent-bug-reports) describe the dedicated intake.
 
 ### `manage_tasks` (durable Ergon todos)
 

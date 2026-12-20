@@ -6,6 +6,10 @@ import { useAuth, useUser } from "@clerk/nextjs";
 import { X } from "lucide-react";
 
 import { Switch } from "@/components/design-system/switch";
+import {
+  AgentBugReportsSetting,
+  useAgentBugReports,
+} from "@/components/settings/agent-bug-reports";
 import { BackgroundActivitySetting } from "@/components/settings/background-activity-setting";
 import { LightweightModeSetting } from "@/components/settings/lightweight-mode-setting";
 import { PerformanceMetricsSetting } from "@/components/settings/performance-metrics-setting";
@@ -49,6 +53,7 @@ export default function SettingsPage() {
   const [experimentalKnowledgeCapsuleTitles, setExperimentalKnowledgeCapsuleTitles] =
     useState(false);
   const { userId } = useAuth();
+  const bugReports = useAgentBugReports();
   const { user } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress ?? null;
 
@@ -125,7 +130,7 @@ export default function SettingsPage() {
       <div className="flex-1 w-full overflow-auto px-4 py-6 md:px-8">
         <Tabs
           className={cn("mx-auto w-full", settingsTab === "connectors" ? "max-w-6xl" : "max-w-2xl")}
-          value={settingsTab}
+          value={settingsTab === "labs" && !bugReports ? "profile" : settingsTab}
           onValueChange={setSettingsTab}
         >
           <TabsList className="mb-6 flex h-9 w-full select-none justify-start overflow-x-auto [&>button]:shrink-0 [&>button]:px-2.5 [&>button]:text-xs sm:[&>button]:px-3 sm:[&>button]:text-sm">
@@ -136,6 +141,7 @@ export default function SettingsPage() {
             <TabsTrigger value="appearance">Appearance</TabsTrigger>
             <TabsTrigger value="ai">AI</TabsTrigger>
             <TabsTrigger value="privacy">Privacy</TabsTrigger>
+            {bugReports && <TabsTrigger value="labs">Labs</TabsTrigger>}
             {showDevSettings && <TabsTrigger value="advanced">Advanced</TabsTrigger>}
           </TabsList>
 
@@ -348,6 +354,15 @@ export default function SettingsPage() {
               </section>
             </div>
           </TabsContent>
+
+          {bugReports && (
+            <TabsContent className="mt-0" value="labs">
+              <div className="flex flex-col gap-stack-lg">
+                <h2 className="text-xl font-semibold text-foreground">Labs</h2>
+                <AgentBugReportsSetting key={userId} {...bugReports} />
+              </div>
+            </TabsContent>
+          )}
 
           {showDevSettings && (
             <TabsContent className="mt-0" value="advanced">

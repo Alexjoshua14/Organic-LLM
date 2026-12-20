@@ -69,6 +69,32 @@ export type Database = {
           },
         ]
       }
+      agent_bug_report_consent: {
+        Row: {
+          enabled: boolean
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          enabled?: boolean
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          enabled?: boolean
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_bug_report_consent_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_stream_leases: {
         Row: {
           expires_at: string

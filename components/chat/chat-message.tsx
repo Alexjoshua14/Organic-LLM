@@ -795,6 +795,7 @@ const KNOWN_TOOL_IN_FLIGHT_LABELS: Record<string, string> = {
   gather_restaurant: "Looking up restaurant…",
   kanban_board: "Updating board…",
   manage_tasks: "Updating tasks…",
+  report_organic_bug: "Sending bug report…",
   mise_plan: "Updating plan…",
   fetch_recipe: "Reading recipe…",
   github_repo_overview: "Reading repository…",
@@ -1004,6 +1005,7 @@ function toolActionDisplayText(message: string | undefined): string {
   if (usingToolMatch?.[1]) {
     const toolName = usingToolMatch[1].toLowerCase();
     const knownLabels: Record<string, string> = {
+      report_organic_bug: "Sending bug report…",
       make_mermaid_diagram: "Creating diagram...",
       search_memories: "Searching memories...",
       web_search: "Searching the web...",
