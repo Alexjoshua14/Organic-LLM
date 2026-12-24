@@ -8,7 +8,6 @@ import { ChevronDown, ExternalLink, Plus } from "lucide-react";
 import { StrataWebGlance, useEscapeToClose } from "./StrataWebGlance";
 
 import { Button } from "@/components/third-party/ui/button";
-import { Textarea } from "@/components/third-party/ui/textarea";
 import { linkExcerpt } from "@/lib/strata/link-excerpt";
 import { countStrataWords } from "@/lib/strata/text-sources";
 import { cn } from "@/lib/utils";
@@ -76,8 +75,9 @@ export function StrataLinkPreview({
       <div className="flex flex-col gap-stack-xs">
         <p className="truncate text-sm text-muted-foreground">{host}</p>
         {node && (
-          // A field that wraps, so a long page title stays readable on a phone. One line of text.
-          <Textarea
+          // Wraps, so a long page title stays readable on a phone; still one line of text. A text
+          // field glows on focus. outline-hidden keeps the forced-colors outline.
+          <textarea
             aria-label="Source title"
             placeholder="Untitled source"
             rows={1}
@@ -87,7 +87,7 @@ export function StrataLinkPreview({
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
             }}
-            className="organic-focus field-sizing-content min-h-11 resize-none rounded-lg border-0 px-0 text-xl shadow-none dark:bg-transparent font-medium tracking-tight md:text-xl"
+            className="organic-lumen-field -mx-inset-sm field-sizing-content min-h-11 resize-none rounded-lg bg-transparent px-inset-sm py-inset-sm text-xl font-medium tracking-tight placeholder:text-muted-foreground focus-visible:outline-hidden"
           />
         )}
         <p role="status" className="flex items-center gap-inline-sm text-sm">
