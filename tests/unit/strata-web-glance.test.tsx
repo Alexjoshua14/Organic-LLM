@@ -154,7 +154,9 @@ describe("Strata link preview", () => {
 
     submit(PAGE_URL);
     await view.findByLabelText("Source title");
-    expect(view.getByRole("status").textContent).toContain("first 120,000 characters only");
+    expect(view.getByRole("status").textContent).toContain(
+      `first ${PAGE_TEXT.length.toLocaleString()} characters only`
+    );
   });
 
   test("shows extraction in progress without claiming a result", async () => {
@@ -280,6 +282,23 @@ describe("Strata web result glance", () => {
       expect(view.queryByRole("region")).toBeNull();
       expect(document.activeElement).toBe(first);
       expect(workspaceEscape.mock.results[0]?.value).toBe(true);
+
+      // Clicking plain text leaves focus on the page itself.
+      fireEvent.click(first);
+      first.blur();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(view.queryByRole("region")).toBeNull();
+      expect(workspaceEscape.mock.results[1]?.value).toBe(true);
+
+      // Escape elsewhere, such as in the assistant, is not ours.
+      const elsewhere = document.body.appendChild(document.createElement("button"));
+
+      fireEvent.click(first);
+      fireEvent.keyDown(elsewhere, { key: "Escape" });
+      expect(view.getByRole("region")).toBeTruthy();
+      expect(workspaceEscape.mock.results[2]?.value).toBe(false);
+      elsewhere.remove();
+      fireEvent.click(first);
 
       fireEvent.click(first);
       fireEvent.click(first);

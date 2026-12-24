@@ -10,6 +10,9 @@ import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
 
 type GlanceState = "checking" | "framed" | "refused" | "unchecked";
 
+// Held from the start, so the answer doesn't resize the list under the reader.
+const FRAME = "h-80 w-full rounded-lg border border-border/50 @lg/editor:h-112";
+
 // The shared check answers "no" for refused framing, error pages and unreachable hosts alike,
 // so the copy doesn't pick one. A frame reports "loaded" even when the browser blocked it, so
 // the framed copy never says the page arrived.
@@ -22,7 +25,10 @@ const STATUS: Record<GlanceState, string> = {
     "Couldn’t check whether this page allows previews. Close this and try again, or open the original.",
 };
 
-/** Escape inside `container` closes the open panel, without also closing the workspace's assistant. */
+/**
+ * Escape closes the open panel, without also closing the workspace's assistant. It counts from
+ * inside `container`, and from the page itself: clicking a panel's plain text leaves focus there.
+ */
 export function useEscapeToClose(
   container: RefObject<HTMLElement | null>,
   open: boolean,
@@ -34,18 +40,18 @@ export function useEscapeToClose(
     latest.current = close;
   });
   useEffect(() => {
-    const element = container.current;
-
-    if (!open || !element) return;
+    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== document.body && !container.current?.contains(event.target as Node))
+        return;
       event.preventDefault();
       latest.current();
     };
 
-    element.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
 
-    return () => element.removeEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [container, open]);
 }
 
@@ -71,9 +77,10 @@ export function StrataWebGlance({
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // The page may sit at the bottom of a short panel; bring its preview into view.
+    // The page may sit at the bottom of a short panel; bring its preview into view. Only on
+    // opening: a slow check must not pull the list back once the reader has moved on.
     panel.current?.scrollIntoView?.({ block: "nearest" });
-  }, [state]);
+  }, []);
 
   useEffect(() => {
     if (!href) return;
@@ -124,6 +131,7 @@ export function StrataWebGlance({
       <p role="status" className="text-sm leading-relaxed text-muted-foreground">
         {STATUS[state]}
       </p>
+      {state === "checking" && <div aria-hidden className={FRAME} />}
       {href && state === "framed" && (
         // Framed only after the server check, which follows redirects and refuses private hosts
         // and this app's own. That is what makes scripts plus same-origin safe here: the page
@@ -133,7 +141,7 @@ export function StrataWebGlance({
           src={href}
           sandbox="allow-scripts allow-same-origin"
           referrerPolicy="no-referrer"
-          className="h-80 w-full rounded-lg border border-border/50 @lg/editor:h-112"
+          className={FRAME}
         />
       )}
     </div>

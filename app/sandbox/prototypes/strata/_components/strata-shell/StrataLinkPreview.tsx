@@ -9,7 +9,6 @@ import { StrataWebGlance, useEscapeToClose } from "./StrataWebGlance";
 
 import { Button } from "@/components/third-party/ui/button";
 import { Textarea } from "@/components/third-party/ui/textarea";
-import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 import { linkExcerpt } from "@/lib/strata/link-excerpt";
 import { countStrataWords } from "@/lib/strata/text-sources";
 import { cn } from "@/lib/utils";
@@ -108,7 +107,7 @@ export function StrataLinkPreview({
             : state === "failed"
               ? "No text extracted"
               : truncated
-                ? `Text extracted, first ${STRATA_TEXT_SOURCE_BODY_MAX.toLocaleString()} characters only`
+                ? `Text extracted, first ${body.length.toLocaleString()} characters only`
                 : `Text extracted · ${words.toLocaleString()} ${words === 1 ? "word" : "words"}`}
         </p>
       </div>

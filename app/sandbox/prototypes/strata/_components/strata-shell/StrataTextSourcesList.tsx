@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/third-party/ui/dialog";
 import { Button } from "@/components/third-party/ui/button";
+import { untitledStrataSource } from "@/lib/strata/text-sources";
 
 export function StrataTextSourcesList({
   nodes,
@@ -81,8 +82,8 @@ export function StrataTextSourcesList({
           <DialogHeader>
             <DialogTitle>Remove this source?</DialogTitle>
             <DialogDescription className="break-words">
-              “{removing?.title.trim() || "Untitled note"}” will be removed from the page. Existing
-              drafts will stay as they are.
+              “{removing?.title.trim() || untitledStrataSource(removing?.kind ?? "user_text")}” will
+              be removed from the page. Existing drafts will stay as they are.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

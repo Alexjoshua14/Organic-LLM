@@ -1,9 +1,15 @@
 import { assertSafePublicHttpsUrl } from "@/lib/security/external-content/safe-url";
 import { fetchExternalContent } from "@/lib/security/external-content/fetch-external-content";
-import { sanitizeUntrustedText } from "@/lib/security/external-content/untrusted";
+import {
+  normalizeWhitespace,
+  stripControlAndZeroWidth,
+} from "@/lib/security/external-content/extract-text";
+import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 
 const PREVIEW_MAX = 8000;
-const COMMIT_MAX = 120_000;
+// The page limit also counts each source's heading (a title of up to 512 characters and its
+// label), so a cut page has to leave room for one or it could never be added.
+const COMMIT_MAX = STRATA_TEXT_SOURCE_BODY_MAX - 1_000;
 
 export type FetchUrlExaResult =
   | { ok: true; text: string; titleHint: string; truncated: boolean }
@@ -59,9 +65,9 @@ export async function fetchUrlTextViaExa(
     ok: true,
     text: result.text,
     titleHint:
-      sanitizeUntrustedText(result.title ?? "", 512)
-        .replace(/\s+/g, " ")
-        .trim() || titleHintFromUrl(safe.href, safe.hostname),
+      // Shown as plain text, so markup in a title ("The <script> element") is left as written.
+      stripControlAndZeroWidth(normalizeWhitespace(result.title ?? "")).slice(0, 512) ||
+      titleHintFromUrl(safe.href, safe.hostname),
     truncated: result.truncated,
   };
 }
