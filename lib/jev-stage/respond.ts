@@ -6,7 +6,7 @@ import { prepareJevStageStep } from "./step-completion";
 
 import { createJevAppTools, JEV_APP_TOOL_INSTRUCTIONS } from "./app-tools";
 import { createJevApprovalPolicy, jevApprovalDetail, jevApprovalTitle } from "./approval-policy";
-import { saveJevApproval } from "./approvals";
+import type { Proposal } from "./approval-ledger";
 import { createHash } from "node:crypto";
 
 import { streamText, stepCountIs, tool, type ModelMessage, type ToolSet } from "ai";
@@ -400,6 +400,7 @@ export async function streamJevRespond(args: {
   call: JevStageModelCallTrace;
   limitError: RespondOutputBudgetExceededError | RespondInputBudgetExceededError | null;
   approvalCount: number;
+  proposals: Proposal[];
 }> {
   const model = await resolveRespondModel(args);
   const packed = packMessagesForInputBudget(
@@ -655,9 +656,9 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
         request: args.userRequest || args.message,
       }];
     });
-    await Promise.all(approvals.map((approval) => saveJevApproval(args.ownerId, approval)));
-
+    // The turn commits the reply and these proposals in a single fenced write.
     return {
+      proposals: approvals,
       approvalCount: approvals.length,
       text: approvals.length
         ? "Review the proposed action on the Stage before I continue."

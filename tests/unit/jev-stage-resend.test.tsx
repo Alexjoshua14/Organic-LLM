@@ -44,11 +44,13 @@ function dropped(event: unknown) {
 }
 
 /** Serve the bundle on GET and hand each turn POST to `turn`, recording its body. */
-function serve(turn: (body: { requestId: string; message: string }) => Response | Promise<Response>) {
+function serve(
+  turn: (body: { requestId: string; message: string }) => Response | Promise<Response>
+) {
   const posts: { requestId: string; message: string }[] = [];
 
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-    if (init?.method !== "POST") return Response.json({ ...emptyJevStageBundle(), approvals: [] });
+    if (init?.method !== "POST") return Response.json(snapshot(0));
     const body = JSON.parse(String(init.body));
 
     posts.push(body);
@@ -64,6 +66,59 @@ async function mount() {
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
   return hook;
 }
+
+const pending = {
+  id: "approval-1",
+  requestId: "request-1",
+  title: "Save ticket",
+  reason: "Review",
+  detail: "Example",
+  estimatedUsd: null,
+  version: 1,
+  idempotencyKey: "269b9cec-516d-4df2-9cf9-324fca2da73a",
+};
+
+function snapshot(revision: number, requestId = "", approvals: (typeof pending)[] = []) {
+  const bundle = emptyJevStageBundle();
+  return {
+    ...bundle,
+    version: revision,
+    observedAt: revision,
+    stage: {
+      ...bundle.stage,
+      revision,
+      messages: requestId
+        ? [
+            { id: requestId, role: "user", text: "Example" },
+            { id: "answer", role: "assistant", text: "Review the proposed action." },
+          ]
+        : [],
+    },
+    insights: requestId ? [{ turnId: requestId, at: new Date().toISOString() }] : [],
+    approvals,
+    attempts: [],
+  };
+}
+
+test("losing done after save recovers the reply and its card together, without another POST", async () => {
+  let saved = snapshot(0);
+  let posts = 0;
+  globalThis.fetch = (async (_url, init) => {
+    if (init?.method !== "POST") return Response.json(saved);
+    posts++;
+    saved = snapshot(1, JSON.parse(String(init.body)).requestId, [pending]);
+    return dropped({ type: "accepted" });
+  }) as typeof fetch;
+  const { result } = await mount();
+  await act(async () => {
+    await result.current.send("Example");
+  });
+  await waitFor(() => expect(result.current.state.revision).toBe(1));
+  expect(result.current.state.messages.at(-1)?.text).toBe("Review the proposed action.");
+  expect(result.current.interruption).toBeNull();
+  expect(result.current.approvals).toEqual([pending]);
+  expect(posts).toBe(1);
+});
 
 test("a send that never reached Jev offers Send again, which reuses the request ID", async () => {
   let attempt = 0;
@@ -156,11 +211,11 @@ test("a resend that finishes clears the notice, and Dismiss clears it without se
   serve(({ requestId }) => {
     attempt += 1;
     if (attempt === 1) throw new TypeError("Failed to fetch");
-    const stage = { ...emptyJevStageBundle().stage, revision: 1 };
+    const saved = snapshot(1, requestId, [pending]);
 
     return ndjson([
       { type: "accepted" },
-      { type: "done", insight: { turnId: requestId, at: new Date().toISOString() }, stage },
+      { type: "done", insight: saved.insights[0], snapshot: saved, replayed: true },
     ]);
   });
   const { result } = await mount();
@@ -174,6 +229,7 @@ test("a resend that finishes clears the notice, and Dismiss clears it without se
   });
   await waitFor(() => expect(result.current.interruption).toBeNull());
   expect(result.current.submittedMessage).toBeNull();
+  expect(result.current.approvals).toEqual([pending]);
 
   attempt = 0;
   await act(async () => {
@@ -184,4 +240,80 @@ test("a resend that finishes clears the notice, and Dismiss clears it without se
   expect(result.current.interruption).toBeNull();
   expect(result.current.submittedMessage).toBeNull();
   expect(attempt).toBe(1);
+});
+
+test("reload and reconnect reconcile cards without sending decisions, even with out-of-order GETs", async () => {
+  const posts: unknown[] = [];
+  let saved = snapshot(1, "request-1", [pending]);
+  let delay = false;
+  let finish!: (response: Response) => void;
+  globalThis.fetch = (async (_url, init) => {
+    if (init?.method === "POST") posts.push(init.body);
+    if (delay)
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    return Response.json(saved);
+  }) as typeof fetch;
+  const first = await mount();
+  expect(first.result.current.approvals).toEqual([pending]);
+  first.unmount();
+  const { result } = await mount();
+  expect(result.current.approvals).toEqual([pending]);
+  delay = true;
+  const stale = result.current.refresh();
+  delay = false;
+  saved = { ...saved, version: 2, observedAt: 3 };
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  await act(async () => {
+    finish(Response.json({ ...saved, version: 1, observedAt: 4, approvals: [] }));
+    await stale;
+  });
+  expect(result.current.approvals).toEqual([pending]);
+  const before = saved;
+  saved = { ...saved, version: 3, approvals: [] };
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.approvals).toEqual([]);
+  saved = { ...before, version: 3, observedAt: 2 };
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.approvals).toEqual([]);
+  expect(posts).toEqual([]);
+});
+
+test("a decision binds the displayed version and key, then refreshes once on a cross-tab conflict", async () => {
+  const posts: unknown[] = [];
+  let saved = snapshot(4, "request-1", [pending]);
+  globalThis.fetch = (async (_url, init) => {
+    if (init?.method !== "POST") return Response.json(saved);
+    posts.push(JSON.parse(String(init.body)));
+    saved = { ...saved, version: 5, approvals: [] };
+    return Response.json({ error: "Stage changed" }, { status: 409 });
+  }) as typeof fetch;
+  const { result } = await mount();
+  const decide = result.current.decideApproval;
+  await act(async () => {
+    expect(await decide(pending.id, true, "ok")).toBe(false);
+  });
+  expect(result.current.approvals).toEqual([]);
+  expect(result.current.error).toBe("Stage changed");
+  await act(async () => {
+    expect(await decide(pending.id, true, "ok")).toBe(false);
+  });
+  expect(posts).toEqual([
+    {
+      action: "decide-approval",
+      id: pending.id,
+      approved: true,
+      note: "ok",
+      version: 1,
+      snapshotVersion: 4,
+      idempotencyKey: pending.idempotencyKey,
+    },
+  ]);
 });

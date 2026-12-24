@@ -31,6 +31,13 @@ export function JevStageLab() {
   const voice = useVoiceSessionOptional();
   const voiceWorking = voice?.jevStage && voice.phase === "thinking";
   const pendingApproval = stage.approvals[0];
+  const pendingAction = stage.attempts.find((item) => ["claimed", "executing"].includes(item.status));
+  const lastAction = stage.attempts.at(-1);
+  const actionNotice = pendingAction
+    ? "Waiting for the approved action to be confirmed."
+    : lastAction && ["failed", "unknown"].includes(lastAction.status)
+      ? lastAction.reply
+      : null;
   const isMobile = useIsMobile();
   const [insightOpen, setInsightOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
@@ -142,6 +149,7 @@ export function JevStageLab() {
                     render: (onDecide) => (
                       <div data-dim-background className="contents">
                         <JevStageApprovalCard
+                          key={pendingApproval.idempotencyKey}
                           approval={pendingApproval}
                           remaining={stage.approvals.length - 1}
                           onDecide={onDecide}
@@ -212,7 +220,7 @@ export function JevStageLab() {
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"
             }
             composerNotice={
-              interruption && (
+              interruption ? (
                 <JevStageInterruptionNotice
                   key={interruption.requestId}
                   busy={stage.sending}
@@ -220,7 +228,9 @@ export function JevStageLab() {
                   onDismiss={stage.dismiss}
                   onResend={stage.resend}
                 />
-              )
+              ) : actionNotice ? (
+                <p role="status" className="text-sm text-muted-foreground">{actionNotice}</p>
+              ) : null
             }
             noticeClassName="organic-lumen-attention"
             pieceClassName="organic-lumen-surface"

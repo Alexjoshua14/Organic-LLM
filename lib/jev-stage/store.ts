@@ -3,7 +3,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { JEV_STAGE_TURN_DEADLINE_MS } from "./constants";
-import { emptyJevStageBundle, type JevStageBundle } from "./schema";
+import { emptyJevStageBundle, type JevStageBundle, type JevStageSnapshot } from "./schema";
+import {
+  addProposals,
+  emptyLedger,
+  projectLedger,
+  resetLedger,
+  type Ledger,
+  type Proposal,
+} from "./approval-ledger";
 
 import {
   decryptFromStorage,
@@ -11,6 +19,7 @@ import {
   isEncryptedPayload,
 } from "@/lib/crypto/message-encryption";
 import { redis } from "@/lib/redis/redis";
+import { compareAndSaveStageHead, getStageHead } from "@/data/supabase/jev-stage-head";
 
 /**
  * Own Redis namespace for the Jev Stage prototype. Real Stage keys stay untouched.
@@ -30,7 +39,19 @@ export function jevStageKeys(ownerId: string) {
   };
 }
 
-function decode(ownerId: string, value: string): JevStageBundle {
+// Non-expiring, encrypted and owner-scoped. The head is the sole authority for
+// both the reply and its approvals. Never return a StoredHead to a client.
+type StoredHead = {
+  format: 2;
+  version: number;
+  bundle: JevStageBundle;
+  ledger: Ledger;
+  completed: Record<string, string>;
+};
+
+export class StaleJevHead extends Error {}
+
+function decode(ownerId: string, value: string): StoredHead {
   if (!isEncryptedPayload(value)) throw new Error("Invalid jev-stage envelope");
   const plaintext = decryptFromStorage(value, {
     userId: ownerId,
@@ -38,10 +59,15 @@ function decode(ownerId: string, value: string): JevStageBundle {
     fieldName: "jev-stage.bundle",
   });
 
-  return JSON.parse(plaintext) as JevStageBundle;
+  const saved = JSON.parse(plaintext);
+
+  if (saved.format === 2) return saved;
+  if (saved.format !== undefined || !saved.stage) throw new Error("Unsupported Jev Stage head");
+  // Drain legacy 15-minute cards before deploying. Never import old executable arguments.
+  return { format: 2, version: 0, bundle: saved, ledger: emptyLedger(), completed: {} };
 }
 
-function encode(ownerId: string, bundle: JevStageBundle) {
+function encode(ownerId: string, bundle: StoredHead) {
   return encryptForStorage(JSON.stringify(bundle), {
     userId: ownerId,
     threadId: "jev-stage:head",
@@ -49,14 +75,56 @@ function encode(ownerId: string, bundle: JevStageBundle) {
   });
 }
 
-export async function readJevStage(ownerId: string): Promise<JevStageBundle> {
+async function readHead(ownerId: string): Promise<StoredHead> {
+  const row = await getStageHead(ownerId);
+  if (row) {
+    const decoded = decode(ownerId, row.ciphertext);
+    if (decoded.version !== row.version) throw new Error("Invalid Jev Stage version");
+    return decoded;
+  }
   const raw = (await redis.get<string>(jevStageKeys(ownerId).head)) ?? "";
 
-  return raw ? decode(ownerId, raw) : emptyJevStageBundle();
+  return raw
+    ? decode(ownerId, raw)
+    : {
+        format: 2,
+        version: 0,
+        bundle: emptyJevStageBundle(),
+        ledger: emptyLedger(),
+        completed: {},
+      };
 }
 
-export async function hasJevStageRequest(ownerId: string, requestId: string): Promise<boolean> {
-  return (await redis.hget(jevStageKeys(ownerId).requests, requestId)) != null;
+async function commit(ownerId: string, next: StoredHead) {
+  if (!(await compareAndSaveStageHead(ownerId, next.version - 1, encode(ownerId, next)))) {
+    throw new StaleJevHead("Stage changed before the save");
+  }
+}
+
+function snapshot({ bundle, ledger, version }: StoredHead): JevStageSnapshot {
+  const observedAt = Date.now();
+
+  return { ...bundle, version, observedAt, ...projectLedger(ledger, observedAt) };
+}
+
+export async function readJevSnapshot(ownerId: string) {
+  return snapshot(await readHead(ownerId));
+}
+
+export async function readJevStage(ownerId: string) {
+  return (await readHead(ownerId)).bundle;
+}
+
+export async function readJevTurnBase(ownerId: string) {
+  const { bundle, version } = await readHead(ownerId);
+  return { bundle, version };
+}
+
+export async function savedJevRequest(ownerId: string, requestId: string) {
+  const { completed } = await readHead(ownerId);
+  if (Object.hasOwn(completed, requestId)) return completed[requestId];
+  // Old IDs have no payload fingerprint. A retry must never start a new turn for one.
+  return redis.hget<string>(jevStageKeys(ownerId).requests, requestId);
 }
 
 export async function finishJevStageRequest(
@@ -64,23 +132,40 @@ export async function finishJevStageRequest(
   requestId: string,
   lease: string,
   admittedUntil: number,
-  bundle: JevStageBundle
+  bundle: JevStageBundle,
+  proposals: Proposal[],
+  fingerprint: string,
+  expectedVersion: number
 ) {
-  const { active, head, requests, turnLease } = jevStageKeys(ownerId);
+  const { active, turnLease } = jevStageKeys(ownerId);
+  const current = await readHead(ownerId);
+  if (current.version !== expectedVersion || Object.hasOwn(current.completed, requestId)) {
+    throw new StaleJevHead("Stage changed before turn completion");
+  }
+  const version = current.version + 1;
+  const next: StoredHead = {
+    format: 2,
+    version,
+    bundle,
+    completed: { ...current.completed, [requestId]: fingerprint },
+    ledger: addProposals(current.ledger, proposals, version, Date.now()),
+  };
   const saved = await redis.eval<unknown[], number>(
-    `if redis.call('GET', KEYS[3]) ~= ARGV[3] then return 0 end
-     if tonumber(redis.call('ZSCORE', KEYS[4], ARGV[2])) ~= tonumber(ARGV[4]) then return 0 end
-     redis.call('SET', KEYS[1], ARGV[1])
-     redis.call('HSET', KEYS[2], ARGV[2], '1')
+    `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+     if tonumber(redis.call('ZSCORE', KEYS[2], ARGV[2])) ~= tonumber(ARGV[3]) then return 0 end
      return 1`,
-    [head, requests, turnLease, active],
-    [encode(ownerId, bundle), requestId, lease, admittedUntil]
+    [turnLease, active],
+    [lease, requestId, admittedUntil]
   );
-  if (!saved) throw new Error("Jev Stage save lease expired");
+  if (!saved || Date.now() >= admittedUntil) throw new Error("Jev Stage save lease expired");
+  await commit(ownerId, next);
+  return snapshot(next);
 }
 
 export async function activeJevStageRequests(ownerId: string) {
-  return redis.zrange<string[]>(jevStageKeys(ownerId).active, Date.now(), "+inf", { byScore: true });
+  return redis.zrange<string[]>(jevStageKeys(ownerId).active, Date.now(), "+inf", {
+    byScore: true,
+  });
 }
 
 /** `beginJevStageRequest` result: this request ID is already running. */
@@ -110,7 +195,11 @@ export async function beginJevStageRequest(ownerId: string, requestId: string, l
   );
 }
 
-export async function endJevStageRequest(ownerId: string, requestId: string, admittedUntil: number) {
+export async function endJevStageRequest(
+  ownerId: string,
+  requestId: string,
+  admittedUntil: number
+) {
   await redis.eval(
     `if tonumber(redis.call('ZSCORE', KEYS[1], ARGV[1])) == tonumber(ARGV[2])
        then return redis.call('ZREM', KEYS[1], ARGV[1]) end
@@ -167,40 +256,59 @@ export async function waitForJevStageLease(ownerId: string, signal: AbortSignal)
   }
 }
 
-/** Serialize a brief background update with the prototype's conversational turn. */
-export async function mutateJevStage(
+/** No side effects inside update. The token fence rejects a worker whose lease expired. */
+export async function updateJevHead<T>(
   ownerId: string,
-  update: (bundle: JevStageBundle) => JevStageBundle | Promise<JevStageBundle>,
+  update: (
+    head: StoredHead
+  ) => Promise<{ next: StoredHead; result: T }> | { next: StoredHead; result: T },
   signal?: AbortSignal
-): Promise<JevStageBundle | null> {
+) {
   for (;;) {
     signal?.throwIfAborted();
     const lease = await acquireJevStageLease(ownerId);
 
     if (lease) {
       try {
-        const current = await readJevStage(ownerId);
-        const next = await update(current);
+        const current = await readHead(ownerId);
+        const { next, result } = await update(current);
+        const savedHead = next === current ? current : { ...next, version: current.version + 1 };
 
         if (next !== current) {
-          const { head, turnLease } = jevStageKeys(ownerId);
-          const saved = await redis.eval<unknown[], number>(
-            `if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 0 end
-             redis.call('SET', KEYS[1], ARGV[1])
-             return 1`,
-            [head, turnLease],
-            [encode(ownerId, next), lease]
-          );
-
-          if (!saved) throw new Error("Jev Stage save lease expired");
+          if ((await redis.get(jevStageKeys(ownerId).turnLease)) !== lease)
+            throw new Error("Jev Stage save lease expired");
+          await commit(ownerId, savedHead);
         }
 
-        return next;
+        return { snapshot: snapshot(savedHead), result };
       } finally {
         await releaseJevStageLease(ownerId, lease);
       }
     }
     if (!signal) return null;
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
   }
+}
+
+/** Background edits keep the private ledger intact. Reset and invalidation commit together. */
+export async function mutateJevStage(
+  ownerId: string,
+  update: (bundle: JevStageBundle) => JevStageBundle | Promise<JevStageBundle>,
+  signal?: AbortSignal,
+  reset = false
+): Promise<JevStageSnapshot | null> {
+  const saved = await updateJevHead(
+    ownerId,
+    async (head) => {
+      const bundle = await update(head.bundle);
+      const ledger = reset ? resetLedger(head.ledger) : head.ledger;
+      return {
+        next: bundle === head.bundle && !reset ? head : { ...head, bundle, ledger },
+        result: null,
+      };
+    },
+    signal
+  );
+
+  return saved?.snapshot ?? null;
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 
 import {
   JEV_STAGE_CONFIDENCE_FLOOR,
@@ -14,11 +15,12 @@ import { executeJevDirectTool, isDirectJevAction } from "./direct-tools";
 import { streamJevOrchestrate } from "./orchestrate";
 import type { JevPhraseOmitTool } from "./phrase";
 import { capAtSentence, preferStagePresentation } from "./stage-presentation";
-import { listJevApprovals } from "./approvals";
+import type { Proposal } from "./approval-ledger";
 import { applyJevRespondEffects, streamJevRespond } from "./respond";
 import { routeJevStage } from "./router";
 import type {
   JevStageBundle,
+  JevStageSnapshot,
   JevStageCandidate,
   JevStageCorrection,
   JevStageStepBoundary,
@@ -33,7 +35,9 @@ import {
   JEV_STAGE_REQUEST_RUNNING,
   endJevStageRequest,
   finishJevStageRequest,
-  hasJevStageRequest,
+  savedJevRequest,
+  readJevSnapshot,
+  readJevTurnBase,
   mutateJevStage,
   readJevStage,
   releaseJevStageLease,
@@ -168,14 +172,16 @@ function turnHasVisibleReply(state: StageState, requestId: string): boolean {
 async function emitDuplicateDone(
   ownerId: string,
   requestId: string,
-  emit: (event: JevStageStreamEvent) => void
+  emit: (event: JevStageStreamEvent) => void,
+  matches: boolean
 ) {
-  const bundle = await readJevStage(ownerId);
+  if (!matches) throw new JevStageTurnError("This request ID belongs to a different turn.", 409);
+  const bundle = await readJevSnapshot(ownerId);
   const insight =
     bundle.insights.find((item) => item.turnId === requestId);
 
   if (insight) {
-    emit({ type: "done", insight, stage: bundle.stage });
+    emit({ type: "done", insight, snapshot: bundle, replayed: true });
   } else {
     emit({ type: "error", message: "Duplicate request with no stored turn." });
   }
@@ -202,7 +208,7 @@ export async function runJevStageTurn(args: {
   emit: (event: JevStageStreamEvent) => void;
   /** Observe each completed step without blocking or changing turn execution. */
   onStepBoundary?: (boundary: JevStageStepBoundary) => void | Promise<void>;
-}): Promise<JevStageBundle> {
+}): Promise<JevStageSnapshot> {
   const signal = AbortSignal.timeout(JEV_STAGE_TURN_DEADLINE_MS);
   const admissionStarted = performance.now();
   const emitAdmission = (phase: "queued" | "reserved" | "accepted") => {
@@ -216,16 +222,15 @@ export async function runJevStageTurn(args: {
   // Queued: stream is open and gates are running. Composer stays locked until `accepted`.
   emitAdmission("queued");
 
-  // Both checks are reads. The message limiter consumes quota, so run it only after both pass.
-  const [duplicate, gate] = await Promise.all([
-    hasJevStageRequest(args.ownerId, args.requestId),
-    requirePlanBudget({
-      clerkUserId: args.clerkUserId,
-      sbUserId: args.ownerId,
-    }),
-  ]);
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([args.ownerId, args.message, args.userRequest, args.settings, !!args.voiceTurn]))
+    .digest("hex");
+  const replay = (saved: string) =>
+    emitDuplicateDone(args.ownerId, args.requestId, args.emit, saved === fingerprint);
+  const duplicate = await savedJevRequest(args.ownerId, args.requestId);
 
-  if (duplicate) return emitDuplicateDone(args.ownerId, args.requestId, args.emit);
+  if (duplicate != null) return replay(duplicate);
+  const gate = await requirePlanBudget({ clerkUserId: args.clerkUserId, sbUserId: args.ownerId });
   if (gate) throw new JevStageTurnError("Your plan budget is exhausted.", gate.status);
   const limited = await checkLlmMessageLimit(args.ownerId);
 
@@ -237,9 +242,9 @@ export async function runJevStageTurn(args: {
   let admittedUntil: number;
 
   try {
-    if (await hasJevStageRequest(args.ownerId, args.requestId)) {
-      return emitDuplicateDone(args.ownerId, args.requestId, args.emit);
-    }
+    const saved = await savedJevRequest(args.ownerId, args.requestId);
+
+    if (saved != null) return replay(saved);
     admittedUntil = await beginJevStageRequest(args.ownerId, args.requestId, admission);
     if (admittedUntil === JEV_STAGE_REQUEST_RUNNING) {
       throw new JevStageTurnError("Jev is still working on this message.", 409, "turn_running");
@@ -294,7 +299,7 @@ export async function runJevStageTurn(args: {
     trace.record(decision);
 
     let selected = routed.selected;
-    let approvalCount = 0;
+    const proposals: Proposal[] = [];
     const priorToolResults = bundle.insights.slice(-3).flatMap((insight) =>
       (insight.trace ?? []).flatMap((event) =>
         event.kind === "hop.tool" && event.tool.ok && event.tool.output
@@ -589,8 +594,8 @@ export async function runJevStageTurn(args: {
       calls.push(streamed.call);
       const noOutput = "I couldn’t produce a reply or update the Stage. Please try again.";
       const text = streamed.text.trim();
-      approvalCount = streamed.approvalCount;
-      if (approvalCount > 0) args.emit({ type: "delta", text: `\n${text}` });
+      proposals.push(...streamed.proposals);
+      if (proposals.length > 0) args.emit({ type: "delta", text: `\n${text}` });
       const rawReply = text || streamed.limitError?.message || "";
       const previousStage = stage;
       // Prefer Stage pieces over a rigid long reply box under Organic.
@@ -696,7 +701,7 @@ export async function runJevStageTurn(args: {
 
     const saveLease = await waitForJevStageLease(args.ownerId, signal);
     try {
-      const current = await readJevStage(args.ownerId);
+      const {bundle: current, version} = await readJevTurnBase(args.ownerId);
       const merged = mergeJevStageTurn(bundle.stage, stage, current.stage);
 
       if (merged.conflict) {
@@ -745,12 +750,11 @@ export async function runJevStageTurn(args: {
       };
 
       signal.throwIfAborted();
-      await finishJevStageRequest(args.ownerId, turnId, saveLease, admittedUntil, next);
-      args.emit({
-        type: "done", insight, stage: next.stage,
-        approvals: approvalCount > 0 ? await listJevApprovals(args.ownerId) : undefined,
-      });
-      return next;
+      const snapshot = await finishJevStageRequest(
+        args.ownerId, turnId, saveLease, admittedUntil, next, proposals, fingerprint, version
+      );
+      args.emit({type: "done", insight, snapshot, replayed: false});
+      return snapshot;
     } finally {
       await releaseJevStageLease(args.ownerId, saveLease);
     }
@@ -759,7 +763,7 @@ export async function runJevStageTurn(args: {
   }
 }
 
-export async function resetJevStage(ownerId: string): Promise<JevStageBundle> {
+export async function resetJevStage(ownerId: string): Promise<JevStageSnapshot> {
   const { emptyJevStageBundle } = await import("./schema");
   const next = emptyJevStageBundle();
 
@@ -776,7 +780,7 @@ export async function resetJevStage(ownerId: string): Promise<JevStageBundle> {
       arcadiaThreadId: current.arcadiaThreadId ?? null,
       stage: { ...next.stage, revision: current.stage.revision + 1 },
     };
-  });
+  }, undefined, true);
 
   if (!reset) throw new JevStageTurnError("Wait for the current turn before resetting Stage.", 409);
 
@@ -788,7 +792,7 @@ export async function setJevStageTurnEval(args: {
   turnId: string;
   signal: "up" | "down";
   note?: string | null;
-}): Promise<JevStageBundle> {
+}): Promise<JevStageSnapshot> {
   const next = await mutateJevStage(args.ownerId, (bundle) => ({
     ...bundle,
     stage: { ...bundle.stage, revision: bundle.stage.revision + 1 },

@@ -1,4 +1,4 @@
-import type { JevApprovalCard } from "./approval-schema";
+import type { JevApprovalAttempt, JevApprovalCard } from "./approval-schema";
 import { JEV_VOICE_ANSWER_CHAR_CAP } from "./constants";
 import { z } from "zod";
 
@@ -294,6 +294,14 @@ export const JevStageBundleSchema = z.object({
 
 export type JevStageBundle = z.infer<typeof JevStageBundleSchema>;
 
+/** A projection of one encrypted head. Shows the review text, never the executable proposal or private ledger. */
+export type JevStageSnapshot = JevStageBundle & {
+  version: number;
+  observedAt: number;
+  approvals: JevApprovalCard[];
+  attempts: JevApprovalAttempt[];
+};
+
 export function emptyJevStageBundle(): JevStageBundle {
   return { stage: emptyStageState(), insights: [], arcadiaThreadId: null };
 }
@@ -376,8 +384,8 @@ export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("done"),
     insight: JevStageTurnInsightSchema,
-    approvals: z.custom<JevApprovalCard[]>().optional(),
-    stage: z.custom<StageState>((value) => !!value && typeof value === "object"),
+    snapshot: z.custom<JevStageSnapshot>(),
+    replayed: z.boolean(),
   }),
 ]);
 

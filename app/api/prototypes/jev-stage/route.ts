@@ -5,7 +5,7 @@ import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { requestsApprovalRevision } from "@/lib/jev-stage/approval-policy";
 import { JevApprovalDecisionSchema } from "@/lib/jev-stage/approval-schema";
-import { clearJevApprovals, listJevApprovals, resolveJevApproval } from "@/lib/jev-stage/approvals";
+import { resolveJevApproval } from "@/lib/jev-stage/approvals";
 import { requireLabAccess } from "@/lib/admin/lab-access";
 import { JEV_STAGE_HEARTBEAT_MS } from "@/lib/jev-stage/constants";
 import {
@@ -20,12 +20,10 @@ import {
   recoverJevStageSpecialists,
   scheduleJevStageSpecialists,
 } from "@/lib/jev-stage/specialists";
-import { readJevStage } from "@/lib/jev-stage/store";
+import { readJevSnapshot, StaleJevHead } from "@/lib/jev-stage/store";
 import { JevStageTurnError, resetJevStage, runJevStageTurn } from "@/lib/jev-stage/turn";
 
 export const maxDuration = 300;
-
-const BACKGROUND_START_WINDOW_MS = 25_000;
 
 const headers = { "Cache-Control": "private, no-store" };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers });
@@ -79,17 +77,8 @@ export async function GET() {
 
     if (!lab) return json({ error: "Unauthorized" }, 401);
     if (!(await checkJevStageLimit(lab.sbUserId))) return json({ error: "Too many requests" }, 429);
-    const bundle = await readJevStage(lab.sbUserId);
-
-    const stage = await recoverJevStageSpecialists(lab.sbUserId, bundle.stage);
-    const identity = { ownerId: lab.sbUserId, clerkUserId: lab.clerkUserId };
-    scheduleJevStageDesign(identity, stage);
-    scheduleJevStageSpecialists(identity, stage);
-
-    return json({
-      ...(stage === bundle.stage ? bundle : await readJevStage(lab.sbUserId)),
-      approvals: await listJevApprovals(lab.sbUserId),
-    });
+    // Reconciliation is read-only. It never consumes a card or schedules work.
+    return json(await readJevSnapshot(lab.sbUserId));
   } catch {
     return json({ error: "Could not load Jev Stage" }, 500);
   }
@@ -115,17 +104,29 @@ export async function POST(req: Request) {
     if (approval.success) {
       if (approval.data.approved) {
         if (requestsApprovalRevision(approval.data.note)) {
-          return json({ error: "This note looks like a change. Decline this proposal and describe the revision." }, 422);
+          return json(
+            {
+              error:
+                "This note looks like a change. Decline this proposal and describe the revision.",
+            },
+            422
+          );
         }
-        const gate = await requirePlanBudget(lab);
-
-        if (gate) return gate;
       }
-      const result = await resolveJevApproval({ ...identity, decision: approval.data });
+      const result = await resolveJevApproval({
+        ownerId: identity.ownerId,
+        decision: approval.data,
+        checkBudget: () => requirePlanBudget(lab),
+      });
 
-      if (!result) return json({ error: "That decision has already been recorded or expired." }, 409);
+      if (!result)
+        return json({ error: "This approval changed or expired. Review the latest Stage." }, 409);
+      if (result instanceof Response) return result;
 
-      return json({ ...result, approvals: await listJevApprovals(identity.ownerId) });
+      return json(result, ["claimed", "executing"].includes(result.attempt.status) ? 202 : 200);
+    }
+    if (raw && typeof raw === "object" && "action" in raw && raw.action === "decide-approval") {
+      return json({ error: "Invalid approval. Reload Stage to review the current proposal." }, 400);
     }
     const design = z
       .discriminatedUnion("action", [
@@ -136,7 +137,8 @@ export async function POST(req: Request) {
       .safeParse(raw);
 
     if (design.success && design.data.action === "cancel-specialist") {
-      return json(await cancelJevStageSpecialist(identity.ownerId, design.data.jobId));
+      await cancelJevStageSpecialist(identity.ownerId, design.data.jobId);
+      return json(await readJevSnapshot(identity.ownerId));
     }
     if (design.success) {
       const bundle =
@@ -159,34 +161,36 @@ export async function POST(req: Request) {
     if (reset.success) {
       const bundle = await resetJevStage(lab.sbUserId);
 
-      await clearJevApprovals(lab.sbUserId);
-      return json({ ...bundle, approvals: [] });
+      return json(bundle);
     }
 
     const parsed = JevStageTurnRequestSchema.safeParse(raw);
 
     if (!parsed.success) return json(invalidRequestBody("Invalid message", parsed.error), 400);
 
-    const openedAt = performance.now();
-
     return ndjsonStream(async (emit) => {
+      let fresh = false;
       const bundle = await runJevStageTurn({
         ...identity,
         message: parsed.data.message,
         requestId: parsed.data.requestId,
         settings: parsed.data.settings,
-        emit,
+        emit: (event) => {
+          if (event.type === "done") fresh = !event.replayed;
+          emit(event);
+        },
         onStepBoundary: (boundary) => emit({ type: "step_boundary", ...boundary }),
       });
 
-      // Leave the designer its own invocation on a long turn. The client’s first
-      // design poll will start it through GET.
-      if (performance.now() - openedAt < BACKGROUND_START_WINDOW_MS) {
+      if (fresh) {
         scheduleJevStageDesign(identity, bundle.stage);
-        scheduleJevStageSpecialists(identity, bundle.stage);
+        const stage = await recoverJevStageSpecialists(identity.ownerId, bundle.stage);
+        scheduleJevStageSpecialists(identity, stage);
       }
     });
   } catch (error) {
+    if (error instanceof StaleJevHead)
+      return json({ error: "Stage changed. Refresh before deciding." }, 409);
     if (error instanceof JevStageTurnError) return json({ error: error.message }, error.status);
 
     return json({ error: "Jev Stage request failed" }, 500);

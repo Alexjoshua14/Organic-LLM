@@ -42,6 +42,7 @@ const response = {
   call,
   limitError: null,
   approvalCount: 0,
+  proposals: [],
 };
 const orchestration = {
   text: "",
@@ -68,8 +69,10 @@ mock.module("@/lib/jev-stage/store", () => ({
     next: JevStageBundle
   ) => {
     bundle = next;
+    return { ...bundle, version: 1, observedAt: Date.now(), approvals: [], attempts: [] };
   },
-  hasJevStageRequest: async () => false,
+  savedJevRequest: async () => null,
+  readJevTurnBase: async () => ({ bundle, version: 0 }),
   mutateJevStage: async (_owner: string, update: Parameters<typeof store.mutateJevStage>[1]) => {
     bundle = await update(bundle);
     return bundle;

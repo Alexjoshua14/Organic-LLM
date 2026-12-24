@@ -4,7 +4,7 @@ import type { StageController } from "@/components/stage/stage";
 import type { StageOperation, StageTurnSettings } from "@/lib/stage/schema";
 import type {
   JevStageActionKind,
-  JevStageBundle,
+  JevStageSnapshot,
   JevStageStreamEvent,
   JevStageTraceEvent,
   JevStageTurnInsight,
@@ -12,7 +12,13 @@ import type {
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
+import {
+  JEV_STAGE_CHANGED_EVENT,
+  JEV_STAGE_REPLY_EVENT,
+  JEV_STAGE_SYNC_CHANNEL,
+  type JevApprovalAttempt,
+  type JevApprovalCard,
+} from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
 import { emptyStageState } from "@/lib/stage/schema";
@@ -20,7 +26,6 @@ import {
   JEV_STAGE_CLIENT_TIMEOUT_MS,
   JEV_STAGE_DESIGN_POLL_MS,
   JEV_STAGE_HEARTBEAT_MS,
-  JEV_STAGE_MAX_TURN_INSIGHTS,
   JEV_STAGE_TURN_DEADLINE_MS,
 } from "@/lib/jev-stage/constants";
 import {
@@ -104,6 +109,7 @@ async function readNdjson(
 export function useJevStage(): StageController & {
   insights: JevStageTurnInsight[];
   approvals: JevApprovalCard[];
+  attempts: JevApprovalAttempt[];
   deciding: boolean;
   decideApproval: (id: string, approved: boolean, note: string) => Promise<boolean>;
   streamingText: string;
@@ -122,8 +128,18 @@ export function useJevStage(): StageController & {
   designerStatus: string | null;
   setEval: (turnId: string, signal: "up" | "down", note?: string | null) => Promise<void>;
 } {
-  const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
-  const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
+  const [bundle, setBundle] = useState<JevStageSnapshot>(() => ({
+    ...emptyJevStageBundle(),
+    version: -1,
+    observedAt: -1,
+    approvals: [],
+    attempts: [],
+  }));
+  const { approvals, attempts } = bundle;
+  const pendingDecision = attempts.some(
+    ({ status }) => status === "claimed" || status === "executing"
+  );
+  const channel = useRef<BroadcastChannel | null>(null);
   const [deciding, setDeciding] = useState(false);
   const decisionLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,8 +161,8 @@ export function useJevStage(): StageController & {
   const recovering = Object.keys(recovery).length > 0;
   const [designOffline, setDesignOffline] = useState(false);
   const designActive = bundle.stage.design?.status === "working";
-  const specialistActive = bundle.stage.subagents?.some((job) =>
-    job.status === "queued" || job.status === "working" || job.status === "canceling"
+  const specialistActive = bundle.stage.subagents?.some(
+    (job) => job.status === "queued" || job.status === "working" || job.status === "canceling"
   );
   const designPhase = bundle.stage.design?.phase;
   const designerStatus = designActive
@@ -160,10 +176,23 @@ export function useJevStage(): StageController & {
   const sendLock = useRef(false);
   const mounted = useRef(true);
   const latestRequest = useRef<string | null>(null);
-  const resetRevision = useRef(-1);
   const localLayoutRevision = useRef<number | null>(null);
-  const accept = useCallback((next: JevStageBundle, localLayout = false) => {
-    if (!mounted.current || next.stage.revision < current.current.stage.revision) return;
+  const accept = useCallback((next: JevStageSnapshot, localLayout = false) => {
+    // The Stage revision alone does not advance on claim or dispatch. Apply the
+    // whole snapshot together or a late empty refresh could hide a newer card.
+    const previous = current.current;
+    if (
+      !mounted.current ||
+      !Number.isSafeInteger(next.version) ||
+      !Number.isSafeInteger(next.observedAt) ||
+      !Array.isArray(next.approvals) ||
+      !Array.isArray(next.attempts) ||
+      next.version < previous.version ||
+      next.stage.revision < previous.stage.revision ||
+      (!localLayout && next.version === previous.version && next.observedAt <= previous.observedAt)
+    ) {
+      return false;
+    }
 
     if (localLayout) {
       localLayoutRevision.current = next.stage.revision;
@@ -175,17 +204,14 @@ export function useJevStage(): StageController & {
 
     current.current = next;
     setBundle(next);
+    return true;
   }, []);
 
   const load = useCallback(async () => {
     try {
-      const data = await stageRequest<JevStageBundle & { approvals: JevApprovalCard[] }>("/api/prototypes/jev-stage");
+      const data = await stageRequest<JevStageSnapshot>("/api/prototypes/jev-stage");
 
-      accept(data);
-      if (mounted.current) {
-        setApprovals(data.approvals);
-        setError(null);
-      }
+      if (accept(data)) setError(null);
     } catch (cause) {
       if (mounted.current) {
         setError(
@@ -206,15 +232,49 @@ export function useJevStage(): StageController & {
     void load();
     const reload = () => void load();
 
+    // Other tabs send an invalidation only. All data comes from the authenticated GET.
+    if (typeof window.BroadcastChannel === "function") {
+      channel.current = new window.BroadcastChannel(JEV_STAGE_SYNC_CHANNEL);
+      channel.current.onmessage = reload;
+    }
+    window.addEventListener("online", reload);
+    window.addEventListener("focus", reload);
     window.addEventListener(JEV_STAGE_CHANGED_EVENT, reload);
     return () => {
+      channel.current?.close();
+      channel.current = null;
+      window.removeEventListener("online", reload);
+      window.removeEventListener("focus", reload);
       window.removeEventListener(JEV_STAGE_CHANGED_EVENT, reload);
       mounted.current = false;
     };
   }, [load]);
 
   useEffect(() => {
-    if (!designActive && !specialistActive && !recovering) return;
+    if (!recovering) return;
+    for (const id of Object.keys(recovery)) {
+      const recovered = bundle.insights.find((insight) => insight.turnId === id);
+
+      if (!recovered) continue;
+      setRecovery((pending) => {
+        const next = { ...pending };
+
+        delete next[id];
+        return next;
+      });
+      setInterruption((value) => (value?.requestId === id ? null : value));
+      if (latestRequest.current === id) {
+        setSubmittedMessage(null);
+        if (recovered.correction)
+          setCorrectionStatus(CORRECTION_LABEL[recovered.correction.status]);
+        setError(null);
+      }
+    }
+  }, [bundle.insights, recovery, recovering]);
+
+  const hasCards = approvals.length > 0;
+  useEffect(() => {
+    if (!designActive && !specialistActive && !recovering && !pendingDecision && !hasCards) return;
     let disposed = false;
     let timer: number | undefined;
     let polling = false;
@@ -224,30 +284,13 @@ export function useJevStage(): StageController & {
       polling = true;
 
       try {
-        const data = await stageRequest<JevStageBundle>("/api/prototypes/jev-stage", {
+        const data = await stageRequest<JevStageSnapshot>("/api/prototypes/jev-stage", {
           signal: AbortSignal.timeout(JEV_STAGE_CLIENT_TIMEOUT_MS),
         });
 
         if (disposed) return;
         setDesignOffline(false);
         accept(data);
-        for (const id of Object.keys(recovery)) {
-          const recovered = data.insights.find((insight) => insight.turnId === id);
-
-          if (!recovered) continue;
-          setRecovery((pending) => {
-            const next = { ...pending };
-
-            delete next[id];
-            return next;
-          });
-          setInterruption((value) => (value?.requestId === id ? null : value));
-          if (latestRequest.current === id) {
-            setSubmittedMessage(null);
-            if (recovered.correction) setCorrectionStatus(CORRECTION_LABEL[recovered.correction.status]);
-            setError(null);
-          }
-        }
       } catch {
         if (!disposed) setDesignOffline(true);
       } finally {
@@ -271,13 +314,14 @@ export function useJevStage(): StageController & {
       }
     }
 
-    void poll();
+    if (recovering || designActive || specialistActive) void poll();
+    else timer = window.setTimeout(poll, JEV_STAGE_DESIGN_POLL_MS);
 
     return () => {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [accept, designActive, specialistActive, recovery, recovering]);
+  }, [accept, designActive, specialistActive, recovery, recovering, pendingDecision, hasCards]);
 
   /**
    * Post one turn and follow its stream. A resend passes the interrupted turn's request ID, so
@@ -340,7 +384,9 @@ export function useJevStage(): StageController & {
       };
       let admitted = false;
       let resolveSend: (accepted: boolean) => void;
-      const submitted = new Promise<boolean>((resolve) => { resolveSend = resolve; });
+      const submitted = new Promise<boolean>((resolve) => {
+        resolveSend = resolve;
+      });
       const releaseComposer = (accepted: boolean) => {
         if (admitted) return;
         admitted = true;
@@ -439,35 +485,21 @@ export function useJevStage(): StageController & {
               return;
             }
             if (event.type === "done") {
-              if (event.approvals) setApprovals(event.approvals);
-              const userIndex = event.stage.messages.findIndex((entry) => entry.id === requestId);
-              const reply = userIndex < 0 ? null : event.stage.messages[userIndex + 1];
-
-              if (reply?.role === "assistant" && !reply.author) {
-                window.dispatchEvent(new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: reply.text }));
-              }
               sawDone = true;
               liveBatch.flush();
               clearInterruption();
               releaseComposer(true);
-              if (event.stage.revision <= resetRevision.current) return;
-              const currentBundle = current.current;
-              if (
-                event.stage.revision < currentBundle.stage.revision &&
-                currentBundle.insights.some((item) => item.turnId === event.insight.turnId)
-              ) return;
-              const insights = [
-                ...currentBundle.insights.filter((item) => item.turnId !== event.insight.turnId),
-                event.insight,
-              ].sort((a, b) => a.at.localeCompare(b.at)).slice(-JEV_STAGE_MAX_TURN_INSIGHTS);
+              if (!accept(event.snapshot) || event.replayed) return;
+              channel.current?.postMessage("refresh");
+              const { messages } = event.snapshot.stage;
+              const userIndex = messages.findIndex((entry) => entry.id === requestId);
+              const reply = userIndex < 0 ? null : messages[userIndex + 1];
 
-              accept({
-                ...currentBundle,
-                stage: event.stage.revision >= currentBundle.stage.revision
-                  ? event.stage
-                  : currentBundle.stage,
-                insights,
-              });
+              if (reply?.role === "assistant" && !reply.author) {
+                window.dispatchEvent(
+                  new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: reply.text })
+                );
+              }
             }
             if (event.type === "limit_error" || event.type === "error") streamFailed = true;
             if (!isLatest()) return;
@@ -536,7 +568,9 @@ export function useJevStage(): StageController & {
                   break;
                 case "fallback":
                   setTurnStatus(
-                    trace.to === "respond" ? "Falling back to Respond" : "Preparing a fallback reply"
+                    trace.to === "respond"
+                      ? "Falling back to Respond"
+                      : "Preparing a fallback reply"
                   );
                   break;
               }
@@ -658,47 +692,64 @@ export function useJevStage(): StageController & {
     [accept]
   );
 
-  const decideApproval = useCallback(async (id: string, approved: boolean, note: string) => {
-    if (decisionLock.current) return false;
-    decisionLock.current = true;
-    setDeciding(true);
-    setError(null);
-    try {
-      const result = await stageRequest<{ bundle: JevStageBundle | null; approvals: JevApprovalCard[]; reply: string }>(
-        "/api/prototypes/jev-stage",
-        {
+  const decideApproval = useCallback(
+    async (id: string, approved: boolean, note: string) => {
+      const card = bundle.approvals.find((item) => item.id === id);
+      if (!card || decisionLock.current || current.current.version !== bundle.version) return false;
+      decisionLock.current = true;
+      setDeciding(true);
+      setError(null);
+      try {
+        const result = await stageRequest<{
+          snapshot: JevStageSnapshot;
+          attempt: JevApprovalAttempt;
+          replayed: boolean;
+        }>("/api/prototypes/jev-stage", {
           method: "POST",
-          body: JSON.stringify({ action: "decide-approval", id, approved, note }),
+          body: JSON.stringify({
+            action: "decide-approval",
+            id,
+            approved,
+            note,
+            version: card.version,
+            idempotencyKey: card.idempotencyKey,
+            snapshotVersion: bundle.version,
+          }),
+        });
+
+        if (accept(result.snapshot) && !result.replayed) {
+          channel.current?.postMessage("refresh");
+          if (result.attempt.reply) {
+            window.dispatchEvent(
+              new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: result.attempt.reply })
+            );
+          }
         }
-      );
 
-      if (result.bundle) accept(result.bundle);
-      setApprovals(result.approvals);
-      window.dispatchEvent(new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: result.reply }));
+        return true;
+      } catch (cause) {
+        await load();
+        setError(cause instanceof Error ? cause.message : "Couldn’t record your decision.");
 
-      return true;
-    } catch (cause) {
-      await load();
-      setError(cause instanceof Error ? cause.message : "Couldn’t record your decision.");
-
-      return false;
-    } finally {
-      decisionLock.current = false;
-      setDeciding(false);
-    }
-  }, [accept, load]);
+        return false;
+      } finally {
+        decisionLock.current = false;
+        setDeciding(false);
+      }
+    },
+    [accept, bundle.approvals, bundle.version, load]
+  );
 
   const reset = useCallback(async () => {
     try {
-      const data = await stageRequest<JevStageBundle>("/api/prototypes/jev-stage", {
+      const data = await stageRequest<JevStageSnapshot>("/api/prototypes/jev-stage", {
         method: "POST",
         body: JSON.stringify({ action: "reset" }),
       });
 
-      resetRevision.current = data.stage.revision;
+      if (!accept(data)) return false;
+      channel.current?.postMessage("refresh");
       latestRequest.current = null;
-      accept(data);
-      setApprovals([]);
       setError(null);
       setSubmittedMessage(null);
       setRecovery({});
@@ -716,14 +767,17 @@ export function useJevStage(): StageController & {
   const setEval = useCallback(
     async (turnId: string, signal: "up" | "down", note?: string | null) => {
       const data = await stageRequest<{
-        bundle: JevStageBundle | null;
+        bundle: JevStageSnapshot | null;
         durable: { signal: "up" | "down"; note: string | null };
       }>("/api/prototypes/jev-stage/eval", {
         method: "POST",
         body: JSON.stringify({ turnId, signal, note: note ?? null }),
       });
 
-      if (data.bundle) return accept(data.bundle);
+      if (data.bundle) {
+        accept(data.bundle);
+        return;
+      }
       // Saved, but a running turn held the Stage: show the stored rating locally.
       if (!mounted.current) return;
       const saved = { signal: data.durable.signal, note: data.durable.note };
@@ -743,7 +797,7 @@ export function useJevStage(): StageController & {
   const requestDesignChange = useCallback(
     async (action: "retry-design" | "cancel-design" | "cancel-specialist", jobId?: string) => {
       try {
-        const data = await stageRequest<JevStageBundle>("/api/prototypes/jev-stage", {
+        const data = await stageRequest<JevStageSnapshot>("/api/prototypes/jev-stage", {
           method: "POST",
           body: JSON.stringify({ action, ...(jobId ? { jobId } : {}) }),
         });
@@ -760,7 +814,8 @@ export function useJevStage(): StageController & {
   const cancelSubagent = useCallback(
     async (id: string) => {
       await requestDesignChange(
-        id === current.current.stage.design?.id ? "cancel-design" : "cancel-specialist", id
+        id === current.current.stage.design?.id ? "cancel-design" : "cancel-specialist",
+        id
       );
     },
     [requestDesignChange]
@@ -787,6 +842,7 @@ export function useJevStage(): StageController & {
       reset,
       insights: bundle.insights,
       approvals,
+      attempts,
       deciding,
       decideApproval,
       streamingText,
@@ -809,6 +865,7 @@ export function useJevStage(): StageController & {
       bundle.stage,
       bundle.insights,
       approvals,
+      attempts,
       deciding,
       decideApproval,
       error,

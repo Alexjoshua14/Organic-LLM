@@ -41,6 +41,7 @@ type TicketToolDeps = ErgonConfigDeps & {
   fetch?: Fetch;
   callTool?: typeof callErgonTool;
   readOnly?: boolean;
+  idempotencyKey?: string;
 };
 
 export async function createErgonTicketTools(sbUserId: string, deps: TicketToolDeps = {}) {
@@ -59,6 +60,7 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
         name,
         input,
         fetch: deps.fetch,
+        ...(deps.idempotencyKey ? { idempotencyKey: deps.idempotencyKey } : {}),
       });
 
       if (result && typeof result === "object" && "error" in result) return result;

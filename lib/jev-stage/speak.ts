@@ -6,7 +6,6 @@ import { requireLabAccess } from "@/lib/admin/lab-access";
 import type { SpeakToolExecuteResult } from "@/lib/speak/execute-speak-tool";
 import type { StageTurnSettings } from "@/lib/stage/schema";
 
-import { listJevApprovals } from "./approvals";
 import { scheduleJevStageDesign } from "./design";
 import { checkJevStageLimit } from "./limit";
 import { scheduleJevStageSpecialists } from "./specialists";
@@ -36,6 +35,7 @@ export async function runJevSpeakTurn(args: {
       .digest("hex");
     const requestId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
     const identity = { ownerId: args.ownerId, clerkUserId: args.clerkUserId };
+    let fresh = false;
     const bundle = await runJevStageTurn({
       ...identity,
       requestId,
@@ -44,18 +44,21 @@ export async function runJevSpeakTurn(args: {
       userRequest: args.utterance?.text ?? "",
       settings: { ...args.settings, speechFriendly: true },
       voiceTurn: true,
-      emit: () => undefined,
+      emit: (event) => {
+        if (event.type === "done") fresh = !event.replayed;
+      },
     });
-    scheduleJevStageDesign(identity, bundle.stage);
-    scheduleJevStageSpecialists(identity, bundle.stage);
-    const approvals = await listJevApprovals(args.ownerId, requestId);
+    if (fresh) {
+      scheduleJevStageDesign(identity, bundle.stage);
+      scheduleJevStageSpecialists(identity, bundle.stage);
+    }
 
     return {
       ok: true,
       modelResult: jevVoiceToolResult({
         bundle,
         requestId,
-        approvalPending: approvals.length > 0,
+        approvalPending: bundle.approvals.some((card) => card.requestId === requestId),
       }),
       clientEffects: [{ type: "jev_stage_changed" }],
     };

@@ -6,6 +6,19 @@ import { createMCPClient } from "@ai-sdk/mcp";
 
 type Fetch = typeof globalThis.fetch;
 
+/** Attach the key to tools/call only. MCP initialization and session close are
+ * separate requests. This header is advisory, never evidence of deduplication. */
+function withErgonActionKey(send: Fetch, key: string): Fetch {
+  return (async (url, init) => {
+    if (typeof init?.body !== "string" || JSON.parse(init.body)?.method !== "tools/call") {
+      return send(url, init);
+    }
+    const headers = new Headers(init.headers);
+    headers.set("Idempotency-Key", key);
+    return send(url, { ...init, headers });
+  }) as Fetch;
+}
+
 const ERGON_MCP_TIMEOUT_MS = 15_000;
 
 /**
@@ -13,6 +26,7 @@ const ERGON_MCP_TIMEOUT_MS = 15_000;
  * Opens a short-lived session per call. Prefer this transport for OAuth connections.
  */
 export async function callErgonMcpTool(args: {
+  idempotencyKey?: string;
   config: Pick<ErgonConfig, "mcpUrl" | "token">;
   name: string;
   input: unknown;
@@ -30,7 +44,11 @@ export async function callErgonMcpTool(args: {
         url: args.config.mcpUrl,
         headers: { authorization: `Bearer ${args.config.token}` },
         redirect: "error",
-        ...(args.fetch ? { fetch: args.fetch } : {}),
+        ...(args.idempotencyKey
+          ? { fetch: withErgonActionKey(args.fetch ?? globalThis.fetch, args.idempotencyKey) }
+          : args.fetch
+            ? { fetch: args.fetch }
+            : {}),
       },
     });
 
@@ -168,6 +186,7 @@ export async function probeErgonMcpConnection(args: {
  * transport: there is no REST or shared-credential fallback.
  */
 export async function callErgonTool(args: {
+  idempotencyKey?: string;
   config: Pick<ErgonConfig, "mcpUrl" | "token">;
   name: string;
   input: unknown;

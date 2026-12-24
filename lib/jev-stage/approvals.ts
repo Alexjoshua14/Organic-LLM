@@ -1,209 +1,179 @@
 import "server-only";
 
-import { generateText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
+import { isDeepStrictEqual } from "node:util";
+import { asSchema, type ToolSet } from "ai";
 
 import { createJevAppTools } from "./app-tools";
-import { maxOutputTokensForBudget } from "./budget";
-import { jevStageKeys, mutateJevStage, readJevStage } from "./store";
-
 import {
-  decryptFromStorage,
-  encryptForStorage,
-  isEncryptedPayload,
-} from "@/lib/crypto/message-encryption";
+  APPROVAL_NOT_STARTED_REPLY,
+  APPROVAL_UNKNOWN_REPLY,
+  claimDecision,
+  projectLedger,
+  transitionAttempt,
+  type ClaimResult,
+  type Proposal,
+} from "./approval-ledger";
+import type { JevApprovalAttempt, JevApprovalDecision } from "./approval-schema";
+import type { JevStageBundle, JevStageSnapshot } from "./schema";
+import { updateJevHead } from "./store";
+
 import { createStageTurnTools } from "@/lib/stage/agent";
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
-import { redis } from "@/lib/redis/redis";
 
-import type { JevApprovalCard, JevApprovalDecision } from "./approval-schema";
+const SAVE_TIMEOUT_MS = 10_000;
+const EXECUTE_TIMEOUT_MS = 60_000;
 
-const APPROVAL_TTL_SECONDS = 15 * 60;
-
-export type PendingJevApproval = JevApprovalCard & {
-  requestId: string;
-  toolName: string;
-  toolCallId: string;
-  input: unknown;
-  model: string;
-  request: string;
+type DecisionResult = {
+  snapshot: JevStageSnapshot;
+  attempt: JevApprovalAttempt;
+  replayed: boolean;
 };
 
-function keys(ownerId: string, id: string) {
-  const { prefix } = jevStageKeys(ownerId);
-
-  return { index: `${prefix}:approvals`, entry: `${prefix}:approval:${id}` };
-}
-
-function cryptoContext(ownerId: string, id: string) {
+function recordOutcome(
+  bundle: JevStageBundle,
+  decision: JevApprovalDecision,
+  attempt: JevApprovalAttempt
+) {
+  const { stage } = bundle;
   return {
-    userId: ownerId,
-    threadId: `jev-stage:approval:${id}`,
-    fieldName: "jev-stage.bundle" as const,
+    ...bundle,
+    stage: {
+      ...stage,
+      revision: stage.revision + 1,
+      updatedAt: new Date().toISOString(),
+      messages: [
+        ...stage.messages,
+        {
+          id: crypto.randomUUID(),
+          role: "user" as const,
+          text: `${decision.approved ? "Approved" : "Declined"}: ${attempt.title}.${decision.note ? ` ${decision.note}` : ""}`,
+        },
+        { id: crypto.randomUUID(), role: "assistant" as const, text: attempt.reply },
+      ].slice(-24),
+    },
   };
 }
 
-function decode(ownerId: string, id: string, value: unknown): PendingJevApproval | null {
-  if (typeof value !== "string" || !isEncryptedPayload(value)) return null;
+async function prepareAction(
+  ownerId: string,
+  snapshot: JevStageSnapshot,
+  proposal: Proposal,
+  key: string
+) {
+  const tools: ToolSet = {
+    ...createStageTurnTools(ownerId, { memory: true, webSearch: true }),
+    ...(await createJevAppTools(ownerId, snapshot.stage, key)),
+  };
+  const selected = Object.hasOwn(tools, proposal.toolName) && tools[proposal.toolName];
 
-  return JSON.parse(decryptFromStorage(value, cryptoContext(ownerId, id))) as PendingJevApproval;
+  if (!selected || !selected.execute) return null;
+  const checked = await asSchema(selected.inputSchema).validate?.(structuredClone(proposal.input));
+
+  // A schema change since review must never rewrite the approved arguments.
+  if (!checked?.success || !isDeepStrictEqual(checked.value, proposal.input)) return null;
+  const execute = selected.execute;
+
+  return () =>
+    execute(checked.value, {
+      toolCallId: proposal.toolCallId,
+      messages: [{ role: "user", content: proposal.request }],
+      context: { idempotencyKey: key },
+      abortSignal: AbortSignal.timeout(EXECUTE_TIMEOUT_MS),
+    });
 }
 
-export async function saveJevApproval(ownerId: string, approval: PendingJevApproval) {
-  const { index, entry } = keys(ownerId, approval.id);
-  const encrypted = encryptForStorage(
-    JSON.stringify(approval),
-    cryptoContext(ownerId, approval.id)
-  );
-  await redis
-    .multi()
-    .set(entry, encrypted, { ex: APPROVAL_TTL_SECONDS })
-    .zremrangebyscore(index, "-inf", Date.now())
-    .zadd(index, { score: Date.now() + APPROVAL_TTL_SECONDS * 1000, member: approval.id })
-    .expire(index, APPROVAL_TTL_SECONDS)
-    .exec();
-}
-
-export async function listJevApprovals(ownerId: string, requestId?: string): Promise<JevApprovalCard[]> {
-  const { index } = keys(ownerId, "");
-  const ids = await redis.zrange<string[]>(index, Date.now(), "+inf", { byScore: true });
-
-  if (!ids.length) return [];
-  const values = await redis.mget(...ids.map((id) => keys(ownerId, id).entry));
-
-  return ids.flatMap((id, i) => {
-    const approval = decode(ownerId, id, values[i]);
-
-    return approval && (requestId === undefined || approval.requestId === requestId)
-      ? [
-          {
-            id,
-            title: approval.title,
-            detail: approval.detail,
-            reason: approval.reason,
-            estimatedUsd: approval.estimatedUsd,
-          },
-        ]
-      : [];
-  });
-}
-
-export async function clearJevApprovals(ownerId: string) {
-  await redis.del(keys(ownerId, "").index);
-}
-
-async function claimApproval(ownerId: string, id: string) {
-  const { entry, index } = keys(ownerId, id);
-  const value = await redis.eval<string[], string | null>(
-    `if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return nil end
-     local value = redis.call('GET', KEYS[1])
-     redis.call('DEL', KEYS[1])
-     redis.call('ZREM', KEYS[2], ARGV[1])
-     return value`,
-    [entry, index],
-    [id]
-  );
-
-  return decode(ownerId, id, value);
+// A connector may return an error object even after applying a write. Persist only a
+// bounded receipt, never an exception, raw connector response, or model guess.
+function receipt(output: unknown): string | null {
+  if (!output || typeof output !== "object") return null;
+  const value = output as Record<string, unknown>;
+  if (value.error || value.isError || value.ok === false || value.success === false) return null;
+  const id = value.id ?? value.identifier ?? value.pageId ?? value.receipt;
+  if (typeof id === "string" && /^[\w.-]{1,128}$/.test(id)) return `Action confirmed (${id}).`;
+  return value.ok === true || value.success === true ? "Action confirmed." : null;
 }
 
 export async function resolveJevApproval(args: {
   ownerId: string;
-  clerkUserId: string;
   decision: JevApprovalDecision;
-}) {
-  const { ownerId, clerkUserId, decision } = args;
-  // Build allowed tools before claiming so a transient connector lookup can be retried.
-  const available: ToolSet = {
-    ...createStageTurnTools(ownerId, { memory: true, webSearch: true }),
-    ...(await createJevAppTools(ownerId, (await readJevStage(ownerId)).stage)),
-  };
-  const pending = await claimApproval(ownerId, decision.id);
+  checkBudget: () => Promise<Response | null>;
+}): Promise<DecisionResult | Response | null> {
+  const { ownerId, decision } = args;
+  const key = decision.idempotencyKey;
 
-  if (!pending) return null;
-  const selected = available[pending.toolName];
-  const fallback = decision.approved
-    ? "The approved action could not be confirmed. Check the target before retrying."
-    : "I declined the proposed action.";
-  let reply = fallback;
-
-  if (selected || !decision.approved) {
-    const messages: ModelMessage[] = [
-      { role: "user", content: pending.request },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool-call",
-            toolName: pending.toolName,
-            toolCallId: pending.toolCallId,
-            input: pending.input,
-          },
-          { type: "tool-approval-request", approvalId: pending.id, toolCallId: pending.toolCallId },
-        ],
-      },
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-approval-response",
-            approvalId: pending.id,
-            approved: decision.approved,
-            reason: decision.note || undefined,
-          },
-        ],
-      },
-    ];
-    const budget = createLlmBudgetHooks({
-      ownerId,
-      clerkUserId,
-      modelId: pending.model,
-      operation: "jev-stage.approval",
-      route: "/api/prototypes/jev-stage",
-    });
-
-    try {
-      const result = await generateText({
-        ...budget,
-        model: pending.model,
-        messages,
-        system:
-          "Report the actual tool outcome accurately. A declined action stays declined. The user's optional note accompanies their decision. Do not execute a revised action or claim the note changed the approved arguments.",
-        tools: selected ? { [pending.toolName]: selected } : undefined,
-        activeTools: [],
-        toolChoice: "none",
-        stopWhen: stepCountIs(1),
-        maxOutputTokens: Math.min(800, maxOutputTokensForBudget(pending.model)),
-        abortSignal: AbortSignal.timeout(60_000),
-        providerOptions: { gateway: { zeroDataRetention: true } },
-      });
-      reply = result.text.trim() || fallback;
-    } catch {
-      // The submitted decision was claimed. An external write may already have happened.
-      reply = fallback;
-    }
-  }
-
-  const bundle = await mutateJevStage(
+  // Only the winning compare-and-save may proceed. A retry can read a completed
+  // result even after the budget, connector access or pending card has expired.
+  const claim = await updateJevHead<ClaimResult | Response>(
     ownerId,
-    (current) => ({
-      ...current,
-      stage: {
-        ...current.stage,
-        revision: current.stage.revision + 1,
-        updatedAt: new Date().toISOString(),
-        messages: [
-          ...current.stage.messages,
-          {
-            id: crypto.randomUUID(),
-            role: "user" as const,
-            text: `${decision.approved ? "Approved" : "Declined"}: ${pending.title}.${decision.note ? ` ${decision.note}` : ""}`,
-          },
-          { id: crypto.randomUUID(), role: "assistant" as const, text: reply },
-        ].slice(-24),
-      },
-    }),
-    AbortSignal.timeout(10_000)
+    async (head) => {
+      let result = claimDecision(head.ledger, decision, Date.now());
+      if (result.kind === "conflict" || result.kind === "replay") return { next: head, result };
+      if (head.version !== decision.snapshotVersion)
+        return { next: head, result: { kind: "conflict", ledger: head.ledger } };
+      if (result.kind === "claimed") {
+        const gate = await args.checkBudget();
+        if (gate) return { next: head, result: gate };
+        result = claimDecision(head.ledger, decision, Date.now());
+        if (result.kind !== "claimed") return { next: head, result };
+      }
+      const bundle =
+        result.kind === "declined"
+          ? recordOutcome(head.bundle, decision, result.attempt!)
+          : head.bundle;
+      return { next: { ...head, bundle, ledger: result.ledger }, result };
+    },
+    AbortSignal.timeout(SAVE_TIMEOUT_MS)
   );
 
-  return { bundle, reply };
+  if (!claim) throw new Error("Could not reserve approval");
+  if (claim.result instanceof Response) return claim.result;
+  const { kind, proposal, attempt } = claim.result;
+
+  if (!attempt) return null;
+  if (kind !== "claimed" || !proposal) {
+    return { snapshot: claim.snapshot, attempt, replayed: kind === "replay" };
+  }
+
+  async function advance(status: "executing" | "succeeded" | "failed" | "unknown", reply: string) {
+    const saved = await updateJevHead(
+      ownerId,
+      (head) => {
+        const now = Date.now();
+        const ledger = transitionAttempt(head.ledger, key, status, reply, now);
+        const result = claimDecision(ledger, decision, now).attempt!;
+        if (ledger === head.ledger) return { next: head, result };
+        const visible = projectLedger(ledger, now).attempts.some(
+          (item) => item.idempotencyKey === key
+        );
+        const bundle =
+          visible && status !== "executing"
+            ? recordOutcome(head.bundle, decision, result)
+            : head.bundle;
+        return { next: { ...head, ledger, bundle }, result };
+      },
+      AbortSignal.timeout(SAVE_TIMEOUT_MS)
+    );
+
+    if (!saved) throw new Error("Approval progress unavailable");
+    return { snapshot: saved.snapshot, attempt: saved.result, replayed: false };
+  }
+
+  const run = await prepareAction(ownerId, claim.snapshot, proposal, key).catch(() => null);
+  if (!run) return advance("failed", APPROVAL_NOT_STARTED_REPLY);
+
+  // The dispatch boundary must be durable before I/O. Once crossed, even a
+  // process crash before the first byte is sent is conservatively uncertain.
+  await advance("executing", "Waiting for the action to be confirmed.");
+  let confirmed: string | null = null;
+  try {
+    confirmed = receipt(await run());
+  } catch {
+    // Do not retry. The remote side may already have committed.
+  }
+
+  const saveOutcome = () =>
+    confirmed ? advance("succeeded", confirmed) : advance("unknown", APPROVAL_UNKNOWN_REPLY);
+
+  // Retry the local receipt save only. A lost commit acknowledgement is safe
+  // because the transition preserves the original result and conversation.
+  return saveOutcome().catch(saveOutcome);
 }

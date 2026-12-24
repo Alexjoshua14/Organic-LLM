@@ -6,6 +6,38 @@ const TOKEN = "oauth_access_secret_value";
 const config = { mcpUrl: "https://ergon.example.com/mcp", token: TOKEN };
 
 describe("callErgonTool", () => {
+  test("forwards an approval key only to the MCP tool invocation", async () => {
+    const idempotencyKey = crypto.randomUUID();
+    const seen: [string, string | null][] = [];
+    const result = await callErgonTool({
+      config,
+      name: "save_issue",
+      input: { title: "Synthetic" },
+      idempotencyKey,
+      fetch: async (_input, init) => {
+        const message = JSON.parse(String(init?.body ?? "{}"));
+        seen.push([message.method, new Headers(init?.headers).get("Idempotency-Key")]);
+        if (message.id === undefined) return new Response(null, { status: 202 });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result:
+            message.method === "initialize"
+              ? {
+                  protocolVersion: "2025-06-18",
+                  capabilities: { tools: {} },
+                  serverInfo: { name: "synthetic", version: "1" },
+                }
+              : { content: [{ type: "text", text: JSON.stringify({ identifier: "EX-1" }) }] },
+        });
+      },
+    });
+
+    expect(result).toEqual({ identifier: "EX-1" });
+    expect(seen.filter(([, key]) => key)).toEqual([["tools/call", idempotencyKey]]);
+    expect(seen).toContainEqual(["initialize", null]);
+  });
+
   test("never echoes the user's token when the transport fails", async () => {
     const result = (await callErgonTool({
       config,
