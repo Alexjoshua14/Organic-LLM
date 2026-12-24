@@ -10,7 +10,7 @@ import { emptyStageState } from "@/lib/stage/schema";
 
 const input = { id: "COA-123", state: "In Review" };
 const execute = mock(async () => ({ ok: true }));
-const saveApproval = mock(async () => {});
+const saveApproval = mock(async (_owner: string, _proposal: unknown) => {});
 
 // Respond imports the memory client even when memory is disabled for this turn.
 mock.module("@/config/memory-qdrant-client", () => ({ getMemoryQdrantClient: () => ({}) }));
@@ -80,12 +80,14 @@ test.each([
 
       expect(execute).toHaveBeenCalledTimes(review ? 0 : 1);
       expect(result.approvalCount).toBe(review ? 1 : 0);
-      expect(saveApproval).toHaveBeenCalledTimes(result.approvalCount);
+      // The reviewed base saves here. With durable recovery, Respond hands
+      // proposals to the turn for the same commit as the reply. Never do both.
+      const staged = "proposals" in result && Array.isArray(result.proposals) ? result.proposals : [];
+      const proposals = [...saveApproval.mock.calls.map(([, action]) => action), ...staged];
+      expect(proposals).toHaveLength(result.approvalCount);
       if (review) {
-        expect(saveApproval).toHaveBeenCalledWith(
-          "owner",
-          expect.objectContaining({ toolName: "ergon_save_issue", input, request: message })
-        );
+        if (saveApproval.mock.calls.length) expect(saveApproval.mock.calls[0]![0]).toBe("owner");
+        expect(proposals[0]).toMatchObject({ toolName: "ergon_save_issue", input, request: message });
       }
     } finally {
       globalThis.AI_SDK_DEFAULT_PROVIDER = previous;
