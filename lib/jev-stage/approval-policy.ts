@@ -40,22 +40,71 @@ function mentioned(message: string, value: unknown): boolean {
   return typeof value === "string" && value.length > 0 && message.includes(value.toLowerCase());
 }
 
-function namesErgonIssue(message: string, id: unknown) {
+function namesErgonIssue(message: string, id: unknown): id is string {
   const issues = new Set(message.match(/\b[a-z][a-z0-9]*-\d+\b/g));
 
   return typeof id === "string" && issues.size === 1 && issues.has(id.toLowerCase());
 }
 
-function includesRequest(message: string, words: RegExp) {
-  return (
-    words.test(message) &&
-    !/\b(?:don't|do not|never|without)\b|\b(?:if|unless|should (?:i|we)|how (?:do|would|can))\b/.test(
-      message
-    )
+/** An embedded command in an explanation, quote or hypothetical grants no authority. */
+function directWriteCommand(message: string) {
+  const text = message
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^jev,? /, "")
+    .replace(/^please,? /, "");
+  const addressed = /^(?:can|could|will|would) you /.exec(text);
+  // "Could you move …?" is a request. "Move …?" needs confirmation.
+  const command = addressed
+    ? text.slice(addressed[0].length).replace(/\?$/, "")
+    : text.replace(/^(?:i want|i need|i'd like|i would like) you to /, "");
+
+  if (
+    /[?？]|[.!] |\b(?:don't|not|never|without|if|unless|once|when|until|or|whether)\b/.test(
+      command
+    ) ||
+    /\b(?:should (?:i|we)|how (?:do|would|can))\b/.test(command)
+  ) {
+    return null;
+  }
+
+  return command
+    .replace(/^please,? /, "")
+    .replace(/[.!]$/, "")
+    .replace(/,? (?:please|now)$/, "");
+}
+
+// "Update me on …" can begin with a write verb and name both the issue and the
+// desired state. Require the issue and destination to form the actual instruction.
+function requestsIssueUpdate(command: string, id: string, state: unknown) {
+  const action = /^(update|move|set|mark|rename|assign|close|reopen|change|label|put) (.+)$/.exec(
+    command
   );
+
+  if (!action) return false;
+  const [, verb, subject] = action;
+  const field =
+    typeof state === "string"
+      ? /^(?:the )?(?:status|state) (?:of|for) /
+      : /^(?:the )?(?:title|description|priority|assignee|labels?) (?:of|for) /;
+  const target = subject.replace(field, "").replace(/^(?:the )?(?:ergon )?(?:ticket|issue) /, "");
+
+  if (!target.startsWith(id.toLowerCase())) return false;
+  if (typeof state !== "string") return true;
+  if (["rename", "assign", "label"].includes(verb)) return false;
+
+  const destination = target
+    .slice(id.length)
+    .replace(/^(?:'s)?(?: (?:status|state))?(?: to| into| as)? /, "");
+  const value = state.toLowerCase();
+
+  return [value, `"${value}"`, `'${value}'`, `“${value}”`].includes(destination);
 }
 
 function isRoutineWrite(toolName: string, input: Record<string, unknown>, message: string) {
+  const command = directWriteCommand(message);
+
+  if (!command) return false;
   switch (toolName) {
     case "ergon_save_issue": {
       if (Array.isArray(input.clearFields) && input.clearFields.length > 0) return false;
@@ -71,13 +120,10 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
         ? changed.length > 0 &&
             namedChanges &&
             namesErgonIssue(message, input.id) &&
-            includesRequest(
-              message,
-              /\b(?:update|move|set|mark|rename|assign|close|reopen|change|label|put)\b/
-            )
+            requestsIssueUpdate(command, input.id, input.state)
         : typeof input.title === "string" &&
             /\b(?:ergon|ticket|issue)\b/.test(message) &&
-            includesRequest(message, /\b(?:create|file|open|add|log|make|write)\b/) &&
+            /^(?:create|file|open|add|log|make|write) /.test(command) &&
             changed.every(
               ([key, value]) =>
                 ["title", "description"].includes(key) || mentioned(message, String(value))
@@ -87,36 +133,34 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
       return (
         namesErgonIssue(message, input.issueId) &&
         mentioned(message, input.body) &&
-        includesRequest(message, /\b(?:comment|post)\b/)
+        /^(?:comment|post) /.test(command)
       );
     case "create_rabbit_hole":
       return (
         /\brabbit[ -]?hole\b/.test(message) &&
-        includesRequest(message, /\b(?:create|start|make|open|turn|explore)\b/)
+        /^(?:create|start|make|open|turn|explore) /.test(command)
       );
     case "create_rabbit_hole_node":
       return (
         /\brabbit[ -]?hole\b/.test(message) &&
-        includesRequest(message, /\b(?:branch|extend|add)\b/) &&
+        /^(?:branch|extend|add) /.test(command) &&
         mentioned(message, input.sessionId)
       );
     case "create_strata_page":
-      return (
-        /\bstrata\b/.test(message) && includesRequest(message, /\b(?:create|make|start|add)\b/)
-      );
+      return /\bstrata\b/.test(message) && /^(?:create|make|start|add) /.test(command);
     case "rename_strata_page":
       return (
         /\bstrata\b/.test(message) &&
         mentioned(message, input.pageId) &&
         mentioned(message, input.title) &&
-        includesRequest(message, /\brename\b/)
+        command.startsWith("rename ")
       );
     case "mise_plan":
       return (
         fields(input.command).type === "INITIATE_PLAN" &&
         !input.remyThreadId &&
         /\b(?:remy|event|dinner party|gathering)\b/.test(message) &&
-        includesRequest(message, /\b(?:create|start|make)\b/)
+        /^(?:create|start|make) /.test(command)
       );
     case "manage_tasks":
       return (
@@ -124,7 +168,7 @@ function isRoutineWrite(toolName: string, input: Record<string, unknown>, messag
         Array.isArray(input.tasks) &&
         input.tasks.length === 1 &&
         /\b(?:task|to[ -]?do)\b/.test(message) &&
-        includesRequest(message, /\b(?:create|make|add)\b/)
+        /^(?:create|make|add) /.test(command)
       );
     default:
       return false;

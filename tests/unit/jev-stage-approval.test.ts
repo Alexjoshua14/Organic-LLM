@@ -18,6 +18,80 @@ describe("Jev Stage approval policy", () => {
     expect(policy("ergon_save_issue", { id: "COA-987", state: "In Review" }, true)).not.toBeNull();
   });
 
+  test.each([
+    "What would happen after I move COA-123 to In Review?",
+    "Could you explain how to move COA-123 to In Review?",
+    "Could you update me on whether I can move COA-123 to In Review?",
+    "Update me on COA-123 moving to In Review.",
+    "Would you move COA-123 to In Review in my shoes?",
+    "Move COA-123 to In Review is only an example.",
+    "Move COA-123 to In Review after the tests pass.",
+    "Can I move COA-123 to In Review",
+    "I might move COA-123 to In Review.",
+    "“Move COA-123 to In Review” is an example command.",
+    "Move COA-123 to In Review?",
+    "Move COA-123 to In Review once the build passes.",
+    "Could you move COA-123 to In Review or is it blocked?",
+  ])("requires approval for an ambiguous or informational request: %s", (message) => {
+    const policy = createJevApprovalPolicy("openai/gpt-5-mini", message);
+
+    expect(policy("ergon_save_issue", { id: "COA-123", state: "In Review" }, true)).toMatchObject({
+      estimatedUsd: null,
+    });
+  });
+
+  test.each([
+    "Please move COA-123 to In Review.",
+    "Could you please move COA-123 to In Review?",
+    "Can you move COA-123 to In Review?",
+    "Jev, please mark COA-123 as In Review.",
+    "Please can you set the status of COA-123 to In Review?",
+    'Change COA-123\'s status to "In Review".',
+    "I'd like you to move ticket COA-123 to In Review.",
+  ])("allows a direct request to change the named ticket: %s", (message) => {
+    const policy = createJevApprovalPolicy("openai/gpt-5-mini", message);
+
+    expect(policy("ergon_save_issue", { id: "COA-123", state: "In Review" }, true)).toBeNull();
+  });
+
+  test("a quoted action cannot authorize a different write", () => {
+    const policy = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      'Post "Move COA-123 to In Review" on COA-123.'
+    );
+
+    expect(policy("ergon_save_issue", { id: "COA-123", state: "In Review" }, true)).not.toBeNull();
+    expect(
+      policy("ergon_save_comment", { issueId: "COA-123", body: "Move COA-123 to In Review" }, true)
+    ).toBeNull();
+  });
+
+  test("naming a state in a title change is not a request to move the issue", () => {
+    const policy = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Set the title of COA-123 to In Review."
+    );
+
+    expect(policy("ergon_save_issue", { id: "COA-123", state: "In Review" }, true)).not.toBeNull();
+    expect(policy("ergon_save_issue", { id: "COA-123", title: "In Review" }, true)).toBeNull();
+  });
+
+  test("questions about a comment or a new issue also require approval", () => {
+    const comment = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "What happens when I post Ready on COA-123?"
+    );
+    const issue = createJevApprovalPolicy(
+      "openai/gpt-5-mini",
+      "Can I create an Ergon ticket titled Example?"
+    );
+
+    expect(
+      comment("ergon_save_comment", { issueId: "COA-123", body: "Ready" }, true)
+    ).not.toBeNull();
+    expect(issue("ergon_save_issue", { title: "Example" }, true)).not.toBeNull();
+  });
+
   test("requires approval for negated, inferred and destructive writes", () => {
     const denied = createJevApprovalPolicy("openai/gpt-5-mini", "Don't move COA-123 to In Review.");
     const inferred = createJevApprovalPolicy("openai/gpt-5-mini", "What's in COA-123?");
