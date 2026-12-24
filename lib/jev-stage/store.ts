@@ -6,6 +6,7 @@ import { JEV_STAGE_TURN_DEADLINE_MS } from "./constants";
 import { emptyJevStageBundle, type JevStageBundle, type JevStageSnapshot } from "./schema";
 import {
   addProposals,
+  dropExpiredInputs,
   emptyLedger,
   projectLedger,
   resetLedger,
@@ -272,7 +273,14 @@ export async function updateJevHead<T>(
       try {
         const current = await readHead(ownerId);
         const { next, result } = await update(current);
-        const savedHead = next === current ? current : { ...next, version: current.version + 1 };
+        const savedHead =
+          next === current
+            ? current
+            : {
+                ...next,
+                ledger: dropExpiredInputs(next.ledger, Date.now()),
+                version: current.version + 1,
+              };
 
         if (next !== current) {
           if ((await redis.get(jevStageKeys(ownerId).turnLease)) !== lease)

@@ -14,7 +14,7 @@ describe("callErgonTool", () => {
       name: "save_issue",
       input: { title: "Synthetic" },
       idempotencyKey,
-      fetch: async (_input, init) => {
+      fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
         const message = JSON.parse(String(init?.body ?? "{}"));
         seen.push([message.method, new Headers(init?.headers).get("Idempotency-Key")]);
         if (message.id === undefined) return new Response(null, { status: 202 });
@@ -30,7 +30,7 @@ describe("callErgonTool", () => {
                 }
               : { content: [{ type: "text", text: JSON.stringify({ identifier: "EX-1" }) }] },
         });
-      },
+      }) as unknown as typeof fetch,
     });
 
     expect(result).toEqual({ identifier: "EX-1" });
@@ -45,7 +45,7 @@ describe("callErgonTool", () => {
       input: {},
       fetch: (async () => {
         throw new Error(`socket closed; Authorization: Bearer ${TOKEN}; token=${TOKEN}`);
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
     })) as { error: string };
 
     expect(result.error).toContain("Ergon MCP did not respond");
@@ -65,7 +65,7 @@ describe("callErgonTool", () => {
           auth: new Headers(init?.headers).get("authorization"),
         });
         throw new Error("stop after first request");
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
     });
 
     expect(seen[0]).toMatchObject({ url: config.mcpUrl, auth: `Bearer ${TOKEN}` });

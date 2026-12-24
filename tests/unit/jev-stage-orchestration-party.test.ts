@@ -169,7 +169,7 @@ describe("jev-stage orchestration party", () => {
 
     expect(decision?.needsInput).toBe(true);
     expect(decision?.assignment).toContain("Open COA");
-    expect(party.focusedDefaultId).toBe(decision?.id);
+    expect(party.focusedDefaultId).toBe(decision!.id);
     expect(party.traces.some((t) => t.kind === "decision")).toBe(true);
   });
 

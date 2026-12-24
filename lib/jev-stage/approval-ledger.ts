@@ -56,7 +56,7 @@ type DecidedEntry = EntryToken & {
   readonly state: "decided";
   readonly snapshotVersion: number;
   readonly approved: boolean;
-  readonly note: string;
+  readonly noteHash: string;
   readonly status: AttemptStatus;
   readonly reply: string;
   /** When `status` was last set. */
@@ -140,6 +140,20 @@ export function emptyLedger(): Ledger {
   return { entries: [] };
 }
 
+/** Reclaim expired arguments on the next write, even if no new card was added.
+ * Reads only project expiry and cannot cause a database write. */
+export function dropExpiredInputs(ledger: Ledger, now: number): Ledger {
+  if (!ledger.entries.some((entry) => entry.state === "pending" && !isLive(entry, now))) {
+    return ledger;
+  }
+
+  return {
+    entries: ledger.entries.map((entry) =>
+      entry.state === "pending" && !isLive(entry, now) ? close(entry) : entry
+    ),
+  };
+}
+
 /**
  * Adds each proposal once. Adding the same proposal again changes nothing, even after it was
  * decided, expired or reset. Throws, adding nothing, when an ID is reused for other content.
@@ -176,17 +190,8 @@ export function addProposals(
     });
   }
 
-  if (!added.length) return ledger;
-
-  return {
-    entries: [
-      // Drop the private input of proposals nobody can approve anymore.
-      ...ledger.entries.map((entry) =>
-        entry.state === "pending" && !isLive(entry, now) ? close(entry) : entry
-      ),
-      ...added,
-    ],
-  };
+  const retained = dropExpiredInputs(ledger, now);
+  return added.length ? { entries: [...retained.entries, ...added] } : retained;
 }
 
 /** The only client-safe view of the ledger. Fields are picked explicitly, never spread. */
@@ -229,14 +234,14 @@ export function claimDecision(
 ): ClaimResult {
   const conflict: ClaimResult = { ledger, kind: "conflict" };
   const entry = ledger.entries.find(({ id }) => id === decision.id);
-  const note = (decision.note ?? "").trim();
+  const noteHash = createHash("sha256").update((decision.note ?? "").trim()).digest("hex");
 
   if (!entry || entry.key !== decision.idempotencyKey || entry.version !== decision.version)
     return conflict;
   // Before the expiry check: a late retry of a recorded decision still gets its status.
   if (entry.state === "decided")
     return entry.approved === decision.approved &&
-      entry.note === note &&
+      entry.noteHash === noteHash &&
       entry.snapshotVersion === decision.snapshotVersion
       ? { ledger, kind: "replay", attempt: toAttempt(entry, now) }
       : conflict;
@@ -248,7 +253,7 @@ export function claimDecision(
     state: "decided",
     snapshotVersion: decision.snapshotVersion,
     approved: decision.approved,
-    note,
+    noteHash,
     status: decision.approved ? "claimed" : "declined",
     reply: decision.approved ? "" : APPROVAL_DECLINED_REPLY,
     at: now,

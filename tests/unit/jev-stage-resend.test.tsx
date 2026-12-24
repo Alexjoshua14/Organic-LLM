@@ -113,8 +113,8 @@ test("losing done after save recovers the reply and its card together, without a
   await act(async () => {
     await result.current.send("Example");
   });
-  await waitFor(() => expect(result.current.state.revision).toBe(1));
-  expect(result.current.state.messages.at(-1)?.text).toBe("Review the proposed action.");
+  await waitFor(() => expect(result.current.state?.revision).toBe(1));
+  expect(result.current.state?.messages.at(-1)?.text).toBe("Review the proposed action.");
   expect(result.current.interruption).toBeNull();
   expect(result.current.approvals).toEqual([pending]);
   expect(posts).toBe(1);

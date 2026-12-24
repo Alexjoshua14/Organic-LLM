@@ -114,7 +114,7 @@ export async function POST(req: Request) {
         }
       }
       const result = await resolveJevApproval({
-        ownerId: identity.ownerId,
+        ...identity,
         decision: approval.data,
         checkBudget: () => requirePlanBudget(lab),
       });

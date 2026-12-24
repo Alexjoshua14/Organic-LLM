@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
+import * as ai from "ai";
 import { tool } from "ai";
 import * as next from "next/server";
 import { z } from "zod";
@@ -39,12 +40,16 @@ let decision: JevApprovalDecision;
 const execute = mock(
   async (_input: unknown, _options: unknown): Promise<unknown> => ({ identifier: "EX-1" })
 );
+const summarize = mock(async (_options: unknown) => ({ text: "A synthetic read summary." }));
 const budget = mock(async (): Promise<Response | null> => null);
 const schedule = mock(() => {});
 const appTools = mock(async (_owner: string, _stage: unknown, _key: string) => ({
+  read_strata_page: tool({ inputSchema: z.object({ title: z.string() }).strict(), execute }),
   ergon_save_issue: tool({ inputSchema: z.object({ title: z.string() }).strict(), execute }),
 }));
 
+mock.module("ai", () => ({ ...ai, generateText: summarize }));
+mock.module("@/lib/plans/llm-budget-hooks", () => ({ createLlmBudgetHooks: () => ({}) }));
 mock.module("next/server", () => ({ ...next, after: () => {} }));
 mock.module("@/lib/admin/lab-access", () => ({
   requireLabAccess: async () => ({ sbUserId: owner, clerkUserId: "clerk" }),
@@ -159,6 +164,11 @@ beforeEach(async () => {
   execute.mockClear();
   appTools.mockClear();
   budget.mockClear();
+  summarize.mockClear();
+  await seed(proposal);
+});
+
+async function seed(pending: Proposal) {
   const bundle = emptyJevStageBundle();
   bundle.stage.revision = 1;
   bundle.stage.messages = [
@@ -176,7 +186,7 @@ beforeEach(async () => {
     lease,
     clock() + 10_000,
     bundle,
-    [proposal],
+    [pending],
     fingerprint,
     0
   );
@@ -190,7 +200,7 @@ beforeEach(async () => {
     approved: true,
     idempotencyKey: card.idempotencyKey,
   };
-});
+}
 afterEach(() => {
   Date.now = clock;
 });
@@ -340,5 +350,52 @@ test("an ambiguous connector failure stays unknown after reload", async () => {
   expect(JSON.stringify(result)).not.toContain("private fixture");
   expect((await get()).attempts[0]).toEqual(result.attempt);
   expect((await (await post(decision)).json()).attempt).toEqual(result.attempt);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+test("budget denial leaves the proposal available, and revoked access fails before dispatch", async () => {
+  budget.mockResolvedValueOnce(new Response(null, { status: 402 }));
+  expect((await post(decision)).status).toBe(402);
+  expect((await get()).approvals).toHaveLength(1);
+  appTools.mockRejectedValueOnce(new Error("No longer connected"));
+  expect((await (await post(decision)).json()).attempt.status).toBe("failed");
+  expect((await (await post(decision)).json()).attempt.status).toBe("failed");
+  expect(execute).not.toHaveBeenCalled();
+  expect(summarize).not.toHaveBeenCalled();
+});
+
+test("a partial result with an identifier is not a success receipt", async () => {
+  execute.mockResolvedValueOnce({ partial: true, identifier: "EX-1" });
+  expect((await (await post(decision)).json()).attempt.status).toBe("unknown");
+  expect((await (await post(decision)).json()).attempt.status).toBe("unknown");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(summarize).not.toHaveBeenCalled();
+});
+
+test("a reset during dispatch cannot post into the new Stage or revive the old decision", async () => {
+  execute.mockImplementationOnce(async () => {
+    expect((await post({ action: "reset" })).status).toBe(200);
+    return { ok: true };
+  });
+  expect((await (await post(decision)).json()).attempt.status).toBe("succeeded");
+  const fresh = await get();
+  expect(fresh.stage.messages).toHaveLength(0);
+  expect(fresh.approvals).toHaveLength(0);
+  expect(fresh.attempts).toHaveLength(0);
+  expect((await (await post(decision)).json()).replayed).toBe(true);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+test("a cost-approved read uses a tool-free ZDR summary once, then replays the saved answer", async () => {
+  row = null;
+  await seed({ ...proposal, toolName: "read_strata_page", estimatedUsd: 0.6 });
+  execute.mockResolvedValueOnce({ ok: true, sections: [] });
+  const first = await (await post(decision)).json();
+  expect(first.attempt).toMatchObject({ status: "succeeded", reply: "A synthetic read summary." });
+  expect((await (await post(decision)).json()).attempt).toEqual(first.attempt);
+  expect(summarize).toHaveBeenCalledTimes(1);
+  const options = summarize.mock.calls[0]![0];
+  expect(options).toMatchObject({ providerOptions: { gateway: { zeroDataRetention: true } } });
+  expect(options).not.toHaveProperty("tools");
   expect(execute).toHaveBeenCalledTimes(1);
 });

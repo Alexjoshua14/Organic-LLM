@@ -11,6 +11,7 @@ import {
   APPROVAL_UNKNOWN_REPLY,
   ApprovalLedgerError,
   claimDecision,
+  dropExpiredInputs,
   emptyLedger,
   projectLedger,
   resetLedger,
@@ -159,6 +160,16 @@ describe("Jev Stage ledger proposals", () => {
       "approval-2",
     ]);
     expect(projectLedger(ledger, NOW, "request-3").approvals).toEqual([]);
+  });
+
+  test("a later unrelated save removes expired arguments but keeps the ID reserved", () => {
+    const ledger = open();
+    const decision = decide(ledger);
+    const compact = dropExpiredInputs(ledger, NOW + APPROVAL_TTL_MS);
+
+    expect(JSON.stringify(compact)).not.toContain(SECRET);
+    expect(claimDecision(compact, decision, NOW).kind).toBe("conflict");
+    expect(addProposals(compact, [proposal()], VERSION + 1, NOW)).toBe(compact);
   });
 
   test("expires at 15 minutes and then drops the private input", () => {

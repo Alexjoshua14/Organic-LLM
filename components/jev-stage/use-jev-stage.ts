@@ -183,6 +183,9 @@ export function useJevStage(): StageController & {
     const previous = current.current;
     if (
       !mounted.current ||
+      !next?.stage ||
+      !Number.isSafeInteger(next.stage.revision) ||
+      !Array.isArray(next.insights) ||
       !Number.isSafeInteger(next.version) ||
       !Number.isSafeInteger(next.observedAt) ||
       !Array.isArray(next.approvals) ||
@@ -297,7 +300,8 @@ export function useJevStage(): StageController & {
         polling = false;
         if (!disposed) {
           for (const [id, until] of Object.entries(recovery)) {
-            if (Date.now() < until) continue;
+            if (Date.now() < until || current.current.insights.some((item) => item.turnId === id))
+              continue;
             setRecovery((pending) => {
               const next = { ...pending };
 
@@ -719,7 +723,10 @@ export function useJevStage(): StageController & {
 
         if (accept(result.snapshot) && !result.replayed) {
           channel.current?.postMessage("refresh");
-          if (result.attempt.reply) {
+          const visible = result.snapshot.attempts.some(
+            (attempt) => attempt.idempotencyKey === card.idempotencyKey
+          );
+          if (visible && result.attempt.reply) {
             window.dispatchEvent(
               new CustomEvent(JEV_STAGE_REPLY_EVENT, { detail: result.attempt.reply })
             );
