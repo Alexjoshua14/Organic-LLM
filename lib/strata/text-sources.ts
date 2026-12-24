@@ -121,17 +121,30 @@ export function countStrataWords(text: string): number {
   return count;
 }
 
+/**
+ * Choosing a type only makes sense while there is nothing to have a type. An emptied import
+ * keeps its identity (and its URL or filename); a legacy source reads as whatever it was stored as.
+ */
+export function isEmptyStrataSource(source: StrataTextSourceNode): boolean {
+  return (source.kind === "user_text" || source.kind === "clipboard") && !source.body.trim();
+}
+
+export function untitledStrataSource(kind: StrataTextSourceKind): string {
+  return kind === "user_text" ? "Untitled note" : "Untitled source";
+}
+
 export function getStrataTextSourceTypeLabel(kind: StrataTextSourceKind): string {
   switch (kind) {
     case "user_text":
+      return "Note";
     case "clipboard":
-      return "Text";
+      return "Pasted text";
     case "file":
       return "File";
     case "web_query":
-      return "Web search";
+      return "Web search result";
     case "url":
-      return "URL";
+      return "Web page";
     default: {
       const _exhaustive: never = kind;
 

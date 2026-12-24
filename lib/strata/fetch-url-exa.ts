@@ -1,11 +1,12 @@
 import { assertSafePublicHttpsUrl } from "@/lib/security/external-content/safe-url";
 import { fetchExternalContent } from "@/lib/security/external-content/fetch-external-content";
+import { sanitizeUntrustedText } from "@/lib/security/external-content/untrusted";
 
 const PREVIEW_MAX = 8000;
 const COMMIT_MAX = 120_000;
 
 export type FetchUrlExaResult =
-  | { ok: true; text: string; titleHint: string }
+  | { ok: true; text: string; titleHint: string; truncated: boolean }
   | { ok: false; error: string };
 
 function titleHintFromUrl(href: string, hostname: string): string {
@@ -49,7 +50,7 @@ export async function fetchUrlTextViaExa(
       ok: false,
       error:
         result.code === "empty_content"
-          ? "No extractable text for this URL (Exa returned empty). Try pasting the text manually."
+          ? "Couldn’t extract text from this page. Try pasting the text instead."
           : result.reason,
     };
   }
@@ -57,7 +58,11 @@ export async function fetchUrlTextViaExa(
   return {
     ok: true,
     text: result.text,
-    titleHint: titleHintFromUrl(safe.href, safe.hostname),
+    titleHint:
+      sanitizeUntrustedText(result.title ?? "", 512)
+        .replace(/\s+/g, " ")
+        .trim() || titleHintFromUrl(safe.href, safe.hostname),
+    truncated: result.truncated,
   };
 }
 

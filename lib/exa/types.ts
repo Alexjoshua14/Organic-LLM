@@ -35,6 +35,7 @@ export interface ExaSearchResponse {
 
 export interface ExaContentResult {
   url: string;
+  title?: string | null;
   text?: string;
   html?: string;
 }

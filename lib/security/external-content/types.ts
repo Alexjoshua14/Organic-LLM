@@ -11,6 +11,8 @@ export type ExternalContentFetchResult = {
   finalUrl: string;
   source: ExternalContentSource;
   truncated: boolean;
+  /** The page's own title, when the extractor reports one. Untrusted, like the text. */
+  title?: string;
 };
 
 export type ExternalContentFetchError = {

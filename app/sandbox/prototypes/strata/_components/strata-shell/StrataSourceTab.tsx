@@ -215,10 +215,11 @@ export function StrataSourceTab({
               </Dialog>
               <Button variant="ghost" size="sm" className="min-h-11 rounded-full" onClick={addNote}>
                 <FilePlus2 aria-hidden />
-                New note
+                New source
               </Button>
             </div>
             <StrataSourceInput
+              source={active}
               mode={mode}
               onModeChange={setMode}
               pageId={pageId}

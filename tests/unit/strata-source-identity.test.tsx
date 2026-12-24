@@ -1,0 +1,155 @@
+import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+
+import { useState } from "react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+import { render } from "../helpers/render";
+
+import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { buildDefaultStrataSections } from "@/lib/schemas/strata";
+import { newSource } from "@/lib/strata/editor-sources";
+import { buildCorpusFromTextSources, isEmptyStrataSource } from "@/lib/strata/text-sources";
+
+const realFetch = globalThis.fetch;
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = realFetch;
+});
+
+const PAGE_URL = "https://pools.example.gov/guide";
+const page = (): StrataTextSourceNode => ({
+  ...newSource("url", "Pools", "Extracted page text."),
+  meta: { url: PAGE_URL },
+});
+
+function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSources(nodes)) {
+  let latest = buildDefaultStrataSections();
+
+  latest.raw_text = {
+    ...latest.raw_text,
+    content,
+    contentJson: nodes.length ? { textSources: nodes } : null,
+  };
+  function Host() {
+    const [sections, setSections] = useState(latest);
+    const [selected, setSelected] = useState<string>();
+
+    latest = sections;
+
+    return (
+      <StrataSourceTab
+        pageId="00000000-0000-4000-8000-000000000099"
+        selected={selected}
+        setSelected={setSelected}
+        sections={sections}
+        setSections={setSections}
+        sourceDocLayout="raw"
+        localOnlyMode={false}
+        reduceMotion
+      />
+    );
+  }
+  const view = render(<Host />);
+
+  return {
+    view,
+    chooser: () => view.queryByRole("group", { name: "Source type" }),
+    saved: () => (latest.raw_text.contentJson?.textSources ?? []) as StrataTextSourceNode[],
+  };
+}
+
+describe("Strata source identity", () => {
+  test("importing a link stores a web page and shows it as one, not as a note", async () => {
+    const node = page();
+
+    globalThis.fetch = (async () => Response.json({ node })) as unknown as typeof fetch;
+    const { view, chooser, saved } = open([]);
+
+    expect(chooser()).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Link" }));
+    const field = view.getByLabelText("Import a web page") as HTMLInputElement;
+
+    fireEvent.change(field, { target: { value: PAGE_URL } });
+    fireEvent.submit(field.form!);
+    fireEvent.click(await view.findByRole("button", { name: "Add to sources" }));
+
+    await waitFor(() => expect(chooser()).toBeNull());
+    expect(view.queryByRole("button", { name: "Note" })).toBeNull();
+    expect(view.getByText("Web page")).toBeTruthy();
+    expect(view.getByRole("link", { name: /pools\.example\.gov/ }).getAttribute("href")).toBe(
+      PAGE_URL
+    );
+    expect((view.getByLabelText("Web page title") as HTMLInputElement).value).toBe("Pools");
+    expect(view.getByDisplayValue("Extracted page text.")).toBeTruthy();
+    expect(saved()).toEqual([node]);
+    // The whole flow through the real tab; slow on a busy machine.
+  }, 20_000);
+
+  test("a new empty source brings the chooser back, and the page keeps its identity", () => {
+    const { view, chooser, saved } = open([page()]);
+
+    expect(chooser()).toBeNull();
+    fireEvent.click(view.getAllByRole("button", { name: "New source" })[0]!);
+    expect(chooser()).toBeTruthy();
+    expect(view.getByRole("button", { name: "Note" }).getAttribute("aria-pressed")).toBe("true");
+    expect(saved()).toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: /^Pools/ }));
+    expect(chooser()).toBeNull();
+    expect(view.getByText("Web page")).toBeTruthy();
+  });
+
+  test("typing swaps the chooser for the note's identity without remounting the text", () => {
+    const { view, chooser, saved } = open([]);
+    const text = view.container.querySelector("textarea")!;
+
+    text.focus();
+    fireEvent.change(text, { target: { value: "First thought" } });
+    expect(chooser()).toBeNull();
+    expect(view.container.querySelector("textarea")).toBe(text);
+    expect(document.activeElement).toBe(text);
+    expect(saved()[0]).toMatchObject({ kind: "user_text", body: "First thought" });
+    fireEvent.change(text, { target: { value: "" } });
+    expect(chooser()).toBeTruthy();
+  });
+
+  test.each([
+    ["user_text", "Note"],
+    ["clipboard", "Pasted text"],
+    ["file", "File"],
+    ["web_query", "Web search result"],
+    ["url", "Web page"],
+  ] as const)("a stored %s source reads as %s", (kind, label) => {
+    const { view, chooser } = open([newSource(kind, "Stored", "Some text")]);
+
+    expect(chooser()).toBeNull();
+    expect(view.getByLabelText(`${label} title`)).toBeTruthy();
+    expect(view.getByText(label)).toBeTruthy();
+  });
+
+  test("legacy data opens unchanged: plain text, a missing URL and an unsafe URL", () => {
+    const plain = open([], "Older page text");
+
+    expect(plain.view.getByText("Note")).toBeTruthy();
+    expect(plain.view.getByDisplayValue("Older page text")).toBeTruthy();
+    expect(plain.saved()).toEqual([]);
+    cleanup();
+
+    for (const meta of [undefined, { url: "javascript:alert(1)" }]) {
+      const node = { ...newSource("url", "Old import", "Text"), meta };
+      const { view, saved } = open([node]);
+
+      expect(view.getByText("Web page")).toBeTruthy();
+      expect(view.queryByRole("link")).toBeNull();
+      expect(saved()).toEqual([node]);
+      cleanup();
+    }
+  });
+
+  test("an emptied import keeps its identity", () => {
+    expect(isEmptyStrataSource({ ...page(), body: "" })).toBe(false);
+    expect(isEmptyStrataSource(newSource("user_text", "Titled only"))).toBe(true);
+    expect(isEmptyStrataSource(newSource("clipboard"))).toBe(true);
+  });
+});

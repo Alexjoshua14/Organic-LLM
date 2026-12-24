@@ -21,9 +21,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/third-party/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { getStrataTextSourceSynopsis } from "@/lib/strata/text-sources";
+import { getStrataTextSourceSynopsis, untitledStrataSource } from "@/lib/strata/text-sources";
 
-const icons = {
+export const strataSourceIcons = {
   user_text: NotebookPen,
   clipboard: Clipboard,
   file: FileText,
@@ -48,8 +48,8 @@ export const StrataTextSourceCard = memo(function StrataTextSourceCard({
   onMove: (id: string, dir: -1 | 1) => void;
   onRemove: (source: StrataTextSourceNode) => void;
 }) {
-  const Icon = icons[source.kind];
-  const title = source.title.trim() || "Untitled note";
+  const Icon = strataSourceIcons[source.kind];
+  const title = source.title.trim() || untitledStrataSource(source.kind);
   const preview = getStrataTextSourceSynopsis(source, 100);
 
   return (

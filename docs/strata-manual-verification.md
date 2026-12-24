@@ -9,6 +9,9 @@ Use synthetic pages and test profiles. Generation, web search and narration can 
 3. Save with Command or Control + S. Refresh, then compare the source order, text, blocks and instructions. Check another page for isolation.
 4. Simulate a failed save. Check the status, restore connectivity and retry. Verify the latest edit after refresh. Pause sync in Settings and confirm that edits stay on the device. Resume and verify the cloud copy.
 5. At a phone width, open the source list, select a note, open the assistant and close it with Escape. Check focus returns to the opener. On desktop, check the docked assistant and the keyboard shortcut.
+6. In **Web**, search and choose a result title. A preview opens under that result while the query and list stay. Close it with its button or Escape and check focus returns to the title. Try a site that refuses framing (for example `https://github.com`): it should explain that it can’t be previewed and offer **Open original**. Opening and closing previews should add no source. **Add excerpt** and **Add reference** work with a preview open or closed.
+7. In **Link**, preview an article. The card shows the site, an editable title, the extraction state with a word count, and an excerpt that appears word for word in **Read full text**. The excerpt is picked by `lib/strata/link-excerpt.ts` with no model call. **View page** opens the same preview as a search result. Nothing is saved until **Add to sources**. Try a page with no readable text: it should say so, offer the original and have nothing to add.
+8. After adding, the source reads as **Web page** with its hostname, and the Note/Web/Link/Files/Paste chooser is gone. **New source** opens an empty source with the chooser back. Type in it: the chooser becomes a **Note** label without moving the text or the caret. Open an older page and check that its sources read as the type they were saved with.
 
 ## Generation and listening
 

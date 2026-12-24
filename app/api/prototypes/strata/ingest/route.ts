@@ -131,7 +131,12 @@ export async function POST(req: Request) {
         meta: { url: safe.href },
       };
 
-      return NextResponse.json({ ok: true as const, op: "url_commit" as const, node });
+      return NextResponse.json({
+        ok: true as const,
+        op: "url_commit" as const,
+        node,
+        truncated: fetched.truncated,
+      });
     }
 
     if (op === "append_text") {

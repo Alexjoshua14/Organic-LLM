@@ -44,7 +44,8 @@ async function request(
   return res;
 }
 
-export async function importUrl(pageId: string, url: string, signal: AbortSignal) {
+/** Extracts a page into an unsaved source. `truncated` means the page was longer than a source holds. */
+export async function extractPage(pageId: string, url: string, signal: AbortSignal) {
   const res = await request("ingest", { op: "url_commit", pageId, url }, signal);
   const data = await res.json().catch(() => null);
   const node = StrataTextSourceNodeSchema.safeParse(data?.node);
@@ -52,7 +53,11 @@ export async function importUrl(pageId: string, url: string, signal: AbortSignal
   if (!node.success || !node.data.body.trim())
     throw new Error("No readable text found. Try pasting the text instead.");
 
-  return node.data;
+  return { node: node.data, truncated: data?.truncated === true };
+}
+
+export async function importUrl(pageId: string, url: string, signal: AbortSignal) {
+  return (await extractPage(pageId, url, signal)).node;
 }
 
 export async function searchSources(pageId: string, query: string, signal: AbortSignal) {
@@ -63,6 +68,18 @@ export async function searchSources(pageId: string, query: string, signal: Abort
   if (!hits.success) throw new Error("Search is unavailable. Try again.");
 
   return hits.data;
+}
+
+/**
+ * Whether the page's own headers let it be framed. Stage's check is reused as is: it reads the
+ * headers on the server and never relays the page. Throws when there is no answer.
+ */
+export async function checkWebGlance(url: string, signal: AbortSignal) {
+  const res = await fetch(`/api/stage/web-check?url=${encodeURIComponent(url)}`, { signal });
+
+  if (!res.ok) throw new Error("Couldn’t check this page.");
+
+  return z.object({ embeddable: z.boolean() }).parse(await res.json()).embeddable;
 }
 
 export async function summarizeSourceLink(

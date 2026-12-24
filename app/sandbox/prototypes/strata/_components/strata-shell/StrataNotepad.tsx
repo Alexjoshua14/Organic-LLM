@@ -3,13 +3,15 @@
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 import type { StrataNotepadBlock } from "@/lib/strata/notepad-blocks";
 
-import { ExternalLink } from "lucide-react";
 import { useMemo } from "react";
 
 import { BlockNotepadSurface } from "@/components/strata/notepad/BlockNotepadSurface";
 import { importUrl, summarizeSourceLink } from "@/lib/strata/client-imports";
-import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
-import { countStrataWords } from "@/lib/strata/text-sources";
+import {
+  countStrataWords,
+  getStrataTextSourceTypeLabel,
+  untitledStrataSource,
+} from "@/lib/strata/text-sources";
 import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 
 export function StrataNotepad({
@@ -39,7 +41,6 @@ export function StrataNotepad({
     () => (nearLimit ? 0 : countStrataWords(source.body)),
     [source.body, nearLimit]
   );
-  const url = source.meta?.url && assertSafePublicHttpsUrl(source.meta.url);
 
   return (
     <div
@@ -49,8 +50,8 @@ export function StrataNotepad({
     >
       <div className="flex shrink-0 items-center gap-inline-sm">
         <input
-          aria-label="Note title"
-          placeholder="Untitled note"
+          aria-label={`${getStrataTextSourceTypeLabel(source.kind)} title`}
+          placeholder={untitledStrataSource(source.kind)}
           value={source.title}
           maxLength={512}
           className="organic-focus min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-inset-md text-xl font-medium tracking-tight placeholder:text-muted-foreground focus-visible:bg-foreground/5 @lg:text-2xl"
@@ -70,17 +71,6 @@ export function StrataNotepad({
           )}
         </span>
       </div>
-      {url && url.ok && (
-        <a
-          className="organic-focus inline-flex min-h-11 max-w-full items-center gap-inline-sm self-start rounded-lg px-inset-md text-sm text-muted-foreground hover:text-foreground"
-          href={url.href}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <span className="truncate">{url.hostname}</span>
-          <ExternalLink className="size-4 shrink-0" aria-hidden />
-        </a>
-      )}
       <BlockNotepadSurface
         blocks={blocks}
         reduceMotion={reduceMotion}

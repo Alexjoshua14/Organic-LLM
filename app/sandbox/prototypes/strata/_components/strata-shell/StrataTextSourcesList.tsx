@@ -48,7 +48,7 @@ export function StrataTextSourcesList({
           onClick={onNew}
         >
           <FilePlus2 aria-hidden />
-          New note
+          New source
         </Button>
       </div>
       {nodes.length ? (
