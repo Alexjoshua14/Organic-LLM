@@ -27,6 +27,21 @@ describe("BlockNotepadSurface", () => {
     expect(onBlocksChange).toHaveBeenCalled();
   });
 
+  test("the scrolling note leaves room for the Lumen of controls along its edge", () => {
+    const { getByText } = render(
+      <BlockNotepadSurface
+        blocks={[{ id: "00000000-0000-4000-8000-000000000001", type: "text", text: "" }]}
+        onBlocksChange={() => {}}
+      />
+    );
+    const scroller = getByText("Add text block").closest(".overflow-y-auto")!;
+
+    // Equal bleed and padding: the clip edge moves out, the content stays put.
+    for (const name of ["-mx-inset-sm", "px-inset-sm", "-mb-inset-sm", "pb-inset-sm"]) {
+      expect(scroller.classList.contains(name)).toBe(true);
+    }
+  });
+
   test("link block shows resolved summary after confirm", async () => {
     let blocks = [
       {
