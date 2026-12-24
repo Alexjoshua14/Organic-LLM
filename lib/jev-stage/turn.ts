@@ -597,7 +597,12 @@ export async function runJevStageTurn(args: {
 
       if (wrote) confirmedAppWrite = streamed.appWrite?.tool;
       const limitNotice = streamed.limitError
-        ? [streamed.limitError.message, wrote && JEV_APP_WRITE_SAVED].filter(Boolean).join(" ")
+        ? [
+            streamed.limitError.message,
+            streamed.appWrite && (wrote ? JEV_APP_WRITE_SAVED : JEV_APP_WRITE_UNCONFIRMED),
+          ]
+            .filter(Boolean)
+            .join(" ")
         : null;
       const rawReply = text || limitNotice || "";
       const previousStage = stage;

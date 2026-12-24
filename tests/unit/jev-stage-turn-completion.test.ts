@@ -285,18 +285,21 @@ test("a Stage note after a confirmed app write is a note, not a failure", async 
   expect(events.some((event) => event.type === "error")).toBe(false);
 });
 
-test("a limit after a confirmed app write stays a limit and says the change was saved", async () => {
+test.each([
+  ["confirmed", "already saved"],
+  ["unconfirmed", "Check the app before trying again"],
+] as const)("a limit after a %s app write stays a limit and says so", async (status, notice) => {
   streamRespond.mockResolvedValue({
     ...response,
     limitError: new RespondOutputBudgetExceededError("test", 10, 0.5, 0.25),
-    appWrite: { status: "confirmed", tool: "create_strata_page" },
+    appWrite: { status, tool: "create_strata_page" },
   });
   const { result, events } = await runTurn("Create the page.");
 
   expect(result.insights.at(-1)?.outcome).toBe("limit_error");
-  expect(result.stage.messages.at(-1)?.text).toContain("already saved");
+  expect(result.stage.messages.at(-1)?.text).toContain(notice);
   expect(events.find((event) => event.type === "limit_error")).toMatchObject({
-    message: expect.stringContaining("already saved"),
+    message: expect.stringContaining(notice),
   });
 });
 

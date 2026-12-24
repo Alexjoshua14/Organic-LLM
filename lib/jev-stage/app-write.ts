@@ -179,7 +179,7 @@ export function trackAppWrites(tools: ToolSet): {
 
   return {
     tools: tracked,
-    // One unconfirmed write keeps the whole turn unconfirmed, so it is never hidden.
+    // One unconfirmed write outranks any confirmed ones: the user still has something to check.
     result: () => {
       const write = writes.find((entry) => entry.status === "unconfirmed") ?? writes.at(-1);
 
