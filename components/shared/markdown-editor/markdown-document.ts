@@ -129,6 +129,7 @@ function writeBlock(node: ProseMirrorNode): string {
     !/[<[|]/.test(candidate) || !findUnsupported(reader.lexer(candidate));
   const plain = decodeEntities(dropEscapes(written));
   const strict = () => writeNode(target, { escape: true });
+  const literal = () => writeNode(target, { escape: true, addresses: true });
   const candidates = [
     () => bareLinks(plain),
     () => plain,
@@ -138,11 +139,13 @@ function writeBlock(node: ProseMirrorNode): string {
     () => written,
     () => writeNode(target, { escape: false }),
     strict,
+    literal,
   ];
   const tried = new Set<string>();
 
   for (const write of candidates) {
-    const candidate = write();
+    // A space in front of a paragraph means nothing, except to a list above it.
+    const candidate = node.type.name === "paragraph" ? write().trimStart() : write();
 
     if (tried.has(candidate)) continue;
     tried.add(candidate);
@@ -150,7 +153,7 @@ function writeBlock(node: ProseMirrorNode): string {
   }
   const tagged = writeNode(target, { escape: true, tags: true });
 
-  return readsBack(tagged) ? tagged : strict();
+  return readsBack(tagged) ? tagged : literal();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -176,7 +179,7 @@ function inlineRuns(tokens: Token[] | undefined, marks: string[] = [], runs: Run
 
     // Whether a space is bold says nothing, and spellings differ on it.
     for (const part of text.split(/([ \t\n]+)/)) {
-      const at = /^[ \t\n]/.test(part) ? "" : key;
+      const at = /^[ \t\n]/.test(part) && !own.includes("code") ? "" : key;
       const last = runs.at(-1);
 
       if (last?.marks === at) last.text += part;

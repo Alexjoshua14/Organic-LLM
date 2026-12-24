@@ -9,6 +9,8 @@ import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
 export type WriteOptions = {
   /** Escape every character that could be syntax, not only those that would start a block. */
   escape: boolean;
+  /** Escape inside web and email addresses too, so that they stay plain text. */
+  addresses?: boolean;
   /** Emphasis as tags, for the few spans Markdown delimiters cannot express (`**a.**b`). */
   tags?: boolean;
 };
@@ -44,8 +46,22 @@ export const escapeLineStarts = (text: string) =>
     )
     .join("\n");
 
-const escapeText = (text: string) =>
+const ADDRESS = /((?:https?:\/\/|ftp:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/i;
+const escapeSyntax = (text: string) =>
   text.replace(/[\\`*_[\]<~|]/g, "\\$&").replace(/&(?=#?\w+;)/g, "&amp;");
+
+/** An address is read as it stands: a backslash in `my\_repo` would become part of the link. */
+const escapeText = (text: string) =>
+  text
+    .split(ADDRESS)
+    .map((part, index) => (index % 2 ? part : escapeSyntax(part)))
+    .join("");
+/** Every character escaped, with the marks that turn an address into a link. */
+const escapeAll = (text: string) =>
+  escapeSyntax(text)
+    .replace(/\b(https?|ftp):(?=\/\/)/gi, "$1\\:")
+    .replace(/\b(www)\./gi, "$1\\.")
+    .replace(/(?<=\w)@(?=\w)/g, "\\@");
 
 type Span = { text: string; code: boolean; link: string | null; marks: string[] };
 
@@ -69,7 +85,7 @@ function linkTarget(href: string, title: unknown) {
   return `(${target}${title ? ` "${String(title).replace(/["\\]/g, "\\$&")}"` : ""})`;
 }
 
-function spansOf(node: ProseMirrorNode, { escape }: WriteOptions): Span[] {
+function spansOf(node: ProseMirrorNode, { escape, addresses }: WriteOptions): Span[] {
   const spans: Span[] = [];
 
   node.forEach((child) => {
@@ -79,6 +95,14 @@ function spansOf(node: ProseMirrorNode, { escape }: WriteOptions): Span[] {
       code: child.marks.some((mark) => mark.type.name === "code"),
     };
     const marks = child.marks.map((mark) => mark.type.name).filter((name) => DELIMITERS[name]);
+    // Text inside a link cannot hold another address.
+    const write = !escape
+      ? (value: string) => value
+      : link
+        ? escapeSyntax
+        : addresses
+          ? escapeAll
+          : escapeText;
 
     if (child.type.name === "hardBreak") {
       spans.push({ ...base, code: false, marks: [], text: "\\\n" });
@@ -96,7 +120,7 @@ function spansOf(node: ProseMirrorNode, { escape }: WriteOptions): Span[] {
     const [, before, middle, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
 
     if (before) spans.push({ ...base, marks: [], text: before });
-    if (middle) spans.push({ ...base, marks, text: escape ? escapeText(middle) : middle });
+    if (middle) spans.push({ ...base, marks, text: write(middle) });
     if (after) spans.push({ ...base, marks: [], text: after });
   });
   // A break at the end of a block means nothing in Markdown, and would show as a backslash.
@@ -147,7 +171,8 @@ function writeInline(node: ProseMirrorNode, options: WriteOptions) {
   });
   closeTo(0);
 
-  return link ? `${out}]${link}` : out;
+  // A blank line would end the block: a line break can be followed by an old line's end.
+  return (link ? `${out}]${link}` : out).replace(/\n[ \t]*\n/g, "\n");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -243,7 +268,8 @@ export function meaning(node: ProseMirrorNode): unknown {
   if (node.type.name === "codeBlock") return ["code", node.attrs.language || "", node.textContent];
   if (node.isTextblock) {
     const flat: [string, string][] = [];
-    const isGap = (run?: [string, string]) => run?.[0] === " " || run?.[0] === "\v";
+    const isGap = (run?: [string, string]) =>
+      run?.[1] === "" && (run[0] === " " || run[0] === "\v");
 
     node.forEach((child) => {
       if (child.type.name === "hardBreak") {
@@ -253,7 +279,13 @@ export function meaning(node: ProseMirrorNode): unknown {
         return;
       }
       const marks = child.marks
-        .filter((mark) => mark.type.name !== "link" || !isBareAddress(mark, child.text ?? ""))
+        .filter(
+          (mark) =>
+            mark.type.name !== "link" ||
+            !isBareAddress(mark, child.text ?? "") ||
+            // `a_` then a link to `b@c.com` is not the address that was typed.
+            /[\w.+-]$/.test(flat.at(-1)?.[0] ?? "")
+        )
         .map((mark) =>
           mark.type.name === "link"
             ? `link ${mark.attrs.href} ${mark.attrs.title ?? ""}`
@@ -262,11 +294,14 @@ export function meaning(node: ProseMirrorNode): unknown {
         .sort()
         .join("|");
 
-      for (const part of (child.text ?? "").split(/([ \t\n]+)/)) {
+      const isCode = child.marks.some((mark) => mark.type.name === "code");
+
+      // Spaces in code count; elsewhere only that there is one.
+      for (const part of isCode ? [child.text ?? ""] : (child.text ?? "").split(/([ \t\n]+)/)) {
         const last = flat.at(-1);
 
         if (!part) continue;
-        if (/^[ \t\n]/.test(part)) {
+        if (!isCode && /^[ \t\n]/.test(part)) {
           if (last && !isGap(last)) flat.push([" ", ""]);
         } else if (last && !isGap(last) && last[1] === marks) last[0] += part;
         else flat.push([part, marks]);

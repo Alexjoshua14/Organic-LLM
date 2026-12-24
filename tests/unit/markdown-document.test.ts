@@ -277,6 +277,11 @@ function shape(editor: Editor) {
     if (node.isText) {
       const marks = node.marks.map((mark) => mark.type.name + (mark.attrs.href ?? "")).sort();
 
+      const own = node.marks.find((mark) => mark.type.name === "link");
+
+      // An address linked to itself, or not linked yet, is the same text.
+      if (own && ["", "http://", "mailto:"].some((at) => own.attrs.href === at + node.text))
+        marks.splice(marks.indexOf(`link${own.attrs.href}`), 1);
       for (const word of node.text!.split(/\s+/)) if (word) lines.push(`${word} ${marks}`);
     } else if (node.type.name === "hardBreak") lines.push("break");
     else if (node.childCount || parent?.type.name === "listItem")
@@ -385,6 +390,41 @@ describe("structure survives saving", () => {
     }
   });
 
+  test("an address keeps its characters when the text around it needs escaping", () => {
+    for (const typed of [
+      "[ ] check https://github.com/my_org/my_repo",
+      "use *x* at https://a.com/~me/a[1]",
+      "__init__ docs: www.x.com/a_b",
+      "*x* a_b@c.com",
+    ]) {
+      const { saved, support, after } = saveAndReopen(ul(li(p(words(typed)))));
+
+      expect(saved).toContain(typed.split(" ").at(-1)!);
+      expect(after.getText().trim()).toBe(typed);
+      expect(support).toEqual({ ok: true });
+    }
+  });
+
+  test("deleting a line after a line break keeps the break and the lines together", () => {
+    const { editor, text } = open("line one  \nline two\nsoft wrap");
+
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text?.startsWith("line two"))
+        editor.view.dispatch(editor.state.tr.delete(pos, pos + "line two".length));
+    });
+    const again = open(text()).editor;
+
+    expect(text()).not.toMatch(/\n\s*\n/);
+    expect(shape(again)).toEqual(shape(editor));
+  });
+
+  test("a code span holding only a space survives an edit beside it", () => {
+    const { editor, text } = open("Press ` ` now");
+
+    typeAfter(editor, "now", "!");
+    expect(text()).toBe("Press ` ` now!");
+  });
+
   test("three lists stay three when the text between two of them goes", () => {
     const { editor, text } = open("- a\n\nmid\n\n- b\n\n* c");
     const start = editor.state.doc.child(0).nodeSize;
@@ -423,7 +463,7 @@ describe("structure survives saving", () => {
     };
     const pick = <T>(from: T[]) => from[random(from.length)]!;
     const TEXT =
-      "a|word|- b|1. c|# d|> e|---|===|a_b|*x*|[y]|[ ] z|`q|&amp;|AT&T|<b>|2 * 3|+|a\\b|~~|f(x)|$5|![i](j)|::x".split(
+      "a|word|- b|1. c|# d|> e|---|===|a_b|*x*|[y]|[ ] z|`q|&amp;|AT&T|<b>|2 * 3|+|a\\b|~~|f(x)|$5|![i](j)|::x|https://x.com/a_b|m_e@x.com|www.x.com/~me|\nsoft".split(
         "|"
       );
     const inline = (): Json[] =>
