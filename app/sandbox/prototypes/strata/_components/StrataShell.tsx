@@ -2,8 +2,9 @@
 
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
+import type { StrataImportDraft } from "./strata-shell/strata-shell-model";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 
 import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome";
@@ -46,6 +47,17 @@ export function StrataShell({
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
   const [selectedSource, selectSource] = useState<string>();
+  // Set until Sources has opened an empty source and taken focus.
+  const [adding, setAdding] = useState(false);
+  // Outlives the import fields, which unmount in every other view.
+  const importDraft = useRef<StrataImportDraft | null>(null);
+  const { setActiveTab, setSourceDocLayout } = shell;
+  const addSources = useCallback(() => {
+    setSourceDocLayout("raw");
+    setActiveTab("source");
+    setAdding(true);
+  }, [setActiveTab, setSourceDocLayout]);
+  const finishAdding = useCallback(() => setAdding(false), []);
 
   useEffect(() => {
     onRegisterComposerPersist(shell.applySourceComposerSettingsPatch);
@@ -79,6 +91,10 @@ export function StrataShell({
             sourceDocLayout={shell.sourceDocLayout}
             localOnlyMode={shell.localOnly}
             reduceMotion={shell.reducedMotion}
+            adding={adding}
+            onAddReady={finishAdding}
+            onAddSources={addSources}
+            importDraft={importDraft}
           />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab
@@ -88,10 +104,7 @@ export function StrataShell({
             sections={shell.sections}
             isGenerating={shell.isGenerating}
             onPersistElaboratedJson={shell.persistElaboratedContentJson}
-            onOpenSources={() => {
-              shell.setSourceDocLayout("raw");
-              shell.setActiveTab("source");
-            }}
+            onAddSources={addSources}
             hasSources={shell.state !== "empty"}
             changed={shell.state === "changed"}
           />

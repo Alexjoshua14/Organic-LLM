@@ -1,9 +1,9 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
-import type { SourceDocLayout } from "./strata-shell-model";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { SourceDocLayout, StrataImportDraft } from "./strata-shell-model";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { FilePlus2, ListTree } from "lucide-react";
 import { toast } from "sonner";
@@ -49,6 +49,10 @@ export function StrataSourceTab({
   sourceDocLayout,
   localOnlyMode,
   reduceMotion,
+  adding,
+  onAddReady,
+  onAddSources,
+  importDraft,
 }: {
   pageId: string;
   selected?: string;
@@ -58,11 +62,25 @@ export function StrataSourceTab({
   sourceDocLayout: SourceDocLayout;
   localOnlyMode: boolean;
   reduceMotion: boolean | null;
+  /** “Add sources” was chosen in another view: open an empty source and focus its type chooser. */
+  adding: boolean;
+  onAddReady: () => void;
+  onAddSources: () => void;
+  importDraft: RefObject<StrataImportDraft | null>;
 }) {
+  // Come back to an unfinished import, unless pausing sync has taken its type away.
+  const resumeMode = (): StrataSourceInputMode => {
+    const unfinished = importDraft.current?.mode;
+
+    return !unfinished || (localOnlyMode && (unfinished === "web" || unfinished === "url"))
+      ? "note"
+      : unfinished;
+  };
+
   // Hydrate legacy text exactly once. A blank editor stays transient until the first edit.
   const [collection, setCollection] = useState(() => readSources(sections.raw_text));
   const [draft, setDraft] = useState(() => newSource("user_text"));
-  const [mode, setMode] = useState<StrataSourceInputMode>("note");
+  const [mode, setMode] = useState(resumeMode);
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
   const editor = useRef<HTMLDivElement>(null);
@@ -111,22 +129,34 @@ export function StrataSourceTab({
     },
     [setSelected]
   );
-  const addNote = () => {
+  const openEmpty = () => {
     const empty = nodes.find((node) => node.kind === "user_text" && !node.title && !node.body);
     const next = empty ?? newSource("user_text");
 
     if (!empty) setDraft(next);
     open(next.id);
+  };
+  const addNote = () => {
+    openEmpty();
     requestAnimationFrame(() =>
       editor.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus()
     );
   };
+
+  // Before paint, so the previously selected source doesn't flash. The chooser then takes focus.
+  useLayoutEffect(() => {
+    if (!adding) return;
+    openEmpty();
+    setMode(resumeMode());
+  }, [adding]);
+
   const append = useCallback(
     (added: StrataTextSourceNode[]) => {
       if (!added.length || !commit({ type: "append", nodes: added })) return;
+      importDraft.current = null;
       open(added[0]!.id);
     },
-    [commit, open]
+    [commit, open, importDraft]
   );
   const move = useCallback(
     (id: string, offset: -1 | 1) => {
@@ -225,6 +255,9 @@ export function StrataSourceTab({
               pageId={pageId}
               localOnly={localOnlyMode}
               reduceMotion={reduceMotion}
+              takeFocus={adding}
+              onFocusTaken={onAddReady}
+              importDraft={importDraft}
               onAppendNodes={append}
               onPaste={(text) => {
                 const next =
@@ -232,7 +265,9 @@ export function StrataSourceTab({
                     ? [createTextBlock(text)]
                     : [...blocks, createTextBlock(text)];
 
-                if (commit({ type: "edit", source: active, blocks: next })) open(active.id);
+                if (!commit({ type: "edit", source: active, blocks: next })) return;
+                importDraft.current = null;
+                open(active.id);
               }}
               remaining={STRATA_TEXT_SOURCES_MAX - nodes.length}
               notepad={
@@ -257,6 +292,7 @@ export function StrataSourceTab({
         <StrataReader
           label="Refined draft"
           markdown={sections.refined_text.content}
+          onAddSources={split ? undefined : onAddSources}
           empty={
             nodes.some((node) => node.body.trim())
               ? "Generate a draft to see a cleaned-up version of your sources."

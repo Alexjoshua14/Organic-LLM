@@ -32,6 +32,8 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
     content,
     contentJson: nodes.length ? { textSources: nodes } : null,
   };
+  const importDraft = { current: null };
+
   function Host() {
     const [sections, setSections] = useState(latest);
     const [selected, setSelected] = useState<string>();
@@ -48,6 +50,10 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
         sourceDocLayout="raw"
         localOnlyMode={false}
         reduceMotion
+        adding={false}
+        onAddReady={() => {}}
+        onAddSources={() => {}}
+        importDraft={importDraft}
       />
     );
   }

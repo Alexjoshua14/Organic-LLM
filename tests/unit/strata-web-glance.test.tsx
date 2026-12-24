@@ -50,6 +50,7 @@ async function searched() {
       pageId="page"
       mode="web"
       remaining={5}
+      importDraft={{ current: null }}
       onAppendNodes={onAppendNodes}
       onPaste={() => {}}
     />
@@ -84,6 +85,7 @@ function linkView(answer: () => Promise<Response> | Response) {
       pageId="page"
       mode="url"
       remaining={5}
+      importDraft={{ current: null }}
       onAppendNodes={onAppendNodes}
       onPaste={() => {}}
     />

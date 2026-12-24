@@ -29,7 +29,7 @@ export function StrataSynthesisTab({
   sections,
   isGenerating,
   onPersistElaboratedJson,
-  onOpenSources,
+  onAddSources,
   hasSources,
   changed,
 }: {
@@ -38,7 +38,7 @@ export function StrataSynthesisTab({
   sections: StrataPageWithSections["sections"];
   isGenerating: boolean;
   onPersistElaboratedJson: PersistRecording;
-  onOpenSources: () => void;
+  onAddSources: () => void;
   hasSources: boolean;
   changed: boolean;
 }) {
@@ -55,6 +55,7 @@ export function StrataSynthesisTab({
     <StrataReader
       label="Synthesis"
       markdown={content}
+      onAddSources={content.trim() || !isGenerating ? onAddSources : undefined}
       action={
         <Button
           variant={listening ? "outline" : "ghost"}
@@ -68,20 +69,11 @@ export function StrataSynthesisTab({
         </Button>
       }
       empty={
-        isGenerating ? (
-          "Composing your synthesis…"
-        ) : (
-          <>
-            <p>
-              {hasSources
-                ? "Choose Generate to turn your sources into a refined draft and a synthesis."
-                : "Start with a note, a link or a file. Strata will keep the originals alongside your synthesis."}
-            </p>
-            <Button variant="outline" className="min-h-11 rounded-full" onClick={onOpenSources}>
-              Open sources
-            </Button>
-          </>
-        )
+        isGenerating
+          ? "Composing your synthesis…"
+          : hasSources
+            ? "Choose Generate to turn your sources into a refined draft and a synthesis."
+            : "Start with a note, a link or a file. Strata will keep the originals alongside your synthesis."
       }
     >
       {changed && (

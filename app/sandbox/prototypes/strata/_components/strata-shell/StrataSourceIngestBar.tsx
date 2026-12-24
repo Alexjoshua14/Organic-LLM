@@ -2,6 +2,8 @@
 
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 import type { SearchHit } from "@/lib/strata/client-imports";
+import type { RefObject } from "react";
+import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ClipboardPaste, FileUp, Plus, Search } from "lucide-react";
@@ -22,7 +24,6 @@ import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
 import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
 import { cn } from "@/lib/utils";
 
-export type StrataIngestMode = "web" | "url" | "files" | "paste";
 const EXTENSIONS = ".txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml";
 
 async function readFiles(files: File[], remaining: number) {
@@ -57,16 +58,21 @@ export function StrataSourceIngestPanels({
   pageId,
   mode,
   remaining,
+  importDraft,
   onAppendNodes,
   onPaste,
 }: {
   pageId: string;
   mode: StrataIngestMode;
   remaining: number;
+  /** Read on mount and written as you type, so switching views keeps an unfinished import. */
+  importDraft: RefObject<StrataImportDraft | null>;
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   onPaste: (text: string) => void;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValueState] = useState(() =>
+    importDraft.current?.mode === mode ? importDraft.current.value : ""
+  );
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [preview, setPreview] = useState<StrataTextSourceNode | null>(null);
   const [link, setLink] = useState<{ href: string; truncated: boolean } | null>(null);
@@ -84,6 +90,10 @@ export function StrataSourceIngestPanels({
 
   useEffect(() => () => request.current?.abort(), []);
   useEscapeToClose(results, glance !== null, closeGlance);
+  function setValue(next: string) {
+    importDraft.current = next.trim() ? { mode, value: next } : null;
+    setValueState(next);
+  }
   function reset(value: string) {
     request.current?.abort();
     request.current = null;

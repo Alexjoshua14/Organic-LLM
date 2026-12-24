@@ -1,0 +1,170 @@
+import type { StrataPageWithSections, StrataTextSourceNode } from "@/lib/schemas/strata";
+import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
+
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+import { AppRouterProvider } from "../helpers/app-router";
+import { render } from "../helpers/render";
+
+import { buildDefaultStrataSections } from "@/lib/schemas/strata";
+import { newSource } from "@/lib/strata/editor-sources";
+import { buildCorpusFromTextSources } from "@/lib/strata/text-sources";
+
+mock.module("@/app/sandbox/prototypes/strata/actions", () => ({
+  saveStrataChangesAction: async () => {},
+}));
+
+const { StrataShell } = await import("@/app/sandbox/prototypes/strata/_components/StrataShell");
+
+const session = {} as StrataPageAssistantSession;
+const note = () => newSource("user_text", "Tide log", "Sheltered pool, 14 degrees.");
+
+afterEach(cleanup);
+
+function open(nodes: StrataTextSourceNode[], { refined = "", synthesis = "", local = false } = {}) {
+  const sections = buildDefaultStrataSections();
+
+  sections.raw_text = {
+    ...sections.raw_text,
+    content: buildCorpusFromTextSources(nodes),
+    contentJson: nodes.length ? { textSources: nodes } : null,
+  };
+  sections.refined_text = { ...sections.refined_text, content: refined };
+  sections.elaborated = { ...sections.elaborated, content: synthesis };
+  const view = render(
+    <StrataShell
+      assistantSession={session}
+      dbAvailable={false}
+      initialData={
+        {
+          page: {
+            id: "00000000-0000-4000-8000-000000000099",
+            owner_id: "owner",
+            title: "Tides",
+            updated_at: "2026-12-23T00:00:00.000Z",
+          },
+          sections,
+        } as StrataPageWithSections
+      }
+      initialLocalOnly={local}
+      onRegisterComposerPersist={() => {}}
+      onStorageModeChange={() => {}}
+    />,
+    { wrapper: AppRouterProvider }
+  );
+  const nav = (name: string) =>
+    act(async () => {
+      fireEvent.click(
+        [...view.getByRole("navigation", { name: "Page views" }).querySelectorAll("button")].find(
+          (button) => button.getAttribute("aria-label") === name
+        )!
+      );
+    });
+
+  return {
+    view,
+    nav,
+    add: async () => {
+      const button = await view.findByRole("button", { name: "Add sources" });
+
+      button.focus();
+      fireEvent.click(button);
+    },
+    /** In Sources, on an empty source, with focus on the chosen type and no dialog. */
+    landed: async (type = "Note") => {
+      const chooser = await view.findByRole("group", { name: "Source type" });
+      const chosen = [...chooser.querySelectorAll("button")].find(
+        (button) => button.getAttribute("aria-label") === type
+      );
+
+      await waitFor(() => expect(document.activeElement).toBe(chosen!));
+      expect(chosen!.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        view
+          .getByRole("navigation", { name: "Page views" })
+          .querySelector("[aria-pressed=true]")!
+          .getAttribute("aria-label")
+      ).toBe("Sources");
+      expect(view.queryByRole("dialog")).toBeNull();
+    },
+    /** The list and the compact header both show the count. */
+    count: () => view.getByRole("heading", { name: /^Sources/ }).textContent,
+  };
+}
+
+describe("Add sources opens the Sources view in place", () => {
+  const from = {
+    Refined: { empty: {}, filled: { refined: "A refined draft." } },
+    Synthesis: { empty: {}, filled: { synthesis: "A synthesis." } },
+  } as const;
+
+  for (const [name, states] of Object.entries(from))
+    for (const [state, content] of Object.entries(states))
+      for (const sources of [0, 1])
+        test(`from ${state} ${name} with ${sources} sources`, async () => {
+          const { nav, add, landed, count } = open(sources ? [note()] : [], content);
+
+          await nav(name);
+          await add();
+          await landed();
+          // Opening an empty source saves nothing.
+          expect(count()).toBe(`Sources ${sources}`);
+        }, 20_000);
+
+  test("the source you were editing keeps its text and stays one click away", async () => {
+    const { view, nav, add, landed } = open([note()]);
+
+    fireEvent.change(view.getByDisplayValue("Sheltered pool, 14 degrees."), {
+      target: { value: "Sheltered pool, 15 degrees." },
+    });
+    await nav("Refined");
+    await add();
+    await landed();
+    fireEvent.click(view.getByRole("button", { name: /^Tide log/ }));
+    expect(view.getByDisplayValue("Sheltered pool, 15 degrees.")).toBeTruthy();
+  }, 20_000);
+
+  test("an unfinished import survives the other views, then is spent once added", async () => {
+    const { view, nav, add, landed, count } = open([]);
+
+    fireEvent.click(view.getByRole("button", { name: "Paste" }));
+    fireEvent.change(view.getByLabelText("Pasted text"), { target: { value: "A long passage" } });
+    for (const other of ["Refined", "Synthesis"]) {
+      await nav(other);
+      await add();
+      await landed("Paste");
+      expect((view.getByLabelText("Pasted text") as HTMLTextAreaElement).value).toBe(
+        "A long passage"
+      );
+    }
+    fireEvent.click(view.getByRole("button", { name: "Add as source" }));
+    expect(count()).toBe("Sources 1");
+    await nav("Refined");
+    await add();
+    await landed("Note");
+    fireEvent.click(view.getByRole("button", { name: "Paste" }));
+    expect((view.getByLabelText("Pasted text") as HTMLTextAreaElement).value).toBe("");
+  }, 20_000);
+
+  test("it runs once: coming back through the page views doesn't start another source", async () => {
+    const { view, nav, add, landed } = open([note()]);
+
+    await nav("Refined");
+    await add();
+    await landed();
+    fireEvent.click(view.getByRole("button", { name: /^Tide log/ }));
+    await nav("Synthesis");
+    await nav("Sources");
+    expect(view.queryByRole("group", { name: "Source type" })).toBeNull();
+    expect(view.getByDisplayValue("Sheltered pool, 14 degrees.")).toBeTruthy();
+  }, 20_000);
+
+  test("Compare already shows the sources, so it has no second way in", async () => {
+    const { view, nav } = open([note()], { refined: "A refined draft." });
+
+    await nav("Compare");
+    await view.findByRole("region", { name: "Refined draft" });
+    expect(view.queryByRole("button", { name: "Add sources" })).toBeNull();
+  }, 20_000);
+});
