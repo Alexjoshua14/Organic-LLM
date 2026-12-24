@@ -13,6 +13,8 @@ import {
   TextAlignStart,
 } from "lucide-react";
 
+import { StrataSelectedView } from "./StrataSelectedView";
+
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
@@ -31,6 +33,7 @@ export function StrataShellBottomChrome({
   state,
   hasSynthesis,
   isGenerating,
+  reduceMotion,
   onGenerate,
   onStop,
 }: {
@@ -41,6 +44,7 @@ export function StrataShellBottomChrome({
   state: ReturnType<typeof generationState>;
   hasSynthesis: boolean;
   isGenerating: boolean;
+  reduceMotion: boolean | null;
   onGenerate: (overwrite?: boolean) => void;
   onStop: () => void;
 }) {
@@ -54,14 +58,17 @@ export function StrataShellBottomChrome({
   ] as const;
 
   return (
-    <footer className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-center gap-x-inline-lg gap-y-stack-sm pb-[env(safe-area-inset-bottom)]">
+    // The views keep their own centred column, or the bottom row on narrow pages, so an action that
+    // appears, disappears or changes its label never moves them.
+    <footer className="sticky bottom-0 z-10 grid shrink-0 items-center justify-items-center gap-x-inline-lg gap-y-stack-sm pb-[env(safe-area-inset-bottom)] @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @3xl:justify-items-start">
       <nav
         className={cn(
           glass({ opaque: true }),
-          "flex max-w-full items-center gap-inline-sm rounded-full p-1"
+          "relative order-last flex max-w-full items-center gap-inline-sm rounded-2xl p-1 @3xl:order-none @3xl:col-start-2"
         )}
         aria-label="Page views"
       >
+        <StrataSelectedView reduceMotion={reduceMotion} view={view} />
         {views.map(([key, label, Icon]) => {
           const selected = key === view;
           const compact = key === "settings" || key === "split";
@@ -74,11 +81,9 @@ export function StrataShellBottomChrome({
               aria-pressed={selected}
               title={label}
               className={cn(
-                "organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-0 items-center justify-center gap-inline-sm rounded-full text-xs font-medium sm:text-sm",
+                "organic-focus organic-lumen-interactive relative inline-flex min-h-11 min-w-0 items-center justify-center gap-inline-sm rounded-xl text-xs font-medium sm:text-sm",
                 compact ? "size-11 shrink-0" : "px-inset-sm sm:px-inset-lg",
-                selected
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground"
+                selected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
               onClick={() => {
                 if (key === "settings" || key === "synthesis") setActiveTab(key);

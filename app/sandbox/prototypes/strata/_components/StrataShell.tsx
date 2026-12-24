@@ -126,6 +126,7 @@ export function StrataShell({
         state={shell.state}
         hasSynthesis={Boolean(shell.sections.elaborated.content.trim())}
         isGenerating={shell.isGenerating}
+        reduceMotion={shell.reducedMotion}
         onGenerate={shell.runGenerate}
         onStop={shell.stop}
       />
