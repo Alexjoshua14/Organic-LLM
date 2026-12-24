@@ -20,6 +20,12 @@ const { StrataShell } = await import("@/app/sandbox/prototypes/strata/_component
 const session = {} as StrataPageAssistantSession;
 const note = () => newSource("user_text", "Tide log", "Sheltered pool, 14 degrees.");
 
+const GENERATED = {
+  refinedTitle: "Tides",
+  refinedText: "A refined draft.",
+  elaborated: "A synthesis.",
+};
+
 afterEach(cleanup);
 
 function open(nodes: StrataTextSourceNode[], { refined = "", synthesis = "", local = false } = {}) {
@@ -145,6 +151,73 @@ describe("Add sources opens the Sources view in place", () => {
     await landed("Note");
     fireEvent.click(view.getByRole("button", { name: "Paste" }));
     expect((view.getByLabelText("Pasted text") as HTMLTextAreaElement).value).toBe("");
+  }, 20_000);
+
+  test("clearing a note to rewrite it keeps its editor, even with an unfinished import", async () => {
+    const { view, nav } = open([note()]);
+
+    fireEvent.click(view.getAllByRole("button", { name: "New source" })[0]!);
+    fireEvent.click(view.getByRole("button", { name: "Paste" }));
+    fireEvent.change(view.getByLabelText("Pasted text"), { target: { value: "Unfinished" } });
+    // The page views bring the empty source and its passage back too.
+    await nav("Synthesis");
+    await nav("Sources");
+    expect((view.getByLabelText("Pasted text") as HTMLTextAreaElement).value).toBe("Unfinished");
+    fireEvent.click(view.getByRole("button", { name: /^Tide log/ }));
+    await nav("Synthesis");
+    await nav("Sources");
+    const text = view.getByDisplayValue("Sheltered pool, 14 degrees.");
+
+    text.focus();
+    fireEvent.change(text, { target: { value: "" } });
+    expect(document.activeElement).toBe(text);
+    expect(view.queryByLabelText("Pasted text")).toBeNull();
+  }, 20_000);
+
+  test("importing a file doesn't use up an unfinished passage", async () => {
+    const { view, nav, add, landed, count } = open([]);
+
+    fireEvent.click(view.getByRole("button", { name: "Paste" }));
+    fireEvent.change(view.getByLabelText("Pasted text"), { target: { value: "Unfinished" } });
+    fireEvent.click(view.getByRole("button", { name: "Files" }));
+    fireEvent.change(view.getByLabelText("Choose files"), {
+      target: { files: [new File(["Noon: 16 degrees."], "noon.txt")] },
+    });
+    await waitFor(() => expect(count()).toBe("Sources 1"));
+    await nav("Refined");
+    await add();
+    await landed("Paste");
+    expect((view.getByLabelText("Pasted text") as HTMLTextAreaElement).value).toBe("Unfinished");
+  }, 20_000);
+
+  test("focus lands on the selected type after leaving a blank import", async () => {
+    const { view, nav, add, landed } = open([]);
+
+    fireEvent.click(view.getByRole("button", { name: "Files" }));
+    await nav("Refined");
+    await add();
+    await landed("Note");
+  }, 20_000);
+
+  test("a generation that finishes meanwhile doesn't move you out of Sources", async () => {
+    const realFetch = globalThis.fetch;
+    let finish = (_: Response) => {};
+
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => (finish = resolve))) as unknown as typeof fetch;
+    try {
+      const { view, nav, add, landed } = open([note()]);
+
+      await nav("Refined");
+      fireEvent.click(view.getByRole("button", { name: "Generate" }));
+      await add();
+      await landed();
+      await act(async () => finish(Response.json(GENERATED)));
+      await view.findByText("Synthesis ready.");
+      await landed();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   }, 20_000);
 
   test("it runs once: coming back through the page views doesn't start another source", async () => {

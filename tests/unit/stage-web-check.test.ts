@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { createServer, type AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 
 import type { StageWebNetwork } from "@/lib/stage/web-check";
 
 mock.module("server-only", () => ({}));
 
-const { checkStageWeb } = await import("@/lib/stage/web-check");
+const { checkStageWeb, network: realNetwork } = await import("@/lib/stage/web-check");
 
 const PUBLIC = "93.184.216.34";
 const records = new Map<string, string[]>();
@@ -64,6 +65,16 @@ describe("Framing check: headers", () => {
       false,
     ],
     ["frame-ancestors *", { "content-security-policy": "frame-ancestors *" }, true],
+    [
+      "a refusal followed by another policy that names https:",
+      { "content-security-policy": "frame-ancestors 'self', default-src https:" },
+      false,
+    ],
+    [
+      "a second policy that refuses",
+      { "content-security-policy": "frame-ancestors *; img-src *, frame-ancestors 'none'" },
+      false,
+    ],
     ["an unrelated policy", { "content-security-policy": "default-src 'self'" }, true],
   ];
 
@@ -103,7 +114,31 @@ describe("Framing check: destinations", () => {
       expect(requests).toEqual([]);
     });
 
-  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "febf::1", "fec0::1", "ff02::1", "::", "64:ff9b::a00:1", "2002:a00:1::", "2001::1", "2001:db8::1", "192.0.0.1", "198.18.0.1", "203.0.113.9", "255.255.255.255"])
+  for (const address of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "0.0.0.0",
+    "::1",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:10.0.0.1",
+    "febf::1",
+    "fec0::1",
+    "ff02::1",
+    "::",
+    "64:ff9b::a00:1",
+    "2002:a00:1::",
+    "2001::1",
+    "2001:db8::1",
+    "192.0.0.1",
+    "198.18.0.1",
+    "203.0.113.9",
+    "255.255.255.255",
+  ])
     test(`a public name resolving to ${address} is refused without a request`, async () => {
       const name = host();
 
@@ -133,7 +168,10 @@ describe("Framing check: destinations", () => {
     };
     expect(await embeddable(`https://${first}/`)).toBe(true);
     expect(lookups).toEqual([first, second]);
-    expect(requests.map(({ addresses }) => addresses)).toEqual([["93.184.216.34"], ["151.101.1.69"]]);
+    expect(requests.map(({ addresses }) => addresses)).toEqual([
+      ["93.184.216.34"],
+      ["151.101.1.69"],
+    ]);
   });
 
   test("a redirect back to a name that has turned private is refused", async () => {
@@ -167,7 +205,14 @@ describe("Framing check: destinations", () => {
 });
 
 describe("Framing check: redirects", () => {
-  for (const target of ["https://127.0.0.1/", "http://example.com/", "https://organic.test/", "https://organic.test./", "https://example.com:22/", "https://rebound.example.net/"])
+  for (const target of [
+    "https://127.0.0.1/",
+    "http://example.com/",
+    "https://organic.test/",
+    "https://organic.test./",
+    "https://example.com:22/",
+    "https://rebound.example.net/",
+  ])
     test(`a redirect to ${target} is not followed`, async () => {
       records.set("rebound.example.net", ["192.168.0.10"]);
       const start = `https://${host()}/`;
@@ -181,7 +226,9 @@ describe("Framing check: redirects", () => {
     const start = `https://${host()}/`;
 
     answer = (url) =>
-      url === start ? redirect("/final") : new Response("", { headers: { "x-frame-options": "DENY" } });
+      url === start
+        ? redirect("/final")
+        : new Response("", { headers: { "x-frame-options": "DENY" } });
     expect(await embeddable(start)).toBe(false);
     expect(requests).toHaveLength(2);
 
@@ -190,4 +237,28 @@ describe("Framing check: redirects", () => {
     expect(await embeddable(`https://${host()}/`)).toBe(false);
     expect(requests).toHaveLength(4);
   });
+});
+
+test("the real request goes to the address given, for a name DNS doesn't know", async () => {
+  let connections = 0;
+  const server = createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    await expect(
+      realNetwork.get(
+        `https://pinned.invalid:${port}/`,
+        [{ address: "127.0.0.1", family: 4 }],
+        AbortSignal.timeout(3_000)
+      )
+    ).rejects.toThrow();
+    expect(connections).toBe(1);
+  } finally {
+    server.close();
+  }
 });

@@ -47,6 +47,8 @@ export function useStrataShellController(
   const [sourceDocLayout, setSourceDocLayout] = useState<SourceDocLayout>("raw");
   const [isGenerating, setIsGenerating] = useState(false);
   const running = useRef<AbortController | null>(null);
+  // Someone adding a source during a generation isn't moved to its result.
+  const stayInSources = useRef(false);
   const reducedMotion = useReducedMotion();
   const state = useMemo<ReturnType<typeof generationState>>(
     () => generationState(sections, initialData.sections),
@@ -115,6 +117,7 @@ export function useStrataShellController(
     const controller = new AbortController();
 
     running.current = controller;
+    stayInSources.current = false;
     setIsGenerating(true);
     const submitted = queue.current.sections;
     const hasSynthesis = Boolean(submitted.elaborated.content.trim());
@@ -164,7 +167,7 @@ export function useStrataShellController(
       const changed = submitted.raw_text.content !== queue.current.sections.raw_text.content;
 
       edit(applyGeneration(queue.current, parsed.data, overwriteElaborated));
-      if (!changed) {
+      if (!changed && !stayInSources.current) {
         setActiveTab(refineOnly ? "source" : "synthesis");
         setSourceDocLayout(refineOnly ? "refined" : "raw");
       }
@@ -199,6 +202,7 @@ export function useStrataShellController(
     setActiveTab,
     sourceDocLayout,
     setSourceDocLayout,
+    stayInSources,
     localOnly,
     applyLocalOnlyMode,
     status,

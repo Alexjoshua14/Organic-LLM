@@ -66,7 +66,8 @@ export type StageWebNetwork = {
   get: (url: string, addresses: LookupAddress[], signal: AbortSignal) => Promise<IncomingMessage>;
 };
 
-const network: StageWebNetwork = {
+/** Exported for tests. */
+export const network: StageWebNetwork = {
   lookup: (hostname) => lookup(hostname, { all: true }),
   // Connects only to the addresses given. Asking DNS again here (as `fetch` would) could return a
   // different, private one. The certificate is still checked against the hostname, and
@@ -88,6 +89,8 @@ const network: StageWebNetwork = {
       })
         .on("response", resolve)
         .on("error", reject)
+        // Some replies (101) close without either; this does nothing once there is a response.
+        .on("close", () => reject(new Error("Closed without a response")))
         .end();
     }),
 };
@@ -116,11 +119,15 @@ function framingAllowed(headers: IncomingMessage["headers"]): boolean {
 
   if (xfo && (xfo.includes("deny") || xfo.includes("sameorigin") || xfo.includes("allow-from")))
     return false;
-  const ancestors = /frame-ancestors([^;]*)/i.exec(
-    String(headers["content-security-policy"] ?? "")
-  );
 
-  return !ancestors || /(^|\s)(\*|https:)(\s|$)/.test(ancestors[1]);
+  // Repeated headers arrive joined by commas, and a browser enforces every policy.
+  return String(headers["content-security-policy"] ?? "")
+    .split(",")
+    .every((policy) => {
+      const ancestors = /frame-ancestors([^;]*)/i.exec(policy);
+
+      return !ancestors || /(^|\s)(\*|https:)(\s|$)/.test(ancestors[1]);
+    });
 }
 
 async function readTitle(response: IncomingMessage): Promise<string | null> {

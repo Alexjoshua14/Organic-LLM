@@ -47,16 +47,17 @@ export function StrataShell({
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
   const [selectedSource, selectSource] = useState<string>();
-  // Set until Sources has opened an empty source and taken focus.
+  // Set until Sources has opened an empty source.
   const [adding, setAdding] = useState(false);
   // Outlives the import fields, which unmount in every other view.
   const importDraft = useRef<StrataImportDraft | null>(null);
-  const { setActiveTab, setSourceDocLayout } = shell;
+  const { setActiveTab, setSourceDocLayout, stayInSources } = shell;
   const addSources = useCallback(() => {
     setSourceDocLayout("raw");
     setActiveTab("source");
     setAdding(true);
-  }, [setActiveTab, setSourceDocLayout]);
+    stayInSources.current = true;
+  }, [setActiveTab, setSourceDocLayout, stayInSources]);
   const finishAdding = useCallback(() => setAdding(false), []);
 
   useEffect(() => {

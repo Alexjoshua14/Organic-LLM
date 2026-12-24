@@ -25,6 +25,7 @@ import {
   type SourceEdit,
 } from "@/lib/strata/editor-sources";
 import { createTextBlock } from "@/lib/strata/notepad-blocks";
+import { isEmptyStrataSource } from "@/lib/strata/text-sources";
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
@@ -79,8 +80,15 @@ export function StrataSourceTab({
 
   // Hydrate legacy text exactly once. A blank editor stays transient until the first edit.
   const [collection, setCollection] = useState(() => readSources(sections.raw_text));
-  const [draft, setDraft] = useState(() => newSource("user_text"));
-  const [mode, setMode] = useState(resumeMode);
+  const [draft, setDraft] = useState(() => {
+    const empty = newSource("user_text");
+
+    // An empty source isn't saved, so rebuild the one that was open before another view.
+    return selected && !collection.nodes.some((node) => node.id === selected)
+      ? { ...empty, id: selected }
+      : empty;
+  });
+  const [takeFocus, setTakeFocus] = useState(false);
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
   const editor = useRef<HTMLDivElement>(null);
@@ -88,6 +96,7 @@ export function StrataSourceTab({
   const active =
     nodes.find((node) => node.id === selected) ??
     (selected === draft.id ? draft : (nodes[0] ?? draft));
+  const [mode, setMode] = useState(() => (isEmptyStrataSource(active) ? resumeMode() : "note"));
   const blocks = useMemo(() => blocksForSource(active, collection), [active, collection]);
   const split = sourceDocLayout === "split";
 
@@ -143,20 +152,25 @@ export function StrataSourceTab({
     );
   };
 
-  // Before paint, so the previously selected source doesn't flash. The chooser then takes focus.
+  // Before paint, so the previously selected source doesn't flash. Focus is asked for together with
+  // the type, or the chooser would focus the type it is about to leave.
   useLayoutEffect(() => {
     if (!adding) return;
     openEmpty();
     setMode(resumeMode());
+    setTakeFocus(true);
+    onAddReady();
   }, [adding]);
+  const focusTaken = useCallback(() => setTakeFocus(false), []);
 
   const append = useCallback(
     (added: StrataTextSourceNode[]) => {
       if (!added.length || !commit({ type: "append", nodes: added })) return;
-      importDraft.current = null;
+      // A file or a link imported meanwhile doesn't use up an unfinished passage.
+      if (importDraft.current?.mode === mode) importDraft.current = null;
       open(added[0]!.id);
     },
-    [commit, open, importDraft]
+    [commit, open, importDraft, mode]
   );
   const move = useCallback(
     (id: string, offset: -1 | 1) => {
@@ -255,8 +269,8 @@ export function StrataSourceTab({
               pageId={pageId}
               localOnly={localOnlyMode}
               reduceMotion={reduceMotion}
-              takeFocus={adding}
-              onFocusTaken={onAddReady}
+              takeFocus={takeFocus}
+              onFocusTaken={focusTaken}
               importDraft={importDraft}
               onAppendNodes={append}
               onPaste={(text) => {

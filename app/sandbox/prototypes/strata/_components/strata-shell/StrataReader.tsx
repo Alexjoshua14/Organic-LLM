@@ -96,7 +96,7 @@ export const StrataReader = memo(function StrataReader({
                 onClick={onAddSources}
               >
                 <FilePlus2 aria-hidden />
-                <span className="hidden @lg/reader:inline">Add sources</span>
+                <span className="hidden @2xl/reader:inline">Add sources</span>
               </Button>
             )}
             {action}
