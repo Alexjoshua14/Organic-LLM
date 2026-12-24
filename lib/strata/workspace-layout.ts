@@ -54,7 +54,10 @@ export const strataWorkspaceChrome = {
   asideBody: "min-h-0 min-w-0 flex-1 overflow-hidden",
 } as const;
 
-/** Browser list page chrome. */
+/**
+ * Browser list page chrome. Bleeds into the page gutter (always at least `inset-lg`) so
+ * the horizontal clip leaves room for the create field's focus glow.
+ */
 export const strataBrowserChrome = {
-  root: "w-full min-w-0 max-w-full overflow-x-hidden pb-[max(1rem,env(safe-area-inset-bottom,0px))]",
+  root: "-mx-inset-lg min-w-0 overflow-x-hidden px-inset-lg pb-[max(1rem,env(safe-area-inset-bottom,0px))]",
 } as const;

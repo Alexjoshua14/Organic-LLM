@@ -64,14 +64,15 @@ export function StrataCreatePageForm({
       <div
         className={cn(
           glass({ opaque: true }),
-          "organic-lumen-interactive flex min-w-0 items-center gap-inline-sm rounded-full p-1"
+          "organic-lumen-field flex min-w-0 items-center gap-inline-sm rounded-full p-1"
         )}
       >
         <input
           name="title"
           aria-label="Page title"
           maxLength={255}
-          className="organic-focus min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base text-foreground placeholder:text-muted-foreground"
+          // The whole field glows on focus. outline-hidden keeps the forced-colors outline.
+          className="min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-inset-lg text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden"
           type="text"
           autoComplete="off"
           placeholder="Untitled"
