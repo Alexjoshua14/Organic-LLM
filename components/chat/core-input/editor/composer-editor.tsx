@@ -14,21 +14,16 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Popover } from "radix-ui";
 import { Selection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import { Markdown } from "@tiptap/markdown";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 
 import { PANEL_COLLISION_PADDING_PX, PANEL_OVERLAP_PX, panelAlign } from "../panel-placement";
 
-import { ComposerCodeBlock } from "./code-block-editor";
-import { EditableCodeDelimiters, EditorCodeHighlight } from "./code-editing";
 import { useContainedScroll } from "./contained-scroll";
 import { SLASH_HIGHLIGHT_REFRESH, SlashHighlight } from "./slash-highlight";
 import { PLACEHOLDER_CHANGED } from "./use-composer-reflow";
 import {
   findEditorSlash,
   handleEditorCodeFenceEnter,
-  handleEditorLineShortcut,
   matchingEditorCommands,
   runEditorCommand,
 } from "./editor-model";
@@ -40,6 +35,8 @@ import {
   usePromptInputController,
 } from "@/components/third-party/ai-elements/prompt-input";
 import { homeComposerGlassSurface } from "@/components/design-system/primitives";
+import { handleMarkdownEditingKey } from "@/components/shared/markdown-editor/editing-keys";
+import { markdownExtensions } from "@/components/shared/markdown-editor/extensions";
 import { cn } from "@/lib/utils";
 
 export const COMPOSER_DEFAULT_PLACEHOLDER = "Drop a thought";
@@ -231,11 +228,7 @@ export function ComposerEditor({
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
-      ComposerCodeBlock,
-      EditableCodeDelimiters,
-      EditorCodeHighlight,
-      Markdown,
+      ...markdownExtensions(),
       SlashHighlight.configure({
         appCommandIds: () => latest.current.appCommands.map((command) => command.id),
         complete: (typed) => {
@@ -312,24 +305,7 @@ export function ComposerEditor({
 
           return true;
         }
-        // Shift+Enter stays inside code, and leaves a heading for a plain paragraph.
-        if (event.key === "Enter" && event.shiftKey && inCode) {
-          target.commands.newlineInCode();
-
-          return true;
-        }
-        if (
-          event.key === "Enter" &&
-          event.shiftKey &&
-          view.state.selection.$from.parent.type.name === "heading"
-        ) {
-          target.chain().splitBlock().setParagraph().run();
-
-          return true;
-        }
-        if (event.key === " " && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          if (handleEditorLineShortcut(target)) return true;
-        }
+        if (handleMarkdownEditingKey(target, event)) return true;
         if (event.key === "Enter" && !event.shiftKey) {
           if (handleEditorCodeFenceEnter(target)) return true;
         }

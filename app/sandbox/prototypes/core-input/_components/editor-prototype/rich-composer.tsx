@@ -7,8 +7,6 @@ import type { SlashMatch } from "@/components/chat/core-input/editor/editor-mode
 import { createPortal } from "react-dom";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import { Markdown } from "@tiptap/markdown";
 import { Placeholder } from "@tiptap/extensions";
 
 import {
@@ -16,13 +14,9 @@ import {
   matchingEditorCommands,
   runEditorCommand,
   handleEditorCodeFenceEnter,
-  handleEditorLineShortcut,
 } from "@/components/chat/core-input/editor/editor-model";
-import {
-  EditableCodeDelimiters,
-  EditorCodeHighlight,
-} from "@/components/chat/core-input/editor/code-editing";
-import { ComposerCodeBlock } from "@/components/chat/core-input/editor/code-block-editor";
+import { handleMarkdownEditingKey } from "@/components/shared/markdown-editor/editing-keys";
+import { markdownExtensions } from "@/components/shared/markdown-editor/extensions";
 import { LumenSubmit } from "@/components/chat/core-input/editor/lumen-submit";
 import { useComposerReflow } from "@/components/chat/core-input/editor/use-composer-reflow";
 
@@ -31,11 +25,7 @@ import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
 
 const extensions = [
-  StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
-  ComposerCodeBlock,
-  EditableCodeDelimiters,
-  EditorCodeHighlight,
-  Markdown,
+  ...markdownExtensions(),
   Placeholder.configure({ placeholder: "Drop a thought" }),
 ];
 
@@ -136,31 +126,7 @@ export const RichComposer = memo(function RichComposer({
             return true;
           }
         }
-        // HardBreak's default Shift+Enter first tries exitCode; keep it inside code instead.
-        if (
-          event.key === "Enter" &&
-          event.shiftKey &&
-          view.state.selection.$from.parent.type.spec.code
-        ) {
-          if (!current.busy && !current.voice && editor) editor.commands.newlineInCode();
-
-          return true;
-        }
-        // A heading is a single line: Shift+Enter leaves it for a plain paragraph.
-        if (
-          event.key === "Enter" &&
-          event.shiftKey &&
-          view.state.selection.$from.parent.type.name === "heading"
-        ) {
-          if (!current.busy && !current.voice && editor)
-            editor.chain().splitBlock().setParagraph().run();
-
-          return true;
-        }
-        if (event.key === " " && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          if (!current.busy && !current.voice && editor && handleEditorLineShortcut(editor))
-            return true;
-        }
+        if (editor && handleMarkdownEditingKey(editor, event)) return true;
         if (event.key === "Enter" && !event.shiftKey && !current.busy && !current.voice && editor) {
           if (handleEditorCodeFenceEnter(editor)) return true;
         }
