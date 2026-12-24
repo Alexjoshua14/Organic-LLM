@@ -1,49 +1,57 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import * as dns from "node:dns/promises";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { Readable } from "node:stream";
+
+import type { StageWebNetwork } from "@/lib/stage/web-check";
 
 mock.module("server-only", () => ({}));
 
+const { checkStageWeb } = await import("@/lib/stage/web-check");
+
 const PUBLIC = "93.184.216.34";
 const records = new Map<string, string[]>();
+let lookups: string[];
+let requests: { url: string; addresses: string[] }[];
+let answer: (url: string) => Response;
+let n = 0;
 
-mock.module("node:dns/promises", () => ({
-  ...dns,
-  lookup: async (host: string) => {
+const network: StageWebNetwork = {
+  lookup: async (host) => {
+    lookups.push(host);
     const found = records.get(host) ?? [PUBLIC];
 
     if (!found.length) throw new Error("ENOTFOUND");
 
     return found.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
   },
-}));
+  get: async (url, addresses) => {
+    requests.push({ url, addresses: addresses.map(({ address }) => address) });
+    const response = answer(url);
 
-import { checkStageWeb } from "@/lib/stage/web-check";
-
-const realFetch = globalThis.fetch;
-let requests: { url: string; init?: RequestInit }[];
-let answer: (url: string) => Response;
-let n = 0;
+    return Object.assign(Readable.from([Buffer.from(await response.text())]), {
+      statusCode: response.status,
+      headers: Object.fromEntries(response.headers),
+    }) as unknown as Awaited<ReturnType<StageWebNetwork["get"]>>;
+  },
+};
 
 /** A fresh host per call: answers are cached by URL. */
 const host = () => `site-${++n}.example.com`;
 const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
-const embeddable = async (url: string) => (await checkStageWeb(url, "organic.test")).embeddable;
+const check = (url: string) => checkStageWeb(url, "organic.test", network);
+const embeddable = async (url: string) => (await check(url)).embeddable;
 
 beforeEach(() => {
   records.clear();
   requests = [];
   answer = () => new Response("<title>Page</title>");
-  globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({ url: String(input), init });
-
-    return answer(String(input));
-  }) as unknown as typeof fetch;
-});
-afterEach(() => {
-  globalThis.fetch = realFetch;
+  lookups = [];
 });
 
 describe("Framing check: headers", () => {
+  test("reads the title", async () => {
+    expect(await check(`https://${host()}/`)).toMatchObject({ embeddable: true, title: "Page" });
+  });
+
   const cases: [string, Record<string, string>, boolean][] = [
     ["no policy", {}, true],
     ["X-Frame-Options: DENY", { "x-frame-options": "DENY" }, false],
@@ -87,13 +95,15 @@ describe("Framing check: destinations", () => {
     "https://metadata.google.internal/",
     "https://printer.local/",
     "https://organic.test/settings",
+    "https://organic.test./settings",
+    "https://example.com:8443/",
   ])
     test(`${url} is refused without a request`, async () => {
       expect(await embeddable(url)).toBe(false);
       expect(requests).toEqual([]);
     });
 
-  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"])
+  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "febf::1", "fec0::1", "ff02::1", "::", "64:ff9b::a00:1", "2002:a00:1::", "2001::1", "2001:db8::1", "192.0.0.1", "198.18.0.1", "203.0.113.9", "255.255.255.255"])
     test(`a public name resolving to ${address} is refused without a request`, async () => {
       const name = host();
 
@@ -101,6 +111,52 @@ describe("Framing check: destinations", () => {
       expect(await embeddable(`https://${name}/`)).toBe(false);
       expect(requests).toEqual([]);
     });
+
+  test("ordinary public IPv4 and IPv6 addresses are still checked", async () => {
+    const name = host();
+
+    records.set(name, [PUBLIC, "2606:4700::6810:84e5", "2a00:1450:4001:81b::200e"]);
+    expect(await embeddable(`https://${name}/`)).toBe(true);
+  });
+
+  test("connects only to the addresses it vetted, looked up once per hop", async () => {
+    const [first, second] = [host(), host()];
+
+    records.set(first, ["93.184.216.34"]);
+    records.set(second, ["151.101.1.69"]);
+    answer = (url) => {
+      // Both names turn private as soon as they have been checked.
+      records.set(first, ["127.0.0.1"]);
+      if (!url.includes(first)) records.set(second, ["10.0.0.1"]);
+
+      return url.includes(first) ? redirect(`https://${second}/`) : new Response("");
+    };
+    expect(await embeddable(`https://${first}/`)).toBe(true);
+    expect(lookups).toEqual([first, second]);
+    expect(requests.map(({ addresses }) => addresses)).toEqual([["93.184.216.34"], ["151.101.1.69"]]);
+  });
+
+  test("a redirect back to a name that has turned private is refused", async () => {
+    const name = host();
+
+    answer = () => {
+      records.set(name, ["127.0.0.1"]);
+
+      return redirect(`https://${name}/again`);
+    };
+    expect(await embeddable(`https://${name}/`)).toBe(false);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a failed connection is only a refusal", async () => {
+    answer = () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await check(`https://${host()}/`)).toMatchObject({
+      embeddable: false,
+      title: null,
+    });
+  });
 
   test("a name that doesn't resolve is refused", async () => {
     const name = host();
@@ -111,7 +167,7 @@ describe("Framing check: destinations", () => {
 });
 
 describe("Framing check: redirects", () => {
-  for (const target of ["https://127.0.0.1/", "http://example.com/", "https://organic.test/", "https://rebound.example.net/"])
+  for (const target of ["https://127.0.0.1/", "http://example.com/", "https://organic.test/", "https://organic.test./", "https://example.com:22/", "https://rebound.example.net/"])
     test(`a redirect to ${target} is not followed`, async () => {
       records.set("rebound.example.net", ["192.168.0.10"]);
       const start = `https://${host()}/`;
@@ -119,7 +175,6 @@ describe("Framing check: redirects", () => {
       answer = () => redirect(target);
       expect(await embeddable(start)).toBe(false);
       expect(requests.map(({ url }) => url)).toEqual([start]);
-      expect(requests[0]!.init?.redirect).toBe("manual");
     });
 
   test("the final page's policy decides, and a loop ends", async () => {

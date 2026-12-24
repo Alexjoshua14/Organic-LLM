@@ -1,7 +1,11 @@
 import "server-only";
 
+import type { LookupAddress } from "node:dns";
+import type { IncomingMessage } from "node:http";
+
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { request } from "node:https";
+import { BlockList, isIP } from "node:net";
 
 import { isEmbeddableStageUrl } from "./web-url";
 
@@ -14,78 +18,132 @@ const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX = 200;
 const cache = new Map<string, { at: number; result: StageWebCheck }>();
 
+const NOT_PUBLIC = new BlockList();
+
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 3],
+] as const)
+  NOT_PUBLIC.addSubnet(network, prefix, "ipv4");
+
+// IPv6 is the other way round: only global unicast is public, less the parts of it that are
+// documentation or that carry an IPv4 address inside (Teredo, 6to4).
+const GLOBAL_V6 = new BlockList();
+
+GLOBAL_V6.addSubnet("2000::", 3, "ipv6");
+for (const [network, prefix] of [
+  ["2001::", 32],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+] as const)
+  NOT_PUBLIC.addSubnet(network, prefix, "ipv6");
+
 function privateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
-    const a = address.toLowerCase();
+  if (isIP(address) === 6)
+    return !GLOBAL_V6.check(address, "ipv6") || NOT_PUBLIC.check(address, "ipv6");
 
-    return (
-      a === "::1" ||
-      a === "::" ||
-      a.startsWith("fc") ||
-      a.startsWith("fd") ||
-      a.startsWith("fe80") ||
-      a.startsWith("::ffff:")
-    );
-  }
-  const [a, b] = address.split(".").map(Number);
-
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    a >= 224
-  );
+  return isIP(address) !== 4 || NOT_PUBLIC.check(address, "ipv4");
 }
 
-async function publicHost(hostname: string): Promise<boolean> {
-  try {
-    const addresses = await lookup(hostname, { all: true });
+/** `organic.test.` is the same host as `organic.test`. */
+function sameHost(a: string, b: string | null): boolean {
+  return b !== null && a.replace(/\.$/, "") === b.replace(/\.$/, "");
+}
 
-    return addresses.length > 0 && addresses.every(({ address }) => !privateAddress(address));
-  } catch {
-    return false;
-  }
+export type StageWebNetwork = {
+  lookup: (hostname: string) => Promise<LookupAddress[]>;
+  get: (url: string, addresses: LookupAddress[], signal: AbortSignal) => Promise<IncomingMessage>;
+};
+
+const network: StageWebNetwork = {
+  lookup: (hostname) => lookup(hostname, { all: true }),
+  // Connects only to the addresses given. Asking DNS again here (as `fetch` would) could return a
+  // different, private one. The certificate is still checked against the hostname, and
+  // `agent: false` keeps connections and TLS sessions from outliving the request.
+  get: (url, addresses, signal) =>
+    new Promise((resolve, reject) => {
+      request(url, {
+        agent: false,
+        signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; StageEmbedCheck)",
+          Accept: "text/html,*/*",
+          "Accept-Encoding": "identity",
+        },
+        lookup: (_hostname, options, done) =>
+          options.all
+            ? done(null, addresses)
+            : done(null, addresses[0]!.address, addresses[0]!.family),
+      })
+        .on("response", resolve)
+        .on("error", reject)
+        .end();
+    }),
+};
+
+/** The public addresses `url` may be requested from, or null when it may not be. */
+async function vetted(
+  url: string,
+  ownHost: string | null,
+  resolve: StageWebNetwork["lookup"]
+): Promise<LookupAddress[] | null> {
+  if (!isEmbeddableStageUrl(url)) return null;
+  const { hostname, port } = new URL(url);
+
+  // The standard port only, so a link can't aim this server at other services.
+  if (port || sameHost(hostname, ownHost)) return null;
+  const addresses = await resolve(hostname);
+
+  return addresses.length && !addresses.some(({ address }) => privateAddress(address))
+    ? addresses
+    : null;
 }
 
 /** True when the page's own headers allow a third-party frame. Their policy, not ours, decides. */
-function framingAllowed(headers: Headers): boolean {
-  const xfo = headers.get("x-frame-options")?.toLowerCase();
+function framingAllowed(headers: IncomingMessage["headers"]): boolean {
+  const xfo = String(headers["x-frame-options"] ?? "").toLowerCase();
 
   if (xfo && (xfo.includes("deny") || xfo.includes("sameorigin") || xfo.includes("allow-from")))
     return false;
-  const ancestors = /frame-ancestors([^;]*)/i.exec(headers.get("content-security-policy") ?? "");
+  const ancestors = /frame-ancestors([^;]*)/i.exec(
+    String(headers["content-security-policy"] ?? "")
+  );
 
   return !ancestors || /(^|\s)(\*|https:)(\s|$)/.test(ancestors[1]);
 }
 
-async function readTitle(response: Response): Promise<string | null> {
-  const reader = response.body?.getReader();
-
-  if (!reader) return null;
+async function readTitle(response: IncomingMessage): Promise<string | null> {
   let html = "";
   let bytes = 0;
   const decoder = new TextDecoder();
 
-  while (bytes < MAX_BODY_BYTES) {
-    const { done, value } = await reader.read();
-
-    if (done) break;
-    bytes += value.length;
-    html += decoder.decode(value, { stream: true });
-    if (/<\/title>/i.test(html)) break;
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    bytes += chunk.length;
+    html += decoder.decode(chunk, { stream: true });
+    if (bytes >= MAX_BODY_BYTES || /<\/title>/i.test(html)) break;
   }
-  void reader.cancel().catch(() => undefined);
   const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
 
   return match ? match[1].replace(/\s+/g, " ").trim().slice(0, 120) || null : null;
 }
 
 /** Never throws. Anything unreachable or unsafe counts as not embeddable. */
-export async function checkStageWeb(url: string, ownHost: string | null): Promise<StageWebCheck> {
+export async function checkStageWeb(
+  url: string,
+  ownHost: string | null,
+  { lookup: resolve, get }: StageWebNetwork = network
+): Promise<StageWebCheck> {
   const host = (() => {
     try {
       return new URL(url).hostname;
@@ -97,31 +155,27 @@ export async function checkStageWeb(url: string, ownHost: string | null): Promis
   const cached = cache.get(url);
 
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.result;
-  if (!isEmbeddableStageUrl(url) || host === ownHost) return refused;
 
   let current = url;
   let result = refused;
 
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const target = new URL(current);
-
       // Each hop is vetted, so a redirect can't carry the request into a private network.
-      if (!isEmbeddableStageUrl(current) || target.hostname === ownHost) break;
-      if (!(await publicHost(target.hostname))) break;
-      const response = await fetch(current, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; StageEmbedCheck)" },
-      });
-      const location = response.headers.get("location");
+      const addresses = await vetted(current, ownHost, resolve);
 
-      if (response.status >= 300 && response.status < 400 && location) {
+      if (!addresses) break;
+      const response = await get(current, addresses, AbortSignal.timeout(TIMEOUT_MS));
+      const status = response.statusCode ?? 0;
+      const { location } = response.headers;
+
+      if (status >= 300 && status < 400 && location) {
+        response.destroy();
         current = new URL(location, current).toString();
         continue;
       }
       result = {
-        embeddable: response.ok && framingAllowed(response.headers),
+        embeddable: status >= 200 && status < 300 && framingAllowed(response.headers),
         host,
         title: await readTitle(response),
       };

@@ -360,6 +360,7 @@ describe("Strata web result glance", () => {
     hits = [
       { title: "Address", url: "https://8.8.8.8/", snippet: "" },
       { title: "Private v6", url: "https://[fd00::1]/", snippet: "" },
+      { title: "This app", url: `https://${window.location.hostname}./x`, snippet: "" },
       { title: "Script", url: "javascript:alert(1)", snippet: "" },
       { title: "Plain http", url: "http://example.com/", snippet: "" },
       { title: "Credentials", url: "https://user:pass@example.com/", snippet: "" },
@@ -369,7 +370,7 @@ describe("Strata web result glance", () => {
 
     for (const title of ["Script", "Plain http", "Credentials", "Loopback"])
       expect(view.queryByText(title)).toBeNull();
-    for (const title of ["Address", "Private v6"]) {
+    for (const title of ["Address", "Private v6", "This app"]) {
       fireEvent.click(view.getByRole("button", { name: title }));
       expect(view.getByRole("status").textContent).toContain("can’t be previewed here");
       expect(frame()).toBeNull();
