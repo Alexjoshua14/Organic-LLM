@@ -1,9 +1,10 @@
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 
 import { useState } from "react";
-import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
+import { installMarkdownEditorDom, noteEditor, typeInEditor } from "../helpers/markdown-editor";
 import { render } from "../helpers/render";
 
 import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
@@ -12,9 +13,14 @@ import { newSource } from "@/lib/strata/editor-sources";
 import { buildCorpusFromTextSources, isEmptyStrataSource } from "@/lib/strata/text-sources";
 
 const realFetch = globalThis.fetch;
+let restore: () => void;
 
+beforeEach(() => {
+  restore = installMarkdownEditorDom();
+});
 afterEach(() => {
   cleanup();
+  restore();
   globalThis.fetch = realFetch;
 });
 
@@ -82,7 +88,7 @@ describe("Strata source identity", () => {
       PAGE_URL
     );
     expect((view.getByLabelText("Web page title") as HTMLInputElement).value).toBe("Pools");
-    expect(view.getByDisplayValue("Extracted page text.")).toBeTruthy();
+    expect((await noteEditor(view)).getText()).toBe("Extracted page text.");
     expect(saved()).toEqual([node]);
     // The whole flow through the real tab; slow on a busy machine.
   }, 20_000);
@@ -100,17 +106,19 @@ describe("Strata source identity", () => {
     expect(view.getByText("Web page")).toBeTruthy();
   });
 
-  test("typing swaps the chooser for the note's identity without remounting the text", () => {
+  test("typing swaps the chooser for the note's identity without remounting the text", async () => {
     const { view, chooser, saved } = open([]);
-    const text = view.container.querySelector("textarea")!;
+    const editor = await noteEditor(view);
+    const text = editor.view.dom;
 
-    text.focus();
-    fireEvent.change(text, { target: { value: "First thought" } });
+    act(() => text.focus());
+    typeInEditor(editor, "First thought");
     expect(chooser()).toBeNull();
-    expect(view.container.querySelector("textarea")).toBe(text);
+    expect(view.getByRole("textbox", { name: "Note text" })).toBe(text);
     expect(document.activeElement).toBe(text);
     expect(saved()[0]).toMatchObject({ kind: "user_text", body: "First thought" });
-    fireEvent.change(text, { target: { value: "" } });
+    act(() => void editor.commands.clearContent(true));
+    expect(saved()[0]?.body ?? "").toBe("");
     expect(chooser()).toBeTruthy();
   });
 
@@ -128,11 +136,11 @@ describe("Strata source identity", () => {
     expect(view.getByText(label)).toBeTruthy();
   });
 
-  test("legacy data opens unchanged: plain text, a missing URL and an unsafe URL", () => {
+  test("legacy data opens unchanged: plain text, a missing URL and an unsafe URL", async () => {
     const plain = open([], "Older page text");
 
     expect(plain.view.getByText("Note")).toBeTruthy();
-    expect(plain.view.getByDisplayValue("Older page text")).toBeTruthy();
+    expect((await noteEditor(plain.view)).getText()).toBe("Older page text");
     expect(plain.saved()).toEqual([]);
     cleanup();
 

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
  */
 
 let directory: string;
-let javascript: string;
+let javascript: Record<"note" | "tab", string>;
 let css: string;
 
 const FORMATTED =
@@ -24,33 +24,37 @@ const TABLE = "| Pool | Degrees |\n|---|---|\n| Sheltered | 14 |";
 
 test.beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "organic-strata-note-"));
-  const script = join(directory, "fixture.js");
   const sheet = join(directory, "app.css");
+  const bundle = (fixture: string) => {
+    const script = join(directory, `${basename(fixture)}.js`);
+    const modules = join(directory, `${basename(fixture)}.css`);
 
-  execFileSync("bun", [
-    "tests/fixtures/build-browser-fixture.ts",
-    "tests/fixtures/strata-markdown-note-harness.tsx",
-    script,
-  ]);
+    execFileSync("bun", ["tests/fixtures/build-browser-fixture.ts", fixture, script, modules], {
+      stdio: "pipe",
+    });
+
+    return { js: readFileSync(script, "utf8"), css: readFileSync(modules, "utf8") };
+  };
+  const note = bundle("tests/fixtures/strata-markdown-note-harness.tsx");
+  const tab = bundle("tests/fixtures/strata-source-tab-harness.tsx");
+
   execFileSync("bun", [
     "tests/fixtures/build-app-css.ts",
     sheet,
     "components/chat/core-input/editor/composer-editor.css",
     "components/shared/markdown-editor/markdown-field.css",
   ]);
-  javascript = readFileSync(script, "utf8");
-  css = readFileSync(sheet, "utf8");
+  javascript = { note: note.js, tab: tab.js };
+  css = [readFileSync(sheet, "utf8"), note.css, tab.css].join("\n");
 });
 
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-async function open(page: Page, initial = "", dark = false) {
-  await page.addInitScript((text) => {
-    (window as unknown as { __initial: string }).__initial = text;
-  }, initial);
-  await page.route("http://note.test/**", (route) =>
+async function serve(page: Page, fixture: keyof typeof javascript, dark = false) {
+  // localhost counts as a secure context, which the device copy's encryption needs.
+  await page.route("http://localhost/**", (route) =>
     route.request().url().endsWith("fixture.js")
-      ? route.fulfill({ contentType: "text/javascript", body: javascript })
+      ? route.fulfill({ contentType: "text/javascript", body: javascript[fixture] })
       : route.fulfill({
           contentType: "text/html",
           body: `<!doctype html><html class="${dark ? "dark" : ""}"><head><meta charset="utf-8">
@@ -58,12 +62,20 @@ async function open(page: Page, initial = "", dark = false) {
 <body class="bg-background text-foreground"><div id="root"></div><script src="/fixture.js"></script></body></html>`,
         })
   );
-  await page.goto("http://note.test/");
+  await page.goto("http://localhost/");
   const note = page.getByRole("textbox", { name: "Note text" });
 
   await expect(note).toBeVisible();
 
   return note;
+}
+
+async function open(page: Page, initial = "", dark = false) {
+  await page.addInitScript((text) => {
+    (window as unknown as { __initial: string }).__initial = text;
+  }, initial);
+
+  return serve(page, "note", dark);
 }
 
 const saved = (page: Page) =>
@@ -176,3 +188,56 @@ test("dark formatted note", async ({ page }) => {
   await expect(note).toBeFocused();
   await shot(page, "desktop-dark-focused");
 });
+
+for (const [name, width] of [
+  ["phone", 360],
+  ["desktop", 1024],
+] as const) {
+  test(`a page in the Source tab keeps its Markdown across reloads on a ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const note = await serve(page, "tab");
+    const formatted = page.locator('[data-markdown-view="formatted"]');
+    const source = page.getByRole("button", { name: "Markdown source" });
+    const settled = () => expect(page.getByTestId("status")).toHaveText("Saved on device");
+
+    // Formatted, with a code block whose header sits on one row.
+    await note.click();
+    await page.keyboard.type("## Plan\nR&D is **on**\n```ts\nconst a = 1;");
+    await settled();
+    await page.reload();
+    await expect(note.locator("h2")).toHaveText("Plan");
+    await expect(note.locator("strong")).toHaveText("on");
+    const language = await note.locator(".editor-code-language").boundingBox();
+    const actions = await note.locator(".editor-code-actions").boundingBox();
+
+    expect(actions!.x).toBeGreaterThan(language!.x + language!.width);
+    expect(
+      Math.abs(actions!.y + actions!.height / 2 - (language!.y + language!.height / 2))
+    ).toBeLessThan(12);
+    await shot(page, `tab-${name}-formatted`);
+
+    // Source shows exactly what is stored; adding a table keeps the note there after a reload.
+    const markdown = "## Plan\n\nR&D is **on**\n\n```ts\nconst a = 1;\n```";
+
+    await source.click();
+    await expect(note).toHaveValue(markdown);
+    await note.press("ControlOrMeta+End");
+    await note.pressSequentially(`\n\n${TABLE}`);
+    await settled();
+    await page.reload();
+    await expect(note).toHaveValue(`${markdown}\n\n${TABLE}`);
+    await expect(page.getByRole("status").filter({ hasText: "tables" })).toBeVisible();
+    await expect(formatted).toHaveCount(0);
+    await shot(page, `tab-${name}-source`);
+
+    // With the table gone the formatted view opens again.
+    await note.fill(markdown);
+    await page.getByRole("button", { name: "Try formatted view" }).click();
+    await expect(note.locator("h2")).toHaveText("Plan");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    ).toBeLessThanOrEqual(0);
+  });
+}

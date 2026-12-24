@@ -11,7 +11,11 @@ import { BlockNotepadSurface } from "@/components/strata/notepad/BlockNotepadSur
 import { STRATA_TEXT_SOURCE_BODY_MAX, buildDefaultStrataSections } from "@/lib/schemas/strata";
 import { generationSnapshot } from "@/lib/strata/editor-document";
 import { blocksForSource, readSources } from "@/lib/strata/editor-sources";
-import { installBrowserMedia } from "../helpers/browser-media";
+import {
+  installMarkdownEditorDom,
+  noteEditor,
+  typeInEditor as type,
+} from "../helpers/markdown-editor";
 import { render } from "../helpers/render";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -21,66 +25,13 @@ const text = (value: string, id = ID): StrataNotepadBlock => ({ id, type: "text"
 
 let restore: () => void;
 
-/** jsdom has no layout; the slash menu only needs somewhere to sit. */
-class Rect {
-  constructor(
-    readonly x = 0,
-    readonly y = 0,
-    readonly width = 0,
-    readonly height = 0
-  ) {}
-  left = 0;
-  top = 0;
-  right = 0;
-  bottom = 0;
-  toJSON() {}
-}
-
 beforeEach(() => {
-  restore = installBrowserMedia();
-  Object.assign(globalThis, { DOMRect: Rect });
-  Object.assign(window.Range.prototype, {
-    getClientRects: () => [new Rect()],
-    getBoundingClientRect: () => new Rect(),
-  });
+  restore = installMarkdownEditorDom();
 });
 afterEach(() => {
   cleanup();
-  Reflect.deleteProperty(globalThis, "DOMRect");
-  Reflect.deleteProperty(window.Range.prototype, "getClientRects");
-  Reflect.deleteProperty(window.Range.prototype, "getBoundingClientRect");
   restore();
 });
-
-type Ui = ReturnType<typeof render>;
-
-async function noteEditor(ui: Ui, name = "Note text"): Promise<Editor> {
-  let editor: Editor | undefined;
-
-  await waitFor(() => {
-    const field = ui.getByRole("textbox", { name });
-
-    editor = (field as unknown as { editor?: Editor }).editor;
-    expect(Boolean(editor)).toBe(true);
-  });
-
-  return editor!;
-}
-
-/** Type at the caret, or first move it to the edge of the last (or first) line of text. */
-const type = (editor: Editor, value: string, at?: "start" | "end") =>
-  act(() => {
-    if (at === "start") editor.commands.setTextSelection(1);
-    if (at === "end") {
-      let end = 1;
-
-      editor.state.doc.descendants((node, pos) => {
-        if (node.isText) end = pos + node.nodeSize;
-      });
-      editor.commands.setTextSelection(end);
-    }
-    editor.view.dispatch(editor.state.tr.insertText(value));
-  });
 
 const key = (editor: Editor, name: string, init: KeyboardEventInit = {}) => {
   let proceed = true;
@@ -447,11 +398,11 @@ describe("persistence", () => {
     expect(saved().raw_text.content.length).toBeLessThanOrEqual(room);
   });
 
-  test("New note puts the caret in the note", async () => {
+  test("New source puts the caret in the note", async () => {
     const { ui } = openTab(stored("existing"));
 
     await noteEditor(ui);
-    fireEvent.click(ui.getAllByRole("button", { name: "New note" })[0]!);
+    fireEvent.click(ui.getAllByRole("button", { name: "New source" })[0]!);
     await waitFor(async () => {
       const editor = await noteEditor(ui);
 
