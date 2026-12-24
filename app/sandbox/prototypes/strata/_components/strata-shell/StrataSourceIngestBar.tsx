@@ -4,6 +4,7 @@ import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 import type { SearchHit } from "@/lib/strata/client-imports";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ClipboardPaste, ExternalLink, FileUp, Plus, Search } from "lucide-react";
 
 import { Button } from "@/components/third-party/ui/button";
@@ -73,6 +74,7 @@ export function StrataSourceIngestPanels({
   const query = value.trim();
   const isUrl = mode === "url";
   const pasteTooLong = value.length > STRATA_CLIPBOARD_PASTE_MAX_CHARS;
+  const [pasteNotice, setPasteNotice] = useState("");
 
   useEffect(() => () => request.current?.abort(), []);
   function reset(value: string) {
@@ -102,6 +104,37 @@ export function StrataSourceIngestPanels({
         request.current = null;
       }
     }
+  }
+  // Opening Paste is the request to paste, so the keyboard shortcut works at once. Reading the
+  // clipboard here instead would raise a browser prompt just for opening the panel.
+  useEffect(() => {
+    if (mode === "paste") pastedText.current?.focus();
+  }, [mode]);
+  // Safari and Firefox confirm this read with their own Paste button, which a page can't skip.
+  // Focus stays put until they answer, because moving it can dismiss that button.
+  async function pasteFromClipboard(signal: AbortSignal) {
+    let text = "";
+    let notice = "";
+
+    setPasteNotice("");
+    try {
+      text = (await navigator.clipboard.readText()).replace(/\r\n?/g, "\n");
+      if (!text.trim()) notice = "There’s no text on the clipboard.";
+    } catch {
+      // A dismissed confirmation and a blocked permission look the same from here.
+      notice = "Nothing was pasted. Use your keyboard shortcut or the field’s own Paste menu.";
+    }
+    const field = pastedText.current;
+
+    if (signal.aborted || !field) return;
+    if (notice) setPasteNotice(notice);
+    else {
+      const { selectionStart: start, selectionEnd: end, value: current } = field;
+
+      flushSync(() => setValue(current.slice(0, start) + text + current.slice(end)));
+      field.setSelectionRange(start + text.length, start + text.length);
+    }
+    field.focus();
   }
   async function search(signal: AbortSignal) {
     if (isUrl) {
@@ -160,35 +193,31 @@ export function StrataSourceIngestPanels({
         <div className="flex flex-col gap-stack-md">
           <div className="flex flex-wrap items-center justify-between gap-inline-sm">
             <h2 className="text-lg font-medium">Paste text</h2>
-            <Button
-              variant="ghost"
-              className="min-h-11 rounded-full"
-              disabled={busy}
-              onClick={() =>
-                void perform(async (signal) => {
-                  try {
-                    const text = await navigator.clipboard.readText();
-
-                    if (!signal.aborted) setValue(text);
-                  } catch {
-                    if (!signal.aborted) pastedText.current?.focus();
-                    throw new Error(
-                      "Clipboard access is unavailable. Paste directly in the field."
-                    );
-                  }
-                })
-              }
-            >
-              <ClipboardPaste aria-hidden />
-              Read clipboard
-            </Button>
+            {typeof navigator.clipboard?.readText === "function" && (
+              <Button
+                variant="ghost"
+                className="min-h-11 rounded-full"
+                onClick={() => void perform(pasteFromClipboard)}
+              >
+                <ClipboardPaste aria-hidden />
+                Paste from clipboard
+              </Button>
+            )}
           </div>
+          <p id="strata-paste-help" role="status" className="text-sm text-muted-foreground">
+            {pasteNotice ||
+              "Paste straight into the field. If you use the button, your browser may ask you to confirm."}
+          </p>
           <Textarea
             ref={pastedText}
             aria-label="Pasted text"
+            aria-describedby="strata-paste-help"
             placeholder="Paste a passage here…"
             value={value}
-            onChange={(event) => reset(event.target.value)}
+            onChange={(event) => {
+              setPasteNotice("");
+              reset(event.target.value);
+            }}
             className="min-h-32 resize-y rounded-xl p-inset-md text-base leading-relaxed"
           />
           {pasteTooLong && (
