@@ -173,10 +173,15 @@ const decodeText = (text: string) =>
 function inlineRuns(tokens: Token[] | undefined, marks: string[] = [], runs: Run[] = []): Run[] {
   const add = (text: string, own = marks) => {
     const key = [...new Set(own)].sort().join("|");
-    const last = runs.at(-1);
 
-    if (last?.marks === key) last.text += text;
-    else runs.push({ text, marks: key });
+    // Whether a space is bold says nothing, and spellings differ on it.
+    for (const part of text.split(/([ \t\n]+)/)) {
+      const at = /^[ \t\n]/.test(part) ? "" : key;
+      const last = runs.at(-1);
+
+      if (last?.marks === at) last.text += part;
+      else if (part) runs.push({ text: part, marks: at });
+    }
   };
 
   for (const token of tokens ?? []) {
@@ -328,9 +333,16 @@ export function checkMarkdownSupport(source: string): MarkdownSupport {
     const nodes = parseNodes(text);
 
     if (nodes) {
-      const rewritten = joinBlocks(nodes, writeBlock);
+      const wanted = JSON.stringify(outline(tokens));
+      // The strict spelling shows up Tiptap reading syntax as plain text (it does in the second
+      // paragraph of a nested numbered item); the plain one is what an edit would save.
+      const spellings = [(node: ProseMirrorNode) => writeNode(node, { escape: true }), writeBlock];
 
-      if (JSON.stringify(outline(reader.lexer(rewritten))) === JSON.stringify(outline(tokens)))
+      if (
+        spellings.every(
+          (write) => JSON.stringify(outline(reader.lexer(joinBlocks(nodes, write)))) === wanted
+        )
+      )
         return { ok: true };
     }
   } catch {
