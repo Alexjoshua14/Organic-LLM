@@ -150,6 +150,9 @@ describe("jev-stage orchestration party", () => {
       approvals: [
         {
           id: "appr-1",
+          version: 1,
+          requestId: "turn-1",
+          idempotencyKey: "269b9cec-516d-4df2-9cf9-324fca2da73a",
           title: "Create Ergon ticket",
           detail: "Open COA follow-up",
           reason: "Consequential write",

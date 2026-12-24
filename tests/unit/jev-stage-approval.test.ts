@@ -117,15 +117,19 @@ describe("Jev Stage approval policy", () => {
       expect(isErgonAgentReadTool(write)).toBe(false);
   });
 
-  test("accepts only a decision and optional note from the client", () => {
+  test("accepts only a versioned decision and optional note, never replacement input", () => {
     const decision = {
       action: "decide-approval",
       id: "sample",
+      idempotencyKey: "269b9cec-516d-4df2-9cf9-324fca2da73a",
+      version: 1,
+      snapshotVersion: 2,
       approved: true,
       note: "Mention the deadline",
     };
 
     expect(JevApprovalDecisionSchema.safeParse(decision).success).toBe(true);
+    expect(JevApprovalDecisionSchema.safeParse({ ...decision, version: undefined }).success).toBe(false);
     expect(JevApprovalDecisionSchema.safeParse({ ...decision, input: {} }).success).toBe(false);
   });
 });
