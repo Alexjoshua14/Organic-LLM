@@ -38,12 +38,16 @@ After Jev routes, execution is a bounded step loop (`JEV_STAGE_TURN_MAX_STEPS`):
    complete the turn on its own.
 4. Respond and Orchestrate allow up to eight AI SDK steps and receive runtime notices with three
    and one steps left. On the last step they can still call a tool that delivers the requested
-   result. When a Stage action completes the request, the turn can finish without an assistant
-   message. Respond still applies its input and output budgets.
+   result. When a Stage action or a confirmed app write completes the request, the turn can finish
+   without an assistant message. Respond still applies its input and output budgets.
    When a reply stays long without a design brief, the turn promotes that substance into a
    designer brief and keeps only a short spoken line under Organic so the board — not a rigid
    reply box — carries the answer.
 5. A turn with neither a reply nor a completed action shows a message explaining what happened.
+   An app write counts as completed only when the tool's own result proves the save, such as a
+   returned ID ([`app-write.ts`](../../lib/jev-stage/app-write.ts)). Reads, calls waiting for
+   approval, and failed or uncertain writes don't count. After an unconfirmed write the message
+   asks the user to check the app instead of trying again, because a retry could repeat it.
 6. The server sends heartbeats while the turn runs. A dropped connection shows the message,
    **Send again** and **Dismiss** above CoreInput. See [Dropped turns](#dropped-turns).
 7. Designer jobs reuse Stage's generator and layout reconciler against the prototype store.

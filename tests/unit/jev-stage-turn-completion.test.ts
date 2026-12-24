@@ -42,6 +42,7 @@ const response = {
   call,
   limitError: null,
   approvalCount: 0,
+  appWrite: null,
 };
 const orchestration = {
   text: "",
@@ -266,6 +267,37 @@ test("Respond persists an applied Stage action without an assistant message", as
   expect(result.insights.at(-1)?.outcome).toBe("ok");
   expect(events.some((event) => event.type === "delta" || event.type === "error")).toBe(false);
   expect(events.at(-1)?.type).toBe("done");
+});
+
+test("a Stage note after a confirmed app write is a note, not a failure", async () => {
+  streamRespond.mockResolvedValue({
+    ...response,
+    appWrite: { status: "confirmed", tool: "create_strata_page" },
+  });
+  applyEffects.mockImplementation(({ state }) => ({ state, note: "There wasn’t room to file that." }));
+  const { result, events } = await runTurn("Create the page and file that.");
+
+  expect(result.stage.messages.at(-1)?.text).toBe("There wasn’t room to file that.");
+  expect(result.insights.at(-1)).toMatchObject({
+    outcome: "ok",
+    confirmedAppWrite: "create_strata_page",
+  });
+  expect(events.some((event) => event.type === "error")).toBe(false);
+});
+
+test("a limit after a confirmed app write stays a limit and says the change was saved", async () => {
+  streamRespond.mockResolvedValue({
+    ...response,
+    limitError: new RespondOutputBudgetExceededError("test", 10, 0.5, 0.25),
+    appWrite: { status: "confirmed", tool: "create_strata_page" },
+  });
+  const { result, events } = await runTurn("Create the page.");
+
+  expect(result.insights.at(-1)?.outcome).toBe("limit_error");
+  expect(result.stage.messages.at(-1)?.text).toContain("already saved");
+  expect(events.find((event) => event.type === "limit_error")).toMatchObject({
+    message: expect.stringContaining("already saved"),
+  });
 });
 
 test("clearing an already empty Stage still completes the requested action", async () => {

@@ -15,6 +15,7 @@ import { streamJevOrchestrate } from "./orchestrate";
 import type { JevPhraseOmitTool } from "./phrase";
 import { capAtSentence, preferStagePresentation } from "./stage-presentation";
 import { listJevApprovals } from "./approvals";
+import { JEV_APP_WRITE_SAVED, JEV_APP_WRITE_UNCONFIRMED } from "./app-write";
 import { applyJevRespondEffects, streamJevRespond } from "./respond";
 import { routeJevStage } from "./router";
 import type {
@@ -363,6 +364,7 @@ export async function runJevStageTurn(args: {
     let omitLookupTools: JevPhraseOmitTool[] = [];
     /** What a voice turn narrates from; the last hop that answered wins. */
     let voiceSource: NonNullable<JevStageTurnInsight["voiceSource"]> | null = null;
+    let confirmedAppWrite: string | undefined;
     const target = workers.find((worker) => worker.turnId === routed.correctionTarget);
 
     if (target) {
@@ -591,7 +593,13 @@ export async function runJevStageTurn(args: {
       const text = streamed.text.trim();
       approvalCount = streamed.approvalCount;
       if (approvalCount > 0) args.emit({ type: "delta", text: `\n${text}` });
-      const rawReply = text || streamed.limitError?.message || "";
+      const wrote = streamed.appWrite?.status === "confirmed";
+
+      if (wrote) confirmedAppWrite = streamed.appWrite?.tool;
+      const limitNotice = streamed.limitError
+        ? [streamed.limitError.message, wrote && JEV_APP_WRITE_SAVED].filter(Boolean).join(" ")
+        : null;
+      const rawReply = text || limitNotice || "";
       const previousStage = stage;
       // Prefer Stage pieces over a rigid long reply box under Organic.
       const presented = preferStagePresentation({
@@ -620,6 +628,7 @@ export async function runJevStageTurn(args: {
 
       stage = applied.state;
       toolCompletedTurn =
+        wrote ||
         streamed.effects.clearPieces ||
         stage.widgets !== previousStage.widgets ||
         stage.viewCommand !== previousStage.viewCommand ||
@@ -627,7 +636,12 @@ export async function runJevStageTurn(args: {
         stage.design !== previousStage.design ||
         stage.pendingDesigns !== previousStage.pendingDesigns ||
         stage.nextModel !== previousStage.nextModel;
-      const failure = !rawReply && !toolCompletedTurn ? (applied.note ?? noOutput) : null;
+      const failure =
+        rawReply || toolCompletedTurn
+          ? null
+          : streamed.appWrite
+            ? JEV_APP_WRITE_UNCONFIRMED
+            : (applied.note ?? noOutput);
 
       // A limit error or a failed turn speaks its stored notice, not a narration source.
       voiceSource = streamed.limitError || failure
@@ -641,12 +655,12 @@ export async function runJevStageTurn(args: {
         ms: streamed.call.latencyMs,
         ok: !streamed.limitError && !failure,
         call: streamed.call,
-        note: streamed.limitError?.message ?? failure,
+        note: limitNotice ?? failure,
       });
-      if (streamed.limitError) {
+      if (limitNotice) {
         outcome = "limit_error";
-        outcomeDetail = streamed.limitError.message;
-        args.emit({ type: "limit_error", message: streamed.limitError.message });
+        outcomeDetail = limitNotice;
+        args.emit({ type: "limit_error", message: limitNotice });
       }
       if (presented.promoted) {
         trace.record({
@@ -737,6 +751,7 @@ export async function runJevStageTurn(args: {
         ...summarized,
         trace: [...trace.events],
         ...(args.voiceTurn && voiceSource ? { voiceSource } : {}),
+        ...(confirmedAppWrite ? { confirmedAppWrite } : {}),
       };
       const next: JevStageBundle = {
         ...current,

@@ -1,5 +1,6 @@
 import type { JevStageBundle } from "./schema";
 
+import { appWriteLine } from "./app-write";
 import { STAGE_REST_SUFFIX } from "./stage-presentation";
 
 /**
@@ -78,6 +79,7 @@ export function jevVoiceToolResult(args: {
   // Every fallback is a true, speakable statement: no ids, no claimed result the turn didn't have.
   const reply =
     stored ??
+    appWriteLine(insight?.confirmedAppWrite) ??
     (view
       ? (VIEW_LINES[view.kind] ?? "I opened that on the Stage.")
       : designStatus

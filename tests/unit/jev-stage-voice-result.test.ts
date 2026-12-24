@@ -149,6 +149,14 @@ describe("jevVoiceToolResult", () => {
     expect(result(bundle).reply).toBe("I've asked Mira and 1 more specialist to work on it.");
   });
 
+  test("a silent app write is spoken as saved, not as a missing reply", () => {
+    const bundle = bundleWith((b) => {
+      b.insights = [insight({ confirmedAppWrite: "create_strata_page" })];
+    });
+
+    expect(result(bundle).reply).toBe("I created that Strata page.");
+  });
+
   test("an empty turn says so instead of claiming the Stage is up to date", () => {
     expect(result(emptyJevStageBundle()).reply).toBe("Jev finished without a reply.");
   });

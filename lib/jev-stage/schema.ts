@@ -277,6 +277,11 @@ export const JevStageTurnInsightSchema = z.object({
       stageBrief: z.string().max(2000).nullable(),
     })
     .optional(),
+  /**
+   * The app tool whose write this turn confirmed, by name. Such a write can complete a turn with no
+   * reply, so voice and a repeated request read it here instead of guessing from the trace.
+   */
+  confirmedAppWrite: z.string().max(80).optional(),
 });
 
 export type JevStageTurnInsight = z.infer<typeof JevStageTurnInsightSchema>;

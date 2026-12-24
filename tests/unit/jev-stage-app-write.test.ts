@@ -3,11 +3,14 @@ import { tool, type ToolSet } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
 
+import { appWriteStatus, JEV_APP_WRITE_UNCONFIRMED } from "@/lib/jev-stage/app-write";
 import {
   emptyJevStageBundle,
+  JevStageTurnInsightSchema,
   type JevStageBundle,
   type JevStageStreamEvent,
 } from "@/lib/jev-stage/schema";
+import { jevVoiceToolResult } from "@/lib/jev-stage/voice-result";
 
 // Runs the real turn engine and Respond hop. Only the model, app tools, storage and gates are fake.
 const store = { ...(await import("@/lib/jev-stage/store")) };
@@ -216,5 +219,166 @@ describe("a Respond turn whose only output is an app write", () => {
     expect(insight).toMatchObject({ outcome: "ok", outcomeDetail: null, fellBack: false });
     expect(events.some((event) => event.type === "delta" || event.type === "error")).toBe(false);
     expect(events.at(-1)?.type).toBe("done");
+  });
+
+  test("a repeated request replays the stored success and never writes again", async () => {
+    script([createCall], []);
+    const first = await runTurn(CREATE, { voiceTurn: true });
+
+    script([createCall], []);
+    const again = await runTurn(CREATE, { requestId: first.requestId, voiceTurn: true });
+
+    expect(createPage).toHaveBeenCalledTimes(1);
+    expect(again.events.at(-1)).toMatchObject({
+      type: "done",
+      insight: { outcome: "ok", confirmedAppWrite: "create_strata_page" },
+    });
+    expect(again.events.some((event) => event.type === "error")).toBe(false);
+    for (const turn of [first, again])
+      expect(
+        jevVoiceToolResult({
+          bundle: turn.result,
+          requestId: first.requestId,
+          approvalPending: false,
+        }).reply
+      ).toBe("I created that Strata page.");
+  });
+
+  test("the stored record parses, and so does one from before the field existed", async () => {
+    script([createCall], []);
+    const { insight } = await runTurn(CREATE);
+    const { confirmedAppWrite, ...older } = insight;
+
+    expect(JevStageTurnInsightSchema.parse(insight).confirmedAppWrite).toBe("create_strata_page");
+    expect(confirmedAppWrite).toBe("create_strata_page");
+    expect(JevStageTurnInsightSchema.safeParse(older).success).toBe(true);
+  });
+
+  test("a model failure after the write landed still counts the write", async () => {
+    script([createCall], [{ error: "provider dropped" }]);
+    const { result, insight } = await runTurn(CREATE);
+
+    expect(createPage).toHaveBeenCalledTimes(1);
+    expect(insight).toMatchObject({ outcome: "ok", confirmedAppWrite: "create_strata_page" });
+    expect(result.stage.messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
+  test("a reply after the write is kept as before", async () => {
+    script([createCall], [{ text: "Garden notes is ready." }]);
+    const { result, insight } = await runTurn(CREATE);
+
+    expect(result.stage.messages.at(-1)?.text).toBe("Garden notes is ready.");
+    expect(insight.outcome).toBe("ok");
+  });
+
+  const unconfirmed: [string, () => void, string, Part][] = [
+    [
+      "a failed write",
+      () => createPage.mockResolvedValue({ ok: false, error: "No access." }),
+      CREATE,
+      createCall,
+    ],
+    [
+      "a write that throws, possibly after saving",
+      () => createPage.mockRejectedValue(new Error("sections insert failed")),
+      CREATE,
+      createCall,
+    ],
+    [
+      "an Ergon error, which has no ok flag",
+      () => saveIssue.mockResolvedValue({ error: "Ergon did not confirm the request." }),
+      FILE,
+      fileCall,
+    ],
+    ["an empty Ergon result", () => saveIssue.mockResolvedValue({}), FILE, fileCall],
+    [
+      "an Ergon result in plain text",
+      () => saveIssue.mockResolvedValue({ output: "Accepted" }),
+      FILE,
+      fileCall,
+    ],
+  ];
+
+  test.each(unconfirmed)("%s fails the turn without inviting a blind retry", async (...row) => {
+    const [, arrange, message, call] = row;
+
+    arrange();
+    script([call], []);
+    const { result, events, insight } = await runTurn(message);
+
+    expect(insight).toMatchObject({ outcome: "error", outcomeDetail: JEV_APP_WRITE_UNCONFIRMED });
+    expect(insight.confirmedAppWrite).toBeUndefined();
+    expect(result.stage.messages.at(-1)?.text).toBe(JEV_APP_WRITE_UNCONFIRMED);
+    expect(events.some((event) => event.type === "error")).toBe(true);
+  });
+
+  test("a read is not a completed action", async () => {
+    script([{ tool: "read_strata_page", input: { pageId: PAGE } }], []);
+    const { result, insight } = await runTurn("Read my Strata page.");
+
+    expect(readPage).toHaveBeenCalledTimes(1);
+    expect(insight.outcome).toBe("error");
+    expect(insight.confirmedAppWrite).toBeUndefined();
+    expect(result.stage.messages.at(-1)?.text).toContain("Please try again");
+  });
+
+  test("a write waiting for approval never runs and is not counted", async () => {
+    script([createCall], []);
+    const { result, insight } = await runTurn("What is in Strata?");
+
+    expect(createPage).not.toHaveBeenCalled();
+    expect(saved).toHaveLength(1);
+    expect(insight.confirmedAppWrite).toBeUndefined();
+    expect(result.stage.messages.at(-1)?.text).toContain("Review the proposed action");
+  });
+});
+
+describe("appWriteStatus", () => {
+  const id = "row-1";
+  const node = { ok: true, sessionId: "s", nodeId: "n", status: "generating" };
+  const tasks = (action: string, count: number, extra = {}) => ({
+    kind: "ergon-tasks",
+    action,
+    tasks: Array.from({ length: count }, (_, index) => ({ id: `task-${index}` })),
+    count,
+    ...extra,
+  });
+  const mise = (type: string) => ({ command: { type } });
+  const event = { ok: true, path: "/remy/x", eventId: id };
+
+  const cases: [string, unknown, unknown, "confirmed" | "unconfirmed" | null][] = [
+    ["ergon_save_issue", { title: "A" }, { identifier: "ATLAS-4" }, "confirmed"],
+    ["ergon_save_issue", { title: "A" }, { id: "ATLAS-4", error: "Not saved" }, "unconfirmed"],
+    ["ergon_save_issue", { title: "A" }, { id: "ATLAS-4", isError: true }, "unconfirmed"],
+    ["ergon_save_comment", { issueId: "ATLAS-4" }, { id: "comment", body: "Done" }, "confirmed"],
+    ["ergon_save_comment", { issueId: "ATLAS-4" }, { body: "Done" }, "unconfirmed"],
+    ["create_rabbit_hole", {}, node, "confirmed"],
+    ["create_rabbit_hole_node", {}, node, "confirmed"],
+    ["create_rabbit_hole", {}, { ok: true, status: "generating" }, "unconfirmed"],
+    ["rename_strata_page", {}, { ok: true, pageId: id, title: "A" }, "confirmed"],
+    ["replace_strata_section", {}, { ok: true, pageId: id, section: "summary" }, "confirmed"],
+    ["mise_plan", mise("INITIATE_PLAN"), event, "confirmed"],
+    ["mise_plan", mise("REMOVE_RECIPE"), event, "unconfirmed"],
+    ["mise_plan", mise("SHOW_VIEW"), { ok: true, plan: {} }, null],
+    ["manage_tasks", { command: "CREATE_TASKS", tasks: [{}] }, tasks("created", 1), "confirmed"],
+    ["manage_tasks", { command: "CREATE_TASKS", tasks: [{}, {}] }, tasks("created", 1), "unconfirmed"],
+    [
+      "manage_tasks",
+      { command: "CREATE_TASKS", tasks: [{}] },
+      tasks("created", 0, { error: "Insert failed" }),
+      "unconfirmed",
+    ],
+    ["manage_tasks", { command: "COMPLETE_TASK" }, tasks("completed", 1), "confirmed"],
+    ["manage_tasks", { command: "LIST_TASKS" }, tasks("listed", 1), null],
+    ["prep_plan", { command: "PLACE_MEAL" }, { action: "placed", placements: [{ id }] }, "confirmed"],
+    ["prep_plan", { command: "CLEAR_SLOT" }, { action: "cleared", count: 1 }, "unconfirmed"],
+    ["prep_plan", { command: "LIST_WEEK" }, { action: "listed", placements: [{ id }] }, null],
+    ["read_strata_page", {}, { ok: true, pageId: id }, null],
+    ["some_new_tool", {}, { ok: true, id }, null],
+    ["toString", {}, { ok: true, id }, null],
+  ];
+
+  test.each(cases)("%s %j → %j is %p", (name, input, output, expected) => {
+    expect(appWriteStatus(name, input, output)).toBe(expected);
   });
 });

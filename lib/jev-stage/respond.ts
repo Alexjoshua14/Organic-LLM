@@ -5,6 +5,7 @@ import { isExplicitStageClear } from "./validate-action";
 import { prepareJevStageStep } from "./step-completion";
 
 import { createJevAppTools, JEV_APP_TOOL_INSTRUCTIONS } from "./app-tools";
+import { trackAppWrites, type JevAppWrite } from "./app-write";
 import { createJevApprovalPolicy, jevApprovalDetail, jevApprovalTitle } from "./approval-policy";
 import { saveJevApproval } from "./approvals";
 import { createHash } from "node:crypto";
@@ -400,6 +401,8 @@ export async function streamJevRespond(args: {
   call: JevStageModelCallTrace;
   limitError: RespondOutputBudgetExceededError | RespondInputBudgetExceededError | null;
   approvalCount: number;
+  /** What this hop's connected-app writes confirmed; null when none ran. */
+  appWrite: JevAppWrite | null;
 }> {
   const model = await resolveRespondModel(args);
   const packed = packMessagesForInputBudget(
@@ -445,7 +448,8 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
   const specialistsPart = `Active specialists:\n${JSON.stringify(
     (args.state.subagents ?? []).map((agent) => ({ name: agent.name, status: agent.status }))
   )}`;
-  const appTools = await createJevAppTools(args.ownerId, args.state);
+  const appWrites = trackAppWrites(await createJevAppTools(args.ownerId, args.state));
+  const appTools = appWrites.tools;
   const tools = { ...createJevRespondTools({
     ownerId: args.ownerId,
     state: args.state,
@@ -668,6 +672,7 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
       model,
       call,
       limitError,
+      appWrite: appWrites.result(),
     };
   } finally {
     clearTimeout(timeout);
