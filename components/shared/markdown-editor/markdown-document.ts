@@ -51,9 +51,19 @@ function getEngine() {
 
 const isBlank = (node: ProseMirrorNode) => node.type.name === "paragraph" && !node.childCount;
 
+/** An empty list item comes back with nothing in it, which the schema does not allow. */
+const fillEmptyItems = (node: JSONContent): JSONContent => ({
+  ...node,
+  ...(node.type === "listItem" && !node.content?.length
+    ? { content: [{ type: "paragraph" }] }
+    : node.content && { content: node.content.map(fillEmptyItems) }),
+});
+
 /** Parse Markdown for an editor on this schema. */
 export function parseMarkdown(source: string): JSONContent {
-  const { content = [] } = getEngine().manager.parse(source.replace(/\r\n?/g, "\n"));
+  const { content = [] } = fillEmptyItems(
+    getEngine().manager.parse(source.replace(/\r\n?/g, "\n"))
+  );
 
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
 }
@@ -240,7 +250,11 @@ function holdsCode(token: Token): boolean {
 function hasRawFilePath(prose: string) {
   return [...prose.matchAll(/(?:\b[A-Za-z]:(?=\\)|(?<!\S)(?=\\\\\w))\S+/g)].some(([path]) => {
     const rest = path.replace(/^[A-Za-z]:/, "");
-    const single = rest.replace(/\\\\/g, "");
+    const pairs = rest.match(/\\\\/g)?.length ?? 0;
+    let single = rest.replace(/\\\\/g, "");
+
+    // Doubled backslashes mean Markdown already, where `\*` and `\_` are escapes of its own.
+    if (pairs > (path === rest ? 1 : 0)) single = single.replace(/\\[*_`[\]<~|.]/g, "");
 
     return rest.startsWith("\\\\") && path === rest
       ? single.includes("\\")
@@ -489,7 +503,10 @@ export function openMarkdownDocument(source: string): MarkdownDocument {
         else if (previous && kept && blanks === previous.blanksAfter && previous.gap)
           text += previous.gap;
         else text += "\n\n".repeat(blanks + 1);
-        beforeText = kept ? write(node) : writeAfter(before, beforeText, node, write(node));
+        beforeText =
+          kept && beforeText === previous!.text
+            ? write(node)
+            : writeAfter(before, beforeText, node, write(node));
         text += beforeText;
         before = node;
         previous = origin;

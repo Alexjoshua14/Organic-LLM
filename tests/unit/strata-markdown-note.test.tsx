@@ -287,6 +287,43 @@ describe("writing in a note", () => {
     expect(writes).toEqual([]);
   });
 
+  test("Tab and Shift+Tab never reach past what they can indent", async () => {
+    for (const [note, from, to, shiftKey] of [
+      ["- aa\n  - bb\n- cc", "bb", "cc", true],
+      ["- a\n\n  > - bb", "bb", "bb", true],
+      ["```\nxx\n```\n\npara two", "xx", "two", false],
+      ["```\nxx\n```\n\npara two", "xx", "two", true],
+    ] as const) {
+      const { ui, writes } = surface([text(note)]);
+      const editor = await noteEditor(ui);
+      const at = (word: string) => {
+        let found = 0;
+
+        editor.state.doc.descendants((node, pos) => {
+          if (node.isText && node.text!.includes(word)) found = pos + node.text!.indexOf(word);
+        });
+
+        return found;
+      };
+
+      act(() => void editor.commands.setTextSelection({ from: at(from), to: at(to) + 1 }));
+      key(editor, "Tab", { shiftKey });
+      expect(writes).toEqual([]);
+      cleanup();
+    }
+  });
+
+  test("Escape stops counting once the caret is put elsewhere", async () => {
+    const { ui, body } = surface([text("- aa\n- bb")]);
+    const editor = await noteEditor(ui);
+
+    key(editor, "Escape");
+    act(() => void fireEvent.pointerDown(editor.view.dom));
+    act(() => void editor.commands.setTextSelection(9));
+    key(editor, "Tab");
+    expect(body()).toEqual(["- aa\n  - bb"]);
+  });
+
   test("Backspace in an empty list undoes the list, not the block", async () => {
     const { ui, body } = surface([text("first"), text("", ID_2)]);
     const editor = await noteEditor(ui, "Text block 2");

@@ -1,4 +1,4 @@
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 /*
  * A strict Markdown writer for the blocks Tiptap's own writer gets wrong: text that looks like
@@ -45,12 +45,7 @@ export const escapeLineStarts = (text: string) =>
     .join("\n");
 
 const escapeText = (text: string) =>
-  text
-    .replace(/[\\`*_[\]<~|]/g, "\\$&")
-    .replace(/&(?=#?\w+;)/g, "&amp;")
-    .replace(/\b(https?|ftp):(?=\/\/)/gi, "$1\\:")
-    .replace(/\b(www)\./gi, "$1\\.")
-    .replace(/(?<=\w)@(?=\w)/g, "\\@");
+  text.replace(/[\\`*_[\]<~|]/g, "\\$&").replace(/&(?=#?\w+;)/g, "&amp;");
 
 type Span = { text: string; code: boolean; link: string | null; marks: string[] };
 
@@ -217,7 +212,13 @@ export function writeNode(node: ProseMirrorNode, options: WriteOptions, alternat
             : `${Number(node.attrs.start ?? 1) + index}${alternate ? ")" : "."}`;
         const text = writeBlocks(blocksIn(item), options, true);
 
-        items.push(`${marker} ${indent(text, marker.length + 1)}`.trimEnd());
+        const body = indent(text, marker.length + 1);
+
+        // An empty item: `2.` needs its space to be a number, and `-` must not have one. When it
+        // has blocks of its own, they start on the next line.
+        if (!text) items.push(node.type.name === "orderedList" ? `${marker} ` : marker);
+        else if (text.startsWith("\n")) items.push(marker + body.replace(/^\n+/, "\n"));
+        else items.push(`${marker} ${body}`);
       });
 
       return items.join("\n");
@@ -229,6 +230,10 @@ export function writeNode(node: ProseMirrorNode, options: WriteOptions, alternat
 
 // ---------------------------------------------------------------------------------------------
 // Comparing
+
+/** An address linked to itself. Whether the editor has linked it yet says nothing about the text. */
+const isBareAddress = (mark: Mark, text: string) =>
+  !mark.attrs.title && ["", "http://", "mailto:"].some((start) => mark.attrs.href === start + text);
 
 /**
  * What a block says, without what Markdown cannot: runs of spaces, spaces at the edges of a line
@@ -248,6 +253,7 @@ export function meaning(node: ProseMirrorNode): unknown {
         return;
       }
       const marks = child.marks
+        .filter((mark) => mark.type.name !== "link" || !isBareAddress(mark, child.text ?? ""))
         .map((mark) =>
           mark.type.name === "link"
             ? `link ${mark.attrs.href} ${mark.attrs.title ?? ""}`

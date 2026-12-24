@@ -305,6 +305,18 @@ describe("structure survives saving", () => {
       "**one** ***two*** *three*",
     ],
     "an empty nested item": [[ul(li(p(words("a")), ul(li(p()))), li(p(words("z"))))]],
+    "an empty numbered item at the end": [
+      [{ type: "orderedList", content: [li(p(words("first"))), li(p())] }],
+      "1. first\n2. ",
+    ],
+    "an empty numbered item in the middle": [
+      [{ type: "orderedList", content: [li(p(words("x"))), li(p()), li(p(words("y")))] }],
+    ],
+    "an empty item with items of its own": [
+      [ul(li(p(), ul(li(p(words("y"))))), li(p(words("z"))))],
+      "-\n  - y\n- z",
+    ],
+    "an empty item with a quote": [[ul(li(p(), quote(p(words("q in")))))]],
     "two lists in a row": [[ul(li(p(words("a")))), ul(li(p(words("b"))))], "- a\n\n* b"],
     "code after a list": [
       [ul(li(p(words("a")))), { type: "codeBlock", content: [words("x\n\n  y")] }],
@@ -361,8 +373,34 @@ describe("structure survives saving", () => {
     expect(checkMarkdownSupport("in C:\\Users\\me\\notes").ok).toBe(true);
   });
 
+  test("an address at the very end is saved as it was typed", () => {
+    for (const typed of ["read https://x.com", "see www.x.com", "mail a@b.com"]) {
+      expect(saveAndReopen(p(words(typed))).saved).toBe(typed);
+      expect(saveAndReopen(ul(li(p(words(typed))))).saved).toBe(`- ${typed}`);
+    }
+  });
+
+  test("three lists stay three when the text between two of them goes", () => {
+    const { editor, text } = open("- a\n\nmid\n\n- b\n\n* c");
+    const start = editor.state.doc.child(0).nodeSize;
+
+    editor.view.dispatch(editor.state.tr.delete(start, start + editor.state.doc.child(1).nodeSize));
+    const lists = (from: Editor) =>
+      from.getJSON().content!.filter((node) => node.type === "bulletList").length;
+
+    expect(lists(editor)).toBe(3);
+    expect(lists(open(text()).editor)).toBe(3);
+  });
+
   test("a file path typed as text keeps its backslashes and opens formatted", () => {
-    for (const path of ["C:\\Users\\me\\.ssh\\config", "\\\\server\\share\\_x"]) {
+    for (const path of [
+      "\\d+\\.\\w*",
+      "C:\\tmp\\*.*",
+      "C:\\logs\\*\\*.txt",
+      "C:\\my_app\\_build_",
+      "C:\\Users\\me\\.ssh\\config",
+      "\\\\server\\share\\_x",
+    ]) {
       const { support, after } = saveAndReopen(p(words(`open ${path} now`)));
 
       expect(after.getText()).toBe(`open ${path} now`);
@@ -403,7 +441,7 @@ describe("structure survives saving", () => {
         return {
           type: pick(["bulletList", "orderedList"]),
           content: Array.from({ length: 1 + random(3) }, () =>
-            li(p(...inline()), ...(random(3) ? [] : [block(depth - 1)]))
+            li(random(5) ? p(...inline()) : p(), ...(random(3) ? [] : [block(depth - 1)]))
           ),
         };
 
@@ -430,8 +468,9 @@ describe("structure survives saving", () => {
         wrong.push(`${saved}\n---\n${clean(before)}\n---\n${clean(after)}`);
       for (const editor of editors.splice(0)) editor.destroy();
     }
-    // The few Tiptap cannot read back open as source, complete.
-    expect(source).toBeLessThan(15);
+    // Tiptap cannot read back an empty item followed by a paragraph, or a numbered item holding
+    // code with a blank line. Those open as source, complete.
+    expect(source).toBeLessThan(20);
     expect(wrong).toEqual([]);
   });
 });

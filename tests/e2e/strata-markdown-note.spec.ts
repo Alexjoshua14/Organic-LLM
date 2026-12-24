@@ -158,6 +158,15 @@ test("a click below the text lands in the note, in both views", async ({ page })
   await expect(note).toBeFocused();
 });
 
+test("a long first block adds no blank space to the page", async ({ page }) => {
+  await open(page, Array(120).fill("A line of the survey.").join("\n\n"));
+  await page.getByRole("button", { name: "Add text block" }).click();
+  await expect(page.getByRole("textbox", { name: "Text block 2" })).toBeFocused();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+  ).toBeLessThanOrEqual(0);
+});
+
 test("focus is visible without an outline ring", async ({ page }) => {
   const note = await open(page, "Note");
   const shadow = () => note.evaluate((element) => getComputedStyle(element).boxShadow);

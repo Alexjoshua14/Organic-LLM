@@ -245,7 +245,10 @@ function FormattedField({
     },
     onSelectionUpdate: ({ editor: target }) => menu.refresh(target),
     onFocus: ({ editor: target }) => latest.current.onActive?.(target),
-    onBlur: () => menu.close(),
+    onBlur: () => {
+      leave.current = false;
+      menu.close();
+    },
     editorProps: {
       attributes: {
         class: "editor-surface organic-code editor-text-focus organic-lumen-field rounded-xl",
@@ -257,23 +260,33 @@ function FormattedField({
       },
       handleDOMEvents: {
         // Tab indents inside code and lists, so Escape then Tab is the way out for a keyboard.
-        // Shift+Tab has nothing to outdent in a top-level item, so it leaves rather than unlisting.
         keydown: (view, event) => {
-          const { $from } = view.state.selection;
-          let items = 0;
-
-          for (let depth = $from.depth; depth > 0; depth--)
-            if ($from.node(depth).type.name === "listItem") items++;
+          const { $from, $to } = view.state.selection;
           const inCode = Boolean($from.parent.type.spec.code);
-          const takesTab = inCode || items > 0;
+          const list = $from.blockRange($to, (node) => node.firstChild?.type.name === "listItem");
 
-          if (event.key === "Tab" && takesTab) {
-            const leaving = leave.current || (event.shiftKey && !inCode && items === 1);
+          if (event.key === "Tab" && (inCode || list)) {
+            // Shift+Tab outdents a nested item. At the top level it would unlist, so it leaves.
+            const nested =
+              list && list.depth > 1 && $from.node(list.depth - 1).type.name === "listItem";
+            const leaving = leave.current || (event.shiftKey && !inCode && !nested);
 
             leave.current = false;
             if (leaving) return true;
+            // Indenting a selection that runs past the code would pull the rest into it.
+            if (inCode && !$from.sameParent($to)) {
+              event.preventDefault();
+
+              return true;
+            }
           }
-          if (event.key !== "Shift") leave.current = event.key === "Escape" && takesTab;
+          if (event.key !== "Shift")
+            leave.current = event.key === "Escape" && Boolean(inCode || list);
+
+          return false;
+        },
+        pointerdown: () => {
+          leave.current = false;
 
           return false;
         },
@@ -344,8 +357,9 @@ function FormattedField({
   }, [editor, label]);
 
   return (
+    // `relative` keeps the hidden hint inside whatever scrolls the note.
     <div
-      className={cn("organic-composer markdown-field flex flex-col", className)}
+      className={cn("organic-composer markdown-field relative flex flex-col", className)}
       data-markdown-view="formatted"
     >
       {editor ? (
