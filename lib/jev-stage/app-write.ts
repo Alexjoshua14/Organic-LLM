@@ -71,13 +71,11 @@ const APP_WRITES: Record<string, AppWriteTool> = {
   // The session and node are saved before these return; only the article is still generating.
   create_rabbit_hole: {
     line: "I started that rabbit hole.",
-    confirms: (output) =>
-      output.ok === true && hasText(output.sessionId) && hasText(output.nodeId),
+    confirms: (output) => output.ok === true && hasText(output.sessionId) && hasText(output.nodeId),
   },
   create_rabbit_hole_node: {
     line: "I added that branch to the rabbit hole.",
-    confirms: (output) =>
-      output.ok === true && hasText(output.sessionId) && hasText(output.nodeId),
+    confirms: (output) => output.ok === true && hasText(output.sessionId) && hasText(output.nodeId),
   },
   create_strata_page: {
     line: "I created that Strata page.",
@@ -148,7 +146,10 @@ export function appWriteStatus(
  * the moment it starts, which covers one that throws or is still running at the abort. A call that
  * waits for approval never runs, so it is never recorded.
  */
-export function trackAppWrites(tools: ToolSet): { tools: ToolSet; result: () => JevAppWrite | null } {
+export function trackAppWrites(tools: ToolSet): {
+  tools: ToolSet;
+  result: () => JevAppWrite | null;
+} {
   const writes: JevAppWrite[] = [];
   const tracked = Object.fromEntries(
     Object.entries(tools).map(([name, value]) => {
