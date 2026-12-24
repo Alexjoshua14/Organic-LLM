@@ -1,10 +1,17 @@
 "use client";
 
+import type { Editor } from "@tiptap/core";
+import type { MarkdownFieldHandle } from "@/components/shared/markdown-editor/markdown-field";
 import type { StrataNotepadBlock } from "@/lib/strata/notepad-blocks";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link2, Loader2, Plus, Trash2 } from "lucide-react";
 
+import { MarkdownField } from "@/components/shared/markdown-editor/markdown-field";
+import {
+  MarkdownToolbar,
+  type MarkdownView,
+} from "@/components/shared/markdown-editor/markdown-toolbar";
 import { Button } from "@/components/third-party/ui/button";
 import { Input } from "@/components/third-party/ui/input";
 import { createLinkBlock, createTextBlock } from "@/lib/strata/notepad-blocks";
@@ -17,7 +24,10 @@ type LinkRequest = { blockId: string; url: string; signal: AbortSignal };
 export type BlockNotepadSurfaceProps = {
   blocks: StrataNotepadBlock[];
   reduceMotion?: boolean | null;
-  onBlocksChange: (next: StrataNotepadBlock[]) => void;
+  /** Return false to refuse the change (the page is full); the note keeps its stored text. */
+  onBlocksChange: (next: StrataNotepadBlock[]) => boolean | void;
+  /** Put the caret in the note. Each new object asks once. */
+  focusRequest?: object | null;
   onProcessLink?: (
     args: LinkRequest & { onStatus: (message: string) => void }
   ) => Promise<LinkProcessResult>;
@@ -30,14 +40,28 @@ export function BlockNotepadSurface({
   blocks,
   reduceMotion,
   onBlocksChange,
+  focusRequest,
   onProcessLink,
   onEscalateLink,
 }: BlockNotepadSurfaceProps) {
   const [work, setWork] = useState<Work | null>(null);
   const running = useRef<AbortController | null>(null);
   const latest = useRef(blocks);
-  const fields = useRef(new Map<string, HTMLTextAreaElement | HTMLInputElement>());
+  const fields = useRef(new Map<string, MarkdownFieldHandle>());
   const focusNext = useRef<string | null>(null);
+  const [view, setView] = useState<MarkdownView>("formatted");
+  const [editor, setEditor] = useState<Editor | null>(null);
+
+  // Two edits can land before React renders the first (typing while a link summary arrives), so
+  // each one builds on the last accepted blocks, never on the ones this render was given.
+  const change = (update: (current: StrataNotepadBlock[]) => StrataNotepadBlock[]) => {
+    const next = update(latest.current);
+
+    if (onBlocksChange(next) === false) return false;
+    latest.current = next;
+
+    return true;
+  };
 
   useLayoutEffect(() => {
     latest.current = blocks;
@@ -46,17 +70,25 @@ export function BlockNotepadSurface({
       focusNext.current = null;
     }
   }, [blocks]);
+  useLayoutEffect(() => {
+    if (!focusRequest) return;
+    const first = latest.current.find((block) => block.type === "text");
+
+    if (first) fields.current.get(first.id)?.focus();
+  }, [focusRequest]);
   useEffect(() => () => running.current?.abort(), []);
 
   const append = (block: StrataNotepadBlock) => {
     focusNext.current = block.id;
-    onBlocksChange([...blocks, block]);
+    change((current) => [...current, block]);
   };
   const remove = (id: string) => {
-    const remaining = blocks.filter((block) => block.id !== id);
-
     if (work?.blockId === id) setWork(null);
-    onBlocksChange(remaining.length ? remaining : [createTextBlock()]);
+    change((current) => {
+      const remaining = current.filter((block) => block.id !== id);
+
+      return remaining.length ? remaining : [createTextBlock()];
+    });
   };
 
   // Streaming progress is transient. Only commit the finished summary, against
@@ -87,8 +119,8 @@ export function BlockNotepadSurface({
         const result = await onProcessLink({ ...request, onStatus });
 
         if (signal.aborted) return;
-        onBlocksChange(
-          latest.current.map((candidate) =>
+        change((current) =>
+          current.map((candidate) =>
             candidate.id === blockId && candidate.type === "link" && candidate.url === block.url
               ? {
                   id: blockId,
@@ -117,167 +149,164 @@ export function BlockNotepadSurface({
   const busy = Boolean(work && !work.failed);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto overscroll-y-contain">
-      {blocks.map((block, index) => {
-        const fieldRef = (node: HTMLTextAreaElement | HTMLInputElement | null) => {
-          if (node) fields.current.set(block.id, node);
-          else fields.current.delete(block.id);
-        };
+    <div className="flex min-h-0 flex-1 flex-col gap-stack-xs">
+      <MarkdownToolbar editor={editor} view={view} onViewChange={setView} />
+      <div className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto overscroll-y-contain">
+        {blocks.map((block, index) => {
+          const fieldRef = (node: MarkdownFieldHandle | null) => {
+            if (node) fields.current.set(block.id, node);
+            else fields.current.delete(block.id);
+          };
 
-        if (block.type === "text") {
-          return (
-            <textarea
-              key={block.id}
-              ref={fieldRef}
-              value={block.text}
-              rows={3}
-              aria-label={index === 0 ? "Note text" : `Text block ${index + 1}`}
-              placeholder={
-                index === 0
-                  ? "Write a thought, paste your notes, or bring in a source…"
-                  : "Continue writing…"
-              }
-              onChange={(event) => {
-                const text = event.currentTarget.value;
-
-                onBlocksChange(
-                  blocks.map((current) => (current.id === block.id ? { ...block, text } : current))
-                );
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.nativeEvent.isComposing ||
-                  event.key !== "Backspace" ||
-                  block.text ||
-                  index === 0
-                )
-                  return;
-                event.preventDefault();
-                focusNext.current = blocks[index - 1]!.id;
-                remove(block.id);
-              }}
-              className={cn(
-                "organic-focus field-sizing-content min-h-24 w-full shrink-0 resize-none rounded-xl bg-transparent p-inset-md text-base leading-7 text-foreground placeholder:text-muted-foreground focus-visible:bg-foreground/5",
-                blocks.length === 1 && "grow"
-              )}
-            />
-          );
-        }
-        const currentWork = work?.blockId === block.id ? work : null;
-        const processing = Boolean(currentWork && !currentWork.failed);
-        const resolved = block.state === "resolved" && Boolean(block.summary);
-
-        return (
-          <div
-            key={block.id}
-            className="shrink-0 space-y-stack-sm rounded-xl bg-muted/30 p-inset-md"
-          >
-            <div className="flex items-center gap-inline-sm">
-              <Input
+          if (block.type === "text") {
+            return (
+              <MarkdownField
+                key={block.id}
                 ref={fieldRef}
-                type="url"
-                aria-label="Link address"
-                maxLength={2048}
-                value={block.url}
-                disabled={processing}
-                className="min-h-11 min-w-0 flex-1"
-                placeholder="https://example.com"
-                onChange={(event) => {
-                  const url = event.currentTarget.value;
+                view={view}
+                value={block.text}
+                aria-label={index === 0 ? "Note text" : `Text block ${index + 1}`}
+                placeholder={
+                  index === 0
+                    ? "Write a thought, paste your notes, or bring in a source…"
+                    : "Continue writing…"
+                }
+                onActive={setEditor}
+                onBackspaceEmpty={() => {
+                  if (index === 0) return false;
+                  focusNext.current = blocks[index - 1]!.id;
+                  remove(block.id);
 
-                  if (currentWork) setWork(null);
-                  onBlocksChange(
-                    blocks.map((current) =>
-                      current.id === block.id
-                        ? { type: "link", state: "idle", id: block.id, url }
-                        : current
-                    )
-                  );
+                  return true;
                 }}
+                onChange={(text) =>
+                  change((current) =>
+                    current.map((item) =>
+                      item.id === block.id && item.type === "text" ? { ...item, text } : item
+                    )
+                  )
+                }
+                // Room for the field's focus glow inside the scrolling note.
+                className={cn("mx-inset-sm my-inset-sm shrink-0", blocks.length === 1 && "grow")}
               />
-              <Button
-                variant="ghost"
-                className="size-11 rounded-full"
-                disabled={processing}
-                type="button"
-                aria-label="Remove link"
-                onClick={() => remove(block.id)}
-              >
-                <Trash2 aria-hidden />
-              </Button>
-            </div>
-            {resolved && (
-              <div className="space-y-stack-xs break-words text-sm leading-relaxed">
-                <p className="font-medium">{block.title || block.url}</p>
-                <p className="text-muted-foreground">{block.summary}</p>
-              </div>
-            )}
-            {onProcessLink && (
-              <div className="flex flex-wrap items-center gap-inline-sm">
+            );
+          }
+          const currentWork = work?.blockId === block.id ? work : null;
+          const processing = Boolean(currentWork && !currentWork.failed);
+          const resolved = block.state === "resolved" && Boolean(block.summary);
+
+          return (
+            <div
+              key={block.id}
+              className="shrink-0 space-y-stack-sm rounded-xl bg-muted/30 p-inset-md"
+            >
+              <div className="flex items-center gap-inline-sm">
+                <Input
+                  ref={fieldRef}
+                  type="url"
+                  aria-label="Link address"
+                  maxLength={2048}
+                  value={block.url}
+                  disabled={processing}
+                  className="min-h-11 min-w-0 flex-1"
+                  placeholder="https://example.com"
+                  onChange={(event) => {
+                    const url = event.currentTarget.value;
+
+                    if (currentWork) setWork(null);
+                    change((current) =>
+                      current.map((item) =>
+                        item.id === block.id
+                          ? { type: "link", state: "idle", id: block.id, url }
+                          : item
+                      )
+                    );
+                  }}
+                />
                 <Button
+                  variant="ghost"
+                  className="size-11 rounded-full"
+                  disabled={processing}
                   type="button"
-                  disabled={busy || !block.url.trim()}
-                  variant="outline"
-                  className="min-h-11 rounded-full"
-                  onClick={() => void loadLink(block)}
+                  aria-label="Remove link"
+                  onClick={() => remove(block.id)}
                 >
-                  {processing ? (
-                    <Loader2 aria-hidden className={reduceMotion ? "" : "animate-spin"} />
-                  ) : (
-                    <Link2 aria-hidden />
-                  )}
-                  {resolved ? "Refresh summary" : "Summarize link"}
+                  <Trash2 aria-hidden />
                 </Button>
-                {resolved && onEscalateLink && (
+              </div>
+              {resolved && (
+                <div className="space-y-stack-xs break-words text-sm leading-relaxed">
+                  <p className="font-medium">{block.title || block.url}</p>
+                  <p className="text-muted-foreground">{block.summary}</p>
+                </div>
+              )}
+              {onProcessLink && (
+                <div className="flex flex-wrap items-center gap-inline-sm">
                   <Button
                     type="button"
-                    variant="ghost"
+                    disabled={busy || !block.url.trim()}
+                    variant="outline"
                     className="min-h-11 rounded-full"
-                    disabled={busy}
-                    onClick={() => void loadLink(block, true)}
+                    onClick={() => void loadLink(block)}
                   >
-                    Import full page
+                    {processing ? (
+                      <Loader2 aria-hidden className={reduceMotion ? "" : "animate-spin"} />
+                    ) : (
+                      <Link2 aria-hidden />
+                    )}
+                    {resolved ? "Refresh summary" : "Summarize link"}
                   </Button>
-                )}
-              </div>
-            )}
-            {currentWork && (
-              <p
-                role={currentWork.failed ? "alert" : "status"}
-                className={cn(
-                  "text-sm text-muted-foreground",
-                  currentWork.failed && "text-destructive"
-                )}
-              >
-                {currentWork.message}
-              </p>
-            )}
-          </div>
-        );
-      })}
-      <div className="flex shrink-0 flex-wrap items-center gap-inline-sm">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="min-h-11 rounded-full text-xs text-muted-foreground"
-          onClick={() => append(createTextBlock())}
-        >
-          <Plus aria-hidden />
-          Add text block
-        </Button>
-        {onProcessLink && (
+                  {resolved && onEscalateLink && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-11 rounded-full"
+                      disabled={busy}
+                      onClick={() => void loadLink(block, true)}
+                    >
+                      Import full page
+                    </Button>
+                  )}
+                </div>
+              )}
+              {currentWork && (
+                <p
+                  role={currentWork.failed ? "alert" : "status"}
+                  className={cn(
+                    "text-sm text-muted-foreground",
+                    currentWork.failed && "text-destructive"
+                  )}
+                >
+                  {currentWork.message}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        <div className="flex shrink-0 flex-wrap items-center gap-inline-sm">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="min-h-11 rounded-full text-xs text-muted-foreground"
-            onClick={() => append(createLinkBlock())}
+            onClick={() => append(createTextBlock())}
           >
-            <Link2 aria-hidden />
-            Add link block
+            <Plus aria-hidden />
+            Add text block
           </Button>
-        )}
+          {onProcessLink && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 rounded-full text-xs text-muted-foreground"
+              onClick={() => append(createLinkBlock())}
+            >
+              <Link2 aria-hidden />
+              Add link block
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

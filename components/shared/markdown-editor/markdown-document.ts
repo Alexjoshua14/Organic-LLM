@@ -18,6 +18,13 @@ import { markdownExtensions } from "./extensions";
  * 3. writes a changed block as plainly as Markdown allows (`AT&T`, not `AT&amp;T`).
  */
 
+/**
+ * The block being typed in is read back on every keystroke, which takes about 60 ms at this length
+ * on a Raspberry Pi 5. A longer one (a pasted log, say) is edited as source. The length of the
+ * whole text does not matter.
+ */
+export const FORMATTED_BLOCK_MAX_LENGTH = 12_000;
+
 export type MarkdownSupport = { ok: true } | { ok: false; reason: string };
 
 /** A private instance: Tiptap registers tokenizers on the shared `marked` singleton. */
@@ -280,6 +287,8 @@ export function checkMarkdownSupport(source: string): MarkdownSupport {
     const reason = findForeign(text, tokens) ?? findUnsupported(tokens);
 
     if (reason) return { ok: false, reason };
+    if (tokens.some((token) => token.raw.length > FORMATTED_BLOCK_MAX_LENGTH))
+      return { ok: false, reason: "a single passage this long" };
     const nodes = parseNodes(text);
 
     if (nodes) {

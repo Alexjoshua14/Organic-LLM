@@ -1,0 +1,11 @@
+/*
+ * A Markdown field in a page rather than a composer: it grows with its text and leaves scrolling
+ * to whatever holds it. Document styling (headings, lists, code) comes from composer-editor.css.
+ */
+.organic-composer.markdown-field .editor-surface {
+  min-height: calc(var(--spacing) * 24);
+  max-height: none;
+  overflow-y: visible;
+  padding: var(--spacing-inset-sm);
+  line-height: calc(var(--spacing) * 7);
+}

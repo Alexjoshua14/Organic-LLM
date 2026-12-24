@@ -96,6 +96,16 @@ describe("support check", () => {
     });
   }
 
+  test("a long note is fine; one enormous block is edited as source", () => {
+    const paragraph = "word ".repeat(200);
+
+    expect(checkMarkdownSupport(Array(100).fill(paragraph).join("\n\n")).ok).toBe(true);
+    expect(checkMarkdownSupport(Array(100).fill(paragraph).join("\n"))).toEqual({
+      ok: false,
+      reason: "a single passage this long",
+    });
+  });
+
   test("syntax shown inside code is not mistaken for the real thing", () => {
     expect(
       checkMarkdownSupport("Use `<div>` and `$$x$$`.\n\n```html\n<table></table>\n| a |\n```").ok

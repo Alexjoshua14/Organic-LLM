@@ -22,6 +22,7 @@ export function StrataNotepad({
   onTitleChange,
   blocks,
   onBlocksChange,
+  focusRequest,
   onAppendNodes,
   reduceMotion,
 }: {
@@ -31,7 +32,10 @@ export function StrataNotepad({
   localOnly: boolean;
   onTitleChange: (value: string) => void;
   blocks: StrataNotepadBlock[];
-  onBlocksChange: (blocks: StrataNotepadBlock[]) => void;
+  /** False when the page has no room for the change. */
+  onBlocksChange: (blocks: StrataNotepadBlock[]) => boolean;
+  /** A new object puts the caret in the note. */
+  focusRequest: object | null;
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   reduceMotion: boolean | null;
 }) {
@@ -74,6 +78,7 @@ export function StrataNotepad({
       <BlockNotepadSurface
         blocks={blocks}
         reduceMotion={reduceMotion}
+        focusRequest={focusRequest}
         onBlocksChange={onBlocksChange}
         onProcessLink={
           localOnly

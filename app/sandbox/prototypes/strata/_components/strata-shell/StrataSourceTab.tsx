@@ -65,7 +65,8 @@ export function StrataSourceTab({
   const [mode, setMode] = useState<StrataSourceInputMode>("note");
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
-  const editor = useRef<HTMLDivElement>(null);
+  // Only a new note takes the caret; opening an existing one leaves focus where it is.
+  const [focusRequest, setFocusRequest] = useState<object | null>(null);
   const { nodes } = collection;
   const active =
     nodes.find((node) => node.id === selected) ??
@@ -106,6 +107,7 @@ export function StrataSourceTab({
   const open = useCallback(
     (id: string) => {
       setMode("note");
+      setFocusRequest(null);
       setSelected(id);
       setShowList(false);
     },
@@ -117,9 +119,7 @@ export function StrataSourceTab({
 
     if (!empty) setDraft(next);
     open(next.id);
-    requestAnimationFrame(() =>
-      editor.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus()
-    );
+    setFocusRequest({});
   };
   const append = useCallback(
     (added: StrataTextSourceNode[]) => {
@@ -196,7 +196,7 @@ export function StrataSourceTab({
           <aside className={cn("hidden min-h-0 w-64 flex-col", wideList)} aria-label="Page sources">
             {list}
           </aside>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col" ref={editor}>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className={cn("flex items-center justify-between gap-inline-sm", compactList)}>
               <Dialog open={showList} onOpenChange={setShowList}>
                 <DialogTrigger asChild>
@@ -243,6 +243,7 @@ export function StrataSourceTab({
                   pageLength={sections.raw_text.content.length}
                   localOnly={localOnlyMode}
                   blocks={blocks}
+                  focusRequest={focusRequest}
                   onBlocksChange={(next) => commit({ type: "edit", source: active, blocks: next })}
                   onTitleChange={(title) => commit({ type: "edit", source: active, title })}
                   onAppendNodes={append}
