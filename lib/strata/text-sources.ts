@@ -6,6 +6,7 @@ import {
   StrataTextSourceNode,
   StrataTextSourceNodeSchema,
 } from "@/lib/schemas/strata";
+import { createTextBlock, type StrataNotepadBlock } from "@/lib/strata/notepad-blocks";
 
 const SOURCE_URL_LINE_PREFIX = "Source URL:";
 
@@ -127,6 +128,59 @@ export function countStrataWords(text: string): number {
  */
 export function isEmptyStrataSource(source: StrataTextSourceNode): boolean {
   return (source.kind === "user_text" || source.kind === "clipboard") && !source.body.trim();
+}
+
+/** Longest text still read as a search excerpt; searches return up to 280 characters. */
+const EXCERPT_MAX = 300;
+
+/** What a web source holds besides the `Source URL:` line that search adds. */
+function ownText({ body, meta }: Pick<StrataTextSourceNode, "body" | "meta">) {
+  const text = body.trim();
+  const line = `${SOURCE_URL_LINE_PREFIX} ${meta?.url}`;
+  const cited = Boolean(meta?.url) && text.endsWith(line);
+
+  return { text: cited ? text.slice(0, -line.length).trim() : text, cited };
+}
+
+/** Whether a web source has only its link, or a search excerpt, instead of the page's text. */
+export function webSourceGap(
+  source: Pick<StrataTextSourceNode, "kind" | "body" | "meta">
+): "link" | "excerpt" | null {
+  if (!source.meta?.url || (source.kind !== "web_query" && source.kind !== "url")) return null;
+  const { text, cited } = ownText(source);
+
+  if (!text) return "link";
+
+  return cited && text.length <= EXCERPT_MAX ? "excerpt" : null;
+}
+
+/** Adds a page's text. What was there goes only if the text contains it, so nothing is lost. */
+export function addPageText(
+  source: StrataTextSourceNode,
+  blocks: StrataNotepadBlock[],
+  text: string
+): StrataNotepadBlock[] {
+  const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+  const kept = flat(ownText(source).text);
+
+  return flat(text).includes(kept) ? [createTextBlock(text)] : [...blocks, createTextBlock(text)];
+}
+
+/** The same page, whatever its fragment. */
+export function sameStrataUrl(a: string | undefined, b: string | undefined): boolean {
+  const page = (value = "") => {
+    try {
+      const url = new URL(value);
+
+      url.hash = "";
+
+      return url.href;
+    } catch {
+      return null;
+    }
+  };
+
+  return page(a) !== null && page(a) === page(b);
 }
 
 export function untitledStrataSource(kind: StrataTextSourceKind): string {

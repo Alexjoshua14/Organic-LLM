@@ -5,6 +5,7 @@ import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ExternalLink, Plus } from "lucide-react";
 
+import { StrataTitleField } from "./StrataTitleField";
 import { StrataWebGlance, useEscapeToClose } from "./StrataWebGlance";
 
 import { Button } from "@/components/third-party/ui/button";
@@ -75,19 +76,12 @@ export function StrataLinkPreview({
       <div className="flex flex-col gap-stack-xs">
         <p className="truncate text-sm text-muted-foreground">{host}</p>
         {node && (
-          // Wraps, so a long page title stays readable on a phone; still one line of text. A text
-          // field glows on focus. outline-hidden keeps the forced-colors outline.
-          <textarea
-            aria-label="Source title"
+          <StrataTitleField
+            label="Source title"
             placeholder="Untitled source"
-            rows={1}
-            maxLength={512}
             value={node.title}
-            onChange={(event) => onTitleChange(event.target.value.replace(/\s*\n\s*/g, " "))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
-            }}
-            className="organic-lumen-field -mx-inset-sm field-sizing-content min-h-11 resize-none rounded-lg bg-transparent px-inset-sm py-inset-sm text-xl font-medium tracking-tight placeholder:text-muted-foreground focus-visible:outline-hidden"
+            onChange={onTitleChange}
+            className="-mx-inset-sm px-inset-sm"
           />
         )}
         <p role="status" className="flex items-center gap-inline-sm text-sm">

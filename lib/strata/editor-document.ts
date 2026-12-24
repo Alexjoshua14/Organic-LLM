@@ -10,6 +10,7 @@ import {
 import { buildGeneratedSectionUpserts } from "@/lib/strata/section-utils";
 import { buildElaboratedContentJsonAfterModel } from "@/lib/strata/elaborated-tts";
 import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
+import { webSourceGap } from "@/lib/strata/text-sources";
 
 type Document = StrataPageWithSections;
 export type EditorStart =
@@ -87,7 +88,10 @@ export function generationState(sections: Document["sections"], opened?: Documen
   const sources = raw.contentJson?.textSources;
   const hasBody =
     Array.isArray(sources) && sources.length > 0
-      ? sources.some((node) => typeof node?.body === "string" && node.body.trim())
+      ? sources.some(
+          (node) =>
+            typeof node?.body === "string" && node.body.trim() && webSourceGap(node) !== "link"
+        )
       : Boolean(raw.content.trim());
 
   if (!hasBody) return "empty";

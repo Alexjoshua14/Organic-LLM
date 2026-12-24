@@ -381,15 +381,15 @@ describe("Strata web result glance", () => {
   });
 
   for (const open of [false, true])
-    test(`adding is unchanged with the preview ${open ? "open" : "closed"}`, async () => {
+    test(`adding works with the preview ${open ? "open" : "closed"}`, async () => {
       const { view, first, frame, onAppendNodes } = await searched();
 
       if (open) {
         fireEvent.click(first);
         await waitFor(() => expect(frame()).toBeTruthy());
       }
-      fireEvent.click(view.getByRole("button", { name: "Add excerpt" }));
-      fireEvent.click(view.getByRole("button", { name: "Add reference" }));
+      for (const add of view.getAllByRole("button", { name: "Add to sources" }))
+        fireEvent.click(add);
 
       expect(onAppendNodes).toHaveBeenCalledTimes(2);
       expect(onAppendNodes.mock.calls[0]![0]).toEqual([
@@ -404,7 +404,7 @@ describe("Strata web result glance", () => {
         expect.objectContaining({
           kind: "web_query",
           title: "Kelp",
-          body: `Source URL: ${HITS[1]!.url}`,
+          body: "",
           meta: { url: HITS[1]!.url, query: "tide pools" },
         }),
       ]);

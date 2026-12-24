@@ -1,0 +1,305 @@
+import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+import { render } from "../helpers/render";
+
+import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { buildDefaultStrataSections } from "@/lib/schemas/strata";
+import { generationState } from "@/lib/strata/editor-document";
+import { newSource } from "@/lib/strata/editor-sources";
+import { buildCorpusFromTextSources, webSourceGap } from "@/lib/strata/text-sources";
+
+const URL_ = "https://journal.example.com/articles/1";
+const TITLE =
+  "Induced magnetic fields as evidence for subsurface oceans beneath the ice of two large moons";
+const EXCERPT = "Two moons carry induced fields.";
+const PAGE = `Abstract. ${EXCERPT} A salty ocean explains them.`;
+
+const realFetch = globalThis.fetch;
+let snippet: string;
+let extractions: {
+  body: { url: string };
+  signal: AbortSignal;
+  answer: (response: Response) => Promise<void>;
+}[];
+
+beforeEach(() => {
+  snippet = "";
+  extractions = [];
+  globalThis.fetch = (async (_input: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+
+    if (body.op === "search")
+      return Response.json({ results: [{ title: TITLE, url: URL_, snippet }] });
+
+    return new Promise<Response>((resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
+      extractions.push({
+        body,
+        signal: init.signal!,
+        answer: (response) => act(async () => resolve(response)),
+      });
+    });
+  }) as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = realFetch;
+});
+
+const page = (body = PAGE, truncated = false) =>
+  Response.json({
+    node: { ...newSource("url", "Server title", body), meta: { url: URL_ } },
+    truncated,
+  });
+const webSource = (body: string): StrataTextSourceNode => ({
+  ...newSource("web_query", TITLE, body),
+  meta: { url: URL_, query: "ocean moons" },
+});
+
+function open(nodes: StrataTextSourceNode[] = [], localOnly = false) {
+  let latest = buildDefaultStrataSections();
+
+  latest.raw_text = {
+    ...latest.raw_text,
+    content: buildCorpusFromTextSources(nodes),
+    contentJson: nodes.length ? { textSources: nodes } : null,
+  };
+  const importDraft = { current: null };
+
+  function Host() {
+    const [sections, setSections] = useState(latest);
+    const [selected, setSelected] = useState<string>();
+
+    latest = sections;
+
+    return (
+      <StrataSourceTab
+        pageId="00000000-0000-4000-8000-000000000099"
+        selected={selected}
+        setSelected={setSelected}
+        sections={sections}
+        setSections={setSections}
+        sourceDocLayout="raw"
+        localOnlyMode={localOnly}
+        reduceMotion
+        adding={false}
+        onAddReady={() => {}}
+        onAddSources={() => {}}
+        importDraft={importDraft}
+      />
+    );
+  }
+  const view = render(<Host />);
+  const text = () =>
+    view.container.querySelector<HTMLTextAreaElement>("textarea:not([data-strata-title])")!;
+
+  return {
+    view,
+    text,
+    type: (value: string) => fireEvent.change(text(), { target: { value } }),
+    newSource: () => fireEvent.click(view.getAllByRole("button", { name: "New source" })[0]!),
+    saved: () => (latest.raw_text.contentJson?.textSources ?? []) as StrataTextSourceNode[],
+    state: () => generationState(latest),
+    add: async () => {
+      fireEvent.click(view.getByRole("button", { name: "Web" }));
+      const query = view.getByLabelText("Search the web") as HTMLInputElement;
+
+      fireEvent.change(query, { target: { value: "ocean moons" } });
+      fireEvent.submit(query.form!);
+      fireEvent.click(await view.findByRole("button", { name: "Add to sources" }));
+    },
+  };
+}
+
+describe("a source added from a search", () => {
+  test("is saved at once, then gets the page's text and keeps its identity", async () => {
+    const { view, add, saved, state } = open();
+
+    await add();
+    const [before] = saved();
+
+    expect(before).toMatchObject({ kind: "web_query", title: TITLE, body: "" });
+    expect(state()).toBe("empty");
+    expect(view.getByText("Extracting text…")).toBeTruthy();
+    expect(document.activeElement).toBe(view.getByRole("group", { name: "Page text" }));
+    expect(extractions.map(({ body }) => body.url)).toEqual([URL_]);
+
+    await extractions[0]!.answer(page());
+    expect(saved()).toEqual([{ ...before!, body: PAGE }]);
+    expect(before!.meta).toEqual({ url: URL_, query: "ocean moons" });
+    expect(state()).toBe("new");
+    expect(view.getByText(/^Text extracted · \d+ words$/)).toBeTruthy();
+    expect(view.queryByText("Link only")).toBeNull();
+  }, 20_000);
+
+  test("replaces an excerpt the text contains", async () => {
+    snippet = EXCERPT;
+    const { add, saved } = open();
+
+    await add();
+    expect(saved()[0]!.body).toBe(`${EXCERPT}\n\nSource URL: ${URL_}`);
+    await extractions[0]!.answer(page());
+    expect(saved()[0]!.body).toBe(PAGE);
+  }, 20_000);
+
+  test("keeps an excerpt the text doesn't contain", async () => {
+    snippet = "Only in the search index.";
+    const { add, saved } = open();
+
+    await add();
+    await extractions[0]!.answer(page());
+    expect(saved()[0]!.body).toBe(`${snippet}\n\nSource URL: ${URL_}\n\n${PAGE}`);
+  }, 20_000);
+
+  test.each([
+    ["a refusal", () => Response.json({ error: "This page can’t be read." }, { status: 422 })],
+    ["an empty page", () => page("  ")],
+  ])(
+    "%s leaves the link, says why and can be retried",
+    async (_name, answer) => {
+      const { view, add, saved, state } = open();
+
+      await add();
+      await extractions[0]!.answer(answer());
+      expect(view.getByRole("alert").textContent).toMatch(/can’t be read|No readable text/);
+      expect(view.getByText(/^Only the link is saved/)).toBeTruthy();
+      expect(view.getByText("Link only")).toBeTruthy();
+      expect(view.getByRole("link", { name: /journal\.example\.com/ })).toBeTruthy();
+      expect(saved()).toHaveLength(1);
+      expect(state()).toBe("empty");
+
+      fireEvent.click(view.getByRole("button", { name: "Try again" }));
+      expect(view.queryByRole("alert")).toBeNull();
+      await extractions[1]!.answer(page());
+      expect(saved()).toHaveLength(1);
+      expect(saved()[0]!.body).toBe(PAGE);
+    },
+    20_000
+  );
+
+  test("a failure stays visible after typing", async () => {
+    const { view, add, type, saved } = open();
+
+    await add();
+    type("My own note.");
+    await extractions[0]!.answer(page(""));
+    expect(view.getByRole("alert")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(saved()[0]!.body).toBe("My own note.");
+  }, 20_000);
+
+  test("text and a title typed during extraction survive it", async () => {
+    const { view, add, type, saved } = open();
+
+    await add();
+    type("My own note.");
+    fireEvent.change(view.getByLabelText("Web search result title"), {
+      target: { value: "Moons" },
+    });
+    await extractions[0]!.answer(page());
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]).toMatchObject({ title: "Moons", body: `My own note.\n\n${PAGE}` });
+  }, 20_000);
+
+  test("leaving stops the extraction and coming back offers it, without fetching", async () => {
+    const { view, add, saved, newSource: empty } = open();
+
+    await add();
+    empty();
+    expect(extractions[0]!.signal.aborted).toBe(true);
+    expect(saved()).toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: new RegExp(`^${TITLE}`) }));
+    expect(extractions).toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: "Extract text" }));
+    await extractions[1]!.answer(page());
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.body).toBe(PAGE);
+  }, 20_000);
+
+  test("a page already saved is opened, not added twice or fetched again", async () => {
+    const existing = { ...newSource("url", "Moons", PAGE), meta: { url: `${URL_}#top` } };
+    const { view, add, saved, newSource: empty } = open([existing]);
+
+    empty();
+    await add();
+    expect(saved()).toEqual([existing]);
+    expect(extractions).toHaveLength(0);
+    expect((view.getByLabelText("Web page title") as HTMLTextAreaElement).value).toBe("Moons");
+  }, 20_000);
+
+  test("adding a saved link again extracts it in place", async () => {
+    const existing = webSource(`Source URL: ${URL_}`);
+    const { add, saved, newSource: empty } = open([existing]);
+
+    empty();
+    await add();
+    await extractions[0]!.answer(page());
+    expect(saved()).toEqual([{ ...existing, body: PAGE }]);
+  }, 20_000);
+});
+
+describe("an older link-only source", () => {
+  test("opens unchanged, isn't offered for a draft, and extracts when asked", async () => {
+    const existing = webSource(`Source URL: ${URL_}`);
+    const { view, saved, state } = open([existing]);
+
+    expect(extractions).toHaveLength(0);
+    expect(saved()).toEqual([existing]);
+    expect(state()).toBe("empty");
+    expect(view.getByText("Link only")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Extract text" }));
+    await extractions[0]!.answer(page(PAGE, true));
+    expect(saved()).toEqual([{ ...existing, body: PAGE }]);
+    expect(view.getByText(/first \d+ characters only/)).toBeTruthy();
+  });
+
+  test("clearing the extracted text brings the offer back", async () => {
+    const { view, type } = open([webSource("")]);
+
+    fireEvent.click(view.getByRole("button", { name: "Extract text" }));
+    await extractions[0]!.answer(page());
+    type("");
+    expect(view.getByRole("button", { name: "Extract text" })).toBeTruthy();
+    expect(view.queryByText(/^Text extracted/)).toBeNull();
+  });
+
+  test("text that doesn't fit changes nothing", async () => {
+    const existing = webSource("");
+    const full = newSource("user_text", "Long", "a".repeat(119_000));
+    const { view, saved } = open([existing, full]);
+
+    fireEvent.click(view.getByRole("button", { name: "Extract text" }));
+    await extractions[0]!.answer(page("word ".repeat(1_000)));
+    expect(view.getByRole("alert").textContent).toMatch(/source is unchanged/);
+    expect(saved()).toEqual([existing, full]);
+  });
+
+  test("with sync paused, says what is needed instead of offering it", async () => {
+    const { view } = open([webSource("")], true);
+
+    await waitFor(() => expect(view.getByText(/Resume syncing/)).toBeTruthy());
+    expect(view.queryByRole("button", { name: "Extract text" })).toBeNull();
+  });
+
+  test("a source with the reader's own words isn't called a link", () => {
+    expect(webSourceGap(webSource("Notes on it"))).toBeNull();
+    expect(webSourceGap(webSource(`${"Notes ".repeat(60)}\n\nSource URL: ${URL_}`))).toBeNull();
+    expect(webSourceGap(newSource("user_text", "", ""))).toBeNull();
+  });
+});
+
+test("a long title wraps in full and stays one line of text", () => {
+  const { view, saved } = open([webSource(PAGE)]);
+  const title = view.getByLabelText("Web search result title") as HTMLTextAreaElement;
+
+  expect(title.tagName).toBe("TEXTAREA");
+  expect(title.className).toContain("field-sizing-content");
+  fireEvent.change(title, { target: { value: "Two\nlines" } });
+  expect(saved()[0]!.title).toBe("Two lines");
+  expect(fireEvent.keyDown(title, { key: "Enter" })).toBe(false);
+});

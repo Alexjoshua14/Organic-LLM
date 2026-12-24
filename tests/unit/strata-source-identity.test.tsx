@@ -108,12 +108,14 @@ describe("Strata source identity", () => {
 
   test("typing swaps the chooser for the note's identity without remounting the text", () => {
     const { view, chooser, saved } = open([]);
-    const text = view.container.querySelector("textarea")!;
+    const text = view.container.querySelector(
+      "textarea:not([data-strata-title])"
+    ) as HTMLTextAreaElement;
 
     text.focus();
     fireEvent.change(text, { target: { value: "First thought" } });
     expect(chooser()).toBeNull();
-    expect(view.container.querySelector("textarea")).toBe(text);
+    expect(view.container.querySelector("textarea:not([data-strata-title])")).toBe(text);
     expect(document.activeElement).toBe(text);
     expect(saved()[0]).toMatchObject({ kind: "user_text", body: "First thought" });
     fireEvent.change(text, { target: { value: "" } });

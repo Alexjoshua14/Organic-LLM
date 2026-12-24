@@ -151,6 +151,7 @@ export function StrataSourceInput({
   reduceMotion,
   remaining,
   notepad,
+  notice,
   takeFocus,
   onFocusTaken,
   importDraft,
@@ -165,6 +166,8 @@ export function StrataSourceInput({
   reduceMotion: boolean | null;
   remaining: number;
   notepad: ReactNode;
+  /** Shown above a filled source. */
+  notice: ReactNode;
   /** Moves focus to the type chooser once it is on screen. */
   takeFocus: boolean;
   onFocusTaken: () => void;
@@ -192,7 +195,10 @@ export function StrataSourceInput({
           onFocusTaken={onFocusTaken}
         />
       ) : (
-        <SourceIdentity source={source} />
+        <>
+          <SourceIdentity source={source} />
+          {notice}
+        </>
       )}
       {!empty || mode === "note" ? (
         notepad

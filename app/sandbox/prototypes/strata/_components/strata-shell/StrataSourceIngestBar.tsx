@@ -320,9 +320,10 @@ export function StrataSourceIngestPanels({
                     variant="outline"
                     className="min-h-11 rounded-full"
                     onClick={() => {
-                      const body = sanitizeRawUserInput(
-                        [hit.snippet, `Source URL: ${hit.url}`].filter(Boolean).join("\n\n")
-                      );
+                      // Saved as it is; the opened source then extracts the page's text.
+                      const body = hit.snippet
+                        ? sanitizeRawUserInput(`${hit.snippet}\n\nSource URL: ${hit.url}`)
+                        : "";
 
                       onAppendNodes([
                         {
@@ -333,7 +334,7 @@ export function StrataSourceIngestPanels({
                     }}
                   >
                     <Plus aria-hidden />
-                    {hit.snippet ? "Add excerpt" : "Add reference"}
+                    Add to sources
                   </Button>
                   {glance === index && (
                     <StrataWebGlance

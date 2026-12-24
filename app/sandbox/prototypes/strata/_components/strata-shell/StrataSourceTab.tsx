@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { StrataSourceInput, type StrataSourceInputMode } from "./StrataSourceInput";
 import { StrataTextSourcesList } from "./StrataTextSourcesList";
 import { StrataNotepad } from "./StrataNotepad";
+import { StrataWebSourceText } from "./StrataWebSourceText";
 
 import {
   STRATA_TEXT_SOURCES_MAX,
@@ -25,7 +26,12 @@ import {
   type SourceEdit,
 } from "@/lib/strata/editor-sources";
 import { createTextBlock } from "@/lib/strata/notepad-blocks";
-import { isEmptyStrataSource } from "@/lib/strata/text-sources";
+import {
+  addPageText,
+  isEmptyStrataSource,
+  sameStrataUrl,
+  webSourceGap,
+} from "@/lib/strata/text-sources";
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
@@ -89,6 +95,8 @@ export function StrataSourceTab({
       : empty;
   });
   const [takeFocus, setTakeFocus] = useState(false);
+  // The web source to extract as soon as it opens.
+  const [extractId, setExtractId] = useState<string | null>(null);
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
   const editor = useRef<HTMLDivElement>(null);
@@ -148,7 +156,9 @@ export function StrataSourceTab({
   const addNote = () => {
     openEmpty();
     requestAnimationFrame(() =>
-      editor.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus()
+      editor.current
+        ?.querySelector<HTMLTextAreaElement>("textarea:not([data-strata-title])")
+        ?.focus()
     );
   };
 
@@ -165,13 +175,36 @@ export function StrataSourceTab({
 
   const append = useCallback(
     (added: StrataTextSourceNode[]) => {
-      if (!added.length || !commit({ type: "append", nodes: added })) return;
+      const found = added.length === 1 && added[0]!.kind === "web_query" ? added[0]! : null;
+      const saved =
+        found &&
+        latest.current.collection.nodes.find((node) =>
+          sameStrataUrl(node.meta?.url, found.meta?.url)
+        );
+
+      if (saved) toast("This page is already in your sources.");
+      else if (!added.length || !commit({ type: "append", nodes: added })) return;
       // A file or a link imported meanwhile doesn't use up an unfinished passage.
       if (importDraft.current?.mode === mode) importDraft.current = null;
-      open(added[0]!.id);
+      const opened = saved || added[0]!;
+
+      if (found) setExtractId(webSourceGap(opened) ? opened.id : null);
+      open(opened.id);
     },
     [commit, open, importDraft, mode]
   );
+  const setPageText = (id: string, text: string) => {
+    const { collection: current } = latest.current;
+    const source = current.nodes.find((node) => node.id === id);
+
+    if (!source) return false;
+
+    return commit({
+      type: "edit",
+      source,
+      blocks: addPageText(source, blocksForSource(source, current), text),
+    });
+  };
   const move = useCallback(
     (id: string, offset: -1 | 1) => {
       commit({ type: "move", id, offset });
@@ -284,6 +317,17 @@ export function StrataSourceTab({
                 open(active.id);
               }}
               remaining={STRATA_TEXT_SOURCES_MAX - nodes.length}
+              notice={
+                <StrataWebSourceText
+                  key={active.id}
+                  source={active}
+                  pageId={pageId}
+                  localOnly={localOnlyMode}
+                  startNow={extractId === active.id}
+                  onStarted={() => setExtractId(null)}
+                  onText={(text) => setPageText(active.id, text)}
+                />
+              }
               notepad={
                 <StrataNotepad
                   key={active.id}
@@ -308,7 +352,7 @@ export function StrataSourceTab({
           markdown={sections.refined_text.content}
           onAddSources={split ? undefined : onAddSources}
           empty={
-            nodes.some((node) => node.body.trim())
+            nodes.some((node) => node.body.trim() && webSourceGap(node) !== "link")
               ? "Generate a draft to see a cleaned-up version of your sources."
               : "Write a note or import a source to start a draft."
           }
