@@ -15,33 +15,44 @@ export function StrataShellStatusFooter({
   actionStatus: { state: ActionStatusState; text: string };
   onDismissStatus: () => void;
 }) {
-  if (actionStatus.state === "idle") return null;
-  const failed = actionStatus.state === "error";
+  const { state, text } = actionStatus;
+  const failed = state === "error";
 
   return (
-    <div
-      className={cn(
-        "flex min-w-0 shrink-0 items-center justify-center gap-inline-sm text-sm text-muted-foreground",
-        failed && "text-destructive"
+    <>
+      {/* Mounted before the first status, so screen readers announce it. Errors use the alert. */}
+      <p role="status" className="sr-only">
+        {failed ? "" : text}
+      </p>
+      {state !== "idle" && (
+        // An opaque surface keeps the contrast the same over any part of the backdrop.
+        <div className="flex min-h-11 w-fit min-w-0 max-w-full shrink-0 items-center gap-inline-sm self-center rounded-3xl border border-border/50 bg-background px-inset-lg text-sm font-medium text-foreground">
+          {state === "loading" ? (
+            <div aria-hidden className="min-w-0">
+              <ChatThinking className="processing-text-burn--readable" text={text} />
+            </div>
+          ) : (
+            <>
+              <span
+                aria-hidden={!failed}
+                role={failed ? "alert" : undefined}
+                className={cn("min-w-0 break-words", failed && "text-destructive")}
+              >
+                {text}
+              </span>
+              <Button
+                variant="ghost"
+                className="size-9 rounded-full"
+                type="button"
+                aria-label="Dismiss status"
+                onClick={onDismissStatus}
+              >
+                <X />
+              </Button>
+            </>
+          )}
+        </div>
       )}
-      role={failed ? "alert" : "status"}
-    >
-      {actionStatus.state === "loading" ? (
-        <ChatThinking text={actionStatus.text} />
-      ) : (
-        <>
-          <span className="min-w-0 break-words">{actionStatus.text}</span>
-          <Button
-            variant="ghost"
-            className="size-9 rounded-full"
-            type="button"
-            aria-label="Dismiss status"
-            onClick={onDismissStatus}
-          >
-            <X />
-          </Button>
-        </>
-      )}
-    </div>
+    </>
   );
 }

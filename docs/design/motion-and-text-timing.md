@@ -179,6 +179,12 @@ After burn-in settles, sustain uses **`ShinyText`** at `5s` (`PROCESSING_TEXT_BU
 — the same primitive and speed as legacy `ChatThinking`. Burn chars settle on
 `--ptb-shine-dim` (`#b5b5b5`), matching ShinyText at `background-position: 100%`.
 
+`#b5b5b5` with a near-white highlight is about 2:1 on a light page, and the highlight disappears
+there. Where the label is the only sign of a long wait, add `processing-text-burn--readable`: same
+stops and speed, but the shine runs from `--muted-foreground` to `--foreground`. Put it on an opaque
+`bg-background` surface, so the contrast does not depend on what is behind it. Strata's generation
+status uses it; every rendered shimmer frame measured at least 6.9:1 in both themes.
+
 ### Title regeneration indication
 
 Sidebar and collapsed-thread titles stay in **one line box** (`thread-title` / `thread-title-line`).

@@ -112,6 +112,29 @@
     calc(var(--ptb-i, 0) * var(--ptb-in-stagger));
 }
 
+/* Opt-in for a label that must stay readable at every frame: the same shine, between two text
+   colors that each pass 4.5:1 on `--background`. Put it on a `bg-background` surface. */
+.processing-text-burn--readable {
+  --ptb-shine-dim: var(--muted-foreground);
+  --ptb-shine-bright: var(--foreground);
+}
+
+.processing-text-burn--readable .shiny-text {
+  background-image: linear-gradient(
+    120deg,
+    var(--ptb-shine-dim) 40%,
+    var(--ptb-shine-bright) 50%,
+    var(--ptb-shine-dim) 60%
+  );
+}
+
+/* System colors drop the gradient that paints the glyphs. */
+@media (forced-colors: active) {
+  .processing-text-burn--readable .shiny-text {
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
 /* Sustain — production ShinyText (same gradient/animation as legacy ChatThinking) */
 .processing-text-burn__sustain-host .shiny-text {
   display: inline-block;
