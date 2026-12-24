@@ -12,9 +12,14 @@ import { Placeholder } from "@tiptap/extensions";
 
 import { handleEditorCodeFenceEnter } from "./commands";
 import { handleMarkdownEditingKey } from "./editing-keys";
-import { markdownExtensions } from "./extensions";
 import { MarkdownLinkInput } from "./link-input";
-import { checkMarkdownSupport, openMarkdownDocument, parseMarkdown } from "./markdown-document";
+import {
+  checkMarkdownSupport,
+  documentExtensions,
+  FILE_PATH_REASON,
+  openMarkdownDocument,
+  parseMarkdown,
+} from "./markdown-document";
 import { SlashMenu, useSlashMenu } from "./slash-menu";
 import "@/components/chat/core-input/editor/composer-editor.css";
 import "./markdown-field.css";
@@ -165,7 +170,7 @@ function FormattedField({
   const hintId = useId();
   const [document_] = useState(() => openMarkdownDocument(source));
   const [extensions] = useState(() => [
-    ...markdownExtensions(),
+    ...documentExtensions(),
     MarkdownLinkInput,
     Placeholder.configure({ placeholder: () => latest.current.placeholder }),
   ]);
@@ -173,19 +178,28 @@ function FormattedField({
   const accepted = useRef<EditorState | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const focusWhenReady = useRef(false);
-  const leaveCode = useRef(false);
+  const leave = useRef(false);
   const handlers = { onChange, onOpenSource, onBackspaceEmpty, onActive, placeholder };
   const latest = useRef(handlers);
 
   latest.current = handlers;
 
   const paste = (target: Editor, text: string) => {
-    if (checkMarkdownSupport(text).ok) {
+    const support = checkMarkdownSupport(text);
+
+    if (support.ok) {
       target.view.dispatch(
         target.state.tr
           .replaceSelection(markdownSlice(target, text))
           .setMeta("paste", true)
           .scrollIntoView()
+      );
+
+      return;
+    }
+    if (support.reason === FILE_PATH_REASON && !text.trim().includes("\n")) {
+      target.view.dispatch(
+        target.state.tr.insertText(text).setMeta("paste", true).scrollIntoView()
       );
 
       return;
@@ -220,6 +234,7 @@ function FormattedField({
         if (!latest.current.onChange(next)) {
           // Refused: show the text that is stored, with its own caret and undo history.
           if (accepted.current) target.view.updateState(accepted.current);
+          menu.refresh(target);
 
           return;
         }
@@ -241,16 +256,24 @@ function FormattedField({
         spellcheck: "true",
       },
       handleDOMEvents: {
-        // Tab indents inside code, so Escape then Tab is the way out for a keyboard.
+        // Tab indents inside code and lists, so Escape then Tab is the way out for a keyboard.
+        // Shift+Tab has nothing to outdent in a top-level item, so it leaves rather than unlisting.
         keydown: (view, event) => {
-          const inCode = Boolean(view.state.selection.$from.parent.type.spec.code);
+          const { $from } = view.state.selection;
+          let items = 0;
 
-          if (event.key === "Tab" && leaveCode.current && inCode) {
-            leaveCode.current = false;
+          for (let depth = $from.depth; depth > 0; depth--)
+            if ($from.node(depth).type.name === "listItem") items++;
+          const inCode = Boolean($from.parent.type.spec.code);
+          const takesTab = inCode || items > 0;
 
-            return true;
+          if (event.key === "Tab" && takesTab) {
+            const leaving = leave.current || (event.shiftKey && !inCode && items === 1);
+
+            leave.current = false;
+            if (leaving) return true;
           }
-          if (event.key !== "Shift") leaveCode.current = event.key === "Escape" && inCode;
+          if (event.key !== "Shift") leave.current = event.key === "Escape" && takesTab;
 
           return false;
         },
@@ -263,7 +286,16 @@ function FormattedField({
         if (handleMarkdownEditingKey(target, event)) return true;
         if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey)
           return handleEditorCodeFenceEnter(target);
-        if (event.key === "Backspace" && target.isEmpty)
+        // Only a plain empty first line: Backspace in an empty list or quote undoes that instead.
+        const { $from } = target.state.selection;
+
+        if (
+          event.key === "Backspace" &&
+          target.isEmpty &&
+          $from.depth === 1 &&
+          $from.index(0) === 0 &&
+          $from.parent.type.name === "paragraph"
+        )
           return latest.current.onBackspaceEmpty?.() ?? false;
 
         return false;
@@ -313,19 +345,19 @@ function FormattedField({
 
   return (
     <div
-      className={cn("organic-composer markdown-field", className)}
+      className={cn("organic-composer markdown-field flex flex-col", className)}
       data-markdown-view="formatted"
     >
       {editor ? (
-        <EditorContent editor={editor} />
+        <EditorContent className="flex grow flex-col" editor={editor} />
       ) : (
         // The text itself until the editor starts, so an opened note never flashes empty.
-        <div aria-hidden className="editor-surface rounded-xl">
+        <div aria-hidden className="editor-surface grow rounded-xl">
           {source}
         </div>
       )}
       <span className="sr-only" id={hintId}>
-        Type / for formatting. In a code block, press Escape then Tab to move on.
+        Type / for formatting. In a list or code block, press Escape then Tab to move on.
       </span>
       <SlashMenu menu={menu} />
     </div>
@@ -350,7 +382,7 @@ function SourceField({
   useImperativeHandle(ref, () => ({ focus: () => textarea.current?.focus() }), []);
 
   return (
-    <div className={cn("markdown-field", className)} data-markdown-view="source">
+    <div className={cn("markdown-field flex flex-col", className)} data-markdown-view="source">
       {reason && (
         <div className="flex flex-wrap items-center gap-inline-sm px-inset-sm text-sm text-muted-foreground">
           <p id={noticeId} role="status">
@@ -371,7 +403,7 @@ function SourceField({
         ref={textarea}
         aria-describedby={reason ? noticeId : undefined}
         aria-label={label}
-        className="organic-lumen-field field-sizing-content block min-h-24 w-full resize-none rounded-xl bg-transparent p-inset-sm font-mono text-base leading-7 text-foreground placeholder:text-muted-foreground"
+        className="organic-lumen-field field-sizing-content block min-h-24 w-full shrink-0 grow resize-none rounded-xl bg-transparent p-inset-sm font-mono text-base leading-7 text-foreground placeholder:text-muted-foreground"
         placeholder={placeholder}
         rows={3}
         value={value}

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/core";
 
-import { markdownExtensions } from "@/components/shared/markdown-editor/extensions";
 import {
   checkMarkdownSupport,
+  documentExtensions,
   openMarkdownDocument,
 } from "@/components/shared/markdown-editor/markdown-document";
 
@@ -13,7 +13,7 @@ function open(source: string) {
   const document_ = openMarkdownDocument(source);
   const editor = new Editor({
     element: document.createElement("div"),
-    extensions: markdownExtensions(),
+    extensions: documentExtensions(),
     content: document_.content,
   });
 
@@ -232,5 +232,206 @@ describe("writing an edited block", () => {
     expect(text()).toBe(
       "# Title·\n\nSome ·**bold**, *soft* and [linked](https://x.com) text\n\n- one·\n- two\n\n> quoted·\n\n```ts\nconst a = 1;·\n```"
     );
+  });
+});
+
+type Json = {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: Json[];
+  text?: string;
+  marks?: Json[];
+};
+
+const words = (text: string, ...marks: string[]): Json => ({
+  type: "text",
+  text,
+  ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}),
+});
+const BREAK: Json = { type: "hardBreak" };
+const p = (...content: Json[]): Json => ({ type: "paragraph", ...(content.length && { content }) });
+const li = (...content: Json[]): Json => ({ type: "listItem", content });
+const ul = (...content: Json[]): Json => ({ type: "bulletList", content });
+const quote = (...content: Json[]): Json => ({ type: "blockquote", content });
+
+/** Save a document built in the editor, open the result, and return both. */
+function saveAndReopen(...content: Json[]) {
+  const { editor, text } = open("start");
+
+  editor.commands.setContent({ type: "doc", content });
+  const saved = text();
+
+  return { saved, support: checkMarkdownSupport(saved), before: editor, after: open(saved).editor };
+}
+
+/** Text, structure and marks, spelled out so it does not lean on the code under test. */
+function shape(editor: Editor) {
+  const lines: string[] = [];
+
+  editor.state.doc.descendants((node, _pos, parent) => {
+    if (node.isText) {
+      const marks = node.marks.map((mark) => mark.type.name + (mark.attrs.href ?? "")).sort();
+
+      for (const word of node.text!.split(/\s+/)) if (word) lines.push(`${word} ${marks}`);
+    } else if (node.type.name === "hardBreak") lines.push("break");
+    else if (node.childCount || parent?.type.name === "listItem")
+      lines.push(`<${node.type.name} ${node.attrs.level ?? node.attrs.language ?? ""}>`);
+  });
+
+  return lines;
+}
+
+describe("structure survives saving", () => {
+  const CASES: Record<string, [Json[], string?]> = {
+    "a list item that reads like a bullet": [
+      [ul(li(p(words("a"))), li(p(words("- thing"))))],
+      "- a\n- \\- thing",
+    ],
+    "a list item that reads like a heading": [[ul(li(p(words("# thing"))))], "- \\# thing"],
+    "a line break then a bullet in an item": [
+      [ul(li(p(words("a"), BREAK, words("- b"))), li(p(words("z"))))],
+    ],
+    "a line break then a number in an item": [
+      [ul(li(p(words("a"), BREAK, words("1. b"))), li(p(words("z"))))],
+    ],
+    "a line break then a divider in an item": [[ul(li(p(words("a"), BREAK, words("---"))))]],
+    "two line breaks in an item": [
+      [ul(li(p(words("a"), BREAK, BREAK, words("b"))), li(p(words("z"))))],
+    ],
+    "two line breaks in a paragraph": [[p(words("a"), BREAK, BREAK, words("b"))]],
+    "a line break then a number in a quote": [[quote(p(words("a"), BREAK, words("1. b")))]],
+    "overlapping emphasis": [
+      [p(words("one ", "bold"), words("two", "bold", "italic"), words(" three", "italic"))],
+      "**one** ***two*** *three*",
+    ],
+    "an empty nested item": [[ul(li(p(words("a")), ul(li(p()))), li(p(words("z"))))]],
+    "two lists in a row": [[ul(li(p(words("a")))), ul(li(p(words("b"))))], "- a\n\n* b"],
+    "code after a list": [
+      [ul(li(p(words("a")))), { type: "codeBlock", content: [words("x\n\n  y")] }],
+    ],
+    "code in a list in a quote": [
+      [quote(ul(li(p(words("a")), { type: "codeBlock", content: [words("x\n\ny")] })))],
+    ],
+    "a link with brackets": [
+      [
+        p({
+          type: "text",
+          text: "a [b]",
+          marks: [{ type: "link", attrs: { href: "https://x.com/a_(b)" } }],
+        }),
+      ],
+    ],
+  };
+
+  for (const [name, [content, expected]] of Object.entries(CASES)) {
+    test(name, () => {
+      const { saved, support, before, after } = saveAndReopen(...content);
+
+      if (expected !== undefined) expect(saved).toBe(expected);
+      expect(shape(after)).toEqual(shape(before));
+      expect(support).toEqual({ ok: true });
+    });
+  }
+
+  test("text added after a fence that was never closed stays outside it", () => {
+    const source = "intro\n\n```js\ncode";
+    const { editor, text } = open(source);
+
+    expect(text()).toBe(source);
+    editor.commands.insertContentAt(editor.state.doc.content.size, p(words("after")) as never);
+    expect(text()).toBe(`${source}\n\`\`\`\n\nafter`);
+    expect(open(text()).editor.state.doc.lastChild?.textContent).toBe("after");
+  });
+
+  test("formatting Markdown cannot spell is still saved, never dropped", () => {
+    const { saved, before, after } = saveAndReopen(p(words("a.", "bold"), words("b")));
+
+    expect(saved).toBe("<strong>a.</strong>b");
+    expect(shape(after)).toEqual(shape(before));
+  });
+
+  test("text nothing can lose is what opens formatted", () => {
+    for (const [source, reason] of [
+      ["see [](https://x.com) now", "links without text"],
+      ["- step\n\n  ```make\n  all:\n  \tgo build\n  ```\n- next", "tabs in a list’s code"],
+      ["keys in C:\\Users\\me\\.ssh\\config", "the backslashes in a file path"],
+      ["copy \\\\server\\share here", "the backslashes in a file path"],
+    ] as const)
+      expect(checkMarkdownSupport(source)).toEqual({ ok: false, reason });
+    expect(checkMarkdownSupport("in C:\\Users\\me\\notes").ok).toBe(true);
+  });
+
+  test("a file path typed as text keeps its backslashes and opens formatted", () => {
+    for (const path of ["C:\\Users\\me\\.ssh\\config", "\\\\server\\share\\_x"]) {
+      const { support, after } = saveAndReopen(p(words(`open ${path} now`)));
+
+      expect(after.getText()).toBe(`open ${path} now`);
+      expect(support).toEqual({ ok: true });
+    }
+  });
+
+  // Documents nobody thought of: whatever the editor can hold must come back the same.
+  test("random documents come back the same", () => {
+    let seed = 975;
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+
+      return Math.floor((seed / 2147483648) * n);
+    };
+    const pick = <T>(from: T[]) => from[random(from.length)]!;
+    const TEXT =
+      "a|word|- b|1. c|# d|> e|---|===|a_b|*x*|[y]|[ ] z|`q|&amp;|AT&T|<b>|2 * 3|+|a\\b|~~|f(x)|$5|![i](j)|::x".split(
+        "|"
+      );
+    const inline = (): Json[] =>
+      Array.from({ length: 1 + random(4) }, (_, i) => {
+        if (i && !random(4)) return BREAK;
+        const marks = ["bold", "italic", "strike"].filter(() => !random(4));
+
+        return words(`${pick(TEXT)} `, ...(random(8) ? marks : ["code"]));
+      });
+    const block = (depth: number): Json => {
+      const kind = random(depth ? 7 : 3);
+
+      if (kind === 3)
+        return { type: "heading", attrs: { level: 1 + random(6) }, content: [words(pick(TEXT))] };
+      if (kind === 4)
+        return { type: "codeBlock", content: [words(`${pick(TEXT)}\n\n  ${pick(TEXT)}`)] };
+      if (kind === 5)
+        return quote(...Array.from({ length: 1 + random(2) }, () => block(depth - 1)));
+      if (kind === 6)
+        return {
+          type: pick(["bulletList", "orderedList"]),
+          content: Array.from({ length: 1 + random(3) }, () =>
+            li(p(...inline()), ...(random(3) ? [] : [block(depth - 1)]))
+          ),
+        };
+
+      return p(...inline());
+    };
+    const wrong: string[] = [];
+    let source = 0;
+
+    for (let i = 0; i < 300; i++) {
+      // Two numbered lists in a row are one list in Markdown, so never ask for them.
+      const content = Array.from({ length: 1 + random(3) }, () => block(2)).filter(
+        (node, at, all) => node.type !== "orderedList" || all[at - 1]?.type !== "orderedList"
+      );
+      const { saved, support, before, after } = saveAndReopen(...content);
+      // Nor does it have a break, or a blank paragraph, at the end of a block.
+      const clean = (editor: Editor) =>
+        shape(editor)
+          .join("\n")
+          .replace(/(\nbreak)+(?=\n<|$)/g, "")
+          .replace(/(?<!<listItem >)\n<paragraph >(?=\n<|$)/g, "");
+
+      if (!support.ok) source++;
+      else if (clean(before) !== clean(after))
+        wrong.push(`${saved}\n---\n${clean(before)}\n---\n${clean(after)}`);
+      for (const editor of editors.splice(0)) editor.destroy();
+    }
+    // The few Tiptap cannot read back open as source, complete.
+    expect(source).toBeLessThan(15);
+    expect(wrong).toEqual([]);
   });
 });

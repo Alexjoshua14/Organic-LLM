@@ -143,6 +143,21 @@ test("a keyboard can leave a code block", async ({ page }) => {
   expect(await saved(page)).toBe("```ts\nx\n```");
 });
 
+test("a click below the text lands in the note, in both views", async ({ page }) => {
+  const note = await open(page, "Short");
+  const low = async () => {
+    const add = await page.getByRole("button", { name: "Add text block" }).boundingBox();
+
+    await page.mouse.click(300, add!.y - 40);
+  };
+
+  await low();
+  await expect(note).toBeFocused();
+  await page.getByRole("button", { name: "Markdown source" }).click();
+  await low();
+  await expect(note).toBeFocused();
+});
+
 test("focus is visible without an outline ring", async ({ page }) => {
   const note = await open(page, "Note");
   const shadow = () => note.evaluate((element) => getComputedStyle(element).boxShadow);

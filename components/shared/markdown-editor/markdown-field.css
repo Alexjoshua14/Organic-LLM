@@ -3,6 +3,7 @@
  * to whatever holds it. Document styling (headings, lists, code) comes from composer-editor.css.
  */
 .organic-composer.markdown-field .editor-surface {
+  flex-grow: 1;
   min-height: calc(var(--spacing) * 24);
   max-height: none;
   overflow-y: visible;

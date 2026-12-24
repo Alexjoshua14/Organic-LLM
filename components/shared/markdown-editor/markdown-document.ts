@@ -7,6 +7,7 @@ import { MarkdownManager } from "@tiptap/markdown";
 import { Marked } from "marked";
 
 import { markdownExtensions } from "./extensions";
+import { meaning, writeNode } from "./write-markdown";
 
 /*
  * Tiptap's Markdown is a one-way street for anything outside its schema: a table becomes a
@@ -27,6 +28,12 @@ export const FORMATTED_BLOCK_MAX_LENGTH = 12_000;
 
 export type MarkdownSupport = { ok: true } | { ok: false; reason: string };
 
+/** Pasted as it is rather than read as Markdown, which takes `\.` for an escaped dot. */
+export const FILE_PATH_REASON = "the backslashes in a file path";
+
+/** Markdown has no underline: Tiptap would write it as HTML nobody typed. */
+export const documentExtensions = () => markdownExtensions({ underline: false });
+
 /** A private instance: Tiptap registers tokenizers on the shared `marked` singleton. */
 const reader = new Marked({ gfm: true });
 
@@ -34,7 +41,7 @@ let engine: { manager: MarkdownManager; schema: Schema } | null = null;
 
 function getEngine() {
   if (!engine) {
-    const extensions = markdownExtensions();
+    const extensions = documentExtensions();
 
     engine = { manager: new MarkdownManager({ extensions }), schema: getSchema(extensions) };
   }
@@ -87,22 +94,10 @@ const decodeEntities = (text: string) =>
 const dropEscapes = (text: string) => text.replace(ESCAPED_PUNCTUATION, "$1");
 /** `[https://x.com](https://x.com)` was a bare address. */
 const bareLinks = (text: string) => text.replace(/\[(https?:\/\/[^\]\s]+)\]\(\1\)/g, "$1");
-/** Literal text that would start a block: `- a`, `1. a`, `# a`, `---`, or an indent. */
-const escapeLineStarts = (text: string) =>
-  text
-    .split("\n")
-    .map((line) =>
-      line
-        .replace(/^\s+/, "")
-        .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
-        .replace(/^([-+*]|#{1,6})(?=\s|$)/, "\\$1")
-        .replace(/^([-=_]{2,}|`{3,}|~{3,})/, "\\$1")
-    )
-    .join("\n");
 
 /**
- * The plainest Markdown that reads back as exactly this block. Every candidate is checked by
- * parsing it, so a simplification that would change the text or its formatting is never used.
+ * The plainest Markdown that reads back as this block. Every candidate is checked by parsing it,
+ * so a spelling that would change the text, its formatting or its structure is never used.
  */
 function writeBlock(node: ProseMirrorNode): string {
   const target = toEngineNode(node);
@@ -111,43 +106,41 @@ function writeBlock(node: ProseMirrorNode): string {
     .replace(/\n+$/, "");
 
   if (node.type.spec.code) return written;
+  const wanted = JSON.stringify(meaning(target));
+  const holdsNbsp = target.textContent.includes("&nbsp;");
   const readsBack = (candidate: string) => {
+    if (!holdsNbsp && candidate.includes("&nbsp;")) return false;
     const nodes = parseNodes(candidate);
 
-    return Boolean(nodes && sameNodes(nodes, [target]));
+    return nodes?.length === 1 && JSON.stringify(meaning(nodes[0]!)) === wanted;
   };
+  // It must also open formatted again: `<em>` and `- [ ]` read back, but only as source.
+  const reopens = (candidate: string) =>
+    !/[<[|]/.test(candidate) || !findUnsupported(reader.lexer(candidate));
   const plain = decodeEntities(dropEscapes(written));
+  const strict = () => writeNode(target, { escape: true });
   const candidates = [
-    bareLinks(plain),
-    plain,
-    bareLinks(decodeEntities(written)),
-    decodeEntities(written),
-    dropEscapes(written),
-    written,
+    () => bareLinks(plain),
+    () => plain,
+    () => bareLinks(decodeEntities(written)),
+    () => decodeEntities(written),
+    () => dropEscapes(written),
+    () => written,
+    () => writeNode(target, { escape: false }),
+    strict,
   ];
+  const tried = new Set<string>();
 
-  const escaped = [escapeLineStarts(plain), escapeLineStarts(written)];
+  for (const write of candidates) {
+    const candidate = write();
 
-  if (node.type.name === "paragraph") candidates.push(...escaped);
-  const exact = [...new Set(candidates)].find(readsBack);
+    if (tried.has(candidate)) continue;
+    tried.add(candidate);
+    if (reopens(candidate) && readsBack(candidate)) return candidate;
+  }
+  const tagged = writeNode(target, { escape: true, tags: true });
 
-  if (exact !== undefined) return exact;
-  // An indent has no literal form in Markdown (four spaces make code). Keep the words as text.
-  const words = (value: ProseMirrorNode) => value.textContent.replace(/\s+/g, " ").trim();
-
-  return (
-    (node.type.name === "paragraph" &&
-      escaped.find((candidate) => {
-        const nodes = parseNodes(candidate);
-
-        return (
-          nodes?.length === 1 &&
-          nodes[0]!.type.name === "paragraph" &&
-          words(nodes[0]!) === words(target)
-        );
-      })) ||
-    written
-  );
+  return readsBack(tagged) ? tagged : strict();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -231,6 +224,30 @@ function outline(tokens: Token[]): unknown[] {
     });
 }
 
+function holdsCode(token: Token): boolean {
+  if (token.type === "code") return true;
+
+  return [
+    ...((token as Tokens.List).items ?? []),
+    ...(("tokens" in token && token.tokens) || []),
+  ].some(holdsCode);
+}
+
+/**
+ * `C:\Users\me\.ssh` or `\\server\share` as plain text, where Markdown would drop a backslash. One
+ * already written as Markdown has every backslash doubled.
+ */
+function hasRawFilePath(prose: string) {
+  return [...prose.matchAll(/(?:\b[A-Za-z]:(?=\\)|(?<!\S)(?=\\\\\w))\S+/g)].some(([path]) => {
+    const rest = path.replace(/^[A-Za-z]:/, "");
+    const single = rest.replace(/\\\\/g, "");
+
+    return rest.startsWith("\\\\") && path === rest
+      ? single.includes("\\")
+      : /\\[!-/:-@[-`{-~]/.test(single);
+  });
+}
+
 /** Syntax formatted editing has no place for, by the name a person would use. */
 function findUnsupported(tokens: Token[]): string | null {
   let found: string | null = null;
@@ -242,6 +259,10 @@ function findUnsupported(tokens: Token[]): string | null {
     if (token.type === "table") found = "tables";
     else if (token.type === "html") found = "HTML";
     else if (token.type === "image") found = "images";
+    else if (token.type === "link" && !(token as Tokens.Link).text.trim())
+      found = "links without text";
+    else if (token.type === "list" && token.raw.includes("\t") && holdsCode(token))
+      found = "tabs in a list’s code";
     else if (token.type === "def") found = "reference links or footnotes";
     else if (token.type === "checkbox" || (token.type === "list_item" && token.task))
       found = "task lists";
@@ -270,6 +291,7 @@ function findForeign(source: string, tokens: Token[]): string | null {
     .replace(/(`+)[\s\S]*?\1/g, "");
 
   if (/\$\$[\s\S]+?\$\$/.test(prose) || /\$[^$\n]*\\[^$\n]*\$/.test(prose)) return "math";
+  if (hasRawFilePath(prose)) return FILE_PATH_REASON;
 
   return null;
 }
@@ -307,18 +329,56 @@ export function checkMarkdownSupport(source: string): MarkdownSupport {
 // ---------------------------------------------------------------------------------------------
 // Keeping the source of untouched blocks
 
+/**
+ * A block written to follow `before`. A list takes in a list, code or quote written right after
+ * it, so that one is given another marker or a fence.
+ */
+function writeAfter(
+  before: ProseMirrorNode | undefined,
+  beforeText: string,
+  node: ProseMirrorNode,
+  text: string
+) {
+  if (!before?.type.name.endsWith("List") || node.type.name === "paragraph") return text;
+  if (parseNodes(`${beforeText}\n\n${text}`)?.length === 2) return text;
+  const target = toEngineNode(node);
+
+  for (const alternate of [false, true]) {
+    const other = writeNode(target, { escape: true }, alternate);
+
+    if (parseNodes(`${beforeText}\n\n${other}`)?.length === 2) return other;
+  }
+
+  return text;
+}
+
 /** Blocks joined by blank lines. An empty paragraph is one more blank line, never `&nbsp;`. */
 function joinBlocks(nodes: ProseMirrorNode[], write: (node: ProseMirrorNode) => string) {
   const last = nodes.findLastIndex((node) => !isBlank(node));
+  let before: ProseMirrorNode | undefined;
+  let beforeText = "";
 
   return nodes
     .slice(0, last + 1)
-    .map((node) => (isBlank(node) ? "" : write(node)))
+    .map((node) => {
+      if (isBlank(node)) return "";
+      beforeText = writeAfter(before, beforeText, node, write(node));
+      before = node;
+
+      return beforeText;
+    })
     .join("\n\n");
 }
 
 /** Where a block sat in the source: its text, position, and what separated it from the next. */
-type Origin = { text: string; order: number; gap: string; blanksAfter: number };
+type Origin = {
+  text: string;
+  order: number;
+  gap: string;
+  blanksAfter: number;
+  /** Closes a fence the source left open, once something follows it. */
+  close: string;
+};
 
 export type MarkdownDocument = {
   /** Content for the editor, to be passed as JSON. */
@@ -328,6 +388,16 @@ export type MarkdownDocument = {
   /** The document as Markdown: the source itself while nothing has changed. */
   serialize: (doc: ProseMirrorNode) => string;
 };
+
+/** Code runs to the end of the text when its fence was never closed. */
+function missingFence(token: Token) {
+  const fence = token.type === "code" ? /^ {0,3}(`{3,}|~{3,})/.exec(token.raw)?.[1] : undefined;
+  const last = token.raw.trimEnd().split("\n").slice(1).at(-1)?.trim() ?? "";
+
+  if (!fence || (last.length >= fence.length && last === fence[0]!.repeat(last.length))) return "";
+
+  return `\n${fence}`;
+}
 
 /** Open a source `checkMarkdownSupport` accepted for formatted editing. */
 export function openMarkdownDocument(source: string): MarkdownDocument {
@@ -384,7 +454,13 @@ export function openMarkdownDocument(source: string): MarkdownDocument {
         }
         const text = token.raw.replace(/\n+$/, "");
 
-        previous = { text, order: order++, gap: token.raw.slice(text.length), blanksAfter: 0 };
+        previous = {
+          text,
+          order: order++,
+          gap: token.raw.slice(text.length),
+          blanksAfter: 0,
+          close: missingFence(token),
+        };
         origins.set(node, previous);
         at++;
       }
@@ -395,6 +471,8 @@ export function openMarkdownDocument(source: string): MarkdownDocument {
       if (opened && sameNodes(nodes, opened)) return source;
       let text = "";
       let previous: Origin | undefined;
+      let before: ProseMirrorNode | undefined;
+      let beforeText = "";
       let blanks = 0;
 
       for (const node of nodes) {
@@ -404,16 +482,16 @@ export function openMarkdownDocument(source: string): MarkdownDocument {
         }
         const origin = origins.get(node);
 
+        const kept = Boolean(previous && origin?.order === previous.order + 1);
+
+        text += previous?.close ?? "";
         if (!text) text = origin?.order === 0 ? lead : "\n\n".repeat(blanks);
-        else if (
-          previous &&
-          origin?.order === previous.order + 1 &&
-          blanks === previous.blanksAfter &&
-          previous.gap
-        )
+        else if (previous && kept && blanks === previous.blanksAfter && previous.gap)
           text += previous.gap;
         else text += "\n\n".repeat(blanks + 1);
-        text += write(node);
+        beforeText = kept ? write(node) : writeAfter(before, beforeText, node, write(node));
+        text += beforeText;
+        before = node;
         previous = origin;
         blanks = 0;
       }

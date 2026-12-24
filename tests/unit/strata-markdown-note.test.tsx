@@ -275,6 +275,49 @@ describe("writing in a note", () => {
     expect(key(editor, "Tab")).toBe(false);
   });
 
+  test("Shift+Tab leaves a list without unlisting it; Escape then Tab leaves from any item", async () => {
+    const { ui, writes } = surface([text("- one\n- two")]);
+    const editor = await noteEditor(ui);
+
+    act(() => void editor.commands.setTextSelection(3));
+    // `true`: nothing took the key, so the browser moves focus.
+    expect(key(editor, "Tab", { shiftKey: true })).toBe(true);
+    key(editor, "Escape");
+    expect(key(editor, "Tab")).toBe(true);
+    expect(writes).toEqual([]);
+  });
+
+  test("Backspace in an empty list undoes the list, not the block", async () => {
+    const { ui, body } = surface([text("first"), text("", ID_2)]);
+    const editor = await noteEditor(ui, "Text block 2");
+
+    act(() => void editor.chain().focus().toggleBulletList().run());
+    key(editor, "Backspace");
+    expect(body()).toHaveLength(2);
+    expect(editor.isActive("bulletList")).toBe(false);
+    key(editor, "Backspace");
+    expect(body()).toEqual(["first"]);
+  });
+
+  test("a refused / does not leave the menu open", async () => {
+    const { ui } = surface([text("hello")], { accept: () => false });
+    const editor = await noteEditor(ui);
+
+    act(() => void editor.commands.focus("end"));
+    act(() => void editor.commands.splitBlock());
+    type(editor, "/");
+    expect(ui.queryByRole("listbox")).toBeNull();
+  });
+
+  test("a pasted file path keeps its backslashes", async () => {
+    const path = "open C:\\Users\\me\\.ssh\\config now";
+    const { ui } = surface([text("")]);
+    const editor = await noteEditor(ui);
+
+    paste(editor, path);
+    expect(editor.getText()).toBe(path);
+  });
+
   test("pasted Markdown is formatted", async () => {
     const { ui, body } = surface([text("")]);
 

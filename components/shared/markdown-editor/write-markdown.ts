@@ -1,0 +1,279 @@
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+
+/*
+ * A strict Markdown writer for the blocks Tiptap's own writer gets wrong: text that looks like
+ * syntax inside a list or quote, line breaks there, overlapping emphasis and empty nested items.
+ * Callers read every result back before using it.
+ */
+
+export type WriteOptions = {
+  /** Escape every character that could be syntax, not only those that would start a block. */
+  escape: boolean;
+  /** Emphasis as tags, for the few spans Markdown delimiters cannot express (`**a.**b`). */
+  tags?: boolean;
+};
+
+const isBlank = (node: ProseMirrorNode) => node.type.name === "paragraph" && !node.childCount;
+const isList = (node?: ProseMirrorNode) =>
+  node?.type.name === "bulletList" || node?.type.name === "orderedList";
+
+/** The children Markdown can express. An empty paragraph only counts as a list item's first. */
+function blocksIn(node: ProseMirrorNode) {
+  const blocks: ProseMirrorNode[] = [];
+
+  node.forEach((child, _offset, index) => {
+    if (!isBlank(child) || (node.type.name === "listItem" && index === 0)) blocks.push(child);
+  });
+
+  return blocks;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text
+
+/** Literal text that would start a block: `- a`, `1. a`, `# a`, `> a`, `---`, or an indent. */
+export const escapeLineStarts = (text: string) =>
+  text
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/^\s+/, "")
+        .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
+        .replace(/^([-+*]|#{1,6})(?=\s|$)/, "\\$1")
+        .replace(/^(=+|>|[-_]{2,}|`{3,}|~{3,})/, "\\$1")
+    )
+    .join("\n");
+
+const escapeText = (text: string) =>
+  text
+    .replace(/[\\`*_[\]<~|]/g, "\\$&")
+    .replace(/&(?=#?\w+;)/g, "&amp;")
+    .replace(/\b(https?|ftp):(?=\/\/)/gi, "$1\\:")
+    .replace(/\b(www)\./gi, "$1\\.")
+    .replace(/(?<=\w)@(?=\w)/g, "\\@");
+
+type Span = { text: string; code: boolean; link: string | null; marks: string[] };
+
+const DELIMITERS: Record<string, [string, string]> = {
+  bold: ["**", "strong"],
+  italic: ["*", "em"],
+  strike: ["~~", "s"],
+};
+
+function codeSpan(text: string) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = /^`|`$|^ .*[^ ].* $/.test(text) ? " " : "";
+
+  return fence + pad + text + pad + fence;
+}
+
+function linkTarget(href: string, title: unknown) {
+  const target = /[\s()<>]/.test(href) ? `<${href.replace(/[<>]/g, "\\$&")}>` : href;
+
+  return `(${target}${title ? ` "${String(title).replace(/["\\]/g, "\\$&")}"` : ""})`;
+}
+
+function spansOf(node: ProseMirrorNode, { escape }: WriteOptions): Span[] {
+  const spans: Span[] = [];
+
+  node.forEach((child) => {
+    const link = child.marks.find((mark) => mark.type.name === "link");
+    const base = {
+      link: link ? linkTarget(String(link.attrs.href ?? ""), link.attrs.title) : null,
+      code: child.marks.some((mark) => mark.type.name === "code"),
+    };
+    const marks = child.marks.map((mark) => mark.type.name).filter((name) => DELIMITERS[name]);
+
+    if (child.type.name === "hardBreak") {
+      spans.push({ ...base, code: false, marks: [], text: "\\\n" });
+
+      return;
+    }
+    const text = (child.text ?? "").replace(/\n\s*\n/g, "\n");
+
+    if (base.code) {
+      spans.push({ ...base, marks, text: codeSpan(text) });
+
+      return;
+    }
+    // Emphasis cannot begin or end with a space, so the spaces go outside it.
+    const [, before, middle, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+
+    if (before) spans.push({ ...base, marks: [], text: before });
+    if (middle) spans.push({ ...base, marks, text: escape ? escapeText(middle) : middle });
+    if (after) spans.push({ ...base, marks: [], text: after });
+  });
+  // A break at the end of a block means nothing in Markdown, and would show as a backslash.
+  while (spans.at(-1)?.text === "\\\n") spans.pop();
+
+  return spans;
+}
+
+function writeInline(node: ProseMirrorNode, options: WriteOptions) {
+  const spans = spansOf(node, options);
+  const open: string[] = [];
+  let link: string | null = null;
+  let out = "";
+  const start = (name: string) =>
+    options.tags ? `<${DELIMITERS[name]![1]}>` : DELIMITERS[name]![0];
+  const end = (name: string) =>
+    options.tags ? `</${DELIMITERS[name]![1]}>` : DELIMITERS[name]![0];
+  /** How many spans in a row carry a mark: the longest opens first, so the rest nest inside. */
+  const reach = (name: string, from: number) => {
+    let to = from;
+
+    while (spans[to]?.marks.includes(name) && spans[to]!.link === spans[from]!.link) to++;
+
+    return to - from;
+  };
+  const closeTo = (depth: number) => {
+    while (open.length > depth) out += end(open.pop()!);
+  };
+
+  spans.forEach((span, index) => {
+    if (span.link !== link) {
+      closeTo(0);
+      if (link) out += `]${link}`;
+      if (span.link) out += "[";
+      link = span.link;
+    }
+    const kept = open.findIndex((name) => !span.marks.includes(name));
+
+    if (kept >= 0) closeTo(kept);
+    span.marks
+      .filter((name) => !open.includes(name))
+      .sort((a, b) => reach(b, index) - reach(a, index))
+      .forEach((name) => {
+        out += start(name);
+        open.push(name);
+      });
+    out += span.text;
+  });
+  closeTo(0);
+
+  return link ? `${out}]${link}` : out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Blocks
+
+const indent = (text: string, width: number) =>
+  text.replace(/\n(?=[^\n])/g, `\n${" ".repeat(width)}`);
+
+function writeBlocks(blocks: ProseMirrorNode[], options: WriteOptions, inItem: boolean) {
+  let text = "";
+  let alternate = false;
+
+  blocks.forEach((block, index) => {
+    const previous = blocks[index - 1];
+
+    // Two lists of one kind in a row stay two only with different markers.
+    alternate = isList(block) && previous?.type === block.type && !alternate;
+    if (previous) {
+      // `-` right under a line of text would underline it as a heading.
+      const startsEmpty = isList(block) && isBlank(block.firstChild!.firstChild!);
+      const tight = inItem && previous.type.name === "paragraph" && isList(block) && !startsEmpty;
+
+      text += tight ? "\n" : "\n\n";
+    }
+    text += writeNode(block, options, alternate);
+  });
+
+  return text;
+}
+
+export function writeNode(node: ProseMirrorNode, options: WriteOptions, alternate = false): string {
+  switch (node.type.name) {
+    case "heading": {
+      const text = writeInline(node, options).replace(/\\?\n/g, " ");
+
+      return `${"#".repeat(Number(node.attrs.level))} ${text.replace(/#(?=#*$)/g, "\\#")}`;
+    }
+    case "codeBlock": {
+      const code = node.textContent;
+      const longest = Math.max(2, ...(code.match(/`{3,}/g) ?? []).map((run) => run.length));
+      const fence = "`".repeat(longest + 1);
+
+      return `${fence}${node.attrs.language ?? ""}\n${code}\n${fence}`;
+    }
+    case "horizontalRule":
+      return "---";
+    case "blockquote":
+      return writeBlocks(blocksIn(node), options, false)
+        .split("\n")
+        .map((line) => (line ? `> ${line}` : ">"))
+        .join("\n");
+    case "bulletList":
+    case "orderedList": {
+      const items: string[] = [];
+
+      node.forEach((item, _offset, index) => {
+        const marker =
+          node.type.name === "bulletList"
+            ? alternate
+              ? "*"
+              : "-"
+            : `${Number(node.attrs.start ?? 1) + index}${alternate ? ")" : "."}`;
+        const text = writeBlocks(blocksIn(item), options, true);
+
+        items.push(`${marker} ${indent(text, marker.length + 1)}`.trimEnd());
+      });
+
+      return items.join("\n");
+    }
+    default:
+      return escapeLineStarts(writeInline(node, options));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comparing
+
+/**
+ * What a block says, without what Markdown cannot: runs of spaces, spaces at the edges of a line
+ * and whether those spaces are bold, a break at the very end, and blank paragraphs in a quote.
+ */
+export function meaning(node: ProseMirrorNode): unknown {
+  if (node.type.name === "codeBlock") return ["code", node.attrs.language || "", node.textContent];
+  if (node.isTextblock) {
+    const flat: [string, string][] = [];
+    const isGap = (run?: [string, string]) => run?.[0] === " " || run?.[0] === "\v";
+
+    node.forEach((child) => {
+      if (child.type.name === "hardBreak") {
+        if (flat.at(-1)?.[0] === " ") flat.pop();
+        flat.push(["\v", ""]);
+
+        return;
+      }
+      const marks = child.marks
+        .map((mark) =>
+          mark.type.name === "link"
+            ? `link ${mark.attrs.href} ${mark.attrs.title ?? ""}`
+            : mark.type.name
+        )
+        .sort()
+        .join("|");
+
+      for (const part of (child.text ?? "").split(/([ \t\n]+)/)) {
+        const last = flat.at(-1);
+
+        if (!part) continue;
+        if (/^[ \t\n]/.test(part)) {
+          if (last && !isGap(last)) flat.push([" ", ""]);
+        } else if (last && !isGap(last) && last[1] === marks) last[0] += part;
+        else flat.push([part, marks]);
+      }
+    });
+    while (isGap(flat.at(-1))) flat.pop();
+
+    return [node.type.name, node.attrs.level ?? 0, flat];
+  }
+
+  return [
+    node.type.name,
+    node.type.name === "orderedList" ? Number(node.attrs.start ?? 1) : 0,
+    blocksIn(node).map(meaning),
+  ];
+}
