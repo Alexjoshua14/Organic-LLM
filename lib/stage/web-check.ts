@@ -66,6 +66,9 @@ export type StageWebNetwork = {
   get: (url: string, addresses: LookupAddress[], signal: AbortSignal) => Promise<IncomingMessage>;
 };
 
+/** Node also asks for a single address, which its types leave out. */
+type OneAddress = (error: null, address: string, family: number) => void;
+
 /** Exported for tests. */
 export const network: StageWebNetwork = {
   lookup: (hostname) => lookup(hostname, { all: true }),
@@ -82,10 +85,10 @@ export const network: StageWebNetwork = {
           Accept: "text/html,*/*",
           "Accept-Encoding": "identity",
         },
-        lookup: (_hostname, options, done) =>
-          options.all
-            ? done(null, addresses)
-            : done(null, addresses[0]!.address, addresses[0]!.family),
+        lookup: (_hostname, options: { all?: boolean }, done) => {
+          if (options.all) done(null, addresses);
+          else (done as unknown as OneAddress)(null, addresses[0]!.address, addresses[0]!.family);
+        },
       })
         .on("response", resolve)
         .on("error", reject)
