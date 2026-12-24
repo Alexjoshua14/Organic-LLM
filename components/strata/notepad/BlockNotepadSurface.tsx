@@ -151,7 +151,9 @@ export function BlockNotepadSurface({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-stack-xs">
       <MarkdownToolbar editor={editor} view={view} onViewChange={setView} />
-      <div className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto overscroll-y-contain">
+      {/* Scrolling clips at this box's edge. Reach into the card's padding (at least `inset-sm`) so
+          the Lumen on the controls along the edge is not cut off. */}
+      <div className="-mx-inset-sm -mb-inset-sm flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto overscroll-y-contain px-inset-sm pb-inset-sm">
         {blocks.map((block, index) => {
           const fieldRef = (node: MarkdownFieldHandle | null) => {
             if (node) fields.current.set(block.id, node);
