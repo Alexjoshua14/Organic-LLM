@@ -1396,7 +1396,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {useCondensedLayout ? (
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
-              nextSide={next ? "top" : undefined}
+              presentation={presentation}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}

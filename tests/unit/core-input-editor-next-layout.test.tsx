@@ -35,7 +35,7 @@ describe("CoreInput Next editor stage layout (COA-906)", () => {
     fireEvent.click(button);
     const panel = await view.findByRole("dialog", { name: "Composer settings" });
     expect(slot?.contains(panel)).toBe(true);
-    expect(input.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeTruthy();
     fireEvent.keyDown(panel, { key: "Escape" });
     // Radix restores focus on a timer. Compare identity before asserting so Bun doesn't

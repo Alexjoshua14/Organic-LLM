@@ -25,14 +25,14 @@ export function CoreInputOptions({
   placement,
   ready = true,
   contextBudget,
-  nextSide,
+  presentation = "classic",
   onOpenChange,
 }: {
   placement: FooterPlacementMap;
   ready?: boolean;
   contextBudget?: ReactNode;
-  /** Next prefers the thread side in Arcadia and the space below the editor in the lab. */
-  nextSide?: "top" | "bottom";
+  /** Next keeps a focused draft in place and marks the settings panel for lessons. */
+  presentation?: "classic" | "next";
   onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -54,7 +54,8 @@ export function CoreInputOptions({
   }, []);
   const anchorRef = useMemo(() => ({ current: shell }), [shell]);
   const draftFocused = () =>
-    nextSide && shell?.querySelector('[contenteditable="true"]:focus, textarea:focus');
+    presentation === "next" &&
+    shell?.querySelector('[contenteditable="true"]:focus, textarea:focus');
 
   const fields = (
     <>
@@ -111,10 +112,10 @@ export function CoreInputOptions({
           ref={panelRef}
           aria-label="Composer settings"
           align={align}
-          side={nextSide ?? "top"}
-          sideOffset={nextSide ? 0 : -PANEL_OVERLAP_PX}
+          side="top"
+          sideOffset={-PANEL_OVERLAP_PX}
           collisionPadding={PANEL_COLLISION_PADDING_PX}
-          data-core-input-options-panel={nextSide ? "" : undefined}
+          data-core-input-options-panel={presentation === "next" ? "" : undefined}
           data-composer-own-tap=""
           className={cn(homeComposerGlassSurface, "core-input-options-panel")}
           onOpenAutoFocus={(event) => {

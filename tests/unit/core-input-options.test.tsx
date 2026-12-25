@@ -11,17 +11,21 @@ import type { FooterPlacementMap } from "@/components/chat/core-input/footer/foo
 const placement = new Proxy({} as FooterPlacementMap, { get: () => "hidden" });
 
 function Harness({
-  nextSide,
+  presentation,
   onOpenChange,
 }: {
-  nextSide?: "top" | "bottom";
+  presentation?: "classic" | "next";
   onOpenChange: (open: boolean) => void;
 }) {
   return (
     <div data-core-input-root="">
       <div data-prompt-input-shell="">
         <textarea aria-label="Draft" defaultValue="Keep my selection" />
-        <CoreInputOptions nextSide={nextSide} placement={placement} onOpenChange={onOpenChange} />
+        <CoreInputOptions
+          presentation={presentation}
+          placement={placement}
+          onOpenChange={onOpenChange}
+        />
       </div>
       <div data-core-input-panel-slot="" />
     </div>
@@ -40,7 +44,7 @@ describe("CoreInputOptions onOpenChange", () => {
 
   test("Next reports opening and closing and marks its floating panel for lessons", async () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const view = render(<Harness nextSide="top" onOpenChange={onOpenChange} />);
+    const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
     const trigger = view.getByRole("button", { name: "Composer options" });
 
     fireEvent.click(trigger);
@@ -62,7 +66,7 @@ describe("CoreInputOptions onOpenChange", () => {
 
   test("Escape in Next settings reports closing once and returns keyboard focus", async () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const view = render(<Harness nextSide="top" onOpenChange={onOpenChange} />);
+    const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
     const trigger = view.getByRole("button", { name: "Composer options" });
 
     trigger.focus();
@@ -77,7 +81,7 @@ describe("CoreInputOptions onOpenChange", () => {
 
   test("a pointer toggle and Escape leave a selected draft focused", async () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const view = render(<Harness nextSide="bottom" onOpenChange={onOpenChange} />);
+    const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
     const trigger = view.getByRole("button", { name: "Composer options" });
     const draft = view.getByRole("textbox") as HTMLTextAreaElement;
 

@@ -164,13 +164,12 @@ function EditorStageBody() {
             <span data-core-input-lab-next="">Next</span>
             <span aria-live="polite">{status}</span>
           </div>
-          {/* In the single-column lab, leave room for the two settings rows above Editing.
-              At lg the tools sit alongside the composer and need no clearance. */}
           <div
-            className="relative z-40 mx-auto w-full min-w-0 pt-inset-lg pb-32 lg:pb-inset-lg"
+            className="relative z-40 mx-auto w-full min-w-0 py-inset-lg"
             data-core-input-root=""
             style={{ maxWidth: Number(width) }}
           >
+            <div className="contents" data-core-input-panel-slot="" />
             <div className="relative z-10">
               <HomeComposerLumenShell className="editor-focus-lumen">
                 <div
@@ -187,7 +186,7 @@ function EditorStageBody() {
                     toolsContainer={toolsContainer}
                     leading={
                       <CoreInputOptions
-                        nextSide="bottom"
+                        presentation="next"
                         placement={optionsPlacement}
                         ready={!busy && !voice}
                       />
@@ -231,7 +230,6 @@ function EditorStageBody() {
                 </div>
               </HomeComposerLumenShell>
             </div>
-            <div className="contents" data-core-input-panel-slot="" />
           </div>
           {submitted ? (
             <section
