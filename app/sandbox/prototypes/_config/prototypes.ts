@@ -71,7 +71,7 @@ export const prototypes: PrototypeEntry[] = [
         "and Briefing puts the next decision first.",
       authorThoughts: "This top area takes up what feels like too much space on mobile.",
       howToUse:
-        "Pick a layout and a scene, then write a draft and switch layouts to compare them. " +
+        "Start the sample trip, preview the decision, and switch layouts mid-draft to compare them. " +
         "On a phone, the numbered button at the top right opens the layouts, scenes and reset. " +
         "All activity is simulated.",
     },

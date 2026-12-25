@@ -66,7 +66,8 @@ type StudyProps = {
 
 /**
  * Lab tools, not part of any layout. On a phone they shrink to one control floating beside the
- * layout, so they never add a row above it; every layout keeps that corner clear at rest.
+ * layout, so they never add a row above it. The corner is clear whenever the content fits; longer
+ * threads fade out beneath it.
  */
 export function StudyControls({ layout, scene, changeLayout, changeScene, reset }: StudyProps) {
   const index = layouts.findIndex((entry) => entry.id === layout);
@@ -100,7 +101,7 @@ export function StudyControls({ layout, scene, changeLayout, changeScene, reset 
             className={cn(
               action,
               floating,
-              "min-w-11 gap-inline-xs px-0 sm:bg-transparent sm:px-inset-sm sm:shadow-none lg:px-inset-lg dark:sm:bg-transparent"
+              "gap-inline-xs px-inset-md sm:bg-transparent sm:px-inset-sm sm:shadow-none lg:px-inset-lg dark:sm:bg-transparent"
             )}
             aria-label={`Compare layouts. Showing ${layouts[index].name}`}
           >
@@ -109,7 +110,7 @@ export function StudyControls({ layout, scene, changeLayout, changeScene, reset 
               0{index + 1}
             </span>
             <span className="hidden sm:inline lg:hidden">{layouts[index].name}</span>
-            <ChevronDown className="hidden size-4 text-muted-foreground sm:block" aria-hidden />
+            <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
           </button>
         }
       >

@@ -30,6 +30,13 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
   // A thread scrolls in reverse, so 0 is its newest words and it stays there as the composer
   // grows. A briefing scrolls normally, so 0 is the decision.
   const home = () => requestAnimationFrame(() => scroll.current?.scrollTo({ top: 0 }));
+  // A briefing has no newest end, so bring what was just opened or sent into view.
+  const reveal = () =>
+    requestAnimationFrame(() =>
+      [...(scroll.current?.querySelectorAll("[data-reveal]") ?? [])]
+        .at(-1)
+        ?.scrollIntoView({ block: "nearest" })
+    );
 
   const show = (next: Study) => {
     setStudy(next);
@@ -49,7 +56,8 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
   const onSelect = (id: Recipient) => {
     setTarget(id);
     setVoice(false);
-    if (!briefing) home();
+    if (briefing) reveal();
+    else home();
   };
   const toggleVoice = () => setVoice((value) => !value);
   const participants = { selected, scene, choice, onSelect };
@@ -58,6 +66,7 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
     layout,
     choose,
     begin: () => changeScene("working"),
+    review: () => changeScene("review"),
     sent: sent[target],
   };
 
@@ -133,7 +142,8 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
               toggleVoice={toggleVoice}
               onSend={(text) => {
                 setSent((current) => ({ ...current, [target]: text }));
-                if (!briefing) home();
+                if (briefing) reveal();
+                else home();
               }}
             />
           </div>

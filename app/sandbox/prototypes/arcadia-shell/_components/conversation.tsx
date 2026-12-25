@@ -51,6 +51,7 @@ export type ConversationProps = {
   choice: Choice | null;
   choose: (id: Choice) => void;
   begin: () => void;
+  review: () => void;
   onSelect: (id: Recipient) => void;
   sent?: string;
 };
@@ -61,6 +62,19 @@ function Starter({ begin, className }: Pick<ConversationProps, "begin"> & { clas
       <Disc3 className="size-4 text-accent-warm" aria-hidden />
       Try a field recording trip
       <ArrowRight className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+/** Stands in for the team finishing, so the sample never stops without a next step on screen. */
+function PreviewDecision({ review }: Pick<ConversationProps, "review">) {
+  return (
+    <button
+      type="button"
+      className={cn(action, selection, "self-start justify-self-start")}
+      onClick={review}
+    >
+      Preview decision <ArrowRight className="size-4" aria-hidden />
     </button>
   );
 }
@@ -150,7 +164,7 @@ function Sent({ text, name }: { text: string; name: string }) {
   return (
     <>
       <p className={bubble}>{text}</p>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p data-reveal role="status" className="scroll-mb-stack-2xl text-sm text-muted-foreground">
         Local preview for {name}. Nothing was sent.
       </p>
     </>
@@ -206,6 +220,7 @@ function Reply(props: ConversationProps) {
       ) : null}
       {asks && !working ? <Decision {...props} /> : null}
       {lead && layout === "presence" ? <TeamPulse scene={scene} choice={choice} /> : null}
+      {working ? <PreviewDecision {...props} /> : null}
     </>
   );
 }
@@ -259,9 +274,12 @@ export function Briefing(props: ConversationProps) {
             <Starter begin={begin} className="justify-self-start" />
           </>
         ) : scene === "working" ? (
-          <p className="max-w-sm text-base text-muted-foreground sm:text-lg">
-            Three people are planning your two-day trip. Writer will ask about the opening sound.
-          </p>
+          <>
+            <p className="max-w-sm text-base text-muted-foreground sm:text-lg">
+              Three people are planning your two-day trip. Writer will ask about the opening sound.
+            </p>
+            <PreviewDecision {...props} />
+          </>
         ) : (
           <>
             <p className="max-w-sm text-base sm:text-lg">
@@ -285,7 +303,11 @@ export function Briefing(props: ConversationProps) {
             const open = member === selected;
 
             return (
-              <div key={member.id} className={cn("rounded-2xl", open && "bg-muted/60")}>
+              <div
+                key={member.id}
+                data-reveal={open || undefined}
+                className={cn("scroll-mb-stack-2xl rounded-2xl", open && "bg-muted/60")}
+              >
                 <button
                   type="button"
                   aria-expanded={open}
