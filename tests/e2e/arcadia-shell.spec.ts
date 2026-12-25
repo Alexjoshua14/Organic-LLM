@@ -132,6 +132,40 @@ for (const touch of [true, false]) {
   });
 }
 
+test.describe("small phone", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+
+  for (const { id, name } of layouts) {
+    test(`${name} goes from start to decision with what is on screen`, async ({ page }) => {
+      await openPage(page, true, `layout=${id}&scene=start`);
+      await page.getByRole("button", { name: "Try a field recording trip" }).tap();
+      await expect(study(page)).toHaveAttribute("data-scene", "working");
+      await page.getByRole("button", { name: "Preview decision" }).tap();
+      await expect(study(page)).toHaveAttribute("data-scene", "review");
+      if (id === "roster") await page.getByRole("button", { name: "Go to Writer" }).tap();
+      const marsh = page.getByRole("button", { name: /Marsh at dawn/ });
+
+      await marsh.tap();
+      await expect(marsh).toHaveAttribute("aria-pressed", "true");
+    });
+  }
+
+  test("Briefing brings an opened finding and a sent message into view", async ({ page }) => {
+    await openPage(page, true, "layout=briefing&scene=review");
+    await page.getByRole("button", { name: /Writer/ }).tap();
+    await expect(page.getByText("Your next message goes to Writer.")).toBeInViewport({ ratio: 1 });
+    await editor(page).tap();
+    await page.keyboard.insertText("Open with the birds, and leave room for notes. ".repeat(6));
+    await page.getByRole("button", { name: "Submit" }).tap();
+    await expect(page.getByText("Local preview for Writer.")).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test.describe("every size", () => {
   test.use({ hasTouch: true, reducedMotion: "reduce" });
 
