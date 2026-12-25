@@ -20,7 +20,7 @@ import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
 import { CHAT_MODEL, getChatModel, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt/prompt-v0";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
@@ -250,7 +250,9 @@ export function createAionHandler(deps: AionDeps) {
           fetchPage: getStrataPageById,
         });
 
-        const systemWithStrata = appendCurrentDate(`${systemPromptForRequest}${strataSystem}`);
+        const systemWithStrata = appendTurnSystemTail(`${systemPromptForRequest}${strataSystem}`, {
+          modelRoute: selectedModel.id,
+        }).prompt;
 
         const budgetHooks = deps.budgetHooks?.({
           ownerId: sbUserId,

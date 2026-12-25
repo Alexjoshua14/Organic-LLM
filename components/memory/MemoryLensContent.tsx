@@ -8,9 +8,9 @@ import { MemoryLensCard } from "./memory-lens-card";
 import { MemoryLensOverviewSkeleton } from "./MemoryLensOverviewSkeleton";
 import { MemoryLensPageOverview } from "./MemoryLensPageOverview";
 
+import { PageStepper } from "@/components/design-system/page-stepper";
 import { Switch } from "@/components/design-system/switch";
 import { glass, caption } from "@/components/design-system/primitives";
-import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/third-party/ui/input";
 import {
@@ -333,37 +333,11 @@ export function MemoryLensContent({
                 aria-label="Memory list pagination"
                 className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 border-t border-foreground/10"
               >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    aria-label="Previous page"
-                    disabled={pagination.pageIndex <= 0}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      pagination.onPageIndexChange(Math.max(0, pagination.pageIndex - 1))
-                    }
-                  >
-                    Previous
-                  </Button>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    Page {pagination.pageIndex + 1} of {totalPages}
-                  </span>
-                  <Button
-                    aria-label="Next page"
-                    disabled={pagination.pageIndex >= totalPages - 1}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      pagination.onPageIndexChange(
-                        Math.min(totalPages - 1, pagination.pageIndex + 1)
-                      )
-                    }
-                  >
-                    Next
-                  </Button>
-                </div>
+                <PageStepper
+                  pageIndex={pagination.pageIndex}
+                  totalPages={totalPages}
+                  onPageIndexChange={pagination.onPageIndexChange}
+                />
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
                     className="text-xs text-muted-foreground whitespace-nowrap"
