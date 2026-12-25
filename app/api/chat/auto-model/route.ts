@@ -20,12 +20,13 @@ const PICKER_MAX_OUTPUT_TOKENS = 160;
  */
 const generateGate: JevGateGenerateFn = async (args) => {
   const res = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(args.model),
-      operation: "auto-model-gate",
-      route: "/api/chat/auto-model",
-    })),
-    model: args.model,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(args.model),
+        operation: "auto-model-gate",
+        route: "/api/chat/auto-model",
+      })
+    ).spend.object(args.model),
     instructions: args.system,
     prompt: args.prompt,
     schema: args.schema,
@@ -38,12 +39,13 @@ const generateGate: JevGateGenerateFn = async (args) => {
 
 const generatePicker: AutoPickerGenerateFn = async (args) => {
   const res = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(args.model),
-      operation: "auto-model-picker",
-      route: "/api/chat/auto-model",
-    })),
-    model: args.model,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(args.model),
+        operation: "auto-model-picker",
+        route: "/api/chat/auto-model",
+      })
+    ).spend.object(args.model),
     instructions: args.system,
     prompt: args.prompt,
     schema: args.schema,

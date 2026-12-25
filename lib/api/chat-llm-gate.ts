@@ -15,6 +15,14 @@ import { isAgentAccount } from "@/lib/agent-account/agent-account";
 import { planLimitResponse } from "@/lib/api/plan-budget-gate";
 import { getPlanBudgetForUser } from "@/lib/plans/plan-budget";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
+import {
+  isSpendLimitStopError,
+  ROUTE_PROBE_MICROS,
+  spendGuard,
+  spendLimitBody,
+  spendLimitResponse,
+  type SpendStatus,
+} from "@/lib/spend-guard";
 
 export type LlmChatActorData = { sbUserId: string; clerkUserId: string };
 
@@ -25,6 +33,12 @@ const defaultDeps = {
   messageLimit: checkLlmMessageLimit,
   activeStreams: countOwnerActiveStreams,
   budget: getPlanBudgetForUser,
+  spend: (ownerId: string): Promise<SpendStatus> =>
+    spendGuard.readSpendStatus(ownerId, ROUTE_PROBE_MICROS),
+};
+
+type GateDeps = Omit<typeof defaultDeps, "spend"> & {
+  spend?: (ownerId: string) => Promise<SpendStatus>;
 };
 
 function rejected(
@@ -54,7 +68,7 @@ function rejected(
  */
 export async function requireLlmChatActor(
   options: { planBudget?: boolean; streamAdmission?: "atomic" } = {},
-  deps = defaultDeps
+  deps: GateDeps = defaultDeps
 ): Promise<Result<LlmChatActorData, Response>> {
   let stage = "auth";
 
@@ -103,6 +117,24 @@ export async function requireLlmChatActor(
       const budget = await deps.budget({ clerkUserId, ownerId: sbUserId });
 
       if (!budget.canDispatch) return { data: null, error: planLimitResponse(budget) };
+
+      // Advisory: every model step still reserves with the guard before it is sent. Refusing
+      // here gives the client a clean 429 with a resume time before any stream starts.
+      stage = "spend";
+      try {
+        const spend = deps.spend ? await deps.spend(sbUserId) : null;
+
+        if (spend?.limited) {
+          return {
+            data: null,
+            error: spendLimitResponse(spendLimitBody(spend.scope, spend.resumeAt)),
+          };
+        }
+      } catch (error) {
+        if (isSpendLimitStopError(error))
+          return { data: null, error: spendLimitResponse(error.body) };
+        throw error;
+      }
     }
 
     return { data: { sbUserId, clerkUserId }, error: null };

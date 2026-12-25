@@ -51,6 +51,7 @@ export default function SettingsPage() {
   const [zeroDataRetention, setZeroDataRetention] = useState(false);
   const [coalescenceMode, setCoalescenceMode] = useState(false);
   const onboarding = useOnboardingSnapshot();
+  const [autoResumeSpendLimits, setAutoResumeSpendLimits] = useState(false);
   const { userId } = useAuth();
   const { user } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress ?? null;
@@ -76,6 +77,7 @@ export default function SettingsPage() {
       setTtsWholeMessage(getSettings().ttsWholeMessage);
       setZeroDataRetention(getSettings().zeroDataRetention);
       setCoalescenceMode(getSettings().coalescenceMode);
+      setAutoResumeSpendLimits(getSettings().autoResumeSpendLimits);
     }
   }, []);
 
@@ -260,6 +262,19 @@ export default function SettingsPage() {
               <SettingsTabsContent value="ai">
                 <SettingsPanel className="flex flex-col gap-stack-2xl" measure="narrow">
                   <SettingsSectionHeading title="AI" />
+                  <QuickSettingRow
+                    caption="When a usage limit pauses a send, wait until it lifts and continue that same unchanged message. Off keeps the wait on the composer until you try again."
+                    label="Auto-resume after usage limits"
+                  >
+                    <Switch
+                      aria-label="Auto-resume after usage limits"
+                      isSelected={autoResumeSpendLimits}
+                      onValueChange={(enabled) => {
+                        setAutoResumeSpendLimits(enabled);
+                        setSettings({ autoResumeSpendLimits: enabled });
+                      }}
+                    />
+                  </QuickSettingRow>
                   <BackgroundActivitySetting />
                 </SettingsPanel>
               </SettingsTabsContent>

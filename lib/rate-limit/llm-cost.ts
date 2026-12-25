@@ -202,6 +202,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   },
 };
 
+/** Admission requires an explicit price. The reporting fallback cannot bound a bill. */
+export function hasModelCost(modelId: string): boolean {
+  return Object.hasOwn(MODEL_COSTS, modelId);
+}
+
 /**
  * Get cost config for a model. Returns default for unknown models.
  * Cached input rates follow common provider discounts when not listed explicitly.

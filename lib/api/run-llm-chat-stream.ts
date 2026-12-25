@@ -69,6 +69,8 @@ export type RunLLMChatStreamParams = {
   threadHasTitlePromise: Promise<Result<boolean>>;
   /** Called with the saved assistant reply's text; the unified persona logs it. */
   onAssistantMessage?: (text: string) => void;
+  /** Background consumers must not count an SDK error chunk as a completed turn. */
+  onStreamFailure?: (reason: "budget" | "stream") => void;
 };
 
 export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<void> {
@@ -171,10 +173,15 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
   });
   const result = streamText({
     ...budgetHooks,
-    async prepareStep({ stepNumber, messages: stepMessages }) {
-      await budgetHooks.prepareStep();
+    async prepareStep(stepOptions) {
+      const { stepNumber, messages: stepMessages } = stepOptions;
+      // The spend guard may lower this step's output cap to fit what the account has left.
+      const spend = await budgetHooks.prepareStep(stepOptions);
 
-      return prepareChatCompletionStep({ stepNumber, maxSteps, hasTools, messages: stepMessages });
+      return {
+        ...prepareChatCompletionStep({ stepNumber, maxSteps, hasTools, messages: stepMessages }),
+        ...spend,
+      };
     },
     model: selectedModel.id,
     messages: withTurnContext(messages, turnContext ?? []),
@@ -187,6 +194,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     }),
     maxOutputTokens: CHAT_MODEL.maxOutputTokens, // Cap output for dev guardrails
     onError({ error }) {
+      params.onStreamFailure?.(isPlanBudgetStopError(error) ? "budget" : "stream");
       if (isPlanBudgetStopError(error)) return; // Expected policy stop; logged by the UI stream.
       logger.error("POST", "Stream error", {
         err: serializeError(error),
@@ -317,6 +325,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
       onError: (error) => {
         // The SDK may re-report the stop as a plain Error; the first report sets the flag.
         if (stoppedForBudget || isPlanBudgetStopError(error)) {
+          params.onStreamFailure?.("budget");
           if (!stoppedForBudget) {
             logger.warn("POST", "Turn stopped by plan budget", { model: selectedModel.id });
           }
@@ -324,6 +333,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
 
           return error instanceof Error ? error.message : String(error);
         }
+        params.onStreamFailure?.("stream");
         logger.error("POST", "UI stream error", {
           err: serializeError(error),
           model: selectedModel.id,
@@ -392,6 +402,9 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
             },
             transient: true,
           });
+        }
+        if (isAborted || !finishReason || finishReason === "error") {
+          params.onStreamFailure?.(stoppedForBudget ? "budget" : "stream");
         }
         switch (finishReason) {
           case "error":
@@ -638,6 +651,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
             });
           });
         } catch (err) {
+          params.onStreamFailure?.("stream");
           logger.error("POST", "Error in onFinish callback", {
             err: serializeError(err),
             model: selectedModel.id,

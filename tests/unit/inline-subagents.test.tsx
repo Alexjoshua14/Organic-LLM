@@ -51,6 +51,26 @@ const output = {
   name: agent.name,
   goalId: "goal-1",
   threadId: "child",
+  call: {
+    brief: agent.goal,
+    model: { id: "google/gemini-4-neon", name: "Gemini 4 Neon", named: false },
+    effort: "low",
+    tools: {
+      allowlist: ["research_search"],
+      effective: ["read_context_item", "research_search"],
+      withheld: [],
+      callable: true,
+    },
+    memories: [{ ref: "memory:m-42", added: "auto", chars: 24, text: "PRIVATE" }],
+    cost: { estimatedInputTokens: 900, estimatedColdCostUsd: 0.01, ceilingUsd: 0.25 },
+    reservation: {
+      status: "reserved",
+      ceilingUsd: 0.25,
+      reservationId: "hold-secret",
+      reservedUsd: 0.25,
+    },
+    omissions: [],
+  },
 };
 const part = {
   type: "tool-dispatch_subagent",
@@ -160,6 +180,9 @@ describe("inline subagent assignments", () => {
       expect(app.getByRole("link", { name: "Open conversation" }).getAttribute("href")).toBe(
         "/sandbox/arcadia/child"
       );
+      expect(app.getByText(/Gemini 4 Neon · effort low · 2 tools · 1 memory · held/)).toBeTruthy();
+      expect(app.queryByText("hold-secret")).toBeNull();
+      expect(app.queryByText("PRIVATE")).toBeNull();
     } finally {
       if (originalScroll) {
         Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll);

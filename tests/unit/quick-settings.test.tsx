@@ -131,6 +131,7 @@ test("captions are hidden initially, including Theme, and every feature label ca
     ["Coalescence Mode", coalescenceCaption],
     ["Context effort (beta)", /When on, Arcadia shows a slider/],
     ["Feature tips", /A short pointer the first time you reach a feature/],
+    ["Auto-resume after usage limits", /When a usage limit pauses a send, wait until it lifts/],
   ] as const;
 
   for (const [label, caption] of captions) {
@@ -167,6 +168,17 @@ test("Feature tips switches tips off and on in the onboarding store", async () =
   expect(getOnboardingSnapshot().state.tipsEnabled).toBe(true);
   // Onboarding state is not a synced user setting.
   expect(persist).not.toHaveBeenCalled();
+});
+
+test("Auto-resume after usage limits defaults off and saves through the existing switch", async () => {
+  const view = await openSettings();
+  const toggle = view.getByRole("switch", { name: "Auto-resume after usage limits" });
+
+  expect(settings.autoResumeSpendLimits).toBe(false);
+  expect((toggle as HTMLInputElement).checked).toBe(false);
+  await act(async () => fireEvent.click(toggle));
+  expect(settings.autoResumeSpendLimits).toBe(true);
+  expect(persist).toHaveBeenCalledWith("quick-settings-user", settings);
 });
 
 test("Lightweight Mode saves through the existing switch and settings path", async () => {

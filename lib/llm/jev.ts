@@ -1,6 +1,7 @@
 import { generateObject } from "ai";
 import { z } from "zod";
 
+import { createAuthenticatedLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { jevRouterCallConfig } from "@/lib/llm/subagents/orchestrator/router-zdr";
 import { createLogger } from "@/lib/logger";
 
@@ -25,7 +26,12 @@ export type JevGenerate = (args: {
 
 const defaultGenerate: JevGenerate = async (args) => {
   const result = await generateObject({
-    model: args.model,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: args.model,
+        operation: "persona-jev",
+      })
+    ).spend.object(args.model),
     instructions: args.system,
     prompt: args.prompt,
     schema: args.schema,

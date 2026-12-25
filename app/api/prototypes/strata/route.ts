@@ -186,11 +186,12 @@ Do not return final Refined/Elaborated content in this pass.`,
     });
 
     const { object } = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(models.google.flash.id),
-        operation: "/api/prototypes/strata",
-      })),
-      model: models.google.flash.id,
+      ...(
+        await createAuthenticatedLlmBudgetHooks({
+          modelId: budgetModelId(models.google.flash.id),
+          operation: "/api/prototypes/strata",
+        })
+      ).spend.object(models.google.flash.id),
       instructions: system,
       prompt: `${prompt}
 

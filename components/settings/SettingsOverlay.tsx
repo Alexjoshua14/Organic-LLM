@@ -45,6 +45,9 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
     () => getSettings().experimentalThreadTuning
   );
   const [ergonLiquidChrome, setErgonLiquidChrome] = useState(() => getSettings().ergonLiquidChrome);
+  const [autoResumeSpendLimits, setAutoResumeSpendLimits] = useState(
+    () => getSettings().autoResumeSpendLimits
+  );
   const onboarding = useOnboardingSnapshot();
 
   const knowledgeDisplayName = useMemo(() => {
@@ -62,6 +65,7 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
       setExperimentalContextEffort(s.experimentalContextEffort);
       setExperimentalThreadTuning(s.experimentalThreadTuning);
       setErgonLiquidChrome(s.ergonLiquidChrome);
+      setAutoResumeSpendLimits(s.autoResumeSpendLimits);
     }
   }, [open]);
 
@@ -142,6 +146,21 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
                     onValueChange={(enabled) => {
                       setExperimentalContextEffort(enabled);
                       setSettings({ experimentalContextEffort: enabled });
+                      if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                    }}
+                  />
+                </QuickSettingRow>
+
+                <QuickSettingRow
+                  caption="When a usage limit pauses a send, wait until it lifts and continue that same unchanged message. Off keeps the wait on the composer until you try again."
+                  label="Auto-resume after usage limits"
+                >
+                  <Switch
+                    aria-label="Auto-resume after usage limits"
+                    isSelected={autoResumeSpendLimits}
+                    onValueChange={(enabled) => {
+                      setAutoResumeSpendLimits(enabled);
+                      setSettings({ autoResumeSpendLimits: enabled });
                       if (userId) void persistUserSettingsToSupabase(userId, getSettings());
                     }}
                   />

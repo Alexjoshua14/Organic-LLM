@@ -92,8 +92,7 @@ export async function generateRabbitHoleObject<T>({
 
   try {
     const { object, usage } = await generateObject({
-      ...(await rabbitHoleBudgetHooks(model, ownerId)),
-      model,
+      ...(await rabbitHoleBudgetHooks(model, ownerId)).spend.object(model),
       instructions: systemPrompt,
       prompt,
       schema: RabbitHoleAIResponseSchema,
@@ -145,8 +144,7 @@ export async function generateSourceAnalysis({
   ownerId,
 }: GenerateSourceAnalysisParams): Promise<any> {
   const { object, usage } = await generateObject({
-    ...(await rabbitHoleBudgetHooks(model, ownerId)),
-    model,
+    ...(await rabbitHoleBudgetHooks(model, ownerId)).spend.object(model),
     instructions: SOURCE_ANALYSIS_SYSTEM_PROMPT,
     prompt,
     schema: RabbitHoleSourceAnalysisSchema.omit({ originalUrl: true }),
@@ -232,8 +230,7 @@ export async function generateBranchSuggestions({
       "\n\nGenerate 5-10 diverse, intriguing branch suggestions that represent natural next steps in this exploration.";
 
     const { object, usage } = await generateObject({
-      ...(await rabbitHoleBudgetHooks(quickModel, ownerId)),
-      model: quickModel,
+      ...(await rabbitHoleBudgetHooks(quickModel, ownerId)).spend.object(quickModel),
       instructions: BRANCH_SUGGESTIONS_SYSTEM_PROMPT,
       prompt,
       output: "array",

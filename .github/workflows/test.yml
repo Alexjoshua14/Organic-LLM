@@ -78,18 +78,34 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
 
       - name: Install the browser and its system libraries
-        # Each attempt is capped, and a stuck attempt is retried once, because apt mirrors and
-        # the browser CDN occasionally stall. With a cache hit only the system libraries install.
-        timeout-minutes: 8
+        # Each attempt is capped, and a stuck attempt is retried, because apt mirrors and the
+        # browser CDN occasionally stall. With a cache hit only the system libraries install.
+        # `timeout` can leave apt holding the dpkg lock; wait for that lock (and kill leftovers)
+        # before retrying, otherwise the next attempt fails immediately.
+        timeout-minutes: 10
         run: |
           if [ "${{ steps.browser-cache.outputs.cache-hit }}" = "true" ]; then
             install="bunx playwright install-deps ${{ matrix.browser }}"
           else
             install="bunx playwright install --with-deps ${{ matrix.browser }}"
           fi
-          for attempt in 1 2; do
-            timeout 180 $install && exit 0
+          wait_for_dpkg_lock() {
+            for _ in $(seq 1 60); do
+              if ! sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 \
+                && ! sudo fuser /var/lib/dpkg/lock >/dev/null 2>&1 \
+                && ! sudo fuser /var/cache/apt/archives/lock >/dev/null 2>&1; then
+                return 0
+              fi
+              sleep 2
+            done
+            # Timed-out apt children can keep the lock forever; clear them before the next try.
+            sudo killall -9 apt-get apt dpkg 2>/dev/null || true
+            sleep 2
+          }
+          for attempt in 1 2 3; do
+            timeout 300 $install && exit 0
             echo "::warning::Browser install attempt $attempt failed or stalled; retrying."
+            wait_for_dpkg_lock
           done
           exit 1
 

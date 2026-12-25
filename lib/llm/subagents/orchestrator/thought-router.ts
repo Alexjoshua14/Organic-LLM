@@ -10,7 +10,7 @@ import { randomUUID } from "crypto";
 import { generateObject } from "ai";
 import { z } from "zod";
 
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { ThoughtDispositionSchema } from "@/lib/schemas/thought-routing";
 import {
   JEV_GATEWAY_MODEL_ID,
@@ -278,18 +278,31 @@ Rules:
 - Keep reasons brief.
 - Output structured data only.`;
 
-const defaultJevGenerate: JevRouteGenerate = async (args) => {
-  const result = await generateObject({
-    model: args.model,
-    instructions: args.system,
-    prompt: args.prompt,
-    schema: args.schema,
-    providerOptions: args.providerOptions,
-    maxOutputTokens: 800,
-  });
+const defaultJevGenerate =
+  (ownerId?: string): JevRouteGenerate =>
+  async (args) => {
+    if (!ownerId) throw new Error("Routing requires a verified owner");
+    const budget = await createOwnerLlmBudgetHooks({
+      ownerId,
+      modelId: args.model,
+      operation: "multitask_router",
+    });
 
-  return { object: result.object, usage: result.usage, providerMetadata: result.providerMetadata };
-};
+    const result = await generateObject({
+      model: budget.spend.model(args.model),
+      instructions: args.system,
+      prompt: args.prompt,
+      schema: args.schema,
+      providerOptions: args.providerOptions,
+      maxOutputTokens: 800,
+    });
+
+    return {
+      object: result.object,
+      usage: result.usage,
+      providerMetadata: result.providerMetadata,
+    };
+  };
 
 export type CreateJevThoughtRouterOptions = {
   /** Injected for unit tests — must still receive ZDR provider options. */
@@ -310,7 +323,7 @@ export type CreateJevThoughtRouterOptions = {
  */
 export function createJevThoughtRouter(options?: CreateJevThoughtRouterOptions): ThoughtRouter {
   const call = jevRouterCallConfig();
-  const generate = options?.generate ?? defaultJevGenerate;
+  const generate = options?.generate ?? defaultJevGenerate(options?.ownerId);
 
   return {
     modelId: call.model,
@@ -335,14 +348,6 @@ export function createJevThoughtRouter(options?: CreateJevThoughtRouterOptions):
         : call.providerOptions;
 
       try {
-        if (!options?.generate) {
-          if (!options?.ownerId) throw new Error("Routing requires a verified owner");
-          await createLlmBudgetHooks({
-            ownerId: options.ownerId,
-            modelId: call.model,
-            operation: "multitask_router",
-          }).prepareStep();
-        }
         const { object, usage, providerMetadata } = await generate({
           model: call.model,
           system: JEV_ROUTER_SYSTEM,

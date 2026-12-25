@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 
 import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import { getModelDisplayName } from "@/lib/chat/message-model";
 import { markdownToTtsPlainText } from "@/lib/strata/elaborated-tts";
@@ -179,7 +180,11 @@ export function InlineSubagentActivity({
           </details>
         )}
         <div className="flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
-          {model && <span>LLM · {model}</span>}
+          {dispatch?.call ? (
+            <AssembledCallSummary call={dispatch.call} />
+          ) : model ? (
+            <span>LLM · {model}</span>
+          ) : null}
           {threadId && (
             <Link
               href={`/sandbox/arcadia/${encodeURIComponent(threadId)}`}
