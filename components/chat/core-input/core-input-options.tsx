@@ -24,8 +24,10 @@ import { cn } from "@/lib/utils";
 function firstRowHeight(panel: HTMLElement | null, trigger: HTMLElement) {
   const row = panel?.firstElementChild;
 
-  if (!panel || !(row instanceof HTMLElement)) return trigger.offsetHeight;
-  const { paddingTop, paddingBottom } = getComputedStyle(panel);
+  const view = panel?.ownerDocument.defaultView;
+
+  if (!panel || !view || !(row instanceof view.HTMLElement)) return trigger.offsetHeight;
+  const { paddingTop, paddingBottom } = view.getComputedStyle(panel);
 
   return row.offsetHeight + (parseFloat(paddingTop) || 0) + (parseFloat(paddingBottom) || 0);
 }
