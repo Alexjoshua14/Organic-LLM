@@ -47,6 +47,8 @@ const mockAddMemory = mock(
   })
 );
 
+const mockGetMemoryById = mock(async (_id: string): Promise<unknown> => null);
+
 mock.module("@clerk/nextjs/server", () => ({ auth: mockAuth }));
 mock.module("@/data/supabase/profiles", () => ({
   getSupabaseUserId: mockGetSupabaseUserId,
@@ -65,6 +67,7 @@ mock.module("@/lib/memory/store", () => ({
   wipeMemory: mockWipeMemory,
   addLatestMessagesToMemory: mockAddLatestMessagesToMemory,
   addMemory: mockAddMemory,
+  getMemoryById: mockGetMemoryById,
 }));
 
 describe("Memory operations (secure client–store)", () => {
@@ -430,5 +433,81 @@ describe("Memory operations (secure client–store)", () => {
 
     expect(result.error).toBe("User ID is required");
     expect(mockAddLatestMessagesToMemory.mock.calls.length).toBe(0);
+  });
+
+  describe("addMemoryForUser verbatim read-back", () => {
+    const add = () =>
+      operations.addMemoryForUser("sb_test_user", {
+        messages: [{ role: "user", content: "Prefers tea" }],
+        metadata: { source: "delphi" },
+        infer: false,
+        verifyVerbatim: true,
+      });
+
+    beforeEach(() => {
+      process.env.REDACT_PII_IN_MEMORY = "false";
+      delete process.env.WRITE_RECEIPTS_DISABLED;
+      mockGetMemoryById.mockReset();
+      mockAddMemory.mockResolvedValue({
+        results: [{ id: "mem_new", memory: "Prefers tea" }],
+        relations: [],
+      });
+    });
+
+    test("reads back only the new id, never the account list", async () => {
+      mockGetMemoryById.mockResolvedValue({
+        id: "mem_new",
+        memory: "Prefers tea",
+        createdAt: "2026-12-17T00:00:00.000Z",
+        userId: "sb_test_user",
+      });
+      const result = await add();
+
+      expect(result.receipt).toMatchObject({ status: "verified", id: "mem_new" });
+      expect(mockGetMemoryById).toHaveBeenCalledWith("mem_new");
+      expect(mockGetAllMemories).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["another owner", { userId: "sb_other" }],
+      ["no owner", {}],
+      ["owner only in metadata", { metadata: { userId: "sb_test_user" } }],
+    ])("%s reads as missing without revealing the record", async (_label, extra) => {
+      mockGetMemoryById.mockResolvedValue({ id: "mem_new", memory: "secret", ...extra });
+      const result = await add();
+
+      expect(result.receipt).toMatchObject({ status: "pending", reason: "missing" });
+      expect(JSON.stringify(result.receipt)).not.toContain("secret");
+      expect(JSON.stringify(result.receipt)).not.toContain("sb_other");
+    });
+
+    test("a store failure stays pending", async () => {
+      mockGetMemoryById.mockRejectedValue(new Error("decrypt failed"));
+
+      expect((await add()).receipt).toMatchObject({ status: "pending", reason: "unavailable" });
+    });
+
+    test("a rate-limited write never reads back", async () => {
+      mockCheckMemoryAddLimit.mockResolvedValueOnce({
+        success: false,
+        error: "Too many memory add requests",
+      } as RateLimitResult);
+      const result = await add();
+
+      expect(result.error).toContain("Too many");
+      expect(mockAddMemory).not.toHaveBeenCalled();
+      expect(mockGetMemoryById).not.toHaveBeenCalled();
+    });
+
+    test("refuses verification for inferred or multi-message writes", async () => {
+      const result = await operations.addMemoryForUser("sb_test_user", {
+        messages: [{ role: "user", content: "Prefers tea" }],
+        metadata: { source: "delphi" },
+        verifyVerbatim: true,
+      });
+
+      expect(result.error).toBe("Verification requires one verbatim message");
+      expect(mockAddMemory).not.toHaveBeenCalled();
+    });
   });
 });

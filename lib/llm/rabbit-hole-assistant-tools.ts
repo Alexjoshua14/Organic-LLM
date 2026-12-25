@@ -2,7 +2,19 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { scheduleNodeGeneration } from "@/lib/rabbit-holes/scheduleNodeGeneration";
-import { getSessionById, saveSession } from "@/data/supabase/rabbitholes";
+import {
+  getRabbitHoleSessionOwnerId,
+  getSessionById,
+  saveSession,
+} from "@/data/supabase/rabbitholes";
+import { confirmRabbitHoleNode } from "@/lib/llm/rabbit-hole-toolset/confirm-node";
+import {
+  optionalText,
+  PENDING_WRITE_GUIDANCE,
+  placeholderError,
+  placeholderField,
+  writeReceiptsEnabled,
+} from "@/lib/llm/write-receipts";
 import { createLogger } from "@/lib/logger";
 import { draftGeneratedRabbitHoleNode } from "@/lib/rabbit-holes/draft-node";
 
@@ -81,6 +93,10 @@ export function createRabbitHoleAssistantTools({
       label: z.string().max(80).optional(),
     }),
     execute: async ({ query, parentNodeId, label }, { toolCallId, messages }) => {
+      const empty = placeholderField({ query, label: optionalText(label) });
+
+      if (empty) return { ok: false as const, error: placeholderError(empty) };
+
       const turnKey = messages[messages.length - 1];
 
       if (turnKey && nodeCreationAttemptedByMessage.get(turnKey)) {
@@ -100,7 +116,7 @@ export function createRabbitHoleAssistantTools({
       const drafted = draftGeneratedRabbitHoleNode({
         session: sessionRes.data,
         query,
-        label,
+        label: optionalText(label),
         parentNodeId,
         activeNodeId: getActiveNodeId(),
       });
@@ -119,13 +135,28 @@ export function createRabbitHoleAssistantTools({
 
       logger.log("generate_rabbit_hole_node", "scheduled", { nodeId: drafted.nodeId, toolCallId });
 
-      return {
-        ok: true as const,
+      const result = {
         nodeId: drafted.nodeId,
         sessionId,
         title: drafted.title,
         createdRoot: drafted.session.rootNodeId === drafted.nodeId,
       };
+
+      if (!writeReceiptsEnabled()) return { ok: true as const, ...result };
+
+      const receipt = await confirmRabbitHoleNode({
+        deps: { getSession: getSessionById, getSessionOwnerId: getRabbitHoleSessionOwnerId },
+        sbUserId,
+        sessionId,
+        nodeId: drafted.nodeId,
+        question: query,
+        parentNodeId: drafted.session.path.find((step) => step.nodeId === drafted.nodeId)
+          ?.parentNodeId,
+      });
+
+      return receipt.status === "verified"
+        ? { ok: true as const, ...result, receipt }
+        : { ...result, receipt, guidance: PENDING_WRITE_GUIDANCE };
     },
   });
 

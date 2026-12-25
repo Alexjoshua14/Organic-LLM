@@ -130,6 +130,9 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
           ? "running"
           : "preparing";
 
+  // Ergon answered, or failed to, without the read-back confirming the write.
+  if (asRecord(output.receipt).status === "pending") status = "unconfirmed";
+
   // A call still pending after its reply ended never got an answer; for a write, the change
   // may or may not have landed in Ergon.
   if (call.streamEnded && (status === "preparing" || status === "running")) {

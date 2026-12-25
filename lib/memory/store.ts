@@ -25,6 +25,11 @@ const NO_CHAT_ID_PLACEHOLDER = "no-chat-id" as const;
 /** Mem0 OSS getAll defaults to limit 100; raise so UI and ownership checks see more rows. */
 export const MEM0_GET_ALL_LIMIT = 2000;
 
+/** Mem0.get uses the encrypted vector store, but unlike getAll it has no user filter. */
+export async function getMemoryById(memoryId: string) {
+  return runMemoryStore("getMemoryById", () => getMemory().get(memoryId));
+}
+
 /**
  * Searches for memories based on a query. Low-level: expects Mem0 user id
  * (Supabase user id in this app), not Clerk id.

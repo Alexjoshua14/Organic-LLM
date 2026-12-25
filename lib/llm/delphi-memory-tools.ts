@@ -10,6 +10,13 @@ import {
   emptyOptionalText,
   requireDelphiToolText,
 } from "@/lib/llm/delphi-memory-tool-schemas";
+import {
+  PENDING_WRITE_GUIDANCE,
+  pendingReceipt,
+  placeholderError,
+  placeholderField,
+  writeReceiptsEnabled,
+} from "@/lib/llm/write-receipts";
 import { createLogger } from "@/lib/logger";
 import { addMemoryForUser } from "@/lib/memory/operations";
 
@@ -47,6 +54,9 @@ export type DelphiMemoryToolsParams = {
 export type DelphiMemoryToolsOptions = {
   /** Wire deferred stubs (`link_memories`, `flag_*`) into the toolset. Off by default until persistence ships. */
   includeDeferredTools?: boolean;
+  memory?: {
+    add: typeof addMemoryForUser;
+  };
 };
 
 /**
@@ -90,11 +100,22 @@ export function createDelphiMemoryTools(
 
   const commit_memory = tool({
     description:
-      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) nothing is stored — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry.",
+      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) nothing is stored — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry. A receipt with status pending means the write is not confirmed: say it is pending and do not retry.",
     inputSchema: commitMemoryInputSchema,
     execute: async ({ text, topic }) => {
       const body = requireDelphiToolText(text, "text");
       const topicTrimmed = emptyOptionalText(topic);
+      const empty = placeholderField({ text: body });
+
+      if (empty) {
+        return {
+          success: false as const,
+          error: placeholderError(empty),
+          memories: [],
+          persisted: false as const,
+        };
+      }
+
       const metadata: Record<string, unknown> = {
         source: "delphi",
         chat_id: chatId,
@@ -104,15 +125,16 @@ export function createDelphiMemoryTools(
         metadata.topic = topicTrimmed;
       }
 
-      const messages: Message[] = [
-        { role: "user", content: body },
-        { role: "assistant", content: "Recorded." },
-      ];
+      // With infer off, Mem0 stores every message as its own memory, so send only the text.
+      const messages: Message[] = [{ role: "user", content: body }];
 
-      const result = await addMemoryForUser(sbUserId, {
+      const verify = writeReceiptsEnabled();
+      // The write reads back only the id it produced, owner-checked, inside the same operation.
+      const result = await (options?.memory?.add ?? addMemoryForUser)(sbUserId, {
         messages,
         metadata,
         infer: false,
+        ...(verify ? { verifyVerbatim: true } : {}),
       });
 
       if (result.error != null) {
@@ -139,6 +161,12 @@ export function createDelphiMemoryTools(
       }
 
       const stored = result.data?.results ?? [];
+      const receipt = verify ? (result.receipt ?? pendingReceipt("memory", null)) : null;
+
+      // No `success` flag and no "Filed" chip: neither a save nor a failure was established.
+      if (receipt?.status === "pending") {
+        return { status: "pending" as const, receipt, guidance: PENDING_WRITE_GUIDANCE };
+      }
 
       // Surface what was actually filed so the chamber can show a "Filed … / Undo" receipt.
       if (stored.length > 0) {
@@ -157,6 +185,7 @@ export function createDelphiMemoryTools(
         success: true as const,
         memories: stored,
         count: stored.length,
+        ...(receipt ? { receipt } : {}),
       };
     },
   });
