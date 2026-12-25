@@ -81,7 +81,7 @@ export function prepareChatCompletionStep({
     return { toolChoice: "none", messages: withRuntimeNotice(messages, FINAL_STEP_NOTICE) };
   }
   if (remainingSteps === 3) {
-    return { messages: withNotice(messages, THREE_STEPS_NOTICE) };
+    return { messages: withRuntimeNotice(messages, THREE_STEPS_NOTICE) };
   }
   if (remainingSteps === 2) {
     return { messages: withRuntimeNotice(messages, PENULTIMATE_STEP_NOTICE) };
