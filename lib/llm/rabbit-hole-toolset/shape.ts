@@ -21,6 +21,7 @@ export type RabbitHoleDetail = (typeof RABBIT_HOLE_DETAIL_LEVELS)[number];
 export const RABBIT_HOLE_TOOL_RESPONSE_TOKEN_CAP = 150_000;
 
 const DESCRIPTION_MAX_CHARS = 400;
+const NODE_ORIENTATION_MAX_CHARS = 160;
 const CHARS_PER_TOKEN = 4;
 
 /** Rough token estimate (chars / 4). Good enough for a spend guard, not for billing. */
@@ -110,7 +111,7 @@ export function parseArticleSections(
   }
 
   matches.forEach((match, i) => {
-    const idMatch = /\bid\s*=\s*["']([^"']+)["']/i.exec(match[1] ?? "");
+    const idMatch = /(?:^|\s)id\s*=\s*["']([^"']+)["']/i.exec(match[1] ?? "");
 
     sections.push({
       id: idMatch?.[1] ?? null,
@@ -208,6 +209,14 @@ export function sessionDescription(session: RabbitHoleSession): string {
   return truncate(text, DESCRIPTION_MAX_CHARS);
 }
 
+function nodeOrientation(node: RabbitHoleNode | undefined, title: string): string | null {
+  const orientation = [node?.summary, node?.preview, node?.userQuestion]
+    .map((value) => value?.replace(/\s+/g, " ").trim())
+    .find((value) => value && value !== title);
+
+  return orientation ? truncate(orientation, NODE_ORIENTATION_MAX_CHARS) : null;
+}
+
 // ── Node shaping ────────────────────────────────────────────────────────────
 
 type NodeStatus = "ready" | "generating" | "empty";
@@ -273,12 +282,24 @@ export function shapeRabbitHoleSession(session: RabbitHoleSession, detail: Rabbi
     updatedAt: session.updatedAt ?? session.createdAt,
     url: rabbitHoleSessionUrl(session.sessionId),
     rootNodeId: session.rootNodeId ?? null,
+    rootQuestion: session.rootQuestion,
     generatingNodeId: session.generatingNodeId ?? null,
     nodeCount: entries.length,
   };
 
   if (detail === "high_level") {
-    return { ...base, nodes: entries };
+    return {
+      ...base,
+      nodes: entries.map((entry) => {
+        // The session description already carries the root's orientation.
+        const orientation =
+          entry.nodeId === session.rootNodeId
+            ? null
+            : nodeOrientation(session.nodesById[entry.nodeId], entry.title);
+
+        return orientation ? { ...entry, orientation } : entry;
+      }),
+    };
   }
 
   if (detail === "overview") {

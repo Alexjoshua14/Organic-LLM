@@ -15,6 +15,7 @@ import styles from "./rabbit-hole-tool-presence.module.css";
 import { SessionGlyph } from "@/components/sidebar/session-glyph";
 import { useRabbitHoleGeneration } from "@/hooks/use-sidebar-activity";
 import { SHOW_TOOL_DETAILS } from "@/lib/chat/tool-details-visibility";
+import { httpUrl } from "@/lib/schemas/gen-ui/shared";
 import { cn } from "@/lib/utils";
 
 /**
@@ -69,6 +70,7 @@ const GLANCE_ROWS = 7;
 const GLANCE_TAKEAWAYS = 3;
 
 const WORKING: SessionSignal = { kind: "working", step: "sources" };
+const sourceUrlSchema = httpUrl();
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Reads one node's generation status (and key points once written); `null` if unreadable. */
@@ -185,6 +187,7 @@ function Highlighted({ value, terms }: { value: string; terms: string[] }) {
 type TreeRow = {
   id: string;
   title: ReactNode;
+  orientation?: string | null;
   depth: number;
   /** root: an exploration's first article; new: just added; generating: being written; context: a parent shown for placement. */
   tone?: "root" | "new" | "generating" | "context";
@@ -203,7 +206,12 @@ function NodeTree({ rows, label }: { rows: TreeRow[]; label: string }) {
           style={{ "--depth": Math.min(row.depth, 4) } as CSSProperties}
         >
           {row.depth > 0 && <span aria-hidden="true" className={styles.elbow} />}
-          <span className={styles.nodeTitle}>{row.title}</span>
+          <span className={styles.nodeTitle}>
+            {row.title}
+            {row.orientation && (
+              <span className={cn(styles.question, "block")}>{row.orientation}</span>
+            )}
+          </span>
           {row.meta && <span className={styles.nodeMeta}>{row.meta}</span>}
         </li>
       ))}
@@ -220,7 +228,14 @@ function treeRows(
     const id = text(node.nodeId);
 
     return id
-      ? [{ id, title: text(node.title) ?? "Untitled", parent: text(node.parentNodeId) }]
+      ? [
+          {
+            id,
+            title: text(node.title) ?? "Untitled",
+            parent: text(node.parentNodeId),
+            orientation: text(node.orientation),
+          },
+        ]
       : [];
   });
   const ids = new Set(entries.map((entry) => entry.id));
@@ -243,6 +258,7 @@ function treeRows(
       rows.push({
         id: entry.id,
         title: entry.title,
+        orientation: entry.orientation,
         depth,
         tone: generating
           ? "generating"
@@ -576,12 +592,18 @@ function subjectOf(args: Rec | null): string | null {
 
 function PendingView({ toolKey, args }: { toolKey: string; args: Rec | null }) {
   const subject = subjectOf(args);
+  const label =
+    toolKey === "get_rabbit_hole_node" && args?.view === "sources"
+      ? "Reading article sources…"
+      : toolKey === "get_rabbit_hole_node" && args?.view === "summary"
+        ? "Reading an article summary…"
+        : (PENDING_LABELS[toolKey] ?? "Exploring…");
 
   return (
     <>
       <Meta>
         <SessionGlyph className={styles.glyph} experience="rabbitHole" signal={WORKING} />
-        {PENDING_LABELS[toolKey] ?? "Exploring…"}
+        {label}
       </Meta>
       {subject && <ExplorationTitle>{subject}</ExplorationTitle>}
     </>
@@ -850,6 +872,7 @@ function SessionView({ result }: { result: Rec }) {
   });
   const nodeCount = count(result.nodeCount) ?? rows.length;
   const description = text(result.description);
+  const rootQuestion = text(result.rootQuestion);
   const updated = shortDate(result.updatedAt);
   const href = sessionHref(result.sessionId);
 
@@ -857,6 +880,9 @@ function SessionView({ result }: { result: Rec }) {
     <>
       <Meta>{joinMeta(plural(nodeCount, "article"), updated && `updated ${updated}`)}</Meta>
       <ExplorationTitle>{title}</ExplorationTitle>
+      {rootQuestion && rootQuestion !== title && rootQuestion !== description && (
+        <p className={styles.question}>{rootQuestion}</p>
+      )}
       {description && description !== title && <p className={styles.description}>{description}</p>}
       {rows.length > 0 && (
         <NodeTree label={`Articles in ${title}`} rows={rows.slice(0, GLANCE_ROWS)} />
@@ -878,6 +904,7 @@ function SessionView({ result }: { result: Rec }) {
 function ArticleView({ result }: { result: Rec }) {
   const title = text(result.title) ?? "Untitled";
   const question = text(result.userQuestion);
+  const summary = text(result.summary, result.preview);
   const takeaways = strings(result.keyTakeaways);
   const [allPoints, setAllPoints] = useState(false);
   const pointsId = useId();
@@ -894,7 +921,7 @@ function ArticleView({ result }: { result: Rec }) {
     <>
       <Meta>
         {joinMeta(
-          "Article read",
+          result.view === "summary" ? "Article summary read" : "Article read",
           outline.length > 0 && plural(outline.length, "section"),
           branches > 0 && plural(branches, "branch", "branches"),
           result.status === "generating" && "still writing"
@@ -902,6 +929,9 @@ function ArticleView({ result }: { result: Rec }) {
       </Meta>
       <ExplorationTitle>{title}</ExplorationTitle>
       {question && question !== title && <p className={styles.question}>{question}</p>}
+      {result.view === "summary" && (
+        <p className={styles.question}>{summary ?? "No stored summary yet."}</p>
+      )}
       {takeaways.length > 0 ? (
         <div>
           <Takeaways
@@ -941,6 +971,61 @@ function ArticleView({ result }: { result: Rec }) {
   );
 }
 
+function SourceList({ sources }: { sources: Rec[] }) {
+  return (
+    <ul className="grid list-none gap-stack-sm">
+      {sources.map((source, index) => {
+        const url = sourceUrlSchema.safeParse(source.url);
+        const title = text(source.title, source.url) ?? "Source";
+        const passages = strings(source.capturedPassages);
+
+        return (
+          <li key={text(source.sourceId, source.url) ?? index}>
+            {url.success ? (
+              <a
+                className="organic-focus break-words underline"
+                href={url.data}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {title}
+              </a>
+            ) : (
+              title
+            )}
+            <p className={styles.question}>
+              {passages.length
+                ? plural(passages.length, "captured passage")
+                : "Source link · no captured passage"}
+            </p>
+            {passages.map((quote, passageIndex) => (
+              <blockquote className={cn(styles.question, "whitespace-pre-wrap")} key={passageIndex}>
+                {quote}
+              </blockquote>
+            ))}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ArticleSourcesView({ result }: { result: Rec }) {
+  const sources = records(result.sources);
+
+  return (
+    <>
+      <Meta>{joinMeta("Article sources read", plural(sources.length, "source"))}</Meta>
+      <ExplorationTitle>{text(result.title) ?? "Untitled"}</ExplorationTitle>
+      {sources.length > 0 ? (
+        <SourceList sources={sources} />
+      ) : (
+        <p className={styles.question}>No sources are stored for this article.</p>
+      )}
+    </>
+  );
+}
+
 function SectionView({ result }: { result: Rec }) {
   const section = record(result.section);
   const heading = text(section?.heading) ?? "Section";
@@ -948,6 +1033,7 @@ function SectionView({ result }: { result: Rec }) {
   const index = count(section?.index);
   const total = count(result.totalSections);
   const href = sessionHref(result.sessionId);
+  const sources = records(section?.sourceLinks);
 
   return (
     <>
@@ -960,6 +1046,12 @@ function SectionView({ result }: { result: Rec }) {
         <Actions>
           <OpenRabbitHole href={href} />
         </Actions>
+      )}
+      {body && (
+        <Disclosure label="Read full section">
+          <p className={cn(styles.question, "whitespace-pre-wrap")}>{body}</p>
+          {sources.length > 0 && <SourceList sources={sources} />}
+        </Disclosure>
       )}
     </>
   );
@@ -1075,7 +1167,12 @@ export const RabbitHoleToolPresence = memo(function RabbitHoleToolPresence({
   } else if (key === "get_rabbit_hole" && confirmed && result) {
     body = <SessionView result={result} />;
   } else if (key === "get_rabbit_hole_node" && confirmed && result) {
-    body = <ArticleView result={result} />;
+    body =
+      result.view === "sources" ? (
+        <ArticleSourcesView result={result} />
+      ) : (
+        <ArticleView result={result} />
+      );
   } else if (key === "get_rabbit_hole_node_section" && confirmed && result) {
     body = <SectionView result={result} />;
   } else if (CREATE_TOOLS.has(key) && !DRAWER_TOOLS.has(key)) {

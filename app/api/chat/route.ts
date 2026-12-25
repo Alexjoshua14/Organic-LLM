@@ -6,7 +6,6 @@ import { randomUUID } from "crypto";
 import { after } from "next/server";
 import {
   UIMessage,
-  convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
 } from "ai";
@@ -36,6 +35,7 @@ import {
   estimateLlmInputTokens,
 } from "@/lib/api/llm-input-token-guard";
 import { buildBudgetFromAssembledTurn } from "@/lib/api/main-chat-context-budget";
+import { convertChatModelMessages } from "@/lib/api/chat-model-messages";
 import { computeMainChatMaxSteps } from "@/lib/api/chat-max-steps";
 import {
   appendMainChatPostToolSystemFragments,
@@ -44,7 +44,9 @@ import {
   wrapSystemPromptWithResponseLength,
 } from "@/lib/api/chat-system-prompt";
 import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspection-system-prompt";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { isAdminUser } from "@/lib/admin/read-admin-profile";
+import { coarseSurfaceFromDeviceTier } from "@/lib/runtime/snapshot";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { AION_SANDBOX_INSTRUCTIONS } from "@/lib/system-prompt/aion-sandbox";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
@@ -71,6 +73,9 @@ import { getPersonaStore, type PersonaStore } from "@/lib/personas/unified/store
 import { loadUserConnectorsForTurn } from "@/lib/connectors/durable-ergon-status";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { getPlanBudgetForUser } from "@/lib/plans/plan-budget";
+import { buildIntentBrief, buildPersonaFragment } from "@/lib/thread-tuning/brief";
+import { createDelegateToModelTool } from "@/lib/thread-tuning/delegate-tool";
+import { NO_THREAD_TUNING, resolveThreadTuning } from "@/lib/thread-tuning/server";
 
 // The stream still ends with the orchestrator's reply. The higher ceiling is for Arcadia subagent
 // runs scheduled with `after()`, which share this route's budget — keep in step with
@@ -150,6 +155,7 @@ export async function POST(req: Request) {
     customSystemPromptOverride,
     multitaskSendTarget,
     personaSessionId,
+    threadTuning,
   } = parseResult.data;
 
   const experience = resolveChatRuntimeExperience(requestedExperience);
@@ -179,6 +185,12 @@ export async function POST(req: Request) {
   const release = admission.release;
 
   try {
+    // Thread tuning is Arcadia-only in v1 (the surface as requested: Aion also resolves to
+    // Arcadia at runtime but doesn't offer tuning). Tokens from any other surface are ignored.
+    const tuning =
+      requestedExperience === "arcadia"
+        ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
+        : NO_THREAD_TUNING;
     const message = incomingMessage as UIMessage;
     const messageForLlm = augmentUserMessageWithDiagramLinks(message, diagramNodeLinks);
     const memoryEnabled = resolveMemoryEnabledForExperience(experience, requestedMemory);
@@ -247,6 +259,7 @@ export async function POST(req: Request) {
             zeroDataRetention: isZeroDataRetention,
             clerkUserId,
             logger,
+            pinnedModelId: tuning.intent?.modelId,
           });
 
           logger.log("timing", "Model resolution completed", {
@@ -282,7 +295,7 @@ export async function POST(req: Request) {
           return { store, session };
         };
         const [
-          { selectedModel, requestedModelId },
+          { selectedModel, requestedModelId, pinned: modelPinned },
           { store: personaStore, session: personaSession },
         ] = await Promise.all([resolveModel(), loadPersona()]);
 
@@ -550,11 +563,17 @@ export async function POST(req: Request) {
 
         writer.write({
           type: "data-notification",
-          data: { message: `Using ${selectedModel.name}`, level: "info" },
+          data: {
+            message:
+              modelPinned && tuning.intent
+                ? `Using ${selectedModel.name} · pinned for "${tuning.intent.label}"`
+                : `Using ${selectedModel.name}`,
+            level: "info",
+          },
           transient: true,
         });
 
-        const messages = await convertToModelMessages(
+        const messages = await convertChatModelMessages(
           foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
         );
         const initialMessageCount = validatedMessages.length;
@@ -614,6 +633,20 @@ export async function POST(req: Request) {
           });
         }
 
+        // A pinned core model can hand bounded work to cheaper or stronger models.
+        if (modelPinned && tuning.intent && !shellAgent) {
+          Object.assign(
+            tools,
+            createDelegateToModelTool({
+              coreModelId: selectedModel.id,
+              lineOfThought: `${tuning.intent.label}${tuning.intent.summary ? `. ${tuning.intent.summary}` : ""}`,
+              ownerId: sbUserId,
+              clerkUserId,
+              zeroDataRetention: isZeroDataRetention,
+            })
+          );
+        }
+
         const toolNames = Object.keys(tools);
 
         logger.debug("tools", "Compiled tools", {
@@ -661,6 +694,13 @@ export async function POST(req: Request) {
         if (personaSession) {
           systemPromptForRequest += buildPersonaInstructions(personaSession, { surface: "chat" });
         }
+        // Thread tuning: stable for the life of the tuning, so it never breaks prompt caching.
+        if (modelPinned && tuning.intent && !shellAgent) {
+          systemPromptForRequest += `\n\n${buildIntentBrief({ intent: tuning.intent, toolNames })}`;
+        }
+        if (tuning.persona && !shellAgent) {
+          systemPromptForRequest += `\n\n${buildPersonaFragment(tuning.persona)}`;
+        }
 
         writer.write({
           type: "data-aiAction",
@@ -668,12 +708,18 @@ export async function POST(req: Request) {
           transient: true,
         });
 
-        const systemPromptWithLength = appendCurrentDate(
+        const turnTail = appendTurnSystemTail(
           wrapSystemPromptWithResponseLength(systemPromptForRequest, {
             experience,
             delphiDisplay,
-          })
+          }),
+          {
+            modelRoute: selectedModel.id,
+            client: coarseSurfaceFromDeviceTier(delphiDisplay?.deviceTier),
+          }
         );
+        const systemPromptWithLength = turnTail.prompt;
+        const attachRuntimeDiagnostics = turnTail.snapshot ? await isAdminUser(clerkUserId) : false;
 
         const inputTokenEstimate = estimateLlmInputTokens({
           systemPrompt: [systemPromptWithLength, ...turnContext].join("\n\n"),
@@ -728,6 +774,7 @@ export async function POST(req: Request) {
           memoriesInjected,
           memoryContext,
           recordLastTurn: true,
+          runtime: attachRuntimeDiagnostics ? (turnTail.snapshot ?? undefined) : undefined,
         });
 
         // Initial estimate; runLLMChatStream publishes updated usage after steps and completion.

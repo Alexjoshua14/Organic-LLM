@@ -11,6 +11,13 @@
   box-shadow: inset 0 -2px 0 var(--organic-focus-ink);
 }
 
+/* Organic's dark field glow uses the app's inset spacing token. */
+@media (forced-colors: none) {
+  .dark .organic-lumen-field:focus-visible {
+    box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+  }
+}
+
 /* System colors keep the indicator visible when gradients/shadows are suppressed. */
 @media (forced-colors: active) {
   .organic-focus:focus-visible,

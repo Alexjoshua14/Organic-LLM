@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@heroui/button";
-import { Check, CheckIcon, Copy, Pin, Volume2 } from "lucide-react";
+import { Check, CheckIcon, Copy, Microscope, Pin, Volume2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -72,13 +72,20 @@ function MessageActionIconButton({
 const TTS_ARIA = "Read aloud";
 const PIN_ARIA = "Pin to Speak — save on the Speak page to generate or download audio.";
 const COPY_ARIA = "Copy this message.";
+const DISSECT_ARIA = "Dissect: see what went into this reply";
 
 export function AssistantMessageActions({
   text,
   showPinAndCopy,
+  onDissect,
+  onDissectIntent,
 }: {
   text: string;
   showPinAndCopy: boolean;
+  /** Opens this reply's dissection. Omitted where the surface doesn't offer it. */
+  onDissect?: () => void;
+  /** Hover / focus on the action: warm the dissection title. */
+  onDissectIntent?: () => void;
 }) {
   const { handleSpeak, isProcessingThisClip, showOverlay } = useAssistantTtsAction(text);
   const [pinAck, setPinAck] = useState(false);
@@ -168,6 +175,30 @@ export function AssistantMessageActions({
             {copied ? <CheckIcon className="size-4" /> : <Copy className="size-4" />}
           </MessageActionIconButton>
         </>
+      ) : null}
+
+      {onDissect ? (
+        <span
+          className="inline-flex"
+          data-dissect-action
+          onFocusCapture={onDissectIntent}
+          onPointerEnter={onDissectIntent}
+        >
+          <MessageActionIconButton
+            ariaLabel={DISSECT_ARIA}
+            tooltip={
+              <span className="text-xs text-balance">
+                <span className="font-medium text-foreground">Dissect</span>
+                <span className="mt-1 block font-normal leading-snug text-muted-foreground">
+                  The context, model, tokens and cost behind this reply.
+                </span>
+              </span>
+            }
+            onPress={onDissect}
+          >
+            <Microscope className="size-4" />
+          </MessageActionIconButton>
+        </span>
       ) : null}
     </div>
   );
