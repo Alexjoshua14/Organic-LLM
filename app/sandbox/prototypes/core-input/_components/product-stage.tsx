@@ -6,18 +6,16 @@ import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 import type { LabVoiceBarMode, ProductLabState } from "../_lib/lab-state";
 import type { SimulatedChat } from "../_lib/use-simulated-chat";
 
+import { MicIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { LAB_THREAD } from "../_lib/lab-messages";
-import { LAB_COMPOSER_PREF_KEYS } from "../_lib/lab-state";
+import { LAB_COMPOSER_PREF_KEYS, productLayout } from "../_lib/lab-state";
 
 import { LabVoiceBar } from "./lab-voice-bar";
 
+import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { CoreInput } from "@/components/chat/core-input";
-import {
-  isInCoreInputHysteresisBand,
-  resolveCoreInputLayoutMode,
-} from "@/components/chat/core-input/layout-breakpoints";
 import { glass } from "@/components/design-system/primitives";
 import { DEFAULT_COMPOSER_EFFORT, DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { cn } from "@/lib/utils";
@@ -38,6 +36,7 @@ type SendPayloadReadout = {
 type ProductStageProps = {
   state: ProductLabState;
   chat: SimulatedChat;
+  labPreview: boolean;
   /** Bump to unmount and remount the composer (re-reads prefs, replays mount effects). */
   remountKey: number;
   /** The live bar's own End and Resume buttons move the lab's voice bar state. */
@@ -52,7 +51,13 @@ const STAGE_FRAME_PAD_CLASS = "py-2 sm:py-4";
 const THREAD_STACK_CLASS = "flex w-full flex-col gap-4 px-1 pb-4 pt-1 sm:gap-6 sm:pb-6 sm:pt-2";
 
 /** The shipped `CoreInput` on a width-controlled stage, with the refs it writes read back out. */
-export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: ProductStageProps) {
+export function ProductStage({
+  state,
+  chat,
+  labPreview,
+  remountKey,
+  onVoiceBarChange,
+}: ProductStageProps) {
   const modelRef = useRef<ChatModel>(DEFAULT_COMPOSER_MODEL);
   const effortRef = useRef<ChatEffortLevel>(DEFAULT_COMPOSER_EFFORT);
   const useWebSearchRef = useRef(false);
@@ -101,17 +106,8 @@ export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: Prod
     return () => window.clearInterval(id);
   }, []);
 
-  const layoutMode =
-    shellWidthPx == null
-      ? null
-      : resolveCoreInputLayoutMode(
-          shellWidthPx,
-          state.variant === "default" ? "default" : "compact"
-        );
-  const inBand =
-    shellWidthPx != null &&
-    state.variant === "default" &&
-    isInCoreInputHysteresisBand(shellWidthPx);
+  const layout = shellWidthPx == null ? null : productLayout(state, shellWidthPx);
+  const voiceActive = state.voiceBar !== "off";
 
   return (
     <div className="space-y-4">
@@ -142,9 +138,11 @@ export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: Prod
               experience={state.experience === "none" ? undefined : state.experience}
               featureHints={state.featureHints}
               hideWebMemorySpeechToggles={state.hideWebMemorySpeechToggles}
+              labPreview={labPreview}
               memoryLocalStorageKey={LAB_COMPOSER_PREF_KEYS.memories}
               modelLocalStorageKey={LAB_COMPOSER_PREF_KEYS.model}
               modelRef={modelRef}
+              presentation={state.presentation}
               secondarySubmitPending={state.steerPending}
               sendMessage={chat.sendMessage as CoreInputProps["sendMessage"]}
               sentMessageShimmer={state.sentMessageShimmer}
@@ -156,6 +154,20 @@ export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: Prod
               useSpeechFriendlyRef={state.speechChip ? useSpeechFriendlyRef : undefined}
               useWebSearchRef={useWebSearchRef}
               variant={state.variant}
+              voiceControl={
+                labPreview ? (
+                  <ComposerActionButton
+                    aria-label="Simulate live voice"
+                    aria-pressed={voiceActive}
+                    engaged={voiceActive}
+                    title="Simulate live voice"
+                    type="button"
+                    onClick={() => onVoiceBarChange(voiceActive ? "off" : "live")}
+                  >
+                    <MicIcon aria-hidden className="size-4" />
+                  </ComposerActionButton>
+                ) : undefined
+              }
               onSecondarySubmit={state.steerButton ? chat.recordSteer : undefined}
             />
           </LabVoiceBar>
@@ -164,10 +176,13 @@ export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: Prod
 
       <div className="flex flex-wrap gap-1.5">
         <Readout label="Shell" value={shellWidthPx == null ? "—" : `${shellWidthPx}px`} />
+        {labPreview ? (
+          <Readout label="Presentation" value={state.presentation ?? "classic"} />
+        ) : null}
         <Readout
           label="Layout"
-          tone={inBand ? "warn" : "default"}
-          value={layoutMode ? (inBand ? `${layoutMode} · in band` : layoutMode) : "—"}
+          tone={layout?.inBand ? "warn" : "default"}
+          value={layout?.inBand ? `${layout.mode} · in band` : (layout?.mode ?? "—")}
         />
         <Readout label="Status" value={chat.status} />
         <Readout label="Model" value={payload?.modelName ?? "—"} />
@@ -187,10 +202,12 @@ export function ProductStage({ state, chat, remountKey, onVoiceBarChange }: Prod
         />
       </div>
       <p className="text-2xs leading-relaxed text-muted-foreground">
-        Layout is derived from the shell width using the composer&apos;s own breakpoints. Inside the
-        hysteresis band the live mode depends on which side you resized from, so treat it as
-        approximate there. The other values are read from the refs the composer writes — the same
-        values a real send would post.
+        {state.presentation === "next" || state.variant === "compact"
+          ? "This composer stays condensed at every width. Open Composer options to inspect its settings."
+          : "Layout follows the measured shell width. Inside the hysteresis band, the layout depends on which side you resized from."}{" "}
+        {labPreview
+          ? "Sends and voice are simulated."
+          : "The other values come from the same refs a real send would read."}
       </p>
     </div>
   );
