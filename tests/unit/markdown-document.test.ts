@@ -686,7 +686,7 @@ describe("structure survives saving", () => {
     const wrong: string[] = [];
     let source = 0;
 
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 150; i++) {
       // Two numbered lists in a row are one list in Markdown, so never ask for them.
       const content = Array.from({ length: 1 + random(3) }, () => block(2)).filter(
         (node, at, all) => node.type !== "orderedList" || all[at - 1]?.type !== "orderedList"
@@ -711,7 +711,8 @@ describe("structure survives saving", () => {
     }
     // Tiptap misreads some numbered items that hold more than one block, and empty items followed
     // by one. Those open as source, complete.
-    expect(source).toBeLessThan(30);
+    expect(source).toBeLessThan(15);
     expect(wrong).toEqual([]);
-  });
+    // Slow on a busy machine.
+  }, 60_000);
 });

@@ -50,6 +50,7 @@ async function searched() {
       pageId="page"
       mode="web"
       remaining={5}
+      importDraft={{ current: null }}
       onAppendNodes={onAppendNodes}
       onPaste={() => {}}
     />
@@ -84,6 +85,7 @@ function linkView(answer: () => Promise<Response> | Response) {
       pageId="page"
       mode="url"
       remaining={5}
+      importDraft={{ current: null }}
       onAppendNodes={onAppendNodes}
       onPaste={() => {}}
     />
@@ -360,6 +362,7 @@ describe("Strata web result glance", () => {
     hits = [
       { title: "Address", url: "https://8.8.8.8/", snippet: "" },
       { title: "Private v6", url: "https://[fd00::1]/", snippet: "" },
+      { title: "This app", url: `https://${window.location.hostname}./x`, snippet: "" },
       { title: "Script", url: "javascript:alert(1)", snippet: "" },
       { title: "Plain http", url: "http://example.com/", snippet: "" },
       { title: "Credentials", url: "https://user:pass@example.com/", snippet: "" },
@@ -369,7 +372,7 @@ describe("Strata web result glance", () => {
 
     for (const title of ["Script", "Plain http", "Credentials", "Loopback"])
       expect(view.queryByText(title)).toBeNull();
-    for (const title of ["Address", "Private v6"]) {
+    for (const title of ["Address", "Private v6", "This app"]) {
       fireEvent.click(view.getByRole("button", { name: title }));
       expect(view.getByRole("status").textContent).toContain("can’t be previewed here");
       expect(frame()).toBeNull();
@@ -378,15 +381,15 @@ describe("Strata web result glance", () => {
   });
 
   for (const open of [false, true])
-    test(`adding is unchanged with the preview ${open ? "open" : "closed"}`, async () => {
+    test(`adding works with the preview ${open ? "open" : "closed"}`, async () => {
       const { view, first, frame, onAppendNodes } = await searched();
 
       if (open) {
         fireEvent.click(first);
         await waitFor(() => expect(frame()).toBeTruthy());
       }
-      fireEvent.click(view.getByRole("button", { name: "Add excerpt" }));
-      fireEvent.click(view.getByRole("button", { name: "Add reference" }));
+      for (const add of view.getAllByRole("button", { name: "Add to sources" }))
+        fireEvent.click(add);
 
       expect(onAppendNodes).toHaveBeenCalledTimes(2);
       expect(onAppendNodes.mock.calls[0]![0]).toEqual([
@@ -406,4 +409,14 @@ describe("Strata web result glance", () => {
         }),
       ]);
     });
+
+  // docs/design/focus-feedback.md: Lumen is a glow. `organic-focus` draws a hard line.
+  test("a focused result title glows and never takes the focus line", async () => {
+    const { first } = await searched();
+
+    expect(first.classList.contains("organic-focus")).toBe(false);
+    expect(first.classList.contains("organic-lumen-field")).toBe(true);
+    // outline-none would also drop the forced-colors outline.
+    expect(first.classList.contains("focus-visible:outline-hidden")).toBe(true);
+  });
 });

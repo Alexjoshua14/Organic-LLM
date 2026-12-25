@@ -71,8 +71,14 @@ export function StrataWebGlance({
   onClose: () => void;
 }) {
   const safe = assertSafePublicHttpsUrl(url);
-  // The second check also turns away IP addresses and internal hostnames.
-  const href = safe.ok && isEmbeddableStageUrl(safe.href) ? safe.href : null;
+  // Also turns away IP addresses, internal hostnames and this app itself. The page's own hostname
+  // is the reliable one: behind a proxy the server may know the app by another.
+  const href =
+    safe.ok &&
+    isEmbeddableStageUrl(safe.href) &&
+    safe.hostname.replace(/\.$/, "") !== window.location.hostname
+      ? safe.href
+      : null;
   const [state, setState] = useState<GlanceState>(href ? "checking" : "refused");
   const panel = useRef<HTMLDivElement>(null);
 

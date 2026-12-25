@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { useState } from "react";
 
 import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "@/app/sandbox/prototypes/strata/_components/strata-shell/usePageTextExtraction";
 import { BlockNotepadSurface } from "@/components/strata/notepad/BlockNotepadSurface";
 import { STRATA_TEXT_SOURCE_BODY_MAX, buildDefaultStrataSections } from "@/lib/schemas/strata";
 import { generationSnapshot } from "@/lib/strata/editor-document";
@@ -386,10 +387,12 @@ describe("persistence", () => {
 
     current.raw_text = { ...current.raw_text, ...raw };
     let updates = 0;
+    const importDraft = { current: null };
 
     function Host() {
       const [sections, setSections] = useState(current);
       const [selected, setSelected] = useState<string>();
+      const extraction = usePageTextExtraction(ID, setSections);
 
       current = sections;
 
@@ -406,6 +409,11 @@ describe("persistence", () => {
           }}
           setSelected={setSelected}
           sourceDocLayout="raw"
+          adding={false}
+          importDraft={importDraft}
+          extraction={extraction}
+          onAddReady={() => {}}
+          onAddSources={() => {}}
         />
       );
     }

@@ -4,13 +4,17 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "@/app/sandbox/prototypes/strata/_components/strata-shell/usePageTextExtraction";
 import { useStrataDocument } from "@/app/sandbox/prototypes/strata/_components/strata-shell/useStrataDocument";
 import { createLocalStrataPage, getLocalStrataPage } from "@/lib/strata/local-store";
 
 /** The real Source tab over the real save queue, on a page kept on this device. No server. */
+const importDraft = { current: null };
+
 function Page({ initial }: { initial: StrataPageWithSections }) {
   const { documentData, setSections, status } = useStrataDocument(initial, true);
   const [selected, setSelected] = useState<string>();
+  const extraction = usePageTextExtraction(initial.page.id, setSections);
 
   return (
     <div className="flex h-dvh flex-col p-inset-md">
@@ -24,6 +28,11 @@ function Page({ initial }: { initial: StrataPageWithSections }) {
         setSections={setSections}
         setSelected={setSelected}
         sourceDocLayout="raw"
+        adding={false}
+        importDraft={importDraft}
+        extraction={extraction}
+        onAddReady={() => {}}
+        onAddSources={() => {}}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import { installMarkdownEditorDom, noteEditor, typeInEditor } from "../helpers/m
 import { render } from "../helpers/render";
 
 import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "@/app/sandbox/prototypes/strata/_components/strata-shell/usePageTextExtraction";
 import { buildDefaultStrataSections } from "@/lib/schemas/strata";
 import { newSource } from "@/lib/strata/editor-sources";
 import { buildCorpusFromTextSources, isEmptyStrataSource } from "@/lib/strata/text-sources";
@@ -38,9 +39,13 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
     content,
     contentJson: nodes.length ? { textSources: nodes } : null,
   };
+  const importDraft = { current: null };
+
   function Host() {
     const [sections, setSections] = useState(latest);
     const [selected, setSelected] = useState<string>();
+
+    const extraction = usePageTextExtraction("00000000-0000-4000-8000-000000000099", setSections);
 
     latest = sections;
 
@@ -54,6 +59,11 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
         sourceDocLayout="raw"
         localOnlyMode={false}
         reduceMotion
+        adding={false}
+        onAddReady={() => {}}
+        onAddSources={() => {}}
+        importDraft={importDraft}
+        extraction={extraction}
       />
     );
   }
@@ -86,6 +96,9 @@ describe("Strata source identity", () => {
     expect(view.getByText("Web page")).toBeTruthy();
     expect(view.getByRole("link", { name: /pools\.example\.gov/ }).getAttribute("href")).toBe(
       PAGE_URL
+    );
+    expect(view.getByRole("link", { name: /pools\.example\.gov/ }).className).not.toContain(
+      "organic-focus"
     );
     expect((view.getByLabelText("Web page title") as HTMLInputElement).value).toBe("Pools");
     expect((await noteEditor(view)).getText()).toBe("Extracted page text.");

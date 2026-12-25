@@ -2,14 +2,16 @@
 
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
+import type { StrataImportDraft } from "./strata-shell/strata-shell-model";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 
 import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome";
 import { StrataShellHeader } from "./strata-shell/StrataShellHeader";
 import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter";
 import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "./strata-shell/usePageTextExtraction";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
 import { needsCondensedDraft } from "@/lib/schemas/strata";
@@ -46,6 +48,20 @@ export function StrataShell({
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
   const [selectedSource, selectSource] = useState<string>();
+  // Set until Sources has opened an empty source.
+  const [adding, setAdding] = useState(false);
+  // Outlives the import fields, which unmount in every other view.
+  const importDraft = useRef<StrataImportDraft | null>(null);
+  // Also outlives the views, so changing view doesn't stop it.
+  const extraction = usePageTextExtraction(shell.page.id, shell.setSections);
+  const { setActiveTab, setSourceDocLayout, stayInSources } = shell;
+  const addSources = useCallback(() => {
+    setSourceDocLayout("raw");
+    setActiveTab("source");
+    setAdding(true);
+    stayInSources.current = true;
+  }, [setActiveTab, setSourceDocLayout, stayInSources]);
+  const finishAdding = useCallback(() => setAdding(false), []);
 
   useEffect(() => {
     onRegisterComposerPersist(shell.applySourceComposerSettingsPatch);
@@ -79,6 +95,11 @@ export function StrataShell({
             sourceDocLayout={shell.sourceDocLayout}
             localOnlyMode={shell.localOnly}
             reduceMotion={shell.reducedMotion}
+            adding={adding}
+            onAddReady={finishAdding}
+            onAddSources={addSources}
+            importDraft={importDraft}
+            extraction={extraction}
           />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab
@@ -88,10 +109,7 @@ export function StrataShell({
             sections={shell.sections}
             isGenerating={shell.isGenerating}
             onPersistElaboratedJson={shell.persistElaboratedContentJson}
-            onOpenSources={() => {
-              shell.setSourceDocLayout("raw");
-              shell.setActiveTab("source");
-            }}
+            onAddSources={addSources}
             hasSources={shell.state !== "empty"}
             changed={shell.state === "changed"}
           />

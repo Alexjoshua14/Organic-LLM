@@ -5,12 +5,15 @@ import type { StrataNotepadBlock } from "@/lib/strata/notepad-blocks";
 
 import { useMemo } from "react";
 
+import { StrataTitleField } from "./StrataTitleField";
+
 import { BlockNotepadSurface } from "@/components/strata/notepad/BlockNotepadSurface";
 import { importUrl, summarizeSourceLink } from "@/lib/strata/client-imports";
 import {
   countStrataWords,
   getStrataTextSourceTypeLabel,
   untitledStrataSource,
+  webSourceGap,
 } from "@/lib/strata/text-sources";
 import { STRATA_TEXT_SOURCE_BODY_MAX } from "@/lib/schemas/strata";
 
@@ -47,21 +50,21 @@ export function StrataNotepad({
   );
 
   return (
+    // On a short screen the editor card scrolls, rather than squeezing the text out of it.
     <div
-      className="flex min-h-0 flex-1 flex-col gap-stack-xs"
+      className="flex min-h-64 flex-1 flex-col gap-stack-xs"
       data-strata-notepad
       data-note-id={source.id}
     >
-      <div className="flex shrink-0 items-center gap-inline-sm">
-        <input
-          aria-label={`${getStrataTextSourceTypeLabel(source.kind)} title`}
+      <div className="flex shrink-0 items-start gap-inline-sm">
+        <StrataTitleField
+          label={`${getStrataTextSourceTypeLabel(source.kind)} title`}
           placeholder={untitledStrataSource(source.kind)}
           value={source.title}
-          maxLength={512}
-          className="organic-focus min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-inset-md text-xl font-medium tracking-tight placeholder:text-muted-foreground focus-visible:bg-foreground/5 @lg:text-2xl"
-          onChange={(event) => onTitleChange(event.target.value)}
+          onChange={onTitleChange}
+          className="min-w-0 flex-1 px-inset-md @lg:text-2xl"
         />
-        <span className="shrink-0 pr-inset-md text-xs tabular-nums text-muted-foreground">
+        <span className="flex min-h-11 shrink-0 items-center pr-inset-md text-xs tabular-nums text-muted-foreground">
           {nearLimit ? (
             left < 0 ? (
               `${(-left).toLocaleString()} over limit`
@@ -70,6 +73,8 @@ export function StrataNotepad({
                 {left.toLocaleString()} <span className="sr-only">characters </span>left
               </>
             )
+          ) : webSourceGap(source) === "link" ? (
+            "Link only"
           ) : (
             `${count.toLocaleString()} ${count === 1 ? "word" : "words"}`
           )}

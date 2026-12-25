@@ -12,6 +12,8 @@ import {
   buildCorpusFromTextSources,
   parseTextSourcesFromContentJson,
   setTextSourcesInContentJson,
+  sourceUrlLine,
+  withPageText,
 } from "@/lib/strata/text-sources";
 
 export type SourceCollection = {
@@ -50,7 +52,13 @@ export type SourceEdit =
   | { type: "append"; nodes: StrataTextSourceNode[] }
   | { type: "remove"; id: string }
   | { type: "move"; id: string; offset: -1 | 1 }
-  | { type: "edit"; source: StrataTextSourceNode; title?: string; blocks?: StrataNotepadBlock[] };
+  | {
+      type: "edit";
+      source: StrataTextSourceNode;
+      title?: string;
+      blocks?: StrataNotepadBlock[];
+      textExtracted?: true;
+    };
 
 type SourceEditResult = { error: string } | { collection: SourceCollection; raw: StrataSection };
 
@@ -71,6 +79,7 @@ export function editSources(
     const next = { ...source };
 
     if (change.title !== undefined) next.title = change.title;
+    if (change.textExtracted) next.textExtracted = true;
     if (change.blocks) {
       if (change.blocks.length > 500)
         return { error: "This note has reached 500 blocks. Start a new note." };
@@ -110,4 +119,54 @@ export function editSources(
     collection: { nodes, blocks },
     raw: { ...raw, content, contentJson: setNotepadBlocksInContentJson(contentJson, blocks) },
   };
+}
+
+/** Null when the source is gone. */
+export type PageTextResult =
+  | { error: string }
+  | (Exclude<SourceEditResult, { error: string }> & { length: number; cut: boolean })
+  | null;
+
+/** Space left for typing after a long text is cut, and the least text worth adding. */
+const PAGE_ROOM = 1_000;
+
+/** Puts an extracted page's text in its source, cut to the room this page has. */
+export function addPageText(
+  raw: StrataSection,
+  current: SourceCollection,
+  id: string,
+  text: string
+): PageTextResult {
+  const source = current.nodes.find((node) => node.id === id);
+
+  if (!source) return null;
+  const add = (part: string) =>
+    editSources(raw, current, {
+      type: "edit",
+      source,
+      blocks: withPageText(source, blocksForSource(source, current), part),
+      textExtracted: true,
+    });
+  const full = add(text);
+
+  if (!("error" in full)) return { ...full, length: text.length, cut: false };
+  // Measured with the old words kept, which a shorter text may no longer contain.
+  const others = buildCorpusFromTextSources(
+    current.nodes.map((node) =>
+      node.id === id
+        ? { ...node, body: `${node.body}\n\n${sourceUrlLine(node.meta?.url)}\n\n` }
+        : node
+    )
+  ).length;
+  const room = STRATA_TEXT_SOURCE_BODY_MAX - others - PAGE_ROOM;
+  const part = text
+    .slice(0, Math.max(0, room))
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
+
+  if (part.length < Math.min(PAGE_ROOM, text.length))
+    return { error: "There isn’t enough room on this page. Shorten a source, then try again." };
+  const result = add(part);
+
+  return "error" in result ? result : { ...result, length: part.length, cut: true };
 }

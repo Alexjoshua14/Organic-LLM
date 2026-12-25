@@ -21,7 +21,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/third-party/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { getStrataTextSourceSynopsis, untitledStrataSource } from "@/lib/strata/text-sources";
+import {
+  getStrataTextSourceSynopsis,
+  untitledStrataSource,
+  webSourceGap,
+} from "@/lib/strata/text-sources";
 
 export const strataSourceIcons = {
   user_text: NotebookPen,
@@ -50,7 +54,10 @@ export const StrataTextSourceCard = memo(function StrataTextSourceCard({
 }) {
   const Icon = strataSourceIcons[source.kind];
   const title = source.title.trim() || untitledStrataSource(source.kind);
-  const preview = getStrataTextSourceSynopsis(source, 100);
+  const preview =
+    webSourceGap(source) === "link"
+      ? "Link only, no page text"
+      : getStrataTextSourceSynopsis(source, 100);
 
   return (
     <li
@@ -70,7 +77,7 @@ export const StrataTextSourceCard = memo(function StrataTextSourceCard({
             aria-hidden
             className={cn("size-4 shrink-0", active ? "text-accent-warm" : "text-muted-foreground")}
           />
-          <span className="truncate">{title}</span>
+          <span className="line-clamp-2 break-words">{title}</span>
         </span>
         <span className="line-clamp-2 break-words text-xs leading-relaxed text-muted-foreground">
           {preview || "Empty note"}

@@ -1,14 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
 import { regular_spring_config, snapshot } from "@organic-llm/morph-physics";
 import { useMorphPhysics } from "@organic-llm/morph-physics/react";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { NotebookPen, ClipboardPaste, ExternalLink, FileUp, Link2, Search } from "lucide-react";
 
-import { StrataSourceIngestPanels, type StrataIngestMode } from "./StrataSourceIngestBar";
+import { StrataSourceIngestPanels } from "./StrataSourceIngestBar";
 import { strataSourceIcons } from "./StrataTextSourceCard";
 
 import { glass } from "@/components/design-system/primitives";
@@ -32,11 +33,15 @@ function SourceTypeChooser({
   onModeChange,
   localOnly,
   reduceMotion,
+  takeFocus,
+  onFocusTaken,
 }: {
   mode: StrataSourceInputMode;
   onModeChange: (mode: StrataSourceInputMode) => void;
   localOnly: boolean;
   reduceMotion: boolean | null;
+  takeFocus: boolean;
+  onFocusTaken: () => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
@@ -53,6 +58,12 @@ function SourceTypeChooser({
     else morphTo(vector);
     previous.current = mode;
   }, [mode, reduceMotion, reset, morphTo]);
+
+  useEffect(() => {
+    if (!takeFocus) return;
+    selected.current?.focus();
+    onFocusTaken();
+  }, [takeFocus, onFocusTaken]);
 
   useLayoutEffect(() => {
     if (!rail.current || typeof ResizeObserver === "undefined") return;
@@ -117,7 +128,7 @@ function SourceIdentity({ source }: { source: StrataTextSourceNode }) {
       </span>
       {url && url.ok && (
         <a
-          className="organic-focus inline-flex min-h-11 min-w-0 items-center gap-inline-sm rounded-lg px-inset-sm text-muted-foreground hover:text-foreground"
+          className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden inline-flex min-h-11 min-w-0 items-center gap-inline-sm rounded-lg px-inset-sm text-muted-foreground hover:text-foreground"
           href={url.href}
           rel="noopener noreferrer"
           target="_blank"
@@ -140,6 +151,10 @@ export function StrataSourceInput({
   reduceMotion,
   remaining,
   notepad,
+  notice,
+  takeFocus,
+  onFocusTaken,
+  importDraft,
   onAppendNodes,
   onPaste,
 }: {
@@ -151,6 +166,12 @@ export function StrataSourceInput({
   reduceMotion: boolean | null;
   remaining: number;
   notepad: ReactNode;
+  /** Shown above a filled source. */
+  notice: ReactNode;
+  /** Moves focus to the type chooser once it is on screen. */
+  takeFocus: boolean;
+  onFocusTaken: () => void;
+  importDraft: RefObject<StrataImportDraft | null>;
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   onPaste: (text: string) => void;
 }) {
@@ -161,7 +182,7 @@ export function StrataSourceInput({
       aria-label="Source editor"
       className={cn(
         glass({ opaque: true }),
-        "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm rounded-3xl p-inset-sm @lg:p-inset-md"
+        "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-y-auto overscroll-y-contain rounded-3xl p-inset-sm @lg:p-inset-md"
       )}
     >
       {empty ? (
@@ -170,9 +191,14 @@ export function StrataSourceInput({
           onModeChange={onModeChange}
           localOnly={localOnly}
           reduceMotion={reduceMotion}
+          takeFocus={takeFocus}
+          onFocusTaken={onFocusTaken}
         />
       ) : (
-        <SourceIdentity source={source} />
+        <>
+          <SourceIdentity source={source} />
+          {notice}
+        </>
       )}
       {!empty || mode === "note" ? (
         notepad
@@ -182,6 +208,7 @@ export function StrataSourceInput({
           pageId={pageId}
           mode={mode}
           remaining={remaining}
+          importDraft={importDraft}
           onAppendNodes={onAppendNodes}
           onPaste={onPaste}
         />

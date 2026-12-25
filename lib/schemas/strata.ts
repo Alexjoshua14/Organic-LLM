@@ -103,6 +103,8 @@ export const StrataTextSourceNodeSchema = z.object({
   yjsSnapshotVersion: z.number().int().nonnegative().optional(),
   /** Marker that the note has migrated to the Yjs/BlockNote pipeline. */
   richKind: z.literal("blocknote_v1").optional(),
+  /** The page's own text was extracted into a search result. Not in `meta`, whose strict schema would make older versions drop the source. */
+  textExtracted: z.literal(true).optional(),
 });
 
 export type StrataTextSourceNode = z.infer<typeof StrataTextSourceNodeSchema>;
