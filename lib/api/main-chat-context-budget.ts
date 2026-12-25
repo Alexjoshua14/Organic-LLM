@@ -23,6 +23,7 @@ import {
   getMessageTextForTokenEstimate,
   getMessageToolPartsForTokenEstimate,
 } from "@/lib/chat/context-budget";
+import { getLastSummarizedMessageId } from "@/lib/llm/arcadia-context-condenser";
 import { estimateTokenCount } from "@/lib/llm/chat-helpers";
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { createLogger } from "@/lib/logger";
@@ -162,6 +163,7 @@ function finalizeBudgetEstimate(params: {
   activeToolNames?: string[];
   memoriesInjected?: number;
   lastTurn?: ContextBudgetLastTurn;
+  lastSummarizedMessageId?: string | null;
 }): ContextBudgetEstimate {
   const {
     modelId,
@@ -175,6 +177,7 @@ function finalizeBudgetEstimate(params: {
     activeToolNames,
     memoriesInjected,
     lastTurn,
+    lastSummarizedMessageId,
   } = params;
 
   return finalizeContextBudget({
@@ -189,6 +192,7 @@ function finalizeBudgetEstimate(params: {
     activeToolNames,
     memoriesInjected,
     lastTurn,
+    lastSummarizedMessageId,
     source: "server",
   });
 }
@@ -224,6 +228,8 @@ export async function buildBudgetFromAssembledTurn(params: {
   /** Stamp `lastTurn` — only for a real LLM send, never poll/scaffold. */
   recordLastTurn?: boolean;
   memoryContext?: ContextMemoryReference[];
+  /** Server sticky compact marker for Arcadia HUD / stream continuity. */
+  lastSummarizedMessageId?: string | null;
   /** Admin-only runtime snapshot (COA-431); omit for non-admins. */
   runtime?: ContextBudgetEstimate["runtime"];
 }): Promise<ContextBudgetEstimate> {
@@ -243,6 +249,7 @@ export async function buildBudgetFromAssembledTurn(params: {
     memoriesInjected,
     recordLastTurn = false,
     memoryContext: automaticMemoryContext,
+    lastSummarizedMessageId,
     runtime,
   } = params;
 
@@ -320,6 +327,7 @@ export async function buildBudgetFromAssembledTurn(params: {
       (contextMessageLimit != null && resolvedTotal > contextMessageLimit),
     activeToolNames,
     memoriesInjected,
+    lastSummarizedMessageId,
   });
 
   const memoryContext = mergeContextMemoryReferences([
@@ -465,7 +473,7 @@ async function assembleTurnPromptsAndTools(params: {
 }
 
 /**
- * Numbers-only scaffold for client compose. One summary DB query; no message load.
+ * Scaffold for client compose. Read the Arcadia marker concurrently, without loading messages.
  */
 export async function assembleMainChatContextScaffold(
   params: AssembleMainChatContextBudgetParams
@@ -485,22 +493,25 @@ export async function assembleMainChatContextScaffold(
     contextEffort,
   } = params;
 
-  const assembled = await assembleTurnPromptsAndTools({
-    log,
-    chatId,
-    sbUserId,
-    draftText: "",
-    memoryEnabled,
-    webSearch,
-    messageSearch,
-    knowledgeSearch,
-    experience,
-    chatStyle,
-    speechFriendly,
-    scaffoldMode: true,
-    contextEffort,
-    modelRoute: params.modelId,
-  });
+  const [assembled, lastSummarizedMessageId] = await Promise.all([
+    assembleTurnPromptsAndTools({
+      log,
+      chatId,
+      sbUserId,
+      draftText: "",
+      memoryEnabled,
+      webSearch,
+      messageSearch,
+      knowledgeSearch,
+      experience,
+      chatStyle,
+      speechFriendly,
+      scaffoldMode: true,
+      contextEffort,
+      modelRoute: params.modelId,
+    }),
+    experience === "arcadia" ? getLastSummarizedMessageId(chatId) : null,
+  ]);
 
   const scaffoldTokens = await resolveScaffoldSegmentTokens({
     contextSystemPrompt: assembled.turnContext.systemPromptForRequest,
@@ -522,6 +533,7 @@ export async function assembleMainChatContextScaffold(
     memoriesInjected: assembled.turnContext.memoriesInjected,
     activeToolNames: assembled.activeToolNames,
     contextMessageLimit: limit,
+    lastSummarizedMessageId,
     source: "server",
   };
 }
@@ -588,5 +600,6 @@ export async function assembleMainChatContextBudget(
     contextMessageLimit: experience === "arcadia" ? undefined : contextMessageLimit,
     memoriesInjected: assembled.turnContext.memoriesInjected,
     memoryContext: assembled.turnContext.memoryContext,
+    lastSummarizedMessageId: assembled.turnContext.lastSummarizedMessageId ?? null,
   });
 }

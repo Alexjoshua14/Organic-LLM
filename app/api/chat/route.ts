@@ -448,6 +448,7 @@ export async function POST(req: Request) {
           memoriesInjected,
           memoryContext,
           activatedMemories,
+          lastSummarizedMessageId,
         } = await loadTurnContext();
 
         validatedMessages = await stampTurnWithActivatedMemories({
@@ -612,6 +613,7 @@ export async function POST(req: Request) {
           chatStyle,
           chatId: id,
           initialMessageCount,
+          contextMessageIds: validatedMessages.map((contextMessage) => contextMessage.id),
           sbUserId,
           writer,
           rabbitHoleSessionId,
@@ -773,6 +775,7 @@ export async function POST(req: Request) {
             experience === "arcadia" ? undefined : getContextMessageLimit(experience),
           memoriesInjected,
           memoryContext,
+          lastSummarizedMessageId: lastSummarizedMessageId ?? null,
           recordLastTurn: true,
           runtime: attachRuntimeDiagnostics ? (turnTail.snapshot ?? undefined) : undefined,
         });
