@@ -53,7 +53,7 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   usePersonaScope(SPEAK_PERSONA_SCOPE);
   const personaActive = Boolean(persona?.session);
   const { caption, modalities, setModalities, memoryEnabled, setMemoryEnabled, visual } = voice;
-  const { displayText, genUiBlocks, webPreview, uiStateBySurface } = visual;
+  const { displayText, genUiBlocks, copyables, webPreview, uiStateBySurface } = visual;
   const { setSuppressHostBar, localStream, connected } = voice;
 
   const [continuity, setContinuity] = useState<ContinuitySelection>();
@@ -114,7 +114,10 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   }, [connect, continuity, disconnect, primaryAction, resume, startNew]);
 
   const showVisuals =
-    modalities.genUi || modalities.web || Object.keys(uiStateBySurface).length > 0;
+    modalities.genUi ||
+    modalities.web ||
+    copyables.length > 0 ||
+    Object.keys(uiStateBySurface).length > 0;
 
   // Wide screens have room for the transcript beside the call, so it starts open there.
   useEffect(() => {
@@ -122,10 +125,10 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
   }, []);
 
   // A card or page is evidence for what is being said: surface it as it arrives.
-  const latestVisualKey = `${genUiBlocks.length}:${webPreview?.url ?? ""}`;
+  const latestVisualKey = `${genUiBlocks.length}:${copyables.length}:${webPreview?.url ?? ""}`;
 
   useEffect(() => {
-    if (latestVisualKey !== "0:") setPanelOpen(true);
+    if (latestVisualKey !== "0:0:") setPanelOpen(true);
   }, [latestVisualKey]);
 
   useEffect(() => {
@@ -247,9 +250,11 @@ export function LiveVoiceStage({ onExit }: { onExit?: () => void }) {
       }
       transcript={voice.transcript}
       transcriptAvailable={modalities.text}
+      visualsKey={latestVisualKey === "0:0:" ? undefined : latestVisualKey}
       visuals={
         showVisuals ? (
           <SpeakVisualPanel
+            copyables={copyables}
             genUiBlocks={genUiBlocks}
             showGenUi={modalities.genUi}
             showWeb={modalities.web}
