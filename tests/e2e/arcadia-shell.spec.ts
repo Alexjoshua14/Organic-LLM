@@ -53,7 +53,11 @@ function horizontalSpill(page: Page) {
     );
 
     return [
-      ...[...boxes].filter((box) => box.scrollWidth - box.clientWidth > 1),
+      // A glow may paint past a box that neither clips nor scrolls. Nothing moves there.
+      ...[...boxes].filter(
+        (box) =>
+          getComputedStyle(box).overflowX !== "visible" && box.scrollWidth - box.clientWidth > 1
+      ),
       ...[...words].filter((node) => {
         const { left, right, width } = node.getBoundingClientRect();
 
