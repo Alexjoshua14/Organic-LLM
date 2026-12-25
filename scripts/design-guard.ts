@@ -147,7 +147,7 @@ const OUTLINE_OFF = /\b(?:(?:focus|focus-visible):)?outline-(?:none|hidden)\b|\b
 const STYLE_PROP_NUMBER =
   /\b(?:width|height|minWidth|minHeight|maxWidth|maxHeight|padding(?:Top|Right|Bottom|Left|Inline|Block)?|margin(?:Top|Right|Bottom|Left|Inline|Block)?|gap|rowGap|columnGap|top|left|right|bottom|inset|fontSize|letterSpacing|borderRadius|flexBasis)\s*:\s*(-?\d*\.?\d+)\s*[,}]/;
 const KEEP_FEEDBACK =
-  /organic-focus-scope|organic-focus|organic-lumen-interactive|chat-style-lumen-rim|lumen-rim-backlight|--cl-lumen-shadow-\w+|--cl-lumen\b/g;
+  /organic-focus-scope|organic-focus|organic-lumen-field|organic-lumen-interactive|chat-style-lumen-rim|lumen-rim-backlight|--cl-lumen-shadow-\w+|--cl-lumen\b/g;
 
 /** System colors only appear in a forced-colors fallback, which focus-feedback.md mandates. */
 const SYSTEM_COLOR = /\b(?:Highlight|HighlightText|CanvasText|Canvas|ButtonText|ButtonFace|LinkText|GrayText)\b/;
@@ -330,7 +330,8 @@ function auditAddedLine(
   if (FOCUS_RING.test(s)) {
     push({ rule: "focus-ring", severity: "error", hint: "keyboard focus is Lumen or a surface/text change, not a ring: use the shared control or `organic-focus` (docs/design/focus-feedback.md)" });
   }
-  if (OUTLINE_OFF.test(s) && !/organic-focus/.test(s)) {
+  // A text field's glow (`organic-lumen-field`) is its focus replacement (focus-feedback.md).
+  if (OUTLINE_OFF.test(s) && !/organic-focus|organic-lumen-field/.test(s)) {
     push({ rule: "focus-removed", severity: "warn", hint: "removing an outline needs a visible replacement on the same element (`organic-focus` or a clear surface/text cue)" });
   }
   if (/box-shadow\s*:[^;]*\d(?:px|rem|em)|\bshadow-\[|drop-shadow\([^)]*\d/.test(s) && !/--cl-lumen/.test(s)) {
@@ -401,8 +402,10 @@ export function audit(files: FileDiff[], ctx: Ctx, options: AuditOptions = {}): 
     // Feedback treatments that were removed and not replaced.
     const removedKeep = new Set(f.removed.flatMap((l) => l.match(KEEP_FEEDBACK) ?? []));
     const addedKeep = new Set(f.added.flatMap((a) => a.text.match(KEEP_FEEDBACK) ?? []));
+    // A text field that trades the control cue for the field glow is a replacement, not a removal.
+    const fieldGlowAdded = addedKeep.has("organic-lumen-field");
     for (const k of removedKeep) {
-      if (!addedKeep.has(k)) {
+      if (!addedKeep.has(k) && !(k.startsWith("organic-focus") && fieldGlowAdded)) {
         findings.push({ rule: "interaction-removed", severity: "warn", file: f.file, line: 0, text: k, hint: "a Lumen or focus treatment was removed and not replaced in this file: confirm that was requested" });
       }
     }

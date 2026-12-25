@@ -639,6 +639,11 @@ export function segmentTokens(
   return budget.segments.find((segment) => segment.id === segmentId)?.tokens ?? 0;
 }
 
+/** The listed context window for a model, or undefined when only a provider default applies. */
+export function listedContextWindowTokens(modelId: string): number | undefined {
+  return MODEL_CONTEXT_WINDOW_TOKENS[modelId];
+}
+
 export function getModelContextWindowTokens(modelId: string): number {
   if (modelId === AUTO_CHAT_MODEL_ID) {
     return 1_000_000;

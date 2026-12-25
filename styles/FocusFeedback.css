@@ -1,6 +1,8 @@
-/* Keyboard focus is a Lumen-lit surface and lower-edge cue, never a surrounding ring. */
+/* Controls (buttons, links, menu rows, checkboxes): a Lumen wash and lower-edge cue, never a ring.
+   Text fields never take this cue; they glow (`organic-lumen-field`, below). */
 .organic-focus:focus-visible,
-.organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
+.organic-focus-scope
+    :is(button, a, input:is([type="checkbox"], [type="radio"]), [role="menuitemradio"]):focus-visible {
   --organic-focus-ink: light-dark(oklch(0.48 0.1 65), var(--cl-lumen-oklch, #ffb266));
   outline: none;
   background-image: linear-gradient(
@@ -11,17 +13,34 @@
   box-shadow: inset 0 -2px 0 var(--organic-focus-ink);
 }
 
+/* A text field glows: never a hard line. A field wrapper (icon + bare input, or an InputGroup)
+   glows while its text entry has focus. The light shadow mirrors
+   `.organic-lumen-field:focus-visible` in llm/design/css/lumen.css. */
+@media (forced-colors: none) {
+  .organic-lumen-field:has(:is(input, textarea):focus-visible) {
+    box-shadow: var(--cl-lumen-shadow-hover);
+  }
+}
+
 /* Organic's dark field glow uses the app's inset spacing token. */
 @media (forced-colors: none) {
-  .dark .organic-lumen-field:focus-visible {
+  .dark .organic-lumen-field:focus-visible,
+  .dark .organic-lumen-field:has(:is(input, textarea):focus-visible) {
     box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+  }
+
+  /* A field inside a glowing wrapper defers to it, so the glow reads as one surface. */
+  .organic-lumen-field .organic-lumen-field:focus-visible,
+  .dark .organic-lumen-field .organic-lumen-field:focus-visible {
+    box-shadow: none;
   }
 }
 
 /* System colors keep the indicator visible when gradients/shadows are suppressed. */
 @media (forced-colors: active) {
   .organic-focus:focus-visible,
-  .organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
+  .organic-focus-scope
+    :is(button, a, input:is([type="checkbox"], [type="radio"]), [role="menuitemradio"]):focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
     background-image: none;
