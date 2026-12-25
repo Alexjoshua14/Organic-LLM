@@ -1,3 +1,4 @@
+import { models } from "@/lib/schemas/chat-models";
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
@@ -67,7 +68,7 @@ describe("thread tuning tokens", () => {
     const [prefix, payload, sig] = token.split(".");
     const tampered = JSON.parse(Buffer.from(payload!, "base64url").toString("utf8"));
 
-    tampered.d.modelId = "openai/gpt-6.2-astra";
+    tampered.d.modelId = models.openai.flagship.id;
     const forged = `${prefix}.${Buffer.from(JSON.stringify(tampered)).toString("base64url")}.${sig}`;
     const base = { kind: "intent" as const, threadId: THREAD, ownerId: actor.sbUserId };
 
@@ -121,7 +122,7 @@ describe("thread tuning brief", () => {
     expect(withTools).toContain("You are Gemini 4 Neon (google/gemini-4-neon)");
     expect(withTools).toContain("Why Organic chose you: Best fit.");
     expect(withTools).toContain("Weaknesses:");
-    expect(withTools).toContain("- deep (Claude Opus 5.5, GPT-6.2 Astra)");
+    expect(withTools).toContain(`- deep (Claude Opus 5.5, ${models.openai.flagship.name})`);
     expect(withTools).toContain("Lyra");
     expect(withTools).not.toContain("Gemini 4 Neon,");
 
