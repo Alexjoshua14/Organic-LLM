@@ -8,6 +8,7 @@ import { Providers } from "./providers";
 import { ControlCluster } from "@/components/layout/countrol-cluster";
 import { AppOnlyChrome } from "@/components/layout/app-only-chrome";
 import { ThemeColorSync } from "@/components/layout/theme-color-sync";
+import { SettingsCookieSync } from "@/components/layout/settings-cookie-sync";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { getSidebarDefaultOpenFromCookieValue, SIDEBAR_COOKIE_NAME } from "@/lib/sidebar-cookie";
 import { Sidebar } from "@/components/sidebar/sidebar";
@@ -41,6 +42,7 @@ export async function SessionShell({ children }: { children: React.ReactNode }) 
       <GatewayVisibilityProvider initial={initialGatewayVisibility}>
         <Providers>
           <ThemeColorSync />
+          <SettingsCookieSync />
           <FontProvider>
             <ChatProvider>
               <AionLauncherProvider>

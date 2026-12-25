@@ -24,6 +24,12 @@ export const UserSettingsSchema = z.object({
   zeroDataRetention: z.boolean().default(false),
   /** When true, show threads from all features in the main sidebar list. */
   coalescenceMode: z.boolean().default(false),
+  /**
+   * When true, Arcadia opens new threads in multiagent (and applies once on threads that have
+   * never been toggled in this browser). Off keeps ordinary Arcadia chat until the user opens
+   * Multiagent for that thread.
+   */
+  arcadiaMultiagentDefault: z.boolean().default(true),
   /** Experimental: Arcadia composer can show a markdown preview toggle. */
   experimentalArcadiaMarkdownPreview: z.boolean().default(false),
   /** Beta: Arcadia composer shows a context-effort slider (Instant / Quick / Heavy). */
@@ -57,6 +63,7 @@ export const defaultUserSettings = (): UserSettings => ({
   ttsWholeMessage: true,
   zeroDataRetention: false,
   coalescenceMode: false,
+  arcadiaMultiagentDefault: true,
   experimentalArcadiaMarkdownPreview: false,
   experimentalContextEffort: false,
   experimentalThreadTuning: false,

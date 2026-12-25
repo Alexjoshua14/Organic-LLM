@@ -1,6 +1,7 @@
 "use server";
 
 import { createChat } from "@/lib/chat/chat-store";
+import { readArcadiaMultiagentDefault } from "@/lib/core-input/server-settings";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import {
@@ -19,8 +20,9 @@ export type CreateArcadiaThreadResult = { ok: true; path: string } | { ok: false
  */
 export async function createArcadiaThreadAction(): Promise<CreateArcadiaThreadResult> {
   const phases: ServerPhaseRecord[] = [];
+  const arcadiaMultitaskView = await readArcadiaMultiagentDefault();
   const res = await timeServerPhase(phases, PERF_PHASES.serverCreateChat, () =>
-    createChat("arcadia")
+    createChat("arcadia", { arcadiaMultitaskView })
   );
 
   if (res.error || res.data === null) {

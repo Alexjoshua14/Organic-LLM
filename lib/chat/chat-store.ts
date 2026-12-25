@@ -124,8 +124,11 @@ interface getContextProps {
   contextEffort?: ContextEffortLevel;
 }
 
-export async function createChat(experience?: "arcadia"): Promise<Result<string>> {
-  const res = await createChatSupabase(undefined, experience);
+export async function createChat(
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
+  const res = await createChatSupabase(undefined, experience, options);
 
   if (res.error) {
     logger.error("createChat", `Error creating chat: ${res.error.message}`);

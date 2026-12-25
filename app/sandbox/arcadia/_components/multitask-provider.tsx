@@ -15,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,6 +40,11 @@ import {
   applyWorkerAwarenessToSubagent,
 } from "@/lib/arcadia/multitask/apply-awareness";
 import { subagentToSpeakSeed } from "@/lib/arcadia/multitask/format-seed";
+import {
+  ARCADIA_ORCHESTRATOR_SPEAK_ID,
+  isOrchestratorSpeakId,
+  orchestratorToSpeakSeed,
+} from "@/lib/arcadia/multitask/orchestrator-speak";
 import {
   canToggleArcadiaMultitaskView,
   DEFAULT_MULTITASK_SEND_TARGET,
@@ -80,7 +86,9 @@ type ArcadiaMultitaskValue = {
   shellOpen: boolean;
   setShellOpen: (open: boolean) => void;
   selectAgent: (id: string | null) => void;
-  speakTo: (agentId: string) => Promise<void>;
+  speakTo: (agentId: string, source?: "card" | "roster") => Promise<void>;
+  /** Two-way Realtime voice with the orchestrator in this thread (COA-241). */
+  speakToOrchestrator: () => Promise<void>;
   endSpeak: () => void;
   /** Apply live worker awareness from the chat stream onto roster cards. */
   applyAwarenessEvent: (event: WorkerAwarenessEvent) => void;
@@ -153,7 +161,8 @@ export function ArcadiaMultitaskProvider({
     DEFAULT_MULTITASK_SEND_TARGET
   );
   const closingTimerRef = useRef<number | null>(null);
-  const speakInFlightRef = useRef(false);
+  const speakGeneration = useRef(0);
+  const [startingCall, setStartingCall] = useState(false);
   const [multitaskViewEnabled, setMultitaskViewEnabled] = useState(initialMultitaskView);
   const [workerPresence, setWorkerPresence] = useState<boolean | null>(
     initialHasSubagentThreads ?? null
@@ -229,6 +238,11 @@ export function ArcadiaMultitaskProvider({
   useEffect(() => {
     if (boardOwnerRef.current === orchestratorThreadId) return;
     boardOwnerRef.current = orchestratorThreadId;
+    // Keep global audio alive, but don't feed another board's updates into the old call.
+    speakGeneration.current++;
+    speakBindingRef.current = null;
+    setSpeakBinding(null);
+    setStartingCall(false);
     setAgents(createDemoSubagents());
     setSendTarget(DEFAULT_MULTITASK_SEND_TARGET);
     setBoardRequested(false);
@@ -236,37 +250,58 @@ export function ArcadiaMultitaskProvider({
   }, [orchestratorThreadId, setToggleBlockedReason]);
 
   // The host stays mounted across thread switches, so the viewed subagent and the server-read
-  // view and worker flags can arrive or change after mount. Adopt them when they do.
+  // view and worker flags can arrive or change after mount. Adopt them when they do, before
+  // paint, so a thread whose view differs from the host's first guess never shows the wrong mode.
   const seededRef = useRef({
+    awaiting: awaitingThread,
+    orchestrator: orchestratorThreadId,
     viewing: viewingSubagentId,
     view: initialMultitaskView,
     workers: initialHasSubagentThreads,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const seeded = seededRef.current;
 
-    if (seeded.viewing !== viewingSubagentId) setSelectedId(viewingSubagentId);
-
-    if (
-      initialHasSubagentThreads !== undefined &&
-      (seeded.workers !== initialHasSubagentThreads || seeded.view !== initialMultitaskView)
-    ) {
-      viewHydratedRef.current = true;
-      setWorkerPresence(initialHasSubagentThreads);
-      applyEnabled(initialMultitaskView);
-    }
-
     seededRef.current = {
+      awaiting: awaitingThread,
+      orchestrator: orchestratorThreadId,
       viewing: viewingSubagentId,
       view: initialMultitaskView,
       workers: initialHasSubagentThreads,
     };
-  }, [viewingSubagentId, initialMultitaskView, initialHasSubagentThreads, applyEnabled]);
+
+    if (awaitingThread) return;
+
+    if (seeded.viewing !== viewingSubagentId) setSelectedId(viewingSubagentId);
+
+    if (initialHasSubagentThreads !== undefined && seeded.workers !== initialHasSubagentThreads) {
+      viewHydratedRef.current = true;
+      setWorkerPresence(initialHasSubagentThreads);
+    }
+
+    // The server's per-thread value is the truth when a thread arrives; later renders of the same
+    // thread keep whatever the user toggled since.
+    if (
+      seeded.awaiting ||
+      seeded.orchestrator !== orchestratorThreadId ||
+      seeded.view !== initialMultitaskView
+    ) {
+      if (initialHasSubagentThreads !== undefined) viewHydratedRef.current = true;
+      applyEnabled(initialMultitaskView);
+    }
+  }, [
+    awaitingThread,
+    orchestratorThreadId,
+    viewingSubagentId,
+    initialMultitaskView,
+    initialHasSubagentThreads,
+    applyEnabled,
+  ]);
 
   // The first client render must match the server; restore the local view after hydration.
   useEffect(() => {
-    if (initialHasSubagentThreads !== undefined) return;
+    if (awaitingThread || initialHasSubagentThreads !== undefined) return;
     try {
       const cached = parseMultitaskViewStored(
         window.localStorage.getItem(multitaskViewStorageKey(orchestratorThreadId))
@@ -276,7 +311,7 @@ export function ArcadiaMultitaskProvider({
     } catch {
       /* private mode — use the server value */
     }
-  }, [orchestratorThreadId, applyEnabled, initialHasSubagentThreads]);
+  }, [orchestratorThreadId, applyEnabled, initialHasSubagentThreads, awaitingThread]);
 
   // Same-browser tabs: storage + BroadcastChannel.
   useEffect(() => {
@@ -408,26 +443,38 @@ export function ArcadiaMultitaskProvider({
     [speakBinding?.agentId]
   );
 
-  // Multitask owns the in-card glass bar — hide the global host drawer while a session is live.
+  // Roster calls leave the global drawer available even when every card is hidden.
   const setSuppressHostBar = voice?.setSuppressHostBar;
 
   useEffect(() => {
     if (!setSuppressHostBar) return;
 
-    const suppress = multitaskViewEnabled && liveSpeakAgentId !== null;
+    const suppress =
+      multitaskViewEnabled &&
+      shellOpen &&
+      !speakBinding?.fromRoster &&
+      liveSpeakAgentId !== null &&
+      !isOrchestratorSpeakId(liveSpeakAgentId);
 
     setSuppressHostBar(suppress);
 
     return () => setSuppressHostBar(false);
-  }, [setSuppressHostBar, multitaskViewEnabled, liveSpeakAgentId]);
+  }, [
+    setSuppressHostBar,
+    multitaskViewEnabled,
+    shellOpen,
+    speakBinding?.fromRoster,
+    liveSpeakAgentId,
+  ]);
 
   useEffect(() => {
     if (!voice) return;
-    if (speakInFlightRef.current) return;
-    if (!voice.connected && !voice.connecting) {
+    // Read the current voice snapshot after the async handoff. The callback that began
+    // the call still sees the disconnected state captured before the microphone opened.
+    if (!startingCall && !voice.connected && !voice.connecting && !voice.paused && !voice.error) {
       setSpeakBinding(null);
     }
-  }, [voice, voice?.connected, voice?.connecting]);
+  }, [startingCall, voice]);
 
   useEffect(() => {
     return () => {
@@ -656,121 +703,147 @@ export function ArcadiaMultitaskProvider({
   }, []);
 
   const endSpeak = useCallback(() => {
+    speakGeneration.current++;
+    setStartingCall(false);
     void voice?.disconnect();
     setSpeakBinding(null);
   }, [voice]);
 
-  const speakTo = useCallback(
-    async (agentId: string) => {
-      const agent = agentsRef.current.find((a) => a.id === agentId);
+  const beginSpeakHandoff = useCallback((nextAgentId: string) => {
+    const handoff = planSpeakHandoff({
+      liveAgentId: resolveLiveSpeakAgentId({
+        speakBindingAgentId: speakBindingRef.current?.agentId,
+      }),
+      nextAgentId,
+    });
 
-      if (!agent || !voice) return;
-
-      const handoff = planSpeakHandoff({
-        liveAgentId: resolveLiveSpeakAgentId({
-          speakBindingAgentId: speakBindingRef.current?.agentId,
-        }),
-        nextAgentId: agentId,
-      });
-
-      if (handoff.outgoingAgentId) {
-        if (closingTimerRef.current != null) {
-          window.clearTimeout(closingTimerRef.current);
-        }
-        setClosingSpeakAgentId(handoff.outgoingAgentId);
-        closingTimerRef.current = window.setTimeout(() => {
-          setClosingSpeakAgentId(null);
-          closingTimerRef.current = null;
-        }, SPEAK_BAR_HANDOFF_CLOSING_MS);
+    if (handoff.outgoingAgentId) {
+      if (closingTimerRef.current != null) {
+        window.clearTimeout(closingTimerRef.current);
       }
+      setClosingSpeakAgentId(handoff.outgoingAgentId);
+      closingTimerRef.current = window.setTimeout(() => {
+        setClosingSpeakAgentId(null);
+        closingTimerRef.current = null;
+      }, SPEAK_BAR_HANDOFF_CLOSING_MS);
+    }
+  }, []);
 
-      setSelectedId(agentId);
-      setSendTarget({ kind: "subagent", agentId });
-      setShellOpen(true);
-      // Bind before connect so the glass bar morphs idle → connecting on this card.
-      setSpeakBinding({ agentId: agent.id, sessionStartedAt: Date.now() });
-      speakInFlightRef.current = true;
+  const speakTo = useCallback(
+    async (agentId: string, source: "card" | "roster" = "card") => {
+      if (!voice) return;
 
+      const orchestrator = isOrchestratorSpeakId(agentId);
+      const agent = agentsRef.current.find((candidate) => candidate.id === agentId);
+
+      if (!orchestrator && !agent) return;
+
+      const seed = orchestrator
+        ? orchestratorToSpeakSeed({
+            threadId: orchestratorThreadId,
+            agents: agentsRef.current.map(({ name, role, status }) => ({ name, role, status })),
+          })
+        : subagentToSpeakSeed(agent!);
+
+      const fromRoster = source === "roster" || orchestrator;
+      const generation = ++speakGeneration.current;
+
+      beginSpeakHandoff(agentId);
+      if (!fromRoster) {
+        setSelectedId(agentId);
+        setSendTarget({ kind: "subagent", agentId });
+        setShellOpen(true);
+      }
+      setSpeakBinding({ agentId, sessionStartedAt: Date.now(), fromRoster });
+      setStartingCall(true);
       try {
-        const seed = subagentToSpeakSeed(agent);
-
         await voice.speakToSubagent(seed);
       } finally {
-        speakInFlightRef.current = false;
-        if (!voice.connected && !voice.connecting) {
-          setSpeakBinding(null);
-        }
+        if (generation === speakGeneration.current) setStartingCall(false);
       }
     },
-    [voice]
+    [voice, beginSpeakHandoff, orchestratorThreadId]
   );
 
-  const toggleMultitaskView = useCallback(async (): Promise<boolean> => {
-    if (viewTogglePendingRef.current) return false;
-    viewTogglePendingRef.current = true;
-    viewRevisionRef.current += 1;
-    setToggleBlockedReason(null);
+  const speakToOrchestrator = useCallback(
+    () => speakTo(ARCADIA_ORCHESTRATOR_SPEAK_ID, "roster"),
+    [speakTo]
+  );
 
-    try {
-      let activeStreamId: string | null = null;
+  const setMultitaskView = useCallback(
+    async (next: boolean): Promise<boolean> => {
+      if (viewTogglePendingRef.current) return false;
+      viewTogglePendingRef.current = true;
+      viewRevisionRef.current += 1;
+      setToggleBlockedReason(null);
 
       try {
-        const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
-          credentials: "include",
-          cache: "no-store",
-        });
+        let activeStreamId: string | null = null;
 
-        if (res.ok) {
-          const data = (await res.json()) as { activeStreamId?: string | null };
+        // Entering never conflicts with a stream, so it applies at once; only leaving asks first.
+        if (!next) {
+          try {
+            const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
+              credentials: "include",
+              cache: "no-store",
+            });
 
-          activeStreamId = data.activeStreamId ?? null;
+            if (res.ok) {
+              const data = (await res.json()) as { activeStreamId?: string | null };
+
+              activeStreamId = data.activeStreamId ?? null;
+            }
+          } catch {
+            /* fall through — PATCH will re-check */
+          }
         }
-      } catch {
-        /* fall through — PATCH will re-check */
-      }
 
-      const next = !enabledRef.current;
-
-      if (!canToggleArcadiaMultitaskView({ activeStreamId, nextEnabled: next })) {
-        setToggleBlockedReason(TOGGLE_BLOCKED_STREAMING);
-
-        return false;
-      }
-
-      // Same-browser first.
-      writeMultitaskViewLocal(orchestratorThreadId, next);
-      applyEnabled(next);
-
-      try {
-        const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
-          method: "PATCH",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: next }),
-        });
-
-        if (res.status === 409) {
-          // Stream started under us — revert local.
-          writeMultitaskViewLocal(orchestratorThreadId, !next);
-          applyEnabled(!next);
+        if (!canToggleArcadiaMultitaskView({ activeStreamId, nextEnabled: next })) {
           setToggleBlockedReason(TOGGLE_BLOCKED_STREAMING);
 
           return false;
         }
 
-        if (!res.ok) {
-          // Keep local optimistic value; poll may reconcile.
+        // Same-browser first.
+        writeMultitaskViewLocal(orchestratorThreadId, next);
+        applyEnabled(next);
+
+        try {
+          const res = await fetch(`/api/chat/${orchestratorThreadId}/arcadia/multitask-view`, {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: next }),
+          });
+
+          if (res.status === 409) {
+            // Stream started under us — revert local.
+            writeMultitaskViewLocal(orchestratorThreadId, !next);
+            applyEnabled(!next);
+            setToggleBlockedReason(TOGGLE_BLOCKED_STREAMING);
+
+            return false;
+          }
+
+          if (!res.ok) {
+            // Keep local optimistic value; poll may reconcile.
+            return true;
+          }
+        } catch {
           return true;
         }
-      } catch {
-        return true;
-      }
 
-      return true;
-    } finally {
-      viewTogglePendingRef.current = false;
-    }
-  }, [orchestratorThreadId, applyEnabled]);
+        return true;
+      } finally {
+        viewTogglePendingRef.current = false;
+      }
+    },
+    [orchestratorThreadId, applyEnabled]
+  );
+
+  const toggleMultitaskView = useCallback(async (): Promise<boolean> => {
+    return setMultitaskView(!enabledRef.current);
+  }, [setMultitaskView]);
 
   const value = useMemo<ArcadiaMultitaskValue>(
     () => ({
@@ -790,6 +863,7 @@ export function ArcadiaMultitaskProvider({
       setShellOpen,
       selectAgent,
       speakTo,
+      speakToOrchestrator,
       endSpeak,
       applyAwarenessEvent,
       applyInboundDispatch,
@@ -817,6 +891,7 @@ export function ArcadiaMultitaskProvider({
       shellOpen,
       selectAgent,
       speakTo,
+      speakToOrchestrator,
       endSpeak,
       applyAwarenessEvent,
       applyInboundDispatch,

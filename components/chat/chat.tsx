@@ -1049,7 +1049,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1075,7 +1075,16 @@ export const Chat: React.FC<ChatProps> = ({
                       status={status}
                       contentClassName={
                         overlayComposer
-                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                          ? [
+                              "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
+                              // The multiagent header floats over the transcript on a phone: clear it,
+                              // so the first message starts below it and later ones scroll under it.
+                              // Never less than the thread's own top padding (pt-16) beside the chrome.
+                              confineInMultitaskDashboard &&
+                                "pt-[max(var(--arcadia-header-height,0px),calc(var(--spacing)*16))]",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")
                           : persona === "remy"
                             ? MEMORY_PANEL_RESERVE_PADDING
                             : undefined

@@ -131,6 +131,10 @@ test("captions are hidden initially, including Theme, and every feature label ca
     ["Coalescence Mode", coalescenceCaption],
     ["Context effort (beta)", /When on, Arcadia shows a slider/],
     ["Feature tips", /A short pointer the first time you reach a feature/],
+    [
+      "Arcadia multiagent",
+      "When on, Arcadia opens in multiagent by default. Turn off for ordinary chat; you can still open Multiagent per thread.",
+    ],
   ] as const;
 
   for (const [label, caption] of captions) {
@@ -177,6 +181,16 @@ test("Lightweight Mode saves through the existing switch and settings path", asy
   expect(settings.lightweightMode).toBe(true);
   expect(persist).toHaveBeenCalledWith("quick-settings-user", settings);
   expect((toggle as HTMLInputElement).checked).toBe(true);
+});
+
+test("Arcadia multiagent defaults on and saves the per-user preference", async () => {
+  const view = await openSettings();
+  const toggle = view.getByRole("switch", { name: "Arcadia multiagent" });
+  expect(settings.arcadiaMultiagentDefault).toBe(true);
+  expect((toggle as HTMLInputElement).checked).toBe(true);
+  await act(async () => fireEvent.click(toggle));
+  expect(settings.arcadiaMultiagentDefault).toBe(false);
+  expect(persist).toHaveBeenCalledWith("quick-settings-user", settings);
 });
 
 test("hover waits for an intentional pause before opening a caption", async () => {
