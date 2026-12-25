@@ -66,4 +66,4 @@ Tell them:
     `reflex.ts`. That gate is shared by every subagent, so call it out instead of tuning it per
     subagent.
 
-Follow `AGENTS.md`: commit only when asked, and never put Claude attribution in a PR body.
+Follow the commit and push rules in [AGENTS.md](../../../AGENTS.md). Never put Claude attribution in a PR body.
