@@ -13,6 +13,7 @@ import { buildComponentPage } from "../fixtures/component-browser";
 const out = process.env.CAPTURE_DIR;
 const prefix = process.env.CAPTURE_PREFIX ?? "core-input";
 const query = process.env.CAPTURE_QUERY ?? "";
+const SYNTHETIC_THREAD_ID = "00000000-0000-4000-8000-000000000001";
 let openPage: ReturnType<typeof buildComponentPage>;
 
 test.beforeAll(() => {
@@ -58,7 +59,10 @@ async function checkPanelPlacement(page: Page) {
     })
     .toBeLessThanOrEqual(1);
   const bounds = (await panel.boundingBox())!;
+  const composer = (await page.locator("[data-prompt-input-shell]").boundingBox())!;
 
+  expect(bounds.x).toBeGreaterThanOrEqual(composer.x - 1);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(composer.x + composer.width + 1);
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
@@ -99,8 +103,20 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
   };
 
   await checkDraft();
+  // At rest, Options reads as one of the row's actions; open, it turns full strength.
+  const color = (name: string) =>
+    page
+      .locator(`[data-reflow] button[aria-label="${name}"]`)
+      .evaluate((node) => getComputedStyle(node).color);
+
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => color("Composer options")).toBe(await color("Add files"));
   await toggle();
   await expect(panel).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(async () => color("Composer options"))
+    .toBe(await page.evaluate(() => getComputedStyle(document.body).color));
   await checkDraft();
   await checkPanelPlacement(page);
 
@@ -156,6 +172,25 @@ for (const phone of [true, false]) {
   });
 }
 
+test("typing a slash command swaps settings for the command menu", async ({ page }) => {
+  await openComposer(page, true, "surface=arcadia&presentation=next");
+  const editor = page.locator('[data-reflow="area"] [role="textbox"]');
+  const settings = page.getByRole("dialog", { name: "Composer settings" });
+  const commands = page.getByRole("listbox", { name: "Slash commands" });
+
+  await editor.click();
+  await page.getByRole("button", { name: "Composer options" }).click();
+  await expect(settings).toBeVisible();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("/");
+  await expect(commands).toBeVisible();
+  await expect(settings).toBeHidden();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(commands).toBeHidden();
+  await expect(settings).toBeHidden();
+});
+
 test.describe("Next options across breakpoints", () => {
   test.use({ reducedMotion: "reduce", hasTouch: true });
 
@@ -202,10 +237,12 @@ test.describe("Next options across breakpoints", () => {
 });
 
 test("Product story keeps preference changes and the simulated draft local", async ({ page }) => {
-  const posts: string[] = [];
+  const requests: string[] = [];
 
   page.on("request", (request) => {
-    if (request.method() === "POST") posts.push(new URL(request.url()).pathname);
+    const { pathname } = new URL(request.url());
+
+    if (request.method() !== "GET" || pathname.startsWith("/api/")) requests.push(pathname);
   });
   await page.addInitScript(() => {
     localStorage.setItem("organic-llm-prefs-timestamp", "1");
@@ -221,10 +258,25 @@ test("Product story keeps preference changes and the simulated draft local", asy
   await expect(stage.locator('[data-core-input-presentation="next"]')).toBeVisible();
   await input.click();
   await page.keyboard.insertText("Compare the coastal routes in a table.");
+  // A pasted thread link stays text: a story has no threads to look up.
+  await input.evaluate((node, text) => {
+    const clipboardData = new DataTransfer();
+
+    clipboardData.setData("text/plain", text);
+    node.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData })
+    );
+  }, SYNTHETIC_THREAD_ID);
+  await expect(input).toContainText(SYNTHETIC_THREAD_ID);
+  await stage.getByRole("button", { name: "Add files" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await page.keyboard.press("Escape");
   await stage.getByRole("button", { name: "Composer options" }).click();
   await checkPanelPlacement(page);
   const settings = page.getByRole("dialog", { name: "Composer settings" });
 
+  await expect(settings.getByRole("slider", { name: /context effort/i })).toBeVisible();
   await settings.getByRole("button", { name: /web search/i }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Reset story" }).click();
@@ -236,7 +288,7 @@ test("Product story keeps preference changes and the simulated draft local", asy
       localStorage.getItem("organic-llm-web-search"),
     ])
   ).toEqual(["1", "{}", "true"]);
-  expect(posts).toEqual([]);
+  expect(requests).toEqual([]);
 });
 
 for (const [label, width] of [

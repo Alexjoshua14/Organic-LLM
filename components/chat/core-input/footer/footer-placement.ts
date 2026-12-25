@@ -63,6 +63,8 @@ export type FooterSurface = {
   showContextEffort: boolean;
   /** Stage sends text and references only; other surfaces accept files. Defaults to true. */
   hasAttachments?: boolean;
+  /** The surface can attach saved threads. Defaults to true; a lab story has none. */
+  hasThreadReferences?: boolean;
 };
 
 /**
@@ -80,6 +82,7 @@ export function resolveFooterPlacement(surface: FooterSurface): FooterPlacementM
     hasSteer,
     showContextEffort,
     hasAttachments = true,
+    hasThreadReferences = true,
   } = surface;
 
   // The condensed layout keeps the tools a user reaches for on most turns on the toolbar and
@@ -102,7 +105,7 @@ export function resolveFooterPlacement(surface: FooterSurface): FooterPlacementM
     modelEffort: "inline",
     contextEffort: showContextEffort ? "inline" : "hidden",
     addFiles: hasAttachments ? "inline" : "hidden",
-    threadClipboard: "inline",
+    threadClipboard: hasThreadReferences ? "inline" : "hidden",
     // Dictation writes into the textarea, which is swapped out while previewing markdown.
     mic: hasMarkdownPreview && previewingMarkdown ? "hidden" : "inline",
     // Steer sits beside send on the desktop footer; a condensed composer has no room for it

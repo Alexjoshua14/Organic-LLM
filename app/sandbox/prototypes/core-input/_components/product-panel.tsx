@@ -107,14 +107,12 @@ export function ProductPanel({
         }
         title="Stage"
       >
-        {labPreview ? (
-          <ToggleRow
-            checked={state.presentation === "next"}
-            hint="Switch off to compare Classic at this width."
-            label="Next presentation"
-            onCheckedChange={(next) => patch({ presentation: next ? "next" : "classic" })}
-          />
-        ) : null}
+        <ToggleRow
+          checked={state.presentation === "next"}
+          hint="Switch off to compare Classic at this width."
+          label="Next presentation"
+          onCheckedChange={(next) => patch({ presentation: next ? "next" : "classic" })}
+        />
         <RangeRow
           format={(value) => `${value}px`}
           label="Width"

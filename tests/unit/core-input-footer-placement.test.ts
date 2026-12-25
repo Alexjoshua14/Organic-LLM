@@ -54,6 +54,12 @@ describe("CoreInput footer placement", () => {
     expect(hasOverflowItems(placement)).toBe(true);
   });
 
+  test("a surface without threads keeps files and drops only the thread clipboard", () => {
+    const placement = resolveFooterPlacement({ ...FULL, hasThreadReferences: false });
+
+    expect(placement).toEqual({ ...resolveFooterPlacement(FULL), threadClipboard: "hidden" });
+  });
+
   test("the compact variant keeps search, memory and speech available in its options panel", () => {
     const placement = resolveFooterPlacement({ ...FULL, condensed: true, compact: true });
 

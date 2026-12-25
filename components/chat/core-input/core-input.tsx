@@ -189,7 +189,7 @@ type CoreInputProps = {
    * (Settings → Classic Arcadia composer switches it back); other surfaces stay `classic`.
    */
   presentation?: "classic" | "next";
-  /** A synthetic lab story has no thread, saved preferences or background draft routing. */
+  /** A synthetic lab story has no thread, thread references, saved preferences or draft routing. */
   labPreview?: boolean;
   /** Optional realtime start/stop control. It takes the dictation mic's place. */
   voiceControl?: ReactNode;
@@ -430,8 +430,11 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [contextEffort, setContextEffort] = useState<ContextEffortLevel>(
     initialFrame.contextEffort
   );
-  const showContextEffort = experience === "arcadia" && useMemories && experimentalContextEffort;
+  // A story shows the fullest panel whatever this browser's beta setting says.
+  const contextEffortEnabled = labPreview || experimentalContextEffort;
+  const showContextEffort = experience === "arcadia" && useMemories && contextEffortEnabled;
   const [inputMarkdownMode, setInputMarkdownMode] = useState<InputMarkdownMode>("edit");
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const morphRootRef = useRef<HTMLDivElement | null>(null);
   const morphRef = useRef<MorphTimeline | null>(null);
@@ -1170,11 +1173,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           const id = parseThreadPointer(event.clipboardData.getData("text/plain"));
 
           if (!id || threadReferences.length >= (variant === "stage-beta" ? 3 : 8)) return;
+          // A story has no threads to look up; the pointer stays plain text.
+          if (labPreview) return;
           event.preventDefault();
           event.stopPropagation();
           addThreadReference(id);
         }}
         onEditor={setComposerEditor}
+        onMenuOpenChange={setSlashMenuOpen}
         onSelect={autoModelPreview.notifySelectionOrCursorMove}
       />
     );
@@ -1196,6 +1202,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     hasSteer: Boolean(onSecondarySubmit),
     showContextEffort,
     hasAttachments: variant !== "stage-beta",
+    hasThreadReferences: !labPreview,
   }); // Compact: one line until the draft needs more room, then stacked (see the reflow design doc).
   const stacked = useComposerReflow(toolsRef, composerEditor, {
     enabled: useCondensedLayout,
@@ -1416,6 +1423,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
               presentation={presentation}
+              slashMenuOpen={slashMenuOpen}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}

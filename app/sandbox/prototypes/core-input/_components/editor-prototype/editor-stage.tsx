@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, X } from "lucide-react";
 
 import { LabPanel, PanelSection, SegmentedRow } from "../lab-panel";
+import { ThreadPreview } from "../thread-preview";
 
 import { RichComposer } from "./rich-composer";
 
@@ -169,6 +170,8 @@ function EditorStageBody() {
             data-core-input-root=""
             style={{ maxWidth: Number(width) }}
           >
+            {/* Settings open upwards over the thread, as they do on a chat page. */}
+            <ThreadPreview />
             <div className="contents" data-core-input-panel-slot="" />
             <div className="relative z-10">
               <HomeComposerLumenShell className="editor-focus-lumen">

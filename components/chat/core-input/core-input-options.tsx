@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { FooterPlacementMap } from "./footer/footer-placement";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
 
 import { ComposerActionButton } from "../composer-action-button";
@@ -20,19 +20,33 @@ import { homeComposerGlassSurface } from "@/components/design-system/primitives"
 import { ComposerPersonaChip } from "@/components/personas/persona-chip";
 import { cn } from "@/lib/utils";
 
+/** The least height that shows a whole row of settings: the row and the panel's own padding. */
+function firstRowHeight(panel: HTMLElement | null, trigger: HTMLElement) {
+  const row = panel?.firstElementChild;
+
+  if (!panel || !(row instanceof HTMLElement)) return trigger.offsetHeight;
+  const { paddingTop, paddingBottom } = getComputedStyle(panel);
+
+  return row.offsetHeight + (parseFloat(paddingTop) || 0) + (parseFloat(paddingBottom) || 0);
+}
+
 /** One options surface for compact CoreInput, including Stage and narrow chat composers. */
 export function CoreInputOptions({
+  presentation = "classic",
+  slashMenuOpen = false,
   placement,
   ready = true,
   contextBudget,
-  presentation = "classic",
   onOpenChange,
 }: {
+  /** Next keeps a focused draft in place and marks the settings panel for lessons. */
+  presentation?: "classic" | "next";
+  /** The slash menu opens in the panel's place, so settings close for it. */
+  slashMenuOpen?: boolean;
   placement: FooterPlacementMap;
   ready?: boolean;
   contextBudget?: ReactNode;
-  /** Next keeps a focused draft in place and marks the settings panel for lessons. */
-  presentation?: "classic" | "next";
+  /** Composer lessons follow the panel (its chips are inside it on compact layouts). */
   onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -64,13 +78,19 @@ export function CoreInputOptions({
 
     if (!open || !shell || !trigger) return;
 
-    // Radix flips before it sizes. Prefer a scrollable panel above the shell while at least
-    // one control fits there. A page scroll or the soft keyboard can take even that room away.
+    // Radix flips before it sizes. Prefer a scrollable panel above the shell while its first
+    // row fits there. A page scroll or the soft keyboard can take even that room away; the panel
+    // then goes below, if there is more room there.
     const viewport = window.visualViewport;
     const measure = () => {
-      const top = shell.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
+      const { top, bottom } = shell.getBoundingClientRect();
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      const clearance = PANEL_COLLISION_PADDING_PX - PANEL_OVERLAP_PX;
+      const above = top - viewportTop - clearance;
+      const below = viewportBottom - bottom - clearance;
 
-      setAllowFlip(top - PANEL_COLLISION_PADDING_PX < trigger.offsetHeight);
+      setAllowFlip(above < firstRowHeight(panelRef.current, trigger) && below > above);
     };
     const resize = () => {
       setAlign(panelAlign());
@@ -98,6 +118,12 @@ export function CoreInputOptions({
       observer?.disconnect();
     };
   }, [open, shell]);
+
+  useEffect(() => {
+    if (!open || !slashMenuOpen) return;
+    setOpen(false);
+    onOpenChange?.(false);
+  }, [open, slashMenuOpen, onOpenChange]);
 
   const fields = (
     <>
@@ -139,7 +165,7 @@ export function CoreInputOptions({
         ref={triggerRef}
         wrapTrigger={Popover.Trigger}
         aria-label="Composer options"
-        className="size-9 min-w-9 p-0 text-muted-foreground aria-expanded:text-foreground dark:text-muted-foreground"
+        className="size-9 min-w-9 p-0 aria-expanded:text-foreground dark:aria-expanded:text-foreground"
         disabled={!ready}
         title="Model, tools, and composer settings"
         onMouseDown={(event) => {
@@ -156,7 +182,7 @@ export function CoreInputOptions({
           align={align}
           side="top"
           sideOffset={-PANEL_OVERLAP_PX}
-          avoidCollisions={allowFlip}
+          avoidCollisions={presentation === "classic" || allowFlip}
           collisionPadding={PANEL_COLLISION_PADDING_PX}
           data-core-input-options-panel={presentation === "next" ? "" : undefined}
           data-composer-own-tap=""

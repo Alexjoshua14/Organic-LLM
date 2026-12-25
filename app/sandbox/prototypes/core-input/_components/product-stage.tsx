@@ -9,14 +9,13 @@ import type { SimulatedChat } from "../_lib/use-simulated-chat";
 import { MicIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { LAB_THREAD } from "../_lib/lab-messages";
 import { LAB_COMPOSER_PREF_KEYS, productLayout } from "../_lib/lab-state";
 
 import { LabVoiceBar } from "./lab-voice-bar";
+import { ThreadPreview } from "./thread-preview";
 
 import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { CoreInput } from "@/components/chat/core-input";
-import { glass } from "@/components/design-system/primitives";
 import { DEFAULT_COMPOSER_EFFORT, DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +47,6 @@ type ProductStageProps = {
  * Keeps thread + composer inside 100dvh; desktop (`sm+`) stays roomy for the outline/lumen bleed.
  */
 const STAGE_FRAME_PAD_CLASS = "py-2 sm:py-4";
-const THREAD_STACK_CLASS = "flex w-full flex-col gap-4 px-1 pb-4 pt-1 sm:gap-6 sm:pb-6 sm:pt-2";
 
 /** The shipped `CoreInput` on a width-controlled stage, with the refs it writes read back out. */
 export function ProductStage({
@@ -176,9 +174,7 @@ export function ProductStage({
 
       <div className="flex flex-wrap gap-1.5">
         <Readout label="Shell" value={shellWidthPx == null ? "—" : `${shellWidthPx}px`} />
-        {labPreview ? (
-          <Readout label="Presentation" value={state.presentation ?? "classic"} />
-        ) : null}
+        <Readout label="Presentation" value={state.presentation ?? "classic"} />
         <Readout
           label="Layout"
           tone={layout?.inBand ? "warn" : "default"}
@@ -246,26 +242,5 @@ function Readout({
         {value}
       </span>
     </span>
-  );
-}
-
-/** Placeholder thread so the composer sits under messages, as it does on a chat page. */
-function ThreadPreview() {
-  return (
-    <div className={THREAD_STACK_CLASS}>
-      {LAB_THREAD.map((message) =>
-        message.role === "user" ? (
-          <div key={message.id} className="max-w-4/5 w-fit self-end overflow-hidden">
-            <div className={cn(glass(), "rounded-lg p-4")}>
-              <p className="text-sm leading-6 text-foreground">{message.text}</p>
-            </div>
-          </div>
-        ) : (
-          <div key={message.id} className="max-w-[88%] rounded-lg p-4">
-            <p className="text-sm leading-6 text-foreground">{message.text}</p>
-          </div>
-        )
-      )}
-    </div>
   );
 }

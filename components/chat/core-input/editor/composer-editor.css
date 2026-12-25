@@ -404,12 +404,38 @@
 /*
  * In short landscape windows, leave room for the action strip, a settings row and their
  * insets before the draft itself starts to scroll. This cap is the same with the panel open
- * or closed, so opening it never moves the caret. A draft always keeps a readable line.
+ * or closed, so opening it never moves the caret. A draft always keeps two lines.
  */
 .core-input-compact-row .organic-composer.composer-editor .editor-surface,
 .organic-composer .editor-row .editor-surface {
   max-height: min(
     var(--composer-draft-max),
-    max(calc(var(--spacing) * 12), calc(100dvh - var(--spacing) * 48))
+    max(calc(var(--spacing) * 14), calc(100dvh - var(--spacing) * 48))
   );
+}
+/* Stop on a whole line, so a scrolling draft never shows half a line of text at rest. Browsers
+   without `round()` or `lh` keep the cap above. */
+@supports (max-height: round(down, 1px, 1lh)) {
+  .core-input-compact-row .organic-composer.composer-editor .editor-surface {
+    max-height: calc(
+      round(
+          down,
+          min(
+              var(--composer-draft-max),
+              max(calc(var(--spacing) * 14), calc(100dvh - var(--spacing) * 48))
+            ) -
+            2 * var(--spacing-stack-xs),
+          1lh
+        ) +
+        2 * var(--spacing-stack-xs)
+    );
+  }
+}
+/* The lab's row takes the same 44px touch targets as the shipped compact row. */
+@media (pointer: coarse) {
+  .organic-composer .editor-row :is(.composer-tool-chip, .editor-send button) {
+    width: calc(var(--spacing) * 11);
+    height: calc(var(--spacing) * 11);
+    min-width: calc(var(--spacing) * 11);
+  }
 }
