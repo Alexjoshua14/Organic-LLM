@@ -17,6 +17,7 @@
     "test:watch": "bun test --preload ./tests/jsdom-preload.ts --preload ./tests/preload.ts --watch",
     "test:unit": "scripts/run-tests.ts unit",
     "test:integration": "scripts/run-tests.ts integration",
+    "test:arcadia-ergon-replay": "tests/evals/arcadia-ergon/run.ts",
     "test:e2e": "bunx playwright test",
     "test:composer": "bunx playwright test -c tests/e2e/composer-reflow.playwright.config.ts",
     "design:guard": "scripts/design-guard.ts",
