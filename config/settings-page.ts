@@ -4,7 +4,7 @@
  */
 export const SETTINGS_PAGE_TITLE = "Preferences";
 
-/** Labs requires an authorized preference response. Advanced requires dev settings. */
+/** Tabs on the full settings page. `advanced` renders only when dev settings are enabled. */
 export const SETTINGS_PAGE_TABS = [
   "profile",
   "connectors",

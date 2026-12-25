@@ -45,7 +45,7 @@ async function requestPreference(sessionId: string, enabled?: boolean): Promise<
 export function useAgentBugReports() {
   const { userId, sessionId } = useAuth();
   const { visible } = useGatewayVisibility();
-  // Gateway visibility includes lab guests. Only the admin-checked response reveals this tab.
+  // Gateway visibility includes lab guests. Only the admin-checked response reveals this setting.
   const key = visible && userId && sessionId ? { path: PATH, userId, sessionId } : null;
   const { data, mutate } = useSWR(key, (identity) => requestPreference(identity.sessionId), {
     keepPreviousData: false,
