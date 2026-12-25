@@ -59,16 +59,22 @@ const fillEmptyItems = (node: JSONContent): JSONContent => ({
     : node.content && { content: node.content.map(fillEmptyItems) }),
 });
 
-const LETTER_MARKER = /^( {0,3}(?:[A-Za-z]{1,2}|[ivxlcdmIVXLCDM]+))([.)])(?=\s|$)/gm;
+// Code spans and escapes match first, to be left alone.
+const LETTER_MARKER =
+  /\\[^\n]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|^((?:[ \t]|>|[-*+][ \t]|\d+[.)][ \t])*(?:[A-Za-z]{1,2}|[ivxlcdmIVXLCDM]+))([.)])(?=\s|$)/gm;
 
 /** Tiptap starts a lettered list at `a. Paris` and `Dr. Who`. Markdown has none: it is prose. */
 function keepLetterMarkers(source: string) {
-  if (source.search(LETTER_MARKER) < 0) return source;
+  if (!/^[ \t>\-*+\d.)]*[A-Za-z]+[.)](?=\s|$)/m.test(source)) return source;
 
   return reader
     .lexer(source)
     .map((token) =>
-      token.type === "paragraph" ? token.raw.replace(LETTER_MARKER, "$1\\$2") : token.raw
+      ["paragraph", "heading", "list", "blockquote"].includes(token.type) && !holdsCode(token)
+        ? token.raw.replace(LETTER_MARKER, (match, _code, before?: string, mark?: string) =>
+            before ? `${before}\\${mark}` : match
+          )
+        : token.raw
     )
     .join("");
 }
@@ -112,12 +118,20 @@ const toEngineNode = (node: ProseMirrorNode) => getEngine().schema.nodeFromJSON(
 // ---------------------------------------------------------------------------------------------
 // Writing one block
 
-const ESCAPED_PUNCTUATION = /\\([\\`*_{}[\]()#+\-.!~|<>$^=:])/g;
 const decodeEntities = (text: string) =>
   text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
-const dropEscapes = (text: string) => text.replace(ESCAPED_PUNCTUATION, "$1");
+/** Not in code, where a backslash is a backslash. */
+const dropEscapes = (text: string) =>
+  text.replace(
+    /(?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|\\([\\`*_{}[\]()#+\-.!~|<>$^=:])/g,
+    (match, _code, character?: string) => character ?? match
+  );
 /** `[https://x.com](https://x.com)` was a bare address. */
-const bareLinks = (text: string) => text.replace(/\[(https?:\/\/[^\]\s]+)\]\(\1\)/g, "$1");
+const bareLinks = (text: string) =>
+  text
+    .replace(/\[(https?:\/\/[^\]\s]+)\]\(\1\)/g, "$1")
+    .replace(/\[([^\]\s]+@[^\]\s]+)\]\(mailto:\1\)/g, "$1");
+const withoutCode = (text: string) => text.replace(/(`+)[\s\S]*?\1/g, "");
 
 /**
  * The plainest Markdown that reads back as this block. Every candidate is checked by parsing it,
@@ -132,6 +146,7 @@ function writeBlock(node: ProseMirrorNode): string {
   if (node.type.spec.code) return written;
   const wanted = JSON.stringify(meaning(target));
   const holdsNbsp = target.textContent.includes("&nbsp;");
+  const typedMath = holdsMath(target.textContent);
   const readBack = (candidate: string) => {
     if (!holdsNbsp && candidate.includes("&nbsp;")) return null;
     const nodes = parseNodes(candidate);
@@ -140,7 +155,8 @@ function writeBlock(node: ProseMirrorNode): string {
   };
   // It must also open formatted again: `<em>` and `- [ ]` read back, but only as source.
   const reopens = (candidate: string) =>
-    !hasRawFilePath(candidate) &&
+    !hasRawFilePath(withoutCode(candidate)) &&
+    (typedMath || !holdsMath(withoutCode(candidate))) &&
     (!/[<[|]/.test(candidate) || !findUnsupported(reader.lexer(candidate)));
   // Tiptap reads `- 2. eggs` as text. Everyone else, the support check included, reads a list.
   const agreed = (candidate: string, node: ProseMirrorNode) =>
@@ -175,9 +191,11 @@ function writeBlock(node: ProseMirrorNode): string {
 
     if (read && agreed(candidate, read)) return candidate;
   }
-  const tagged = writeNode(target, { escape: true, tags: true });
+  const tagged = [false, true].map((addresses) =>
+    writeNode(target, { escape: true, tags: true, addresses })
+  );
 
-  return readBack(tagged) ? tagged : literal();
+  return tagged.find(readBack) ?? literal();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -314,7 +332,9 @@ function findUnsupported(tokens: Token[]): string | null {
 
   const visit = (token: Token) => {
     if (found) return;
-    const text = token.type === "text" || token.type === "escape" ? token.raw : "";
+    // The text of a list item holds tokens of its own, code among them.
+    const plain = (token.type === "text" && !token.tokens) || token.type === "escape";
+    const text = plain ? token.raw : "";
 
     if (token.type === "table") found = "tables";
     else if (token.type === "html") found = "HTML";
@@ -337,6 +357,13 @@ function findUnsupported(tokens: Token[]): string | null {
   return found;
 }
 
+/** LaTeX between dollar signs. `\$` is only a dollar. */
+function holdsMath(prose: string) {
+  const text = prose.replace(/(?<!\\)\\\$/g, "");
+
+  return /\$\$[\s\S]+?\$\$/.test(text) || /\$[^$\n]*\\[^$\n]*\$/.test(text);
+}
+
 /** Front matter and LaTeX mean nothing to a Markdown parser, which would quietly reformat them. */
 function findForeign(source: string, tokens: Token[]): string | null {
   if (
@@ -344,13 +371,14 @@ function findForeign(source: string, tokens: Token[]): string | null {
     /^---[ \t]*\n[\w-]+:/.test(source)
   )
     return "front matter";
-  const prose = tokens
-    .filter((token) => token.type !== "code")
-    .map((token) => token.raw)
-    .join("")
-    .replace(/(`+)[\s\S]*?\1/g, "");
+  const prose = withoutCode(
+    tokens
+      .filter((token) => token.type !== "code")
+      .map((token) => token.raw)
+      .join("")
+  );
 
-  if (/\$\$[\s\S]+?\$\$/.test(prose) || /\$[^$\n]*\\[^$\n]*\$/.test(prose)) return "math";
+  if (holdsMath(prose)) return "math";
   if (hasRawFilePath(prose)) return FILE_PATH_REASON;
 
   return null;
@@ -403,7 +431,18 @@ function writeAfter(
   if (!before?.type.name.endsWith("List") || node.type.name === "paragraph") return text;
   if (parseNodes(`${beforeText}\n\n${text}`)?.length === 2) return text;
   const target = toEngineNode(node);
+  const wanted = JSON.stringify(meaning(target));
+  const reads = (other: string) => {
+    const nodes = parseNodes(`${beforeText}\n\n${other}`);
 
+    return nodes?.length === 2 && JSON.stringify(meaning(nodes[1]!)) === wanted;
+  };
+  const swapped = text
+    .replace(/^[-*+](?=[ \n]|$)/gm, (marker) => (marker === "-" ? "*" : "-"))
+    .replace(/^(\d+)([.)])(?=[ \n]|$)/gm, (_, number, mark) => number + (mark === "." ? ")" : "."));
+
+  // The text is known to read back, so prefer it with only its markers changed.
+  if (reads(swapped)) return swapped;
   for (const alternate of [false, true]) {
     const other = writeNode(target, { escape: true }, alternate);
 

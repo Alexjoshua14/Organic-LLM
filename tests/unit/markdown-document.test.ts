@@ -47,6 +47,14 @@ const SUPPORTED: Record<string, string> = {
   "emphasis inside emphasis": "**very *important* thing** and ***both* bold** ~~a **b** c~~",
   "lines that start with a letter and a dot":
     "Dr. Who\n\nCapital?\na. Paris\nb) Rome\n\nJ. Smith, *Soil*\n\n```\na. code\n```",
+  "lettered lines in items, quotes and headings":
+    "- Question?\n  a. Paris\n  b. Rome\n- Seen by\n  Dr. Who\n\nx\n\n> Dr. Who said\n> hi\n\nDr. Who\n===",
+  "code that wraps onto a letter and a dot": "Call `sum(a,\nb) + c` here, `one\na. two` now",
+  "bold beside a path in code":
+    "**Note:** keys are in `C:\\Users\\me\\.ssh` now\n\n**Regex** `a:\\*`\n\n- **Path**\n\n  ```\n  C:\\Users\\.ssh\n  ```",
+  "a regular expression in an item": "- match `[^abc]` now",
+  "escaped dollars": "\\$10 for team\\_a, \\$20 for team\\_b",
+  "a full link before more text": "[https://x.com/a](https://x.com/a)然后 ok",
   "bold link": "**[a](https://x.com)**",
   "nested bullets": "- a\n- b\n  - c\n\nafter",
   "star bullets": "* a\n* b",
@@ -426,6 +434,105 @@ describe("structure survives saving", () => {
       }
       expect(shape(open(text()).editor)).toEqual(shape(editor));
     }
+  });
+
+  /** Select the text and do something to it. */
+  const select = (editor: Editor, words: string) => {
+    editor.state.doc.descendants((node, pos) => {
+      const at = node.isTextblock
+        ? node.textBetween(0, node.content.size, "\n", "\n").indexOf(words)
+        : -1;
+
+      if (at >= 0)
+        editor.commands.setTextSelection({ from: pos + 1 + at, to: pos + 1 + at + words.length });
+    });
+
+    return editor.chain();
+  };
+  const EDITS: Record<string, [string, (editor: Editor) => void, string]> = {
+    "inline code over a line break": [
+      "Call sum(a,\nb) + c here",
+      (editor) => select(editor, "sum(a,\nb) + c").toggleCode().run(),
+      "Call `sum(a,\nb) + c` here",
+    ],
+    "bold in the second of two lists": [
+      "- milk\n- eggs\n\n* Total:10 MB",
+      (editor) => select(editor, "Total:").toggleBold().run(),
+      "- milk\n- eggs\n\n* <strong>Total:</strong>10 MB",
+    ],
+    "a list before another list": [
+      "* first\n\n- __b__ ~5 and [draft]\n- C# is a|b",
+      (editor) => typeAfter(editor, "first", "!"),
+      "- first!\n\n* __b__ ~5 and [draft]\n* C# is a|b",
+    ],
+    "an exclamation mark against a link": [
+      "Thanks! [Guide](https://x.com/g) is up",
+      (editor) =>
+        editor.view.dispatch(editor.state.tr.delete("Thanks!".length + 1, "Thanks! ".length + 1)),
+      "Thanks\\![Guide](https://x.com/g) is up",
+    ],
+    "bold beside a path in code": [
+      "Open `C:\\Users\\me\\` first",
+      (editor) => select(editor, "first").toggleBold().run(),
+      "Open `C:\\Users\\me\\` **first**",
+    ],
+    "a heading made from two lines": [
+      "**Total:** 5 items\nand more",
+      (editor) => select(editor, " 5").insertContent("5").toggleHeading({ level: 2 }).run(),
+      "## <strong>Total:</strong>5 items and more",
+    ],
+    "dollar amounts beside escapes": [
+      "- $10 for team_a, $20 for team_b\n- x",
+      (editor) => typeAfter(editor, "x", " *maybe*"),
+      "- \\$10 for team\\_a, \\$20 for team\\_b\n- x \\*maybe\\*",
+    ],
+    "an email address": [
+      "mail bob@corp.io today",
+      (editor) => typeAfter(editor, "today", "!"),
+      "mail bob@corp.io today!",
+    ],
+    "a backslash in code": [
+      "set max_size with `\\d+\\.\\d+` ok",
+      (editor) => typeAfter(editor, " ok", "!"),
+      "set max_size with `\\d+\\.\\d+` ok!",
+    ],
+  };
+
+  for (const [name, [source, edit, saved]] of Object.entries(EDITS)) {
+    test(`editing ${name} keeps the rest`, () => {
+      const { editor, text } = open(source);
+
+      edit(editor);
+      const flat = (from: Editor) => shape(from).filter((line) => line !== "break");
+
+      expect(text()).toBe(saved);
+      expect(flat(open(text()).editor)).toEqual(flat(editor));
+      expect(checkMarkdownSupport(text()).ok).toBe(!saved.includes("<strong>"));
+    });
+  }
+
+  test("text typed against an address stays out of the link", () => {
+    for (const source of [
+      "查看 https://x.com/a 然后",
+      "See https://x.com/docs now",
+      "See https://x.com/docs (new) today",
+    ]) {
+      const { editor, text } = open(source);
+      const links = (from: Editor) => JSON.stringify(from.getJSON()).match(/"href":"[^"]*"/g);
+      const at = editor.state.doc.textContent.indexOf(" ", 8) + 1;
+
+      editor.view.dispatch(editor.state.tr.delete(at, at + 1));
+      expect(links(open(text()).editor)).toEqual(links(editor));
+      expect(checkMarkdownSupport(text())).toEqual({ ok: true });
+    }
+  });
+
+  test("bold survives next to an address that is not a link", () => {
+    const { before, after } = saveAndReopen(
+      p(words("Contact:", "bold"), words("Ann, "), words("mail", "italic"), words("ann@corp.io"))
+    );
+
+    expect(shape(after)).toEqual(shape(before));
   });
 
   test("an empty quote opens formatted", () => {

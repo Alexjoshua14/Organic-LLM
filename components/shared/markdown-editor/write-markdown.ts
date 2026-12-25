@@ -50,7 +50,7 @@ export const escapeLineStarts = (text: string) =>
 
 const ADDRESS = /((?:https?:\/\/|ftp:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/i;
 const escapeSyntax = (text: string) =>
-  text.replace(/[\\`*_[\]<~|]/g, "\\$&").replace(/&(?=#?\w+;)/g, "&amp;");
+  text.replace(/[\\`*_[\]<~|$]/g, "\\$&").replace(/&(?=#?\w+;)/g, "&amp;");
 
 /** An address is read as it stands: a backslash in `my\_repo` would become part of the link. */
 const escapeText = (text: string) =>
@@ -121,7 +121,7 @@ function spansOf(node: ProseMirrorNode, { escape, addresses, tags }: WriteOption
     const text = (child.text ?? "").replace(/\n\s*\n/g, "\n");
 
     if (base.code) {
-      spans.push({ ...base, marks, text: codeSpan(text) });
+      spans.push({ ...base, marks, text: codeSpan(text.replace(/\n/g, " ")) });
 
       return;
     }
@@ -167,7 +167,8 @@ function writeInline(node: ProseMirrorNode, options: WriteOptions) {
     if (span.link !== link) {
       closeTo(0);
       if (link) out += `]${link}`;
-      if (span.link) out += "[";
+      // `!` in front of a link would make it an image.
+      if (span.link) out = `${out.replace(/!$/, "\\!")}[`;
       link = span.link;
     }
     const kept = open.findIndex((name) => !span.marks.includes(name));
@@ -273,6 +274,12 @@ export function writeNode(node: ProseMirrorNode, options: WriteOptions, alternat
 const isBareAddress = (mark: Mark, text: string) =>
   !mark.attrs.title && ["", "http://", "mailto:"].some((start) => mark.attrs.href === start + text);
 
+/** Would the text right after an address become part of it? */
+const runsOn = (mark: Mark, next: string) =>
+  String(mark.attrs.href).startsWith("mailto:")
+    ? /^[.-]*[\w-]/.test(next)
+    : /^[^\s<]*[^\s<?!.,:;*_'"~()]/.test(next);
+
 /**
  * What a block says, without what Markdown cannot: runs of spaces, spaces at the edges of a line
  * and whether those spaces are bold, a break at the very end, and blank paragraphs in a quote.
@@ -284,7 +291,13 @@ export function meaning(node: ProseMirrorNode): unknown {
     const isGap = (run?: [string, string]) =>
       run?.[1] === "" && (run[0] === " " || run[0] === "\v");
 
-    node.forEach((child) => {
+    node.forEach((child, _offset, index) => {
+      // A heading is one line, so a break in it is a space.
+      if (child.type.name === "hardBreak" && node.type.name === "heading") {
+        if (flat.length && !isGap(flat.at(-1))) flat.push([" ", ""]);
+
+        return;
+      }
       if (child.type.name === "hardBreak") {
         if (flat.at(-1)?.[0] === " ") flat.pop();
         flat.push(["\v", ""]);
@@ -296,6 +309,7 @@ export function meaning(node: ProseMirrorNode): unknown {
           (mark) =>
             mark.type.name !== "link" ||
             !isBareAddress(mark, child.text ?? "") ||
+            runsOn(mark, node.maybeChild(index + 1)?.text ?? "") ||
             // `a_` then a link to `b@c.com` is not the address that was typed.
             (String(mark.attrs.href).startsWith("mailto:") ? /[\w.+-]$/ : /\w$/).test(
               flat.at(-1)?.[0] ?? ""
@@ -312,7 +326,9 @@ export function meaning(node: ProseMirrorNode): unknown {
       const isCode = child.marks.some((mark) => mark.type.name === "code");
 
       // Spaces in code count; elsewhere only that there is one.
-      for (const part of isCode ? [child.text ?? ""] : (child.text ?? "").split(/([ \t\n]+)/)) {
+      for (const part of isCode
+        ? [(child.text ?? "").replace(/\n/g, " ")]
+        : (child.text ?? "").split(/([ \t\n]+)/)) {
         const last = flat.at(-1);
 
         if (!part) continue;
