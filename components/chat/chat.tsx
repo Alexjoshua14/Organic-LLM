@@ -26,6 +26,7 @@ import { Conversation, ConversationScrollButton } from "../third-party/ai-elemen
 import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
+import { ErgonDocumentOpenProvider } from "./ergon-documents/ErgonDocumentOpenProvider";
 import { CoreInput } from "./core-input";
 import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
@@ -1014,295 +1015,299 @@ export const Chat: React.FC<ChatProps> = ({
   }, [messages]);
 
   return (
-    <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
-      <DiagramTakeoverProvider>
-        <div
-          data-arcadia-chat-root
-          className={[
-            "w-full",
-            "min-w-0",
-            conversationHidden ? "h-auto" : "h-full",
-            confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
-            overlayComposer ? "relative" : "",
-            "flex",
-            "flex-col",
-            "overflow-x-hidden",
-          ].join(" ")}
-        >
-          <MessageDissectionProvider value={dissectionControls}>
-            {/* The stage ends above the dock. Only the transcript extends behind it. */}
-            <div
-              ref={conversationStageRef}
-              className={[
-                "relative min-h-0 w-full flex-1 flex-col",
-                conversationHidden ? "hidden" : "flex",
-              ].join(" ")}
-              style={
-                { "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms` } as CSSProperties
-              }
-            >
-              <Conversation
-                aria-hidden={conversationHidden || dissectionOpen || undefined}
-                inert={conversationHidden || dissectionOpen || undefined}
-                className={[
-                  "flex-1",
-                  "min-h-0",
-                  "w-full",
-                  overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
-                    : "relative",
-                  conversationHidden ? "hidden" : "flex",
-                  "flex-col",
-                  "items-center",
-                  "overflow-x-hidden",
-                  "overscroll-x-none",
-                  "dissection-fade",
-                  dissectionOpen ? "dissection-under" : "",
-                ].join(" ")}
-              >
-                {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
-                  <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
-                ) : null}
-                <GenUIChatActionsContext.Provider value={genUiChatActions}>
-                  <ChoiceProvider
-                    actions={choiceActions}
-                    disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
-                    messages={messages}
-                  >
-                    <ChatThread
-                      aiActionPayload={aiAction}
-                      chatId={id}
-                      status={status}
-                      contentClassName={
-                        overlayComposer
-                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
-                          : persona === "remy"
-                            ? MEMORY_PANEL_RESERVE_PADDING
-                            : undefined
-                      }
-                      heardMarks={heardMarks}
-                      messages={messages}
-                      renderEmptyState={
-                        personaActive && !confineInMultitaskDashboard
-                          ? () => <PersonaStarters />
-                          : experience === "arcadia" && !confineInMultitaskDashboard
-                            ? () => (
-                                <ChatStylePicker
-                                  chatId={id}
-                                  starterKey={arcadiaStarterKey}
-                                  onStarterKeyChange={setArcadiaStarterKey}
-                                />
-                              )
-                            : undefined
-                      }
-                    />
-                  </ChoiceProvider>
-                </GenUIChatActionsContext.Provider>
-                {persona === "remy" && (
-                  <MemoryEphemeralCards
-                    overlay
-                    added={mem0Added}
-                    autoClearMs={12000}
-                    retrieved={mem0Retrieved}
-                  />
-                )}
-                <ConversationScrollButton
-                  className={
-                    overlayComposer
-                      ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
-                      : "bottom-14"
-                  }
-                />
-              </Conversation>
-              {dissection ? (
-                <MessageDissectionLayer
-                  messageId={dissection.messageId}
-                  messages={messages}
-                  phase={dissection.phase}
-                  stageRef={conversationStageRef}
-                  threadId={id}
-                  onClosed={finishCloseDissection}
-                  onRequestClose={requestCloseDissection}
-                />
-              ) : null}
-            </div>
-          </MessageDissectionProvider>
+    <ErgonDocumentOpenProvider chatId={id} setMessages={setMessages} status={status}>
+      <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
+        <DiagramTakeoverProvider>
           <div
-            ref={overlayComposer ? observeComposerDock : undefined}
+            data-arcadia-chat-root
             className={[
-              "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
-              overlayComposer
-                ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
-                : conversationHidden
-                  ? ""
-                  : "-mt-10",
+              "w-full",
+              "min-w-0",
+              conversationHidden ? "h-auto" : "h-full",
+              confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
+              overlayComposer ? "relative" : "",
+              "flex",
+              "flex-col",
+              "overflow-x-hidden",
             ].join(" ")}
           >
-            <div
-              className={[
-                "relative mx-auto flex w-full max-w-4xl flex-col gap-2",
-                overlayComposer ? "pointer-events-auto" : "",
-              ].join(" ")}
-            >
-              {persona === "remy" && (
-                <Sheet>
-                  <SheetTrigger asChild>
-                    <button
-                      className="flex items-center gap-2 text-xs text-muted-foreground hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors"
-                      type="button"
+            <MessageDissectionProvider value={dissectionControls}>
+              {/* The stage ends above the dock. Only the transcript extends behind it. */}
+              <div
+                ref={conversationStageRef}
+                className={[
+                  "relative min-h-0 w-full flex-1 flex-col",
+                  conversationHidden ? "hidden" : "flex",
+                ].join(" ")}
+                style={
+                  { "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms` } as CSSProperties
+                }
+              >
+                <Conversation
+                  aria-hidden={conversationHidden || dissectionOpen || undefined}
+                  inert={conversationHidden || dissectionOpen || undefined}
+                  className={[
+                    "flex-1",
+                    "min-h-0",
+                    "w-full",
+                    overlayComposer
+                      ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                      : "relative",
+                    conversationHidden ? "hidden" : "flex",
+                    "flex-col",
+                    "items-center",
+                    "overflow-x-hidden",
+                    "overscroll-x-none",
+                    "dissection-fade",
+                    dissectionOpen ? "dissection-under" : "",
+                  ].join(" ")}
+                >
+                  {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
+                    <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
+                  ) : null}
+                  <GenUIChatActionsContext.Provider value={genUiChatActions}>
+                    <ChoiceProvider
+                      actions={choiceActions}
+                      disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
+                      messages={messages}
                     >
-                      <BrainCircuit className="size-3.5" />
-                      View persisted memory
-                    </button>
-                  </SheetTrigger>
-                  <SheetContent
-                    overlayPriority
-                    className="w-full sm:max-w-md overflow-y-auto flex flex-col top-0 bottom-20 right-0 h-auto border-t-0"
-                    side="right"
-                  >
-                    <SheetHeader>
-                      <SheetTitle className="sr-only">Persisted memory</SheetTitle>
-                    </SheetHeader>
-                    <MemoryLens className="flex-1 min-h-0" variant="sheet" />
-                  </SheetContent>
-                </Sheet>
-              )}
-              <AnimatePresence initial={false}>
-                {tuning.isOpen && tuningMode ? (
-                  <ThreadTuningPanel
-                    key={tuning.sessionKey}
-                    className="absolute inset-x-0 bottom-full z-30 mb-2"
-                    error={tuning.error}
-                    exchange={tuning.exchange}
-                    mode={tuningMode}
-                    starters={tuning.starters}
-                    submitting={tuning.submitting}
-                    tuning={tuning.tuning}
-                    onClear={tuning.clear}
-                    onClose={closeTuning}
-                    onModeChange={tuning.setMode}
-                    onStarter={(text) => {
-                      composerInjectSeq.current += 1;
-                      setComposerInject({ id: composerInjectSeq.current, text });
-                    }}
+                      <ChatThread
+                        aiActionPayload={aiAction}
+                        chatId={id}
+                        status={status}
+                        contentClassName={
+                          overlayComposer
+                            ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                            : persona === "remy"
+                              ? MEMORY_PANEL_RESERVE_PADDING
+                              : undefined
+                        }
+                        heardMarks={heardMarks}
+                        messages={messages}
+                        renderEmptyState={
+                          personaActive && !confineInMultitaskDashboard
+                            ? () => <PersonaStarters />
+                            : experience === "arcadia" && !confineInMultitaskDashboard
+                              ? () => (
+                                  <ChatStylePicker
+                                    chatId={id}
+                                    starterKey={arcadiaStarterKey}
+                                    onStarterKeyChange={setArcadiaStarterKey}
+                                  />
+                                )
+                              : undefined
+                        }
+                      />
+                    </ChoiceProvider>
+                  </GenUIChatActionsContext.Provider>
+                  {persona === "remy" && (
+                    <MemoryEphemeralCards
+                      overlay
+                      added={mem0Added}
+                      autoClearMs={12000}
+                      retrieved={mem0Retrieved}
+                    />
+                  )}
+                  <ConversationScrollButton
+                    className={
+                      overlayComposer
+                        ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                        : "bottom-14"
+                    }
                   />
-                ) : btw.isOpen ? (
-                  <BtwPanel
-                    key={btw.sessionId}
-                    className="absolute inset-x-0 bottom-full z-30 mb-2"
-                    error={btw.error}
-                    messages={btw.messages}
-                    status={btw.status}
-                    onClose={btw.close}
+                </Conversation>
+                {dissection ? (
+                  <MessageDissectionLayer
+                    messageId={dissection.messageId}
+                    messages={messages}
+                    phase={dissection.phase}
+                    stageRef={conversationStageRef}
+                    threadId={id}
+                    onClosed={finishCloseDissection}
+                    onRequestClose={requestCloseDissection}
                   />
                 ) : null}
-              </AnimatePresence>
-              {composerSlot}
+              </div>
+            </MessageDissectionProvider>
+            <div
+              ref={overlayComposer ? observeComposerDock : undefined}
+              className={[
+                "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
+                overlayComposer
+                  ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
+                  : conversationHidden
+                    ? ""
+                    : "-mt-10",
+              ].join(" ")}
+            >
               <div
-                ref={composerAnchorRef}
-                style={threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined}
+                className={[
+                  "relative mx-auto flex w-full max-w-4xl flex-col gap-2",
+                  overlayComposer ? "pointer-events-auto" : "",
+                ].join(" ")}
               >
-                {/* While a /btw side thread is open it owns the composer: sends, status,
+                {persona === "remy" && (
+                  <Sheet>
+                    <SheetTrigger asChild>
+                      <button
+                        className="flex items-center gap-2 text-xs text-muted-foreground hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors"
+                        type="button"
+                      >
+                        <BrainCircuit className="size-3.5" />
+                        View persisted memory
+                      </button>
+                    </SheetTrigger>
+                    <SheetContent
+                      overlayPriority
+                      className="w-full sm:max-w-md overflow-y-auto flex flex-col top-0 bottom-20 right-0 h-auto border-t-0"
+                      side="right"
+                    >
+                      <SheetHeader>
+                        <SheetTitle className="sr-only">Persisted memory</SheetTitle>
+                      </SheetHeader>
+                      <MemoryLens className="flex-1 min-h-0" variant="sheet" />
+                    </SheetContent>
+                  </Sheet>
+                )}
+                <AnimatePresence initial={false}>
+                  {tuning.isOpen && tuningMode ? (
+                    <ThreadTuningPanel
+                      key={tuning.sessionKey}
+                      className="absolute inset-x-0 bottom-full z-30 mb-2"
+                      error={tuning.error}
+                      exchange={tuning.exchange}
+                      mode={tuningMode}
+                      starters={tuning.starters}
+                      submitting={tuning.submitting}
+                      tuning={tuning.tuning}
+                      onClear={tuning.clear}
+                      onClose={closeTuning}
+                      onModeChange={tuning.setMode}
+                      onStarter={(text) => {
+                        composerInjectSeq.current += 1;
+                        setComposerInject({ id: composerInjectSeq.current, text });
+                      }}
+                    />
+                  ) : btw.isOpen ? (
+                    <BtwPanel
+                      key={btw.sessionId}
+                      className="absolute inset-x-0 bottom-full z-30 mb-2"
+                      error={btw.error}
+                      messages={btw.messages}
+                      status={btw.status}
+                      onClose={btw.close}
+                    />
+                  ) : null}
+                </AnimatePresence>
+                {composerSlot}
+                <div
+                  ref={composerAnchorRef}
+                  style={
+                    threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined
+                  }
+                >
+                  {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
-                <CoreInput
-                  initialSettings={initialComposerSettings}
-                  chatId={chatData?.thread.id}
-                  clearError={
-                    tuningOpen ? tuning.clearError : btw.isOpen ? btw.clearError : clearError
-                  }
-                  disabled={btw.isOpen || tuningOpen ? false : isCheckingStream}
-                  composerInject={composerInject}
-                  enableMarkdownInputPreview={
-                    experience === "arcadia" && experimentalArcadiaMarkdownPreview
-                  }
-                  error={tuningOpen ? undefined : btw.isOpen ? btw.error : (error ?? chatError)}
-                  featureHints={
-                    onboardingSurface != null &&
-                    !btw.isOpen &&
-                    !tuningOpen &&
-                    messages.some((message) => message.role === "assistant")
-                  }
-                  hideWebMemorySpeechToggles={
-                    experience === "strata_page" && Boolean(assistantSession)
-                  }
-                  initialDraft={initialDraft}
-                  isBlankChat={messages.length === 0 && persona !== "strata"}
-                  modelRef={selectedModelRef}
-                  effortRef={selectedEffortRef}
-                  personaEnabled={personaHost && !btw.isOpen}
-                  sendMessage={
-                    tuningOpen
-                      ? tuningSendMessage
-                      : btw.isOpen
-                        ? btw.sendMessage
-                        : sendMessageIfIdle
-                  }
-                  status={
-                    tuningOpen
-                      ? tuning.submitting
-                        ? "submitted"
-                        : "ready"
-                      : btw.isOpen
-                        ? btw.status
-                        : status
-                  }
-                  stop={tuningOpen ? noopStop : btw.isOpen ? btw.stop : handleStop}
-                  snapshotScope={btw.isOpen || tuningOpen ? btwScope : threadScope}
-                  contextEffortRef={contextEffortRef}
-                  slashCommands={slashCommands}
-                  sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
-                  placeholder={
-                    tuningOpen
-                      ? tuningMode === "persona"
-                        ? "How should this thread answer?"
-                        : "What are you working on?"
-                      : btw.isOpen
-                        ? "Ask a side question…"
+                  <CoreInput
+                    initialSettings={initialComposerSettings}
+                    chatId={chatData?.thread.id}
+                    clearError={
+                      tuningOpen ? tuning.clearError : btw.isOpen ? btw.clearError : clearError
+                    }
+                    disabled={btw.isOpen || tuningOpen ? false : isCheckingStream}
+                    composerInject={composerInject}
+                    enableMarkdownInputPreview={
+                      experience === "arcadia" && experimentalArcadiaMarkdownPreview
+                    }
+                    error={tuningOpen ? undefined : btw.isOpen ? btw.error : (error ?? chatError)}
+                    featureHints={
+                      onboardingSurface != null &&
+                      !btw.isOpen &&
+                      !tuningOpen &&
+                      messages.some((message) => message.role === "assistant")
+                    }
+                    hideWebMemorySpeechToggles={
+                      experience === "strata_page" && Boolean(assistantSession)
+                    }
+                    initialDraft={initialDraft}
+                    isBlankChat={messages.length === 0 && persona !== "strata"}
+                    modelRef={selectedModelRef}
+                    effortRef={selectedEffortRef}
+                    personaEnabled={personaHost && !btw.isOpen}
+                    sendMessage={
+                      tuningOpen
+                        ? tuningSendMessage
+                        : btw.isOpen
+                          ? btw.sendMessage
+                          : sendMessageIfIdle
+                    }
+                    status={
+                      tuningOpen
+                        ? tuning.submitting
+                          ? "submitted"
+                          : "ready"
+                        : btw.isOpen
+                          ? btw.status
+                          : status
+                    }
+                    stop={tuningOpen ? noopStop : btw.isOpen ? btw.stop : handleStop}
+                    snapshotScope={btw.isOpen || tuningOpen ? btwScope : threadScope}
+                    contextEffortRef={contextEffortRef}
+                    slashCommands={slashCommands}
+                    sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
+                    placeholder={
+                      tuningOpen
+                        ? tuningMode === "persona"
+                          ? "How should this thread answer?"
+                          : "What are you working on?"
+                        : btw.isOpen
+                          ? "Ask a side question…"
+                          : undefined
+                    }
+                    threadTuning={
+                      threadTuningEnabled
+                        ? {
+                            enabled: true,
+                            panelOpen: tuningOpen && tuningMode === "intent",
+                            pinned: tuning.tuning?.intent
+                              ? {
+                                  label: tuning.tuning.intent.view.label,
+                                  modelId: tuning.tuning.intent.view.modelId,
+                                  modelName: tuning.tuning.intent.view.modelName,
+                                }
+                              : null,
+                            onEdit: () =>
+                              tuningOpen && tuningMode === "intent"
+                                ? closeTuning()
+                                : openTuning("intent"),
+                          }
                         : undefined
-                  }
-                  threadTuning={
-                    threadTuningEnabled
-                      ? {
-                          enabled: true,
-                          panelOpen: tuningOpen && tuningMode === "intent",
-                          pinned: tuning.tuning?.intent
-                            ? {
-                                label: tuning.tuning.intent.view.label,
-                                modelId: tuning.tuning.intent.view.modelId,
-                                modelName: tuning.tuning.intent.view.modelName,
-                              }
-                            : null,
-                          onEdit: () =>
-                            tuningOpen && tuningMode === "intent"
-                              ? closeTuning()
-                              : openTuning("intent"),
-                        }
-                      : undefined
-                  }
-                  useMemoriesRef={useMemoriesRef}
-                  useSpeechFriendlyRef={useSpeechFriendlyRef}
-                  useWebSearchRef={useWebSearchRef}
-                  streamContextBudget={streamContextBudget}
-                  contextBudgetRefreshKey={contextBudgetRefreshKey}
-                  threadMessages={budgetMessages.messages}
-                  experience={experience as ChatExperience | undefined}
-                  chatStyle={experience === "arcadia" && id ? getChatStyle(id) : undefined}
-                  onErrorCleared={() => setChatError(undefined)}
-                />
+                    }
+                    useMemoriesRef={useMemoriesRef}
+                    useSpeechFriendlyRef={useSpeechFriendlyRef}
+                    useWebSearchRef={useWebSearchRef}
+                    streamContextBudget={streamContextBudget}
+                    contextBudgetRefreshKey={contextBudgetRefreshKey}
+                    threadMessages={budgetMessages.messages}
+                    experience={experience as ChatExperience | undefined}
+                    chatStyle={experience === "arcadia" && id ? getChatStyle(id) : undefined}
+                    onErrorCleared={() => setChatError(undefined)}
+                  />
+                </div>
               </div>
             </div>
+            <DiagramTakeoverShell />
+            {experience === "arcadia" && id ? (
+              <ArcadiaChatSettingsDialog
+                chatId={id}
+                initialTitle={chatData?.thread.title}
+                open={arcadiaSettingsOpen}
+                onOpenChange={setArcadiaSettingsOpen}
+              />
+            ) : null}
           </div>
-          <DiagramTakeoverShell />
-          {experience === "arcadia" && id ? (
-            <ArcadiaChatSettingsDialog
-              chatId={id}
-              initialTitle={chatData?.thread.title}
-              open={arcadiaSettingsOpen}
-              onOpenChange={setArcadiaSettingsOpen}
-            />
-          ) : null}
-        </div>
-      </DiagramTakeoverProvider>
-    </DiagramNodeLinksProvider>
+        </DiagramTakeoverProvider>
+      </DiagramNodeLinksProvider>
+    </ErgonDocumentOpenProvider>
   );
 };

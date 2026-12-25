@@ -261,6 +261,25 @@ function installPostFixture(options?: {
 }
 
 describe("server-backed chat stream resumption", () => {
+  test("unfinished Jev turns and overrides cannot fall through to ordinary chat", async () => {
+    const model = new MockLanguageModelV4();
+
+    installPostFixture({ model });
+    for (const fields of [{ chatStyle: "jev" }, { jevOverride: { messageId: "ack" } }]) {
+      const response = await POST(
+        new Request("http://test/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ id: THREAD_ID, message: user, experience: "arcadia", ...fields }),
+        })
+      );
+
+      expect(response.status).toBe(501);
+      expect(await response.json()).toMatchObject({ code: "jev_unavailable" });
+    }
+    expect(saveChatMock).not.toHaveBeenCalled();
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
   test("retains automatic recall on the saved user message for a follow-up without fresh retrieval", async () => {
     const fact = "The user prefers morning meetings.";
     const model = new MockLanguageModelV4({

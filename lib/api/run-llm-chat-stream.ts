@@ -4,7 +4,7 @@ import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { Result } from "@/types";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 
-import { isToolUIPart, smoothStream, isStepCount, streamText } from "ai";
+import { hasToolCall, isToolUIPart, smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
 import { after } from "next/server";
@@ -67,6 +67,13 @@ export type RunLLMChatStreamParams = {
   experience: ChatExperience | undefined;
   userMessage: UIMessage;
   threadHasTitlePromise: Promise<Result<boolean>>;
+  /**
+   * Parts the route wrote to the stream before the model's own (Arcadia Jev's `data-jev`). The
+   * client already shows them; they are prepended to the saved assistant message so a reload does.
+   */
+  persistedAssistantParts?: ChatUIMessage["parts"];
+  /** End the step loop right after the model calls one of these tools (e.g. `voice_reply`). */
+  stopAfterToolNames?: readonly string[];
   /** Called with the saved assistant reply's text; the unified persona logs it. */
   onAssistantMessage?: (text: string) => void;
 };
@@ -94,6 +101,8 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     experience,
     userMessage,
     threadHasTitlePromise,
+    persistedAssistantParts,
+    stopAfterToolNames,
     onAssistantMessage,
   } = params;
 
@@ -281,6 +290,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         return awaitingChoice;
       },
       isStepCount(maxSteps),
+      ...(stopAfterToolNames ?? []).map((name) => hasToolCall(name)),
     ],
   });
 
@@ -427,35 +437,29 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         );
 
         try {
-          // Saved after the stream ends, so any part still `streaming` was cut off.
           const messagesWithModel = messages.map((message) => {
-            const finalized =
-              message.role === "assistant" ? finalizeStreamingParts(message) : message;
-            const savedMessage =
-              finalized.id === assistantMessageId && stopPart
-                ? { ...finalized, parts: [...finalized.parts, stopPart] }
-                : finalized;
+            if (message.role !== "assistant") return message;
 
-            return savedMessage.role === "assistant"
-              ? {
-                  ...savedMessage,
-                  model: selectedModel.id,
-                  ...(savedMessage.id === assistantMessageId && contextBudget
-                    ? {
-                        parts: [
-                          ...savedMessage.parts.filter(
-                            (part) => part.type !== "data-context-budget"
-                          ),
-                          {
-                            type: "data-context-budget" as const,
-                            id: "context-budget",
-                            data: contextBudget,
-                          },
-                        ],
-                      }
-                    : {}),
-                }
-              : savedMessage;
+            // Saved after the stream ends, so any part still `streaming` was cut off.
+            const savedMessage = finalizeStreamingParts(message);
+            let parts = savedMessage.parts;
+
+            if (savedMessage.id === assistantMessageId) {
+              if (persistedAssistantParts?.length) parts = [...persistedAssistantParts, ...parts];
+              if (stopPart) parts = [...parts, stopPart];
+              if (contextBudget) {
+                parts = [
+                  ...parts.filter((part) => part.type !== "data-context-budget"),
+                  {
+                    type: "data-context-budget" as const,
+                    id: "context-budget",
+                    data: contextBudget,
+                  },
+                ];
+              }
+            }
+
+            return { ...savedMessage, parts, model: selectedModel.id };
           });
 
           // Use admin client so save succeeds even if the user JWT expired during a long stream (e.g. finish_reason length).

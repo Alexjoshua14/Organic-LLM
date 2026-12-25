@@ -169,6 +169,12 @@ export async function POST(req: Request) {
     return authGate.error;
   }
 
+  // The recovered Jev draft lacks its analysis and acknowledgement implementations.
+  // Never send those requests through ordinary chat or acquire a stream lease for them.
+  if ((experience === "arcadia" && chatStyle === "jev") || parseResult.data.jevOverride) {
+    return admissionRejected(501, "jev_unavailable", "Jev mode is not available yet.");
+  }
+
   const { sbUserId, clerkUserId } = authGate.data!;
   let admission: Awaited<ReturnType<typeof acquireChatStreamLease>>;
 
