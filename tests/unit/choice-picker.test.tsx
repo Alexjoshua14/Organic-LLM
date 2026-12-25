@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
 import { useState } from "react";
 
 import { render } from "../helpers/render";
+import { waitForElement, waitUntil } from "../helpers/wait";
 
 import { ChoicePicker } from "@/components/design-system/choice-picker";
 
@@ -36,7 +37,7 @@ describe("ChoicePicker", () => {
     const trigger = view.getByRole("button", { name: "View: Answer" });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const choice = await view.findByRole("menuitemradio", { name: /Comparison/ });
+    const choice = await waitForElement(() => view.queryByRole("menuitemradio", { name: /Comparison/ }));
     expect(view.getByText("Components")).toBeTruthy();
     expect(view.getByText("Rendering")).toBeTruthy();
     expect(view.getByRole("menuitemradio", { name: /Answer/ }).getAttribute("aria-checked")).toBe(
@@ -47,19 +48,17 @@ describe("ChoicePicker", () => {
     ).toBe("true");
     choice.focus();
     fireEvent.keyDown(choice, { key: "Enter" });
-    await waitFor(() =>
-      expect(view.getByRole("button", { name: "View: Comparison" })).toBeTruthy()
-    );
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitUntil(() => view.queryByRole("button", { name: "View: Comparison" }) !== null);
+    await waitUntil(() => document.activeElement === trigger);
   });
 
   test("Escape closes without changing the selection", async () => {
     const view = render(<Example />);
     const trigger = view.getByRole("button", { name: "View: Answer" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const menu = await view.findByRole("menu");
+    const menu = await waitForElement(() => view.queryByRole("menu"));
     fireEvent.keyDown(menu, { key: "Escape" });
-    await waitFor(() => expect(view.queryByRole("menu")).toBeNull());
+    await waitUntil(() => view.queryByRole("menu") === null);
     expect(view.getByRole("button", { name: "View: Answer" })).toBeTruthy();
   });
 });

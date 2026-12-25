@@ -53,6 +53,18 @@ code under test silenced. Add `--verbose` (or set `TEST_VERBOSE=1`) to restore i
 tests: `bun run test:unit tests/unit/foo.test.ts --verbose`. A path or a substring of one narrows the
 run; `-t "name"` filters by test name. The scripts live in `scripts/run-tests.ts`.
 
+Polling for DOM changes: use `waitUntil` and `waitForElement` from `tests/helpers/wait.ts`, not
+`waitFor(() => expect(element)...)`, `waitFor(() => getByRole(...))` or `findByRole`. Every failed
+poll of those builds an error that prints the DOM. Bun takes 1–3 s to format a jsdom element for a
+failed `expect(el).toBeNull()` and a missed `getByRole` takes 70–400 ms on the Pi, so a 1 s `waitFor`
+times out on its first failed poll. Assert on a boolean (`waitUntil(() => !view.queryByRole("dialog"))`)
+and don't raise a timeout to hide a slow poll.
+
+jsdom drops its computed styles on every DOM change, and a role query recomputes them for each
+ancestor (about 1.7 ms per element on the Pi). In a test that changes the DOM many times, find the
+controls once before the loop, or by label, instead of by role after each change. Mount only the
+pages under test where a component offers it (`GenUiLabShell`'s `pages`).
+
 CI runs tests on PRs to `main`, with `TEST_VERBOSE=1`; changes under `llm/morph-physics/` trigger a separate workflow.
 
 ## Where to read architecture

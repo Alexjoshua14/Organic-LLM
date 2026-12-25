@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, waitFor } from "@testing-library/react";
 
 import { render } from "../helpers/render";
+import { waitForElement } from "../helpers/wait";
 
 /**
  * Mermaid's real `render()` needs browser-only globals (CSSStyleSheet) that
@@ -111,11 +112,11 @@ describe("MermaidDiagram", () => {
       return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>Complete</text></svg>' };
     };
 
-    const { container, findByRole, rerender } = render(
+    const { container, queryByRole, rerender } = render(
       <MermaidDiagram code={'flowchart LR\n  Q1["'} />
     );
 
-    await findByRole("alert");
+    await waitForElement(() => queryByRole("alert"));
 
     sourceIsPartial = false;
     rerender(<MermaidDiagram code={'flowchart LR\n  Q1["User query"]'} />);
@@ -171,9 +172,9 @@ describe("MermaidDiagram", () => {
       throw new Error("Parse error on line 1");
     };
 
-    const { container, findByRole } = render(<MermaidDiagram code="flowchart TD\n  A -->" />);
+    const { container, queryByRole } = render(<MermaidDiagram code="flowchart TD\n  A -->" />);
 
-    const alert = await findByRole("alert");
+    const alert = await waitForElement(() => queryByRole("alert"));
     expect(alert.textContent).toContain("Diagram could not be rendered");
     expect(container.querySelector("svg")).toBeNull();
   });
