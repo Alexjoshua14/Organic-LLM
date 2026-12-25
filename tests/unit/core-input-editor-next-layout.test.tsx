@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
@@ -14,7 +14,7 @@ describe("CoreInput Next editor stage layout (COA-906)", () => {
     restoreMedia();
   });
 
-  test("settings panel slot lives under data-core-input-root so the palette cannot cover the header", async () => {
+  test("settings float in the lab slot and Escape returns focus to the trigger", async () => {
     const { default: EditorStage } = await import(
       "@/app/sandbox/prototypes/core-input/_components/editor-prototype/editor-stage"
     );
@@ -33,12 +33,14 @@ describe("CoreInput Next editor stage layout (COA-906)", () => {
     expect(root?.contains(input)).toBe(true);
     const button = view.getByRole("button", { name: "Composer options" });
     fireEvent.click(button);
-    const panel = await view.findByRole("region", { name: "Composer settings" });
+    const panel = await view.findByRole("dialog", { name: "Composer settings" });
     expect(slot?.contains(panel)).toBe(true);
     expect(input.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeNull();
+    expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeTruthy();
     fireEvent.keyDown(panel, { key: "Escape" });
+    // Radix restores focus on a timer. Compare identity before asserting so Bun doesn't
+    // block that timer formatting the entire DOM on each intermediate miss.
+    await waitFor(() => expect(document.activeElement === button).toBe(true));
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(button);
   });
 });

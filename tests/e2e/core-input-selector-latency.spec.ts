@@ -121,7 +121,7 @@ async function timePicker(page: Page, name: string) {
 const CASES = [
   { label: "classic desktop footer", query: "variant=default", viaOptions: false },
   { label: "classic compact (settings popover)", query: "variant=compact", viaOptions: true },
-  { label: "next (in-flow settings)", query: "variant=default&presentation=next", viaOptions: true },
+  { label: "next (settings popover)", query: "variant=default&presentation=next", viaOptions: true },
 ];
 
 for (const entry of CASES) {

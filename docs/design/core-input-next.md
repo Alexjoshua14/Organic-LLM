@@ -26,10 +26,27 @@ cookie hydration, the context budget (compaction) meter, attachments, thread ref
 | | Classic | Next |
 |---|---|---|
 | Layout | Full footer when wide, compact row when narrow | Compact row at every width ([compact reflow](./core-input-compact-reflow.md)) |
-| Settings | Toolbar when wide; a floating panel above the shell when narrow | One panel that opens **in flow below the draft** (`CoreInputOptions inline`), so it never covers the thread or the composer |
+| Settings | Toolbar when wide, floating panel when narrow | Shell-anchored popover at every width |
 | Context budget | Corner badge when wide | Inside the settings panel |
 | Speech-friendly | Footer chip when wide | In the settings panel (every condensed composer now shows it there, so a saved "on" is always visible) |
 | Lumen rim | Breathes while memory is on; nothing when off | Memory on: the same breathing rim. Memory off: lit on focus, and on hover in dark (`editor-focus-lumen`) |
+
+## Opening settings
+
+Arcadia pins the composer to the bottom of the thread. Growing its layout to fit settings
+moves the editor and the button under the pointer. Both Next surfaces therefore use the
+compact composer's non-modal [options popover](../../components/chat/core-input/core-input-options.tsx).
+The shell anchors the panel, which floats over the thread in Arcadia and prefers the space
+below the editor in the lab. The single-column lab leaves room above its formatting tools.
+The existing panel styles center it on small screens, align it to the start on larger screens
+and let its contents scroll when vertical space runs out.
+
+A click or tap on Options keeps a focused draft and its selection intact. Opening from the
+keyboard focuses the panel. Tab reaches the first control. Escape closes a nested picker first,
+then the panel and returns focus to Options. Escape from a focused draft leaves the caret there.
+
+`bun run test:composer --project chromium --grep "Next options"` checks the real editor, shell,
+action buttons and lab tools at phone and desktop widths in both themes, without an app server.
 
 ## Model and effort pickers
 

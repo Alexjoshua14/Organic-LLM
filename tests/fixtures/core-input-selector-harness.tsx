@@ -3,6 +3,7 @@ import type { ChatContextValue } from "@/lib/context/chat-context";
 import { useRef } from "react";
 import { createRoot } from "react-dom/client";
 
+import EditorStage from "@/app/sandbox/prototypes/core-input/_components/editor-prototype/editor-stage";
 import { CoreInput } from "@/components/chat/core-input";
 import { ChatContext } from "@/lib/context/chat-context";
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
@@ -11,9 +12,11 @@ import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
  * The shipped CoreInput, whole, under a long synthetic thread, for timing how long its pickers
  * take to open in a real engine (tests/e2e/core-input-selector-latency.spec.ts). Query params:
  * `variant` (default | compact), `presentation` (classic | next), `rows` (thread length).
- * Clerk and Next routing are stubbed by tests/fixtures/build-core-input-fixture.ts.
+ * Use surface=lab for the Next lab or surface=arcadia to include the context meter.
+ * Clerk and Next routing are stubbed by tests/fixtures/build-browser-fixture.ts.
  */
 const params = new URLSearchParams(window.location.search);
+const surface = params.get("surface");
 const variant = params.get("variant") === "compact" ? "compact" : "default";
 const presentation = params.get("presentation") === "next" ? "next" : "classic";
 const rows = Number(params.get("rows") ?? "200");
@@ -57,6 +60,14 @@ function Thread() {
 function Harness() {
   const modelRef = useRef(DEFAULT_COMPOSER_MODEL);
 
+  if (surface === "lab") {
+    return (
+      <div className="p-inset-md">
+        <EditorStage />
+      </div>
+    );
+  }
+
   return (
     <ChatContext.Provider value={chatContextValue}>
       <div className="flex h-dvh flex-col">
@@ -78,7 +89,7 @@ function Harness() {
             stop={async () => {}}
             status="ready"
             featureHints={false}
-            showContextBudget={false}
+            showContextBudget={surface === "arcadia"}
           />
         </div>
       </div>

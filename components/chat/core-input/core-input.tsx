@@ -184,7 +184,7 @@ type CoreInputProps = {
   variant?: "default" | "compact" | "stage-beta";
   /**
    * `next` is CoreInput Next (promoted from the CoreInput lab, COA-934): the compact row at every
-   * width, settings that open in flow below the draft instead of a floating panel, and a Lumen
+   * width, settings that leave the focused draft in place, and a Lumen
    * rim that answers focus and hover. Behaviour is the same composer. Arcadia uses it by default
    * (Settings → Classic Arcadia composer switches it back); other surfaces stay `classic`.
    */
@@ -1396,7 +1396,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {useCondensedLayout ? (
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
-              inline={next}
+              nextSide={next ? "top" : undefined}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}
@@ -1499,16 +1499,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           <CoreInputVoiceDrawerSlot includePending={variant === "stage-beta"} />
         )}
         {/* The options panel portals here, outside the lumen shell so its backdrop blur sees the
-            page. See `.core-input-options-panel` for how its level relates to the shell's. Next
-            opens its settings in flow below the shell, so its slot follows it. */}
-        {next ? null : <div className="contents" data-core-input-panel-slot="" />}
+            page. See `.core-input-options-panel` for how its level relates to the shell's. */}
+        <div className="contents" data-core-input-panel-slot="" />
         {/* The shell's own level inside the CoreInput root (itself z-40 in the app). The options
             panel sits one step below this. */}
         <div className="relative z-10">
           {shell}
           {morphing ? <span aria-hidden className="core-input-morph-sheen" /> : null}
         </div>
-        {next ? <div className="contents" data-core-input-panel-slot="" /> : null}
       </div>
     </CoreInputControlsProvider>
   );

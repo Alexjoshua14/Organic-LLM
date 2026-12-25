@@ -854,7 +854,7 @@ describe("CoreInput Next presentation (Arcadia default, COA-934)", () => {
       </Providers>
     );
 
-  test("uses the compact row at any width and opens settings in flow below the shell", async () => {
+  test("uses the compact row at any width and floats settings outside the shell", async () => {
     // No width mock: Next is compact on a wide screen too, where classic shows the full footer.
     const app = renderNext(true);
     const root = app.container.querySelector("[data-core-input-root]")!;
@@ -866,17 +866,16 @@ describe("CoreInput Next presentation (Arcadia default, COA-934)", () => {
 
     await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
     fireEvent.click(options);
-    const panel = await app.findByRole("region", { name: "Composer settings" });
-
-    // In flow, not a floating dialog, and after the shell in document order.
-    expect(app.queryByRole("dialog", { name: "Composer settings" })).toBeNull();
+    const panel = await app.findByRole("dialog", { name: "Composer settings" });
     const shell = root.querySelector("[data-prompt-input-shell]")!;
 
-    expect(shell.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(root.querySelector("[data-core-input-panel-slot]")?.contains(panel)).toBe(true);
+    expect(shell.contains(panel)).toBe(false);
+    expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: /^Model: / })).toBeTruthy();
     fireEvent.keyDown(panel, { key: "Escape" });
-    await waitFor(() => expect(app.queryByRole("region", { name: "Composer settings" })).toBeNull());
-    expect(document.activeElement).toBe(options);
+    await waitFor(() => expect(app.queryByRole("dialog", { name: "Composer settings" })).toBeNull());
+    await waitFor(() => expect(document.activeElement === options).toBe(true));
   });
 
   test("keeps the memory Lumen when memory is on, and the focus Lumen when it is off", async () => {
@@ -885,7 +884,7 @@ describe("CoreInput Next presentation (Arcadia default, COA-934)", () => {
 
     await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
     fireEvent.click(options);
-    const panel = await app.findByRole("region", { name: "Composer settings" });
+    const panel = await app.findByRole("dialog", { name: "Composer settings" });
     const memory = within(panel).getByRole("button", { name: /^memory (on|off)$/i });
 
     if (memory.getAttribute("aria-label")?.toLowerCase() === "memory off") fireEvent.click(memory);

@@ -162,13 +162,12 @@ function EditorStageBody() {
         <section aria-label="Editor prototype stage" className="min-w-0">
           <div className="mb-stack-md flex flex-wrap items-baseline gap-inline-sm text-xs text-muted-foreground">
             <span data-core-input-lab-next="">Next</span>
+            <span aria-live="polite">{status}</span>
           </div>
-          {/*
-            Same root + panel slot as production CoreInput so settings portal under the shell
-            instead of covering the lab header across breakpoints.
-          */}
+          {/* In the single-column lab, leave room for the two settings rows above Editing.
+              At lg the tools sit alongside the composer and need no clearance. */}
           <div
-            className="relative z-40 mx-auto w-full min-w-0 py-inset-lg"
+            className="relative z-40 mx-auto w-full min-w-0 pt-inset-lg pb-32 lg:pb-inset-lg"
             data-core-input-root=""
             style={{ maxWidth: Number(width) }}
           >
@@ -188,7 +187,7 @@ function EditorStageBody() {
                     toolsContainer={toolsContainer}
                     leading={
                       <CoreInputOptions
-                        inline
+                        nextSide="bottom"
                         placement={optionsPlacement}
                         ready={!busy && !voice}
                       />
@@ -233,12 +232,6 @@ function EditorStageBody() {
               </HomeComposerLumenShell>
             </div>
             <div className="contents" data-core-input-panel-slot="" />
-            <p
-              aria-live="polite"
-              className="mt-stack-sm px-inset-sm text-xs leading-relaxed text-muted-foreground"
-            >
-              {status}
-            </p>
           </div>
           {submitted ? (
             <section

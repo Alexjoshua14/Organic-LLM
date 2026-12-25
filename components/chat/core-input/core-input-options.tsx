@@ -4,8 +4,7 @@ import type { ReactNode } from "react";
 import type { FooterPlacementMap } from "./footer/footer-placement";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Collapsible, Popover } from "radix-ui";
+import { Popover } from "radix-ui";
 
 import { ComposerActionButton } from "../composer-action-button";
 
@@ -26,31 +25,25 @@ export function CoreInputOptions({
   placement,
   ready = true,
   contextBudget,
-  inline = false,
+  nextSide,
   onOpenChange,
 }: {
   placement: FooterPlacementMap;
   ready?: boolean;
   contextBudget?: ReactNode;
-  /** Keep the controls in document flow when the composer has content beneath it. */
-  inline?: boolean;
-  /** Called whenever the panel opens or closes, in both the popover and the inline layout. */
+  /** Next prefers the thread side in Arcadia and the space below the editor in the lab. */
+  nextSide?: "top" | "bottom";
   onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const changeOpen = (next: boolean) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
   const [align, setAlign] = useState<"start" | "center">("start");
   const [shell, setShell] = useState<HTMLElement | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const available = (id: keyof FooterPlacementMap) => placement[id] !== "hidden";
 
   // Layout-neutral marker used to find the prompt shell (the panel's anchor) and the CoreInput
-  // panel slot (the portal container, which keeps the panel in the shell's stacking context and
-  // just before it in paint order).
+  // panel slot (the portal container, outside the shell's backdrop filter).
   const hostRef = useCallback((el: HTMLElement | null) => {
     setShell(el?.closest<HTMLElement>("[data-prompt-input-shell]") ?? null);
     setRoot(
@@ -60,6 +53,8 @@ export function CoreInputOptions({
     );
   }, []);
   const anchorRef = useMemo(() => ({ current: shell }), [shell]);
+  const draftFocused = () =>
+    nextSide && shell?.querySelector('[contenteditable="true"]:focus, textarea:focus');
 
   const fields = (
     <>
@@ -86,72 +81,51 @@ export function CoreInputOptions({
       ) : null}
     </>
   );
-  const trigger = (
-    <ComposerActionButton
-      wrapTrigger={inline ? Collapsible.Trigger : Popover.Trigger}
-      aria-label="Composer options"
-      className="size-9 min-w-9 p-0"
-      disabled={!ready}
-      title="Model, tools, and composer settings"
-    >
-      <ComposerOptionsIcon open={open} />
-    </ComposerActionButton>
-  );
-
-  if (inline) {
-    return (
-      <Collapsible.Root className="contents" open={open} onOpenChange={changeOpen}>
-        <span ref={hostRef} className="contents" />
-        {trigger}
-        {root &&
-          createPortal(
-            <Collapsible.Content
-              aria-label="Composer settings"
-              role="region"
-              data-core-input-options-panel=""
-              className={cn(
-                homeComposerGlassSurface,
-                "mt-stack-sm flex min-w-0 flex-col gap-stack-md rounded-xl p-inset-md"
-              )}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.defaultPrevented) return;
-                event.stopPropagation();
-                changeOpen(false);
-                shell?.querySelector<HTMLButtonElement>('[aria-label="Composer options"]')?.focus();
-              }}
-            >
-              {fields}
-            </Collapsible.Content>,
-            root
-          )}
-      </Collapsible.Root>
-    );
-  }
 
   return (
     <Popover.Root
       open={open}
       onOpenChange={(next) => {
         if (next) setAlign(panelAlign());
-        changeOpen(next);
+        setOpen(next);
+        onOpenChange?.(next);
       }}
     >
       <span ref={hostRef} className="contents" />
       {shell ? <Popover.Anchor virtualRef={anchorRef} /> : null}
-      {trigger}
+      <ComposerActionButton
+        wrapTrigger={Popover.Trigger}
+        aria-label="Composer options"
+        className="size-9 min-w-9 p-0"
+        disabled={!ready}
+        title="Model, tools, and composer settings"
+        onMouseDown={(event) => {
+          // A pointer can peek at settings without blurring the draft or losing its selection.
+          if (event.button === 0 && draftFocused()) event.preventDefault();
+        }}
+      >
+        <ComposerOptionsIcon open={open} />
+      </ComposerActionButton>
       <Popover.Portal container={root}>
         <Popover.Content
           ref={panelRef}
           aria-label="Composer settings"
           align={align}
-          side="top"
-          sideOffset={-PANEL_OVERLAP_PX}
+          side={nextSide ?? "top"}
+          sideOffset={nextSide ? 0 : -PANEL_OVERLAP_PX}
           collisionPadding={PANEL_COLLISION_PADDING_PX}
+          data-core-input-options-panel={nextSide ? "" : undefined}
+          data-composer-own-tap=""
           className={cn(homeComposerGlassSurface, "core-input-options-panel")}
           onOpenAutoFocus={(event) => {
             // Opening settings should not immediately open a caption or a nested picker.
             event.preventDefault();
-            panelRef.current?.focus();
+            if (!draftFocused()) panelRef.current?.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={(event) => {
+            // Escape while typing leaves the caret alone. Keyboard users entering the panel
+            // still get the popover's normal focus return to the trigger.
+            if (draftFocused()) event.preventDefault();
           }}
           tabIndex={-1}
         >
