@@ -3,26 +3,34 @@ import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const origin = "https://organic-components.test";
+/** Sheets whose order matters: the editor's rules follow the compact row's, as in the app. */
+const ORDERED_SHEETS = [
+  "components/chat/core-input/compact.css",
+  "components/chat/core-input/editor/composer-editor.css",
+  "styles/CoreInputMorph.css",
+];
 
-/** No app server or real account. The page uses the same CSS and default Satoshi faces as the app. */
-export function buildComponentPage(entry: string, extraSheets: string[] = []) {
+/**
+ * No app server or real account. The page uses the app's compiled CSS, every stylesheet its
+ * components import, and the default Satoshi faces.
+ */
+export function buildComponentPage(entry: string) {
   const directory = mkdtempSync(join(tmpdir(), "organic-components-"));
   const script = join(directory, "fixture.js");
   const sheet = join(directory, "app.css");
+  const sheetList = join(directory, "sheets.json");
 
   try {
-    execFileSync("bun", ["tests/fixtures/build-browser-fixture.ts", entry, script]);
-    execFileSync("bun", [
-      "tests/fixtures/build-app-css.ts",
-      sheet,
-      "components/chat/core-input/compact.css",
-      "components/chat/core-input/editor/composer-editor.css",
-      "styles/CoreInputMorph.css",
-      ...extraSheets,
-    ]);
+    execFileSync("bun", ["tests/fixtures/build-browser-fixture.ts", entry, script, sheetList]);
+    const ordered = ORDERED_SHEETS.map((path) => resolve(path));
+    const imported = (JSON.parse(readFileSync(sheetList, "utf8")) as string[]).filter(
+      (path) => !ordered.includes(path)
+    );
+
+    execFileSync("bun", ["tests/fixtures/build-app-css.ts", sheet, ...ordered, ...imported]);
     const javascript = readFileSync(script, "utf8");
     const css = readFileSync(sheet, "utf8");
     const fonts = ["Light", "Regular", "Medium", "Bold"].map((name, i) => {
