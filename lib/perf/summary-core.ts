@@ -78,21 +78,21 @@ export type PerfSummaryResult =
   | { status: "pending" }
   | { status: "error" };
 
-type RpcClient = {
+export type PerfRpcClient = {
   rpc: (
     fn: string,
     args: Record<string, unknown>
   ) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 };
 
-const isMissing = (error: { code?: string } | null) =>
+export const isPerfMigrationMissing = (error: { code?: string } | null) =>
   error?.code === "42883" ||
   error?.code === "42P01" ||
   error?.code === "PGRST202" ||
   error?.code === "PGRST205";
 
 export async function loadPerfSummary(
-  client: RpcClient,
+  client: PerfRpcClient,
   range: PerfRange,
   now: number = Date.now()
 ): Promise<PerfSummaryResult> {
@@ -102,7 +102,8 @@ export async function loadPerfSummary(
     client.rpc("perf_daily", { p_since: since }),
   ]);
 
-  if (isMissing(summary.error) || isMissing(daily.error)) return { status: "pending" };
+  if (isPerfMigrationMissing(summary.error) || isPerfMigrationMissing(daily.error))
+    return { status: "pending" };
   if (summary.error || daily.error) return { status: "error" };
 
   const rows: PerfSummaryRow[] = [];

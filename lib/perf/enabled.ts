@@ -1,18 +1,25 @@
+import { setVoiceTraceAllowed } from "./voice-trace";
+
 const PERF_STORAGE_KEY = "ol:perf";
 let sessionAllowed = false;
 let consentOn = false;
+let confirmedConsent = false;
 
 /** Runtime auth gate; never persisted alongside the user's debug preference. */
 export function setPerfSessionAllowed(allowed: boolean): void {
   sessionAllowed = allowed;
+  setVoiceTraceAllowed(sessionAllowed && confirmedConsent);
 }
 
 /**
  * The signed-in user's account-level choice to share anonymous performance timings. Set from the
  * server-held record (never assumed): no record, no table, or an error all leave it off.
  */
-export function setPerfConsentOn(on: boolean): void {
+export function setPerfConsentOn(on: boolean, confirmed = true): void {
   consentOn = on;
+  // A cached navigation hint does not authorize a new voice capture.
+  confirmedConsent = on && confirmed;
+  setVoiceTraceAllowed(sessionAllowed && confirmedConsent);
 }
 
 /**

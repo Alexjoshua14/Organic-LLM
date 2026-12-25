@@ -39,6 +39,8 @@ export type SpeakStageProps = {
   primaryAction: SpeakPrimaryAction;
   onPrimary: () => void;
   muted: boolean;
+  /** Set when unmuting does not open a live mic; see background listening. */
+  unmuteLabel?: string;
   onToggleMute: () => void;
   canStartNew: boolean;
   onStartNew: () => void;
@@ -85,6 +87,7 @@ export function SpeakStage(props: SpeakStageProps) {
     primaryAction,
     onPrimary,
     muted,
+    unmuteLabel = "Unmute live mic",
     onToggleMute,
     canStartNew,
     onStartNew,
@@ -230,7 +233,7 @@ export function SpeakStage(props: SpeakStageProps) {
           <DockButton
             disabled={!live}
             keyShortcut="M"
-            label={muted ? "Unmute microphone" : "Mute microphone"}
+            label={muted ? unmuteLabel : "Mute microphone"}
             pressed={muted}
             onClick={onToggleMute}
           >

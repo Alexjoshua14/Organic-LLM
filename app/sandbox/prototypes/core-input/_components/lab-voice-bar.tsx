@@ -31,6 +31,8 @@ function createLabVoiceSession(
     connected,
     connecting: mode === "connecting",
     paused: mode === "paused",
+    muted: false,
+    setMuted: noop,
     error: null,
     sessionId: null,
     threadId: null,

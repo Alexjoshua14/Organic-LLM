@@ -15,6 +15,9 @@ import {
   type PerfEvent,
 } from "./events";
 import { isPerfReportingAllowed } from "./enabled";
+import { addVoiceSpan } from "./voice-trace";
+
+import { type SpeakBackgroundMetric } from "@/lib/speak/background-metrics";
 
 /**
  * Sends finished journeys to the server as anonymous timings. Everything leaving the browser is
@@ -152,8 +155,14 @@ export function flushPerfReports(): void {
   queue = [];
   if (!isPerfReportingAllowed()) return;
 
-  for (let i = 0; i < pending.length; i += PERF_MAX_EVENTS_PER_BATCH) {
-    send(pending.slice(i, i + PERF_MAX_EVENTS_PER_BATCH));
+  // Voice ingestion has its own migration. An older database must still accept navigation data.
+  const navigation = pending.filter(({ journey }) => journey !== "speak-background");
+  const voice = pending.filter(({ journey }) => journey === "speak-background");
+
+  for (const batch of [navigation, voice]) {
+    for (let i = 0; i < batch.length; i += PERF_MAX_EVENTS_PER_BATCH) {
+      send(batch.slice(i, i + PERF_MAX_EVENTS_PER_BATCH));
+    }
   }
 }
 
@@ -188,10 +197,41 @@ export function reportPerfTrace(trace: PerfTrace): void {
 
     if (events.length === 0) return;
 
-    queue = [...queue, ...events].slice(-MAX_QUEUE);
-    ensureListeners();
-    idleTimer ??= setTimeout(flushPerfReports, IDLE_FLUSH_MS);
+    enqueue(events);
   } catch {
     // Metrics are best effort.
+  }
+}
+
+function enqueue(events: PerfEvent[]): void {
+  queue = [...queue, ...events].slice(-MAX_QUEUE);
+  ensureListeners();
+  idleTimer ??= setTimeout(flushPerfReports, IDLE_FLUSH_MS);
+}
+
+/** Independent voice spans can overlap navigation and can run with the tab hidden. */
+export function reportSpeakBackgroundTiming(phase: SpeakBackgroundMetric, ms: number): void {
+  try {
+    if (!isPerfReportingAllowed() || !Number.isFinite(ms) || ms < 0) return;
+    addVoiceSpan(phase, clampMs(ms));
+
+    const ctx = readContext();
+
+    if (!ctx) return;
+    const parsed = PerfEventSchema.safeParse({
+      kind: "phase",
+      journey: "speak-background",
+      phase,
+      route: perfRouteTemplate(ctx.pathname),
+      trigger: "other",
+      build: ctx.build,
+      device: ctx.device,
+      conn: ctx.conn,
+      ms: clampMs(ms),
+    });
+
+    if (parsed.success) enqueue([parsed.data]);
+  } catch {
+    // Voice continues when metrics are unavailable.
   }
 }

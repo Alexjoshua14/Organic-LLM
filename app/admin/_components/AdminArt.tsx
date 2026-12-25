@@ -144,8 +144,41 @@ function Envelope() {
   );
 }
 
+function Waveform() {
+  const bars = [
+    { x: 22, h: 10 },
+    { x: 36, h: 22 },
+    { x: 50, h: 16 },
+    { x: 64, h: 34 },
+    { x: 78, h: 48 },
+    { x: 92, h: 28 },
+    { x: 106, h: 18 },
+    { x: 120, h: 26 },
+    { x: 134, h: 12 },
+  ];
+  const peak = 4;
+
+  return (
+    <>
+      <line className={styles.stroke} opacity={0.35} x1={14} x2={146} y1={50} y2={50} />
+      {bars.map((b, i) => (
+        <line
+          key={b.x}
+          className={i === peak ? styles.lumen : styles.stroke}
+          x1={b.x}
+          x2={b.x}
+          y1={50 - b.h / 2}
+          y2={50 + b.h / 2}
+        />
+      ))}
+      <circle className={styles.lumenFill} cx={bars[peak]!.x} cy={50 - bars[peak]!.h / 2} r={3.5} />
+    </>
+  );
+}
+
 const ART: Record<string, () => React.JSX.Element> = {
   performance: Gauge,
+  "voice-performance": Waveform,
   "thread-reference-performance": Waterfall,
   "memory-quality": Graph,
   usage: Columns,
