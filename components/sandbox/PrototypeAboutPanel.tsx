@@ -70,7 +70,8 @@ export function PrototypeAboutPanel({ slug }: { slug: string }) {
   const showNeedsInput = isAdmin && needsAdminInput && !needsInputDismissed;
   const showWhatIsThis = !whatIsThisDismissed;
 
-  if (!showNeedsInput && !showWhatIsThis && !open) return null;
+  // The header button is the page's permanent way in; dismissing the floating chip leaves it.
+  if (!prototype.about.inHeader && !showNeedsInput && !showWhatIsThis && !open) return null;
 
   function dismissChip(id: PrototypeAboutChipId) {
     setDismissRecord(dismissPrototypeAboutChip(window.localStorage, id));
