@@ -16,10 +16,9 @@ import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 import { replyPlainText } from "./title";
 import { toolOutputBreakdown, type ToolOutputBreakdown } from "./tool-breakdown";
 
-import { getModelCost } from "@/lib/rate-limit/llm-cost";
 import { chatModelById } from "@/lib/schemas/chat";
 
-export type DissectionCostLine = { tokens: number | null; usd: number | null };
+export type DissectionCostLine = { tokens: number | null };
 
 export type DissectionContextMessage = {
   id: string;
@@ -53,10 +52,17 @@ export type MessageDissection = {
   usage: ContextBudgetUsage | null;
   cost: {
     uncachedInput: DissectionCostLine;
+    /** Provider cache reads (subset of input). */
     cachedInput: DissectionCostLine;
+    /** Provider cache writes when reported. */
+    cacheWrite: DissectionCostLine;
     output: DissectionCostLine;
+    /**
+     * Complete Gateway-billed USD for the reply's model calls, or null when the Gateway did
+     * not report a cost. Never a list-price estimate.
+     */
     totalUsd: number | null;
-    totalSource: "gateway" | "estimate" | null;
+    totalSource: "gateway" | null;
   };
   cacheHitRatio: number | null;
   segments: ContextBudgetSegment[];
@@ -107,41 +113,50 @@ export function contextBudgetOf(message: UIMessage): ContextBudgetEstimate | nul
   return null;
 }
 
-/** Price-table split of one reply's usage. The total prefers what the Gateway actually billed. */
-export function costBreakdown(
-  modelId: string | null,
-  usage: ContextBudgetUsage | null
-): MessageDissection["cost"] {
-  const empty = { tokens: null, usd: null };
+/**
+ * Provider-reported token totals for one reply. Monetary total is Gateway-billed only —
+ * list-price splits stay out of dissection so they cannot be read as official cost.
+ */
+export function costBreakdown(usage: ContextBudgetUsage | null): MessageDissection["cost"] {
+  const empty = { tokens: null };
 
   if (!usage) {
     return {
       uncachedInput: empty,
       cachedInput: empty,
+      cacheWrite: empty,
       output: empty,
       totalUsd: null,
       totalSource: null,
     };
   }
-  const rates = modelId ? getModelCost(modelId) : null;
   const cached = usage.cachedInputTokens ?? null;
+  // A cache write is its own input category. Do not count it again as fresh input.
+  // Older snapshots may lack the provider's no-cache count and/or the full split.
+  const writes = usage.cacheWriteTokens;
   const uncached =
-    usage.inputTokens != null ? Math.max(0, usage.inputTokens - (cached ?? 0)) : null;
-  const usd = (tokens: number | null, perMillion: number | undefined) =>
-    tokens != null && rates && perMillion != null ? (tokens / 1_000_000) * perMillion : null;
+    usage.uncachedInputTokens ??
+    (usage.inputTokens != null &&
+    cached != null &&
+    writes != null &&
+    cached + writes <= usage.inputTokens
+      ? usage.inputTokens - cached - writes
+      : null);
+  const gateway =
+    usage.complete &&
+    usage.modelCalls > 0 &&
+    usage.costSource === "gateway" &&
+    usage.costUsd != null &&
+    Number.isFinite(usage.costUsd) &&
+    usage.costUsd >= 0;
 
   return {
-    uncachedInput: { tokens: uncached, usd: usd(uncached, rates?.inputPerMillion) },
-    cachedInput: {
-      tokens: cached,
-      usd: usd(cached, rates?.cachedInputPerMillion ?? rates?.inputPerMillion),
-    },
-    output: {
-      tokens: usage.outputTokens ?? null,
-      usd: usd(usage.outputTokens ?? null, rates?.outputPerMillion),
-    },
-    totalUsd: usage.costUsd ?? null,
-    totalSource: usage.costSource ?? null,
+    uncachedInput: { tokens: uncached },
+    cachedInput: { tokens: cached },
+    cacheWrite: { tokens: usage.cacheWriteTokens ?? null },
+    output: { tokens: usage.outputTokens ?? null },
+    totalUsd: gateway ? (usage.costUsd ?? null) : null,
+    totalSource: gateway ? "gateway" : null,
   };
 }
 
@@ -258,7 +273,7 @@ export function buildMessageDissection(params: {
       viaAuto: Boolean(budget?.resolvedModelId && budget.resolvedModelId !== budget.modelId),
     },
     usage,
-    cost: costBreakdown(modelId, usage),
+    cost: costBreakdown(usage),
     cacheHitRatio:
       inputTokens != null && inputTokens > 0 && cachedTokens != null
         ? Math.min(1, cachedTokens / inputTokens)
