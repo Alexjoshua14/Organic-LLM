@@ -13,7 +13,6 @@ import {
   Circle,
   CircleDot,
   CircleHelp,
-  ListTodo,
   Pencil,
   TriangleAlert,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import { CONNECTOR_STATUS_SETTLE_SECONDS } from "./connector-activity-motion";
 import ShinyText from "@/components/ShinyText";
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { glass } from "@/components/design-system/primitives";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import {
   Collapsible,
   CollapsibleContent,
@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import "@/styles/ConnectorActivity.css";
 
 const PREVIEW_STEPS = 3;
-const CONNECTOR_ICONS = { ergon: ListTodo } as const;
+const CONNECTOR_ICONS = { ergon: ErgonMark } as const;
 
 const STEP_STATUS = {
   preparing: { label: "Preparing", icon: Circle, ink: "text-muted-foreground" },
