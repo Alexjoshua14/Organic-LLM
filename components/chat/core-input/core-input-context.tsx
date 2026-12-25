@@ -33,6 +33,15 @@ export type CoreInputControlsValue = {
   onContextEffortChange: (level: ContextEffortLevel) => void;
   /** Live Auto-model router preview state when the user has selected Auto. */
   autoModelPreview?: AutoModelPreviewState;
+  /** Thread tuning (experimental): the edit control beside the Auto pill. */
+  threadTuning?: {
+    /** Auto is selected and the surface offers tuning. */
+    show: boolean;
+    /** The tuning panel is open. */
+    active: boolean;
+    pinnedLabel?: string;
+    onEdit: () => void;
+  };
 };
 
 const CoreInputControlsContext = createContext<CoreInputControlsValue | null>(null);

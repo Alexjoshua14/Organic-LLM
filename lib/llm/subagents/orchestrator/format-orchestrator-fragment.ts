@@ -4,6 +4,7 @@ import type {
   SubagentPlanBudgetInput,
 } from "@/lib/llm/subagents/orchestrator/cost-policy";
 
+import { GEN_UI_CHOICE_GUIDANCE } from "@/lib/system-prompt/gen-ui";
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 import {
   getHardSetSubagent,
@@ -93,6 +94,7 @@ export function formatOrchestratorFragment(args: {
       args.autonomousStop
     )}`,
     "- After dispatching, don't recap who is doing what: the user sees each assignment and its status. Add at most one sentence about anything they need beyond that. Do not do delegated work inline.",
+    `- When render_gen_ui is available, surface your own or a subagent's question to the user. ${GEN_UI_CHOICE_GUIDANCE} Pause any dispatch that would perform an action awaiting approval.`,
     "Roster:",
     ...roster,
     "",

@@ -14,20 +14,27 @@ import {
 } from "./heartbeat-format";
 
 import { CompositionBar, CompositionBarDetail } from "@/components/design-system/composition-bar";
+import { HEARTBEAT_STATUS_LABELS } from "@/lib/admin/heartbeat-telemetry";
 
 type HeartbeatStatus = HeartbeatDashboardData["statuses"][number]["status"];
 
 const outcomes: Record<HeartbeatStatus, { label: string; color: string }> = {
-  unchanged: { label: "Unchanged", color: "var(--muted-foreground)" },
-  notable: { label: "Notable", color: "var(--lumen-deep-oklch)" },
-  quiet: { label: "Quiet", color: "var(--chart-2)" },
-  error: { label: "Error", color: "var(--destructive)" },
-  "no-subagents": { label: "No subagents", color: "var(--chart-3)" },
-  unavailable: { label: "Unavailable", color: "var(--chart-5)" },
-  "too-soon": { label: "Too soon", color: "var(--chart-4)" },
-  "claimed-elsewhere": { label: "Claimed elsewhere", color: "var(--chart-1)" },
-  "blocked-budget": { label: "Budget blocked", color: "var(--chart-5)" },
-  "invalid-target": { label: "Invalid target", color: "var(--destructive)" },
+  unchanged: { label: HEARTBEAT_STATUS_LABELS.unchanged, color: "var(--muted-foreground)" },
+  notable: { label: HEARTBEAT_STATUS_LABELS.notable, color: "var(--cl-lumen-deep-oklch)" },
+  quiet: { label: HEARTBEAT_STATUS_LABELS.quiet, color: "var(--chart-2)" },
+  error: { label: HEARTBEAT_STATUS_LABELS.error, color: "var(--destructive)" },
+  "no-subagents": { label: HEARTBEAT_STATUS_LABELS["no-subagents"], color: "var(--chart-3)" },
+  unavailable: { label: HEARTBEAT_STATUS_LABELS.unavailable, color: "var(--chart-5)" },
+  "too-soon": { label: HEARTBEAT_STATUS_LABELS["too-soon"], color: "var(--chart-4)" },
+  "claimed-elsewhere": {
+    label: HEARTBEAT_STATUS_LABELS["claimed-elsewhere"],
+    color: "var(--chart-1)",
+  },
+  "blocked-budget": { label: HEARTBEAT_STATUS_LABELS["blocked-budget"], color: "var(--chart-5)" },
+  "invalid-target": {
+    label: HEARTBEAT_STATUS_LABELS["invalid-target"],
+    color: "var(--destructive)",
+  },
 };
 
 function MetricNumber({ children, title }: { children: ReactNode; title?: string }) {
@@ -291,14 +298,14 @@ export function HeartbeatSummary({ data }: { data: HeartbeatDashboardData }) {
         <div className="min-w-0 space-y-3">
           <PollOutcomes data={data} />
           <details className="rounded-lg border border-border px-4 py-3 text-xs">
-            <summary className="cursor-pointer rounded-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="organic-focus organic-lumen-interactive cursor-pointer rounded-sm font-medium">
               Measurement notes
             </summary>
             <div className="mt-3 space-y-2 leading-relaxed text-muted-foreground">
               <p className="text-xs leading-relaxed">
-                p50 is the median; p95 is the 95th percentile. Latencies use seconds; hover a value
-                for exact milliseconds. A dash means a measurement is unavailable. Counts and
-                percentiles cover observed polls, not just the page below.
+                p50 is the median and p95 is the 95th percentile. Hover over a duration for exact
+                milliseconds. A dash means a measurement is unavailable. Percentiles cover all
+                individual polls in the selected window.
               </p>
               <p className="text-xs leading-relaxed">
                 Working agents are counted per orchestrator poll, not globally distinct agents.

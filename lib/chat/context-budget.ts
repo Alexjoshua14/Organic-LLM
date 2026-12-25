@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextEffortLevel } from "@/lib/memory/context-effort";
+import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 
 import { resolveChatModelId } from "@/lib/api/resolve-chat-model";
 import { CHAT_RESPONSE_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
@@ -39,6 +40,10 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 
 /** Known gateway model input windows (tokens). */
 const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
+  "openai/gpt-6.2-astra": 1_050_000,
+  "openai/gpt-6.2-sol": 1_050_000,
+  "openai/gpt-6.1-sol": 1_050_000,
+  "openai/gpt-6.1-terra": 1_050_000,
   "openai/gpt-6-astra": 1_050_000,
   "openai/gpt-6-sol": 1_050_000,
   "openai/gpt-5.6-terra": 1_050_000,
@@ -47,20 +52,29 @@ const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
   "openai/gpt-5.6-luna": 1_050_000,
   "openai/gpt-5.4-mini": 400_000,
   "openai/gpt-5.4-nano": 400_000,
+  "google/gemini-4-argon": 1_000_000,
+  "google/gemini-4-carbon": 1_000_000,
+  "google/gemini-4-hydrogen": 1_000_000,
+  "google/gemini-4-neon": 1_000_000,
   "google/gemini-3.1-pro-preview": 1_000_000,
   "google/gemini-3.8-flash": 1_000_000,
   "google/gemini-3.7-flash": 1_000_000,
   "google/gemini-3-flash": 1_000_000,
   "google/gemini-3.5-flash-lite": 1_000_000,
   "google/gemini-2.5-flash-lite": 1_000_000,
+  "anthropic/claude-fable-5.2": 1_000_000,
   "anthropic/claude-fable-5.1": 1_000_000,
   "anthropic/claude-fable-5": 1_000_000,
   "anthropic/claude-opus-5.5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,
+  "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
+  "anthropic/claude-haiku-5.5": 1_000_000,
   "anthropic/claude-haiku-4.5": 200_000,
+  "perplexity/sonar": 127_000,
   "perplexity/sonar-pro": 200_000,
   "perplexity/sonar-reasoning-pro": 127_000,
+  "moonshotai/kimi-k3.1-pro": 1_000_000,
   "moonshotai/kimi-k3": 1_000_000,
   "moonshotai/kimi-k2.7-code": 256_000,
   "moonshotai/kimi-k2.6": 262_000,
@@ -120,6 +134,11 @@ export type ContextBudgetEstimate = {
    * so the HUD can show what actually went into that window.
    */
   lastTurn?: ContextBudgetLastTurn;
+  /**
+   * Server runtime snapshot for this send (COA-431). Attached for admin diagnostics only;
+   * never trust client-supplied deployment/model fields here.
+   */
+  runtime?: RuntimeSnapshot;
   /** `server` when built from context assembly; `default` for new-thread baseline; `client` for local compose. */
   source?: "server" | "default" | "client";
 };
@@ -133,6 +152,11 @@ export type ContextBudgetLastTurn = {
   memoriesInjected: number;
   /** Provider-reported totals across every model call in this response. */
   usage?: ContextBudgetUsage;
+  /**
+   * Ids of the messages packed into this send's window, oldest first, ending with the user's
+   * message (capped). Message dissection lists them; opaque ids only, never text.
+   */
+  contextMessageIds?: string[];
 };
 
 export type ContextBudgetUsage = {
@@ -177,6 +201,7 @@ export type FinalizeContextBudgetParams = {
   memoriesInjected?: number;
   lastTurn?: ContextBudgetLastTurn;
   memoryContext?: ContextMemoryReference[];
+  runtime?: RuntimeSnapshot;
   source?: ContextBudgetEstimate["source"];
 };
 
@@ -198,6 +223,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    runtime,
     source,
   } = params;
 
@@ -235,6 +261,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    runtime,
     source,
   };
 }

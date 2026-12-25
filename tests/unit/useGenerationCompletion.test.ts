@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
+import { SESSION_WORKING_STALE_MS } from "@/lib/sidebar/session-signal-timing";
 
 import { ensureDom } from "../helpers/render";
 
@@ -101,6 +102,29 @@ describe("useGenerationCompletion", () => {
 
     expect(mockGetSessionById.mock.calls.length).toBe(0);
     expect(onSessionUpdated.mock.calls.length).toBe(0);
+  });
+
+  test("reports a stalled worker and stops polling while the saved marker is still set", async () => {
+    const stalledSession = {
+      ...completedSession,
+      generatingNodeId: NODE_ID,
+      nodesById: { [NODE_ID]: { ...completedSession.nodesById[NODE_ID], articleHtml: "" } },
+      updatedAt: new Date(Date.now() - SESSION_WORKING_STALE_MS - 1000).toISOString(),
+    };
+    mockGetSessionById.mockResolvedValue({ data: stalledSession, error: null });
+    const onSessionUpdated = mock((_session: RabbitHoleSession) => {});
+    const { unmount } = renderHook(() =>
+      useGenerationCompletion(SESSION_ID, NODE_ID, onSessionUpdated)
+    );
+
+    jest.advanceTimersByTime(2500);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onSessionUpdated).toHaveBeenCalledWith(stalledSession);
+    jest.advanceTimersByTime(2500);
+    expect(mockGetSessionById).toHaveBeenCalledTimes(1);
+    unmount();
   });
 
   test("does not poll when generatingNodeId is null", () => {

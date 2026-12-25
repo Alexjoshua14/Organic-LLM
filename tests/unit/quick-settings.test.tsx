@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import * as clerk from "@clerk/nextjs";
@@ -5,10 +6,20 @@ import * as navigation from "next/navigation";
 import * as settingsPersistence from "@/data/supabase/user-settings";
 
 import { SettingsOverlay } from "@/components/settings/SettingsOverlay";
+import {
+  CAPTION_CLOSE_GRACE_MS,
+  CAPTION_HANDOFF_MS,
+  CAPTION_INTENTIONAL_HOVER_MS,
+} from "@/components/settings/caption-tip-timing";
 import { KnowledgeCacheProvider } from "@/hooks/use-knowledge-cache";
 import { ThrottledThemeProvider } from "@/lib/theme/ThrottledThemeProvider";
 import * as userSettings from "@/lib/user-settings";
 import { defaultUserSettings, type UserSettings } from "@/lib/schemas/userSettings";
+import {
+  connectOnboardingStore,
+  getOnboardingSnapshot,
+  resetOnboardingStoreForTests,
+} from "@/lib/onboarding/onboarding-store";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { render } from "../helpers/render";
 
@@ -20,8 +31,28 @@ let restoreSettings: () => void;
 let settings: UserSettings;
 const persist = mock(async () => {});
 
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    key: (index) => [...map.keys()][index] ?? null,
+    removeItem: (key) => void map.delete(key),
+    setItem: (key, value) => void map.set(key, value),
+  };
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
+  connectOnboardingStore("quick-settings-user", {
+    local: memoryStorage(),
+    session: memoryStorage(),
+    target: null,
+  });
   pathname = "/chat";
   settings = defaultUserSettings();
   restoreSettings = mockModulePreservingReal("@/lib/user-settings", userSettings, {
@@ -32,6 +63,8 @@ beforeEach(() => {
   restoreClerk = mockModulePreservingReal("@clerk/nextjs", clerk, {
     useAuth: (() => ({ userId: "quick-settings-user", isLoaded: true })) as never,
     useUser: (() => ({ user: null })) as never,
+    SignedIn: (({ children }: { children: ReactNode }) => <>{children}</>) as never,
+    SignOutButton: (({ children }: { children: ReactNode }) => <>{children}</>) as never,
   });
   restoreNavigation = mockModulePreservingReal("next/navigation", navigation, {
     usePathname: () => pathname,
@@ -45,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetOnboardingStoreForTests();
   restoreClerk();
   restoreNavigation();
   restorePersistence();
@@ -72,8 +106,18 @@ async function advance(ms: number) {
 }
 
 function pointer(target: Element, type: string, pointerType = "mouse") {
-  const event = new Event(type, { bubbles: true });
-  Object.defineProperty(event, "pointerType", { value: pointerType });
+  if (type === "pointerenter") {
+    fireEvent.pointerEnter(target, { pointerType });
+    return;
+  }
+  if (type === "pointerleave") {
+    fireEvent.pointerLeave(target, { pointerType });
+    return;
+  }
+  const event =
+    typeof PointerEvent === "function"
+      ? new PointerEvent(type, { bubbles: true, cancelable: true, pointerType })
+      : Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerType });
   fireEvent(target, event);
 }
 
@@ -85,9 +129,8 @@ test("captions are hidden initially, including Theme, and every feature label ca
     ["Theme", "System / Light / Dark"],
     ["Lightweight Mode", "Use simpler agent animations to reduce rendering work."],
     ["Coalescence Mode", coalescenceCaption],
-    ["Arcadia preview (experimental)", "Markdown preview toggle on the Arcadia composer."],
     ["Context effort (beta)", /When on, Arcadia shows a slider/],
-    ["Tips & coachmarks", /Re-show surface tips you dismissed/],
+    ["Feature tips", /A short pointer the first time you reach a feature/],
   ] as const;
 
   for (const [label, caption] of captions) {
@@ -97,8 +140,32 @@ test("captions are hidden initially, including Theme, and every feature label ca
     expect(view.getByText(caption)).toBeTruthy();
     await act(async () => fireEvent.click(trigger));
     expect(view.queryByText(caption)).toBeNull();
+    // Let the old caption finish its exit before opening the next dismissable layer.
+    await advance(250);
   }
   expect(view.queryByRole("button", { name: "About Ergon background" })).toBeNull();
+  expect(view.queryByRole("button", { name: "About Arcadia preview (experimental)" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "About Knowledge capsule titles (experimental)" })
+  ).toBeNull();
+  expect(view.queryByRole("button", { name: "About Tips & coachmarks" })).toBeNull();
+  expect(view.getByRole("button", { name: "Sign out" }).closest("footer")).toBeTruthy();
+  expect(view.getByRole("link", { name: /App version/ }).getAttribute("href")).toBe(
+    "/release-notes"
+  );
+  expect(persist).not.toHaveBeenCalled();
+});
+
+test("Feature tips switches tips off and on in the onboarding store", async () => {
+  const view = await openSettings();
+  const toggle = view.getByRole("switch", { name: "Feature tips" });
+
+  expect(getOnboardingSnapshot().state.tipsEnabled).toBe(true);
+  await act(async () => fireEvent.click(toggle));
+  expect(getOnboardingSnapshot().state.tipsEnabled).toBe(false);
+  await act(async () => fireEvent.click(toggle));
+  expect(getOnboardingSnapshot().state.tipsEnabled).toBe(true);
+  // Onboarding state is not a synced user setting.
   expect(persist).not.toHaveBeenCalled();
 });
 
@@ -112,22 +179,48 @@ test("Lightweight Mode saves through the existing switch and settings path", asy
   expect((toggle as HTMLInputElement).checked).toBe(true);
 });
 
-test("a hovered caption stays readable across the gap, then closes without moving focus", async () => {
+test("hover waits for an intentional pause before opening a caption", async () => {
   const view = await openSettings();
   const trigger = view.getByRole("button", { name: "About Coalescence Mode" });
   const focused = document.activeElement;
-  await act(async () => pointer(trigger, "pointerover"));
+
+  await act(async () => pointer(trigger, "pointerenter"));
+  await advance(CAPTION_INTENTIONAL_HOVER_MS - 1);
+  expect(view.queryByText(coalescenceCaption)).toBeNull();
+  await advance(1);
   const caption = view.getByRole("dialog", { name: "About Coalescence Mode" });
   expect(document.activeElement).toBe(focused);
-  await act(async () => pointer(trigger, "pointerout"));
-  await advance(60);
-  await act(async () => pointer(caption, "pointerover"));
+  await act(async () => pointer(trigger, "pointerleave"));
+  await advance(CAPTION_CLOSE_GRACE_MS - 1);
+  await act(async () => pointer(caption, "pointerenter"));
   await advance(500);
   expect(view.getByText(coalescenceCaption)).toBeTruthy();
-  await act(async () => pointer(caption, "pointerout"));
-  await advance(200);
+  await act(async () => pointer(caption, "pointerleave"));
+  await advance(CAPTION_CLOSE_GRACE_MS + 20);
   expect(view.queryByText(coalescenceCaption)).toBeNull();
   expect(document.activeElement).toBe(focused);
+});
+
+test("sibling hover uses a warm handoff and never shows two captions at once", async () => {
+  const view = await openSettings();
+  const coalescence = view.getByRole("button", { name: "About Coalescence Mode" });
+  const tips = view.getByRole("button", { name: "About Feature tips" });
+
+  await act(async () => pointer(coalescence, "pointerenter"));
+  await advance(CAPTION_INTENTIONAL_HOVER_MS);
+  expect(view.getByText(coalescenceCaption)).toBeTruthy();
+
+  await act(async () => {
+    pointer(coalescence, "pointerleave");
+    pointer(tips, "pointerenter");
+  });
+  await advance(CAPTION_HANDOFF_MS);
+  expect(view.queryByText(coalescenceCaption)).toBeNull();
+  expect(
+    view.getByText(/A short pointer the first time you reach a feature/)
+  ).toBeTruthy();
+  // Sheet itself is a dialog; only one About-* caption tip should be open.
+  expect(view.getAllByRole("dialog", { name: /^About / })).toHaveLength(1);
 });
 
 test("touch opens a pinned caption without toggling; outside interaction dismisses it and the switch still saves", async () => {
@@ -135,13 +228,13 @@ test("touch opens a pinned caption without toggling; outside interaction dismiss
   const trigger = view.getByRole("button", { name: "About Coalescence Mode" });
   const initialValue = settings.coalescenceMode;
   await act(async () => {
-    pointer(trigger, "pointerover", "touch");
+    pointer(trigger, "pointerenter", "touch");
     pointer(trigger, "pointerdown", "touch");
     trigger.focus();
   });
   expect(view.queryByText(coalescenceCaption)).toBeNull();
   await act(async () => fireEvent.click(trigger));
-  await act(async () => pointer(trigger, "pointerout", "touch"));
+  await act(async () => pointer(trigger, "pointerleave", "touch"));
   await advance(200);
   expect(view.getByText(coalescenceCaption)).toBeTruthy();
   expect(settings.coalescenceMode).toBe(initialValue);

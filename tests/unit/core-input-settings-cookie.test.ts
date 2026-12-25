@@ -23,7 +23,11 @@ const settings: CoreInputSettings = {
   memories: true,
   speechFriendly: true,
 };
-const flags = { experimentalContextEffort: true, experimentalArcadiaMarkdownPreview: true };
+const flags = {
+  experimentalContextEffort: true,
+  experimentalArcadiaMarkdownPreview: true,
+  experimentalThreadTuning: true,
+};
 const row = (key: string, value = settings): [number, number] => [
   hashScopeKey(key),
   encodeSnapshot(value),
@@ -75,7 +79,7 @@ describe("CoreInput settings cookie", () => {
       "",
       "x".repeat(513),
       valid.replace(/^1/, "2"),
-      "1_4",
+      "1_8",
       "1_0_1.1!",
       "1_0_1.0",
       "1_0_zzzzzzzzzzz.1",
@@ -83,6 +87,26 @@ describe("CoreInput settings cookie", () => {
       `${valid}_${valid.split("_")[2]}`,
     ]) {
       expect(decodeSettingsCookie(raw)).toBeNull();
+    }
+  });
+
+  test("each flag bit decodes on its own and keeps the saved snapshot entries", () => {
+    const entries = [row("chat")];
+
+    for (const only of [
+      "experimentalContextEffort",
+      "experimentalArcadiaMarkdownPreview",
+      "experimentalThreadTuning",
+    ] as const) {
+      const cookie = {
+        experimentalContextEffort: false,
+        experimentalArcadiaMarkdownPreview: false,
+        experimentalThreadTuning: false,
+        [only]: true,
+        entries,
+      };
+
+      expect(decodeSettingsCookie(encodeSettingsCookie(cookie))).toEqual(cookie);
     }
   });
 

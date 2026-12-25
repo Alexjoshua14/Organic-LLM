@@ -3,6 +3,8 @@ import { renderHook, act, cleanup } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 
 import { RabbitHoleContext } from "@/lib/context/rabbithole-context";
+import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
+import { SESSION_WORKING_STALE_MS } from "@/lib/sidebar/session-signal-timing";
 import { ensureDom } from "../helpers/render";
 
 const SESSION_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -22,10 +24,16 @@ const mockGenerateQuickPreview = mock(async () => ({
   error: null,
 }));
 
-const mockGetSessionById = mock(async () => ({
-  data: null,
-  error: null,
-}));
+const mockGetSessionById = mock(
+  async (): Promise<{ data: RabbitHoleSession | null; error: null }> => ({
+    data: null,
+    error: null,
+  })
+);
+
+const mockSaveRabbitHoleNodePreview = mock(
+  async (_sessionId: string, _nodeId: string, _preview: string) => {}
+);
 
 const defaultActions = {
   ...(await import("@/lib/rabbit-holes/actions")),
@@ -46,6 +54,7 @@ mock.module("@/lib/rabbit-holes/actions", () => ({
 mock.module("@/data/supabase/rabbitholes", () => ({
   ...realRabbitholes,
   getSessionById: mockGetSessionById,
+  saveRabbitHoleNodePreview: mockSaveRabbitHoleNodePreview,
   saveSession: mock(async () => ({ ok: true, error: null })),
 }));
 
@@ -80,6 +89,7 @@ beforeEach(() => {
   });
   mockGetSessionById.mockReset();
   mockGetSessionById.mockResolvedValue({ data: null, error: null });
+  mockSaveRabbitHoleNodePreview.mockClear();
   globalThis.fetch = mockFetch as unknown as typeof fetch;
 });
 
@@ -128,6 +138,11 @@ describe("useRabbitHoles exploreQuestion generate API", () => {
     expect(typeof body.session).toBe("string");
     const parsedSession = JSON.parse(body.session as string) as { sessionId: string };
     expect(parsedSession.sessionId != null).toBe(true);
+    expect(mockSaveRabbitHoleNodePreview).toHaveBeenCalledWith(
+      parsedSession.sessionId,
+      body.nodeId,
+      "Preview text"
+    );
   });
 
   test("on 202, updates session to include generatingNodeId", async () => {
@@ -190,4 +205,43 @@ describe("useRabbitHoles exploreQuestion generate API", () => {
     expect(result.current.generatingNodeId).toBeNull();
     expect(result.current.preview).toBeNull();
   });
+});
+
+test("reopens an interrupted article without restarting it and reloads after an explicit retry", async () => {
+  const interrupted: RabbitHoleSession = {
+    sessionId: SESSION_ID,
+    rootQuestion: "Test question",
+    activeNodeId: NODE_ID,
+    generatingNodeId: NODE_ID,
+    path: [{ nodeId: NODE_ID, label: "Test question", parentNodeId: null }],
+    nodesById: {},
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date(Date.now() - SESSION_WORKING_STALE_MS - 1000).toISOString(),
+  };
+  mockGetSessionById.mockResolvedValue({ data: interrupted, error: null });
+  const { result } = renderHook(() => useRabbitHoles(), { wrapper });
+
+  await act(async () => {
+    await result.current.loadExistingSession(SESSION_ID);
+  });
+
+  expect(result.current.generatingNodeId).toBeNull();
+  expect(mockFetch).not.toHaveBeenCalled();
+
+  mockFetch.mockResolvedValue(new Response(null, { status: 202 }));
+  mockGetSessionById.mockResolvedValue({
+    data: { ...interrupted, updatedAt: new Date().toISOString() },
+    error: null,
+  });
+  await act(async () => {
+    await result.current.retryArticle(SESSION_ID, NODE_ID);
+  });
+
+  expect(mockFetch).toHaveBeenCalledWith(`/api/rabbitholes/${SESSION_ID}/resume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nodeId: NODE_ID }),
+  });
+  expect(result.current.generatingNodeId).toBe(NODE_ID);
+  expect(result.current.isRetryingArticle).toBe(false);
 });
