@@ -504,9 +504,12 @@ describe("CoreInput snapshot scopes", () => {
    */
   const SLOW_UI_TEST_MS = 30_000;
   const settled = (view: ReturnType<typeof render>) =>
-    waitFor(() => expect(view.container.querySelector("[data-core-input-morph]")).toBeNull(), {
-      timeout: 8_000,
-    });
+    // Compare a boolean: a failed poll on the node itself prints its whole React tree, which
+    // took longer than the morph.
+    waitFor(
+      () => expect(view.container.querySelector("[data-core-input-morph]") === null).toBe(true),
+      { timeout: 8_000 }
+    );
 
   test(
     "a /btw scope keeps its own settings and the thread's snap back on close",
