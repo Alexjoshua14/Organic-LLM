@@ -131,7 +131,7 @@ export function SpeakStage(props: SpeakStageProps) {
               aria-label={panelOpen ? "Hide transcript" : "Show transcript"}
               className={cn(
                 glass({ border: "all" }),
-                "flex size-11 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex size-11 items-center justify-center rounded-full transition-colors organic-focus",
                 panelOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
               title={panelOpen ? "Hide transcript (T)" : "Show transcript (T)"}
@@ -198,7 +198,7 @@ export function SpeakStage(props: SpeakStageProps) {
               </AnimatePresence>
               <p
                 aria-live="polite"
-                className="text-sm leading-snug text-muted-foreground"
+                className="text-sm leading-snug text-foreground/80"
                 role={status.kind === "error" ? "alert" : "status"}
               >
                 <span className="sr-only">{status.label}. </span>
@@ -301,7 +301,7 @@ function PrimaryButton({ action, onClick }: { action: SpeakPrimaryAction; onClic
     <button
       aria-label={label}
       className={cn(
-        "flex size-[4.5rem] items-center justify-center rounded-full shadow-lg transition-[transform,background-color,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-wait",
+        "flex size-18 items-center justify-center rounded-full shadow-lg transition-[transform,background-color,box-shadow] duration-200 organic-focus active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-wait",
         ending
           ? "bg-rose-500 text-white shadow-rose-500/30 hover:bg-rose-500/90"
           : "bg-foreground text-background shadow-foreground/20 hover:scale-[1.04] motion-reduce:hover:scale-100"
@@ -351,7 +351,7 @@ function DockButton({
       aria-pressed={pressed}
       className={cn(
         glass({ border: "all" }),
-        "flex size-14 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
+        "flex size-14 items-center justify-center rounded-full transition-colors organic-focus disabled:opacity-40",
         pressed
           ? "bg-foreground/[0.14] text-foreground"
           : "text-muted-foreground enabled:hover:text-foreground"
@@ -376,7 +376,7 @@ function ContextLine({
   live: boolean;
 }) {
   return (
-    <div className="flex min-h-4 flex-wrap items-center justify-center gap-x-inline-sm text-2xs text-muted-foreground">
+    <div className="flex min-h-4 flex-wrap items-center justify-center gap-x-inline-sm text-xs text-foreground/75">
       {contextLine ? <span className="max-w-[18rem] truncate">{contextLine}</span> : null}
       {contextLine ? <span aria-hidden>·</span> : null}
       <span>{memoryEnabled ? "Memory on" : "Memory off"}</span>
@@ -450,7 +450,7 @@ function SidePanel({
             )}
             <button
               aria-label="Close panel"
-              className="flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground organic-focus"
               type="button"
               onClick={onClose}
             >
@@ -483,7 +483,7 @@ function PanelTab({
     <button
       aria-selected={active}
       className={cn(
-        "flex h-9 items-center rounded-full px-inset-md text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-9 items-center rounded-full px-inset-md text-xs transition-colors organic-focus",
         active
           ? "bg-foreground/[0.1] text-foreground"
           : "text-muted-foreground hover:text-foreground"
