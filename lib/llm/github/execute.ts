@@ -10,6 +10,7 @@ import {
   type GithubFidelityRequest,
   type GithubReadSettings,
 } from "@/lib/github/policy";
+import { summarizeChecks, summarizeReviews } from "@/lib/github/pr-status";
 import { sanitizeUntrustedText } from "@/lib/security/external-content/untrusted";
 import {
   presentRepositoryText,
@@ -34,21 +35,40 @@ export type GithubExecuteDeps = PresentRepositoryDeps & {
 
 const NOTE = GITHUB_UNTRUSTED_NOTE;
 
-function failure(error: unknown): GithubToolFailure {
-  if (error instanceof GithubApiError) {
-    return { ok: false, code: "github_error", error: error.message };
-  }
+/** When GitHub was read, so a claim built on the result can cite it. */
+const readAt = () => new Date().toISOString();
 
-  const message = error instanceof Error ? error.message : "GitHub read failed";
+/** Transport and API errors must never echo the deployment token back to the model. */
+export function redactGithubError(message: string, token?: string | null): string {
+  let text = message;
 
-  return { ok: false, code: "github_error", error: message.slice(0, 300) };
+  if (token) text = text.split(token).join("[REDACTED]");
+
+  return text
+    .replace(/Bearer\s+[^\s"'<>]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED]")
+    .slice(0, 300);
+}
+
+function failure(error: unknown, token?: string | null): GithubToolFailure {
+  const raw =
+    error instanceof GithubApiError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "GitHub read failed";
+
+  return { ok: false, code: "github_error", error: redactGithubError(raw, token) };
 }
 
 async function openClient(
   deps: GithubExecuteDeps,
   ownerRaw: string,
   repoRaw: string
-): Promise<{ client: GithubReadClient; owner: string; repo: string } | GithubToolFailure> {
+): Promise<
+  | { client: GithubReadClient; owner: string; repo: string; token: string | null }
+  | GithubToolFailure
+> {
   const owner = parseGithubName(ownerRaw);
   const repo = parseGithubName(repoRaw);
 
@@ -84,7 +104,12 @@ async function openClient(
     };
   }
 
-  return { client: deps.createClient(settings.token), owner, repo };
+  return {
+    client: deps.createClient(settings.token),
+    owner,
+    repo,
+    token: settings.token,
+  };
 }
 
 function refOrFailure(ref: string | undefined): string | undefined | GithubToolFailure {
@@ -132,6 +157,7 @@ export async function executeGithubRepoOverview(
     return {
       ok: true as const,
       kind: "github_repo_overview" as const,
+      fetchedAt: readAt(),
       repo: repo.fullName,
       description: repo.description ? sanitizeUntrustedText(repo.description, 500) : null,
       defaultBranch: repo.defaultBranch,
@@ -149,7 +175,7 @@ export async function executeGithubRepoOverview(
       note: NOTE,
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -200,6 +226,7 @@ export async function executeGithubRecentCommits(
     return {
       ok: true as const,
       kind: "github_commits" as const,
+      fetchedAt: readAt(),
       repo: `${opened.owner}/${opened.repo}`,
       ref: ref ?? null,
       commits: commits.map((commit) => ({
@@ -212,7 +239,7 @@ export async function executeGithubRecentCommits(
       ...publicPresentation(presentation),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -272,6 +299,8 @@ export async function executeGithubPullRequests(
       return {
         ok: true as const,
         kind: "github_pull" as const,
+        fetchedAt: readAt(),
+        headSha: pull.headSha,
         repo: `${opened.owner}/${opened.repo}`,
         number: pull.number,
         title: sanitizeUntrustedText(pull.title, 300),
@@ -321,6 +350,7 @@ export async function executeGithubPullRequests(
     return {
       ok: true as const,
       kind: "github_pulls" as const,
+      fetchedAt: readAt(),
       repo: `${opened.owner}/${opened.repo}`,
       state: input.state ?? "open",
       pulls: pulls.map((pull) => ({
@@ -331,11 +361,12 @@ export async function executeGithubPullRequests(
         author: pull.author,
         url: pull.url,
         updatedAt: pull.updatedAt,
+        headSha: pull.headSha,
       })),
       ...(presentation ? publicPresentation(presentation) : { note: NOTE }),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
   }
 }
 
@@ -375,6 +406,7 @@ export async function executeGithubReadFile(
       return {
         ok: true as const,
         kind: "github_directory" as const,
+        fetchedAt: readAt(),
         repo: `${opened.owner}/${opened.repo}`,
         path: contents.path,
         ref: ref ?? null,
@@ -405,6 +437,7 @@ export async function executeGithubReadFile(
     return {
       ok: true as const,
       kind: "github_file" as const,
+      fetchedAt: readAt(),
       repo: `${opened.owner}/${opened.repo}`,
       path: contents.path,
       ref: ref ?? null,
@@ -413,7 +446,129 @@ export async function executeGithubReadFile(
       ...publicPresentation(presentation),
     };
   } catch (error) {
-    return failure(error);
+    return failure(error, opened.token);
+  }
+}
+
+async function readSource<T>(read: Promise<T>): Promise<T | { unavailable: string }> {
+  try {
+    return await read;
+  } catch (error) {
+    const status = error instanceof GithubApiError ? error.status : 0;
+
+    return {
+      unavailable:
+        status === 403 || status === 404
+          ? `the deployment token cannot read them (HTTP ${status})`
+          : "GitHub did not return them",
+    };
+  }
+}
+
+async function readPullStatus(
+  client: GithubReadClient,
+  owner: string,
+  repo: string,
+  number: number
+) {
+  const pull = await client.pull(owner, repo, number);
+  const missing = { unavailable: "the pull request has no head commit" };
+  const [checkRuns, statuses, reviews] = await Promise.all([
+    pull.headSha ? readSource(client.checkRuns(owner, repo, pull.headSha)) : missing,
+    pull.headSha ? readSource(client.commitStatuses(owner, repo, pull.headSha)) : missing,
+    readSource(client.reviews(owner, repo, number)),
+  ]);
+  const checks = summarizeChecks(checkRuns, statuses);
+  const clean = (name: string) => sanitizeUntrustedText(name, 120);
+
+  return {
+    number: pull.number,
+    title: sanitizeUntrustedText(pull.title, 300),
+    url: pull.url,
+    author: pull.author,
+    state: pull.merged ? "merged" : pull.state,
+    draft: pull.draft,
+    headSha: pull.headSha,
+    headRef: pull.headRef,
+    baseRef: pull.baseRef,
+    checks: { ...checks, failed: checks.failed.map(clean), pending: checks.pending.map(clean) },
+    reviews: summarizeReviews(reviews),
+    mergeable: pull.mergeable === null ? "unknown" : pull.mergeable ? "yes" : "conflicts",
+    mergeableState: pull.mergeableState ?? "unknown",
+  };
+}
+
+export async function executeGithubPrStatus(
+  input: { owner: string; repo: string; number?: number; mine?: boolean },
+  deps: GithubExecuteDeps & { loadGithubUsername: (userId: string) => Promise<string | null> }
+) {
+  if (input.number !== undefined && (!Number.isInteger(input.number) || input.number < 1)) {
+    return {
+      ok: false,
+      code: "invalid_input",
+      error: "Pull request number must be a positive integer.",
+    };
+  }
+
+  const opened = await openClient(deps, input.owner, input.repo);
+
+  if (isFailure(opened)) return opened;
+
+  const { client, owner, repo } = opened;
+
+  try {
+    let numbers = input.number === undefined ? [] : [input.number];
+    let listMayBeIncomplete = false;
+
+    if (input.number === undefined) {
+      let username: string | null = null;
+
+      if (input.mine) {
+        username = await deps.loadGithubUsername(deps.userId).catch(() => null);
+        if (!username) {
+          return {
+            ok: false,
+            code: "not_configured",
+            error:
+              "No connected GitHub username to filter by. Add one in Settings → Connectors, or ask for all open pull requests.",
+          };
+        }
+      }
+
+      const open = await client.pulls(owner, repo, "open", GITHUB_LIST_CAPS.pulls);
+
+      listMayBeIncomplete = open.length >= GITHUB_LIST_CAPS.pulls;
+      numbers = open
+        .filter((pull) => !username || pull.author?.toLowerCase() === username.toLowerCase())
+        .map((pull) => pull.number);
+    }
+
+    const pulls: Awaited<ReturnType<typeof readPullStatus>>[] = [];
+
+    for (const number of numbers.slice(0, GITHUB_LIST_CAPS.statusPulls)) {
+      // Each pull request costs several reads, so each one after the first is rate limited too.
+      if (pulls.length > 0 && !(await deps.checkRateLimit(deps.userId)).success) break;
+      pulls.push(await readPullStatus(client, owner, repo, number));
+    }
+
+    logger.log("status", "read pull request status", {
+      event: "github_pr_status",
+      repo: `${owner}/${repo}`,
+      count: pulls.length,
+    });
+
+    return {
+      ok: true as const,
+      kind: "github_pr_status" as const,
+      repo: `${owner}/${repo}`,
+      fetchedAt: readAt(),
+      pulls,
+      notChecked: numbers.slice(pulls.length),
+      listMayBeIncomplete,
+      note: NOTE,
+    };
+  } catch (error) {
+    return failure(error, opened.token);
   }
 }
 
