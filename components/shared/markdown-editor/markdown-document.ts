@@ -291,7 +291,7 @@ function findUnsupported(tokens: Token[]): string | null {
     else if (/\[\^[^\]\s]+\]/.test(text)) found = "reference links or footnotes";
     if (found) return;
     if (token.type === "list") (token as Tokens.List).items.forEach(visit);
-    else token.tokens?.forEach(visit);
+    else (token as Tokens.Generic).tokens?.forEach(visit);
   };
 
   tokens.forEach(visit);
