@@ -40,6 +40,18 @@ function geometry(page: Page) {
     );
 }
 
+/**
+ * The draft has stacked above its actions and the glide is over. Clicking a button that is still
+ * moving makes Playwright retry and scroll the page, which can leave no room above the composer.
+ */
+async function stacked(page: Page) {
+  await expect(page.locator('[data-expanded="true"] [data-reflow="area"]')).toBeVisible();
+  // Only the reflow animations need to finish. The shell's Lumen can breathe indefinitely.
+  await page.locator("[data-reflow]").evaluateAll(async (parts) => {
+    await Promise.allSettled(parts.flatMap((part) => part.getAnimations().map((a) => a.finished)));
+  });
+}
+
 async function checkPanelPlacement(page: Page) {
   const panel = page.getByRole("dialog", { name: "Composer settings" });
   const viewport = page.viewportSize()!;
@@ -88,11 +100,9 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("Save this word");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowLeft");
-  await expect(page.locator('[data-expanded="true"] [data-reflow="area"]')).toBeVisible();
-  // Only the reflow animations need to finish. The shell's Lumen can breathe indefinitely.
-  await page.locator("[data-reflow]").evaluateAll(async (parts) => {
-    await Promise.allSettled(parts.flatMap((part) => part.getAnimations().map((a) => a.finished)));
-  });
+  await stacked(page);
+  // Playwright scrolls a clipped button into view before it taps, which would read as movement.
+  await trigger.scrollIntoViewIfNeeded();
   const before = await geometry(page);
   const draft = await editor.innerText();
   const checkDraft = async () => {
@@ -268,10 +278,12 @@ test("Product story keeps preference changes and the simulated draft local", asy
     );
   }, SYNTHETIC_THREAD_ID);
   await expect(input).toContainText(SYNTHETIC_THREAD_ID);
+  await stacked(page);
   await stage.getByRole("button", { name: "Add files" }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   await expect(page.getByRole("menuitem")).toHaveCount(1);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
   await stage.getByRole("button", { name: "Composer options" }).click();
   await checkPanelPlacement(page);
   const settings = page.getByRole("dialog", { name: "Composer settings" });
