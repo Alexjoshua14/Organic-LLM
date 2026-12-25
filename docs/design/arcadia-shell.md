@@ -71,9 +71,12 @@ bun run test:composer arcadia-shell.spec.ts --project=chromium
 bun run test:composer arcadia-shell.spec.ts --project=webkit
 ```
 
-The spec covers draft and recipient persistence, addressing a teammate in each layout,
-walking the sample from start to decision with on-screen buttons, horizontal fit and composer visibility from 320 to 1440 wide, and that no `/api/*` request is made. For
-images, open the same harness through `buildComponentPage` (see
+WebKit needs system libraries that Playwright does not bundle. On a host without them every test
+fails at launch with a list of what is missing. So far the spec has only passed in Chromium.
+
+The spec covers draft and recipient persistence, addressing a teammate in each layout, walking the
+sample from start to decision with on-screen buttons, horizontal fit and composer visibility from
+320 to 1440 wide, and that no `/api/*` request is made. For images, open the same harness through `buildComponentPage` (see
 `tests/e2e/core-input-capture.spec.ts`) and take a screenshot.
 
 The harness does not load Commissioner, which `next/font` supplies in the app. Large headings
