@@ -11,6 +11,7 @@ import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome"
 import { StrataShellHeader } from "./strata-shell/StrataShellHeader";
 import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter";
 import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "./strata-shell/usePageTextExtraction";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
 import { needsCondensedDraft } from "@/lib/schemas/strata";
@@ -51,6 +52,8 @@ export function StrataShell({
   const [adding, setAdding] = useState(false);
   // Outlives the import fields, which unmount in every other view.
   const importDraft = useRef<StrataImportDraft | null>(null);
+  // Also outlives the views, so changing view doesn't stop it.
+  const extraction = usePageTextExtraction(shell.page.id, shell.setSections);
   const { setActiveTab, setSourceDocLayout, stayInSources } = shell;
   const addSources = useCallback(() => {
     setSourceDocLayout("raw");
@@ -96,6 +99,7 @@ export function StrataShell({
             onAddReady={finishAdding}
             onAddSources={addSources}
             importDraft={importDraft}
+            extraction={extraction}
           />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab

@@ -1,102 +1,53 @@
 "use client";
 
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+import type { PageTextState } from "./usePageTextExtraction";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { FileDown } from "lucide-react";
 
 import { Button } from "@/components/third-party/ui/button";
-import { extractPage } from "@/lib/strata/client-imports";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
-import { countStrataWords, webSourceGap } from "@/lib/strata/text-sources";
+import { webSourceGap } from "@/lib/strata/text-sources";
 
-type State =
-  | { name: "idle" | "busy" }
-  | { name: "failed"; error: string }
-  | { name: "done"; summary: string };
+const SAVED = {
+  link: "Only the link is saved, with no page text for drafts.",
+  excerpt: "Only a short search excerpt is saved.",
+  partial: "The page’s own text hasn’t been extracted.",
+};
 
-/**
- * Says when a web source holds only its link or a search excerpt, and gets the page's text the way
- * a Link import does. The source is already saved, so failing or leaving loses nothing.
- */
+/** Says when a web source is missing its page's text, and offers to get it. */
 export function StrataWebSourceText({
   source,
-  pageId,
+  state,
   localOnly,
-  startNow,
-  onStarted,
-  onText,
+  takeFocus,
+  onFocusTaken,
+  onExtract,
 }: {
   source: StrataTextSourceNode;
-  pageId: string;
+  state?: PageTextState;
   localOnly: boolean;
-  /** The source was just added from a search. Opening an older one never fetches by itself. */
-  startNow: boolean;
-  onStarted: () => void;
-  /** False when the page has no room for the text. */
-  onText: (text: string) => boolean;
+  /** The source was just added, and the button that added it is gone. */
+  takeFocus: boolean;
+  onFocusTaken: () => void;
+  onExtract: () => void;
 }) {
-  const [state, setState] = useState<State>({ name: "idle" });
-  const request = useRef<AbortController | null>(null);
   const notice = useRef<HTMLDivElement>(null);
   const gap = webSourceGap(source);
   const url = source.meta?.url && assertSafePublicHttpsUrl(source.meta.url);
 
-  async function extract() {
-    if (request.current || !url || !url.ok) return;
-    const controller = new AbortController();
-
-    request.current = controller;
-    setState({ name: "busy" });
-    // The control that started this is gone or about to be.
-    notice.current?.focus();
-    try {
-      const { node, truncated } = await extractPage(pageId, url.href, controller.signal);
-
-      if (controller.signal.aborted) return;
-      if (!onText(node.body))
-        throw new Error("Couldn’t add the text to this page. The source is unchanged.");
-      setState({
-        name: "done",
-        summary: truncated
-          ? `Text extracted, first ${node.body.length.toLocaleString()} characters only`
-          : `Text extracted · ${countStrataWords(node.body).toLocaleString()} words`,
-      });
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setState({
-          name: "failed",
-          error: error instanceof Error ? error.message : "Couldn’t extract text. Try again.",
-        });
-    } finally {
-      if (request.current === controller) request.current = null;
-    }
-  }
-
   useEffect(() => {
-    if (startNow && !localOnly) {
-      onStarted();
-      void extract();
-    }
+    if (!takeFocus) return;
+    notice.current?.focus();
+    onFocusTaken();
+  }, [takeFocus, onFocusTaken]);
 
-    return () => {
-      request.current?.abort();
-      request.current = null;
-    };
-  }, []);
+  const busy = state?.name === "busy";
+  // Clearing the extracted text brings the offer back.
+  const done = state?.name === "done" && !gap;
 
-  // Undoing or clearing the extracted text brings the offer back.
-  const done = state.name === "done" && !gap;
-  const failed = state.name === "failed";
-  const busy = state.name === "busy";
-
-  if (!url || !url.ok || (!gap && !done && !failed && !busy)) return null;
-  const saved =
-    gap === "excerpt"
-      ? "Only a short search excerpt is saved."
-      : gap === "link"
-        ? "Only the link is saved, with no page text for drafts."
-        : "";
+  if (!url || !url.ok || (!gap && !done && !busy)) return null;
 
   return (
     <div
@@ -108,19 +59,27 @@ export function StrataWebSourceText({
     >
       <div className="min-w-0 flex-1 basis-60 break-words">
         <p role="status" className="text-muted-foreground">
-          {busy ? "Extracting text…" : done ? state.summary : saved}
+          {busy ? "Extracting text…" : done ? state.summary : gap && SAVED[gap]}
           {localOnly && !busy && !done && " Resume syncing to extract its text."}
         </p>
-        {failed && (
+        {state?.name === "failed" && (
           <p role="alert" className="text-destructive">
             {state.error}
           </p>
         )}
       </div>
       {!busy && !done && !localOnly && (
-        <Button variant="outline" className="min-h-11 rounded-full" onClick={() => void extract()}>
+        <Button
+          variant="outline"
+          className="min-h-11 rounded-full"
+          onClick={() => {
+            // This button is about to go.
+            notice.current?.focus();
+            onExtract();
+          }}
+        >
           <FileDown aria-hidden />
-          {failed ? "Try again" : "Extract text"}
+          {state?.name === "failed" ? "Try again" : "Extract text"}
         </Button>
       )}
     </div>

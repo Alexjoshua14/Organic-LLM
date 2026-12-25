@@ -404,7 +404,7 @@ describe("Strata web result glance", () => {
         expect.objectContaining({
           kind: "web_query",
           title: "Kelp",
-          body: "",
+          body: `Source URL: ${HITS[1]!.url}`,
           meta: { url: HITS[1]!.url, query: "tide pools" },
         }),
       ]);

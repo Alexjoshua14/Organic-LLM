@@ -135,35 +135,49 @@ const EXCERPT_MAX = 300;
 
 /** What a web source holds besides the `Source URL:` line that search adds. */
 function ownText({ body, meta }: Pick<StrataTextSourceNode, "body" | "meta">) {
-  const text = body.trim();
-  const line = `${SOURCE_URL_LINE_PREFIX} ${meta?.url}`;
-  const cited = Boolean(meta?.url) && text.endsWith(line);
+  const line = sourceUrlLine(meta?.url);
 
-  return { text: cited ? text.slice(0, -line.length).trim() : text, cited };
+  return body
+    .split("\n")
+    .filter((text) => text.trim() !== line)
+    .join("\n")
+    .trim();
 }
 
-/** Whether a web source has only its link, or a search excerpt, instead of the page's text. */
+/** Keeps a search result's address in its text, the only part of a source a draft is given. */
+export function sourceUrlLine(url = ""): string {
+  return `${SOURCE_URL_LINE_PREFIX} ${url}`;
+}
+
+/** What a web source has instead of its page's text: its link, a search excerpt, or other words. */
 export function webSourceGap(
-  source: Pick<StrataTextSourceNode, "kind" | "body" | "meta">
-): "link" | "excerpt" | null {
-  if (!source.meta?.url || (source.kind !== "web_query" && source.kind !== "url")) return null;
-  const { text, cited } = ownText(source);
+  source: Pick<StrataTextSourceNode, "kind" | "body" | "meta" | "textExtracted">
+): "link" | "excerpt" | "partial" | null {
+  const { kind, body, meta, textExtracted } = source;
+
+  if (!meta?.url || (kind !== "web_query" && kind !== "url")) return null;
+  const text = ownText(source);
 
   if (!text) return "link";
+  if (kind === "url" || textExtracted) return null;
 
-  return cited && text.length <= EXCERPT_MAX ? "excerpt" : null;
+  return text.length <= EXCERPT_MAX && body.trim().endsWith(sourceUrlLine(meta.url))
+    ? "excerpt"
+    : "partial";
 }
 
-/** Adds a page's text. What was there goes only if the text contains it, so nothing is lost. */
-export function addPageText(
+/** A source's blocks with its page's text. What was there goes only if the text contains it. */
+export function withPageText(
   source: StrataTextSourceNode,
   blocks: StrataNotepadBlock[],
   text: string
 ): StrataNotepadBlock[] {
   const flat = (value: string) => value.replace(/\s+/g, " ").trim();
-  const kept = flat(ownText(source).text);
+  const line = sourceUrlLine(source.meta?.url);
 
-  return flat(text).includes(kept) ? [createTextBlock(text)] : [...blocks, createTextBlock(text)];
+  if (flat(text).includes(flat(ownText(source)))) return [createTextBlock(`${text}\n\n${line}`)];
+
+  return [...blocks, createTextBlock(source.body.includes(line) ? text : `${text}\n\n${line}`)];
 }
 
 /** The same page, whatever its fragment. */

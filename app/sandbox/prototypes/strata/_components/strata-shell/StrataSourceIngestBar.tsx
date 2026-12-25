@@ -22,6 +22,7 @@ import { extractPage, searchSources } from "@/lib/strata/client-imports";
 import { newSource } from "@/lib/strata/editor-sources";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
 import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
+import { sourceUrlLine } from "@/lib/strata/text-sources";
 import { cn } from "@/lib/utils";
 
 const EXTENSIONS = ".txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml";
@@ -320,10 +321,10 @@ export function StrataSourceIngestPanels({
                     variant="outline"
                     className="min-h-11 rounded-full"
                     onClick={() => {
-                      // Saved as it is; the opened source then extracts the page's text.
-                      const body = hit.snippet
-                        ? sanitizeRawUserInput(`${hit.snippet}\n\nSource URL: ${hit.url}`)
-                        : "";
+                      // Saved as it is; the page's text is then extracted into it.
+                      const body = sanitizeRawUserInput(
+                        [hit.snippet, sourceUrlLine(hit.url)].filter(Boolean).join("\n\n")
+                      );
 
                       onAppendNodes([
                         {

@@ -7,6 +7,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { render } from "../helpers/render";
 
 import { StrataSourceTab } from "@/app/sandbox/prototypes/strata/_components/strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "@/app/sandbox/prototypes/strata/_components/strata-shell/usePageTextExtraction";
 import { buildDefaultStrataSections } from "@/lib/schemas/strata";
 import { newSource } from "@/lib/strata/editor-sources";
 import { buildCorpusFromTextSources, isEmptyStrataSource } from "@/lib/strata/text-sources";
@@ -38,6 +39,8 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
     const [sections, setSections] = useState(latest);
     const [selected, setSelected] = useState<string>();
 
+    const extraction = usePageTextExtraction("00000000-0000-4000-8000-000000000099", setSections);
+
     latest = sections;
 
     return (
@@ -54,6 +57,7 @@ function open(nodes: StrataTextSourceNode[], content = buildCorpusFromTextSource
         onAddReady={() => {}}
         onAddSources={() => {}}
         importDraft={importDraft}
+        extraction={extraction}
       />
     );
   }

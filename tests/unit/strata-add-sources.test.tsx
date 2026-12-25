@@ -240,4 +240,33 @@ describe("Add sources opens the Sources view in place", () => {
     await view.findByRole("region", { name: "Refined draft" });
     expect(view.queryByRole("button", { name: "Add sources" })).toBeNull();
   }, 20_000);
+
+  test("a page's text still arrives after moving to another view", async () => {
+    const realFetch = globalThis.fetch;
+    const url = "https://journal.example.com/1";
+    let finish = (_: Response) => {};
+
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => (finish = resolve))) as unknown as typeof fetch;
+    try {
+      const { view, nav } = open([
+        { ...newSource("web_query", "Moons", `Source URL: ${url}`), meta: { url } },
+      ]);
+
+      expect(view.queryByRole("button", { name: "Generate" })).toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Extract text" }));
+      await nav("Synthesis");
+      await act(async () =>
+        finish(
+          Response.json({ node: { ...newSource("url", "", "A salty ocean."), meta: { url } } })
+        )
+      );
+      expect(view.getByRole("button", { name: "Generate" })).toBeTruthy();
+      await nav("Sources");
+      expect(view.getByDisplayValue(/A salty ocean\./)).toBeTruthy();
+      expect(view.getByText("Text extracted")).toBeTruthy();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }, 20_000);
 });

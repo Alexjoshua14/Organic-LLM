@@ -2,6 +2,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { SourceDocLayout, StrataImportDraft } from "./strata-shell-model";
+import type { PageTextExtraction } from "./usePageTextExtraction";
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -19,19 +20,16 @@ import {
   type StrataTextSourceNode,
 } from "@/lib/schemas/strata";
 import {
+  addPageText,
   blocksForSource,
   editSources,
   newSource,
   readSources,
+  type SourceCollection,
   type SourceEdit,
 } from "@/lib/strata/editor-sources";
 import { createTextBlock } from "@/lib/strata/notepad-blocks";
-import {
-  addPageText,
-  isEmptyStrataSource,
-  sameStrataUrl,
-  webSourceGap,
-} from "@/lib/strata/text-sources";
+import { isEmptyStrataSource, sameStrataUrl, webSourceGap } from "@/lib/strata/text-sources";
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
@@ -60,6 +58,7 @@ export function StrataSourceTab({
   onAddReady,
   onAddSources,
   importDraft,
+  extraction,
 }: {
   pageId: string;
   selected?: string;
@@ -74,6 +73,7 @@ export function StrataSourceTab({
   onAddReady: () => void;
   onAddSources: () => void;
   importDraft: RefObject<StrataImportDraft | null>;
+  extraction: PageTextExtraction;
 }) {
   // Come back to an unfinished import, unless pausing sync has taken its type away.
   const resumeMode = (): StrataSourceInputMode => {
@@ -95,8 +95,8 @@ export function StrataSourceTab({
       : empty;
   });
   const [takeFocus, setTakeFocus] = useState(false);
-  // The web source to extract as soon as it opens.
-  const [extractId, setExtractId] = useState<string | null>(null);
+  // The search result just added, whose status takes focus.
+  const [addedId, setAddedId] = useState<string | null>(null);
   const [showList, setShowList] = useState(false);
   const latest = useRef({ collection, raw: sections.raw_text });
   const editor = useRef<HTMLDivElement>(null);
@@ -108,15 +108,8 @@ export function StrataSourceTab({
   const blocks = useMemo(() => blocksForSource(active, collection), [active, collection]);
   const split = sourceDocLayout === "split";
 
-  const commit = useCallback(
-    (change: SourceEdit) => {
-      const result = editSources(latest.current.raw, latest.current.collection, change);
-
-      if ("error" in result) {
-        toast.error(result.error);
-
-        return false;
-      }
+  const store = useCallback(
+    (result: { collection: SourceCollection; raw: Sections["raw_text"] }) => {
       latest.current = result;
       setCollection(result.collection);
       // A generation or a settings edit may have completed while an import was running.
@@ -132,11 +125,44 @@ export function StrataSourceTab({
           },
         },
       }));
-
-      return true;
     },
     [setSections]
   );
+  const commit = useCallback(
+    (change: SourceEdit) => {
+      const result = editSources(latest.current.raw, latest.current.collection, change);
+
+      if ("error" in result) {
+        toast.error(result.error);
+
+        return false;
+      }
+      store(result);
+
+      return true;
+    },
+    [store]
+  );
+
+  const { sourcesView, start: extract, cancel: cancelExtraction } = extraction;
+  const openId = sourceDocLayout === "refined" ? undefined : active.id;
+
+  useLayoutEffect(() => {
+    sourcesView.current = {
+      openId,
+      addText: (id, text) => {
+        const result = addPageText(latest.current.raw, latest.current.collection, id, text);
+
+        if (result && "raw" in result) store(result);
+
+        return result;
+      },
+    };
+
+    return () => {
+      sourcesView.current = null;
+    };
+  }, [sourcesView, openId, store]);
 
   const open = useCallback(
     (id: string) => {
@@ -172,15 +198,16 @@ export function StrataSourceTab({
     onAddReady();
   }, [adding]);
   const focusTaken = useCallback(() => setTakeFocus(false), []);
+  const statusFocused = useCallback(() => setAddedId(null), []);
 
   const append = useCallback(
     (added: StrataTextSourceNode[]) => {
       const found = added.length === 1 && added[0]!.kind === "web_query" ? added[0]! : null;
-      const saved =
-        found &&
-        latest.current.collection.nodes.find((node) =>
-          sameStrataUrl(node.meta?.url, found.meta?.url)
-        );
+      const copies = latest.current.collection.nodes.filter(
+        (node) => found && sameStrataUrl(node.meta?.url, found.meta?.url)
+      );
+      // The one that has the page's text, if any does.
+      const saved = copies.find((node) => !webSourceGap(node)) ?? copies[0];
 
       if (saved) toast("This page is already in your sources.");
       else if (!added.length || !commit({ type: "append", nodes: added })) return;
@@ -188,23 +215,14 @@ export function StrataSourceTab({
       if (importDraft.current?.mode === mode) importDraft.current = null;
       const opened = saved || added[0]!;
 
-      if (found) setExtractId(webSourceGap(opened) ? opened.id : null);
+      if (found && webSourceGap(opened)) {
+        setAddedId(opened.id);
+        void extract(opened);
+      }
       open(opened.id);
     },
-    [commit, open, importDraft, mode]
+    [commit, open, extract, importDraft, mode]
   );
-  const setPageText = (id: string, text: string) => {
-    const { collection: current } = latest.current;
-    const source = current.nodes.find((node) => node.id === id);
-
-    if (!source) return false;
-
-    return commit({
-      type: "edit",
-      source,
-      blocks: addPageText(source, blocksForSource(source, current), text),
-    });
-  };
   const move = useCallback(
     (id: string, offset: -1 | 1) => {
       commit({ type: "move", id, offset });
@@ -213,6 +231,7 @@ export function StrataSourceTab({
   );
   const remove = (id: string) => {
     if (!commit({ type: "remove", id })) return;
+    cancelExtraction(id);
     if (id === active.id) addAfterRemoval();
   };
 
@@ -321,11 +340,11 @@ export function StrataSourceTab({
                 <StrataWebSourceText
                   key={active.id}
                   source={active}
-                  pageId={pageId}
+                  state={extraction.states[active.id]}
                   localOnly={localOnlyMode}
-                  startNow={extractId === active.id}
-                  onStarted={() => setExtractId(null)}
-                  onText={(text) => setPageText(active.id, text)}
+                  takeFocus={addedId === active.id}
+                  onFocusTaken={statusFocused}
+                  onExtract={() => void extract(active)}
                 />
               }
               notepad={
