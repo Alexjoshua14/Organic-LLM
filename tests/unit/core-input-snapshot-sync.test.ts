@@ -2,10 +2,7 @@ import type { CoreInputSettings } from "@/lib/core-input/settings";
 
 import { describe, expect, test } from "bun:test";
 
-import {
-  readLegacyComposerPrefs,
-  writeLegacyComposerPrefs,
-} from "@/lib/core-input/legacy-prefs";
+import { readLegacyComposerPrefs, writeLegacyComposerPrefs } from "@/lib/core-input/legacy-prefs";
 import { encodeSnapshot } from "@/lib/core-input/snapshot-codec";
 import { CoreInputSnapshotStore } from "@/lib/core-input/snapshot-store";
 import { createSnapshotSync } from "@/lib/core-input/snapshot-sync";
@@ -102,6 +99,21 @@ describe("legacy composer prefs", () => {
       contextEffort: defaults.contextEffort,
     });
     expect(store.data.get("organic-llm-prefs-timestamp")).toBe("2000");
+  });
+
+  test("a full storage never throws: QuotaExceededError on write or read", () => {
+    const store = storage();
+
+    writeLegacyComposerPrefs(store, keys, settings, 1_000);
+    store.setItem = () => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    };
+
+    expect(() => writeLegacyComposerPrefs(store, keys, settings, 2_000)).not.toThrow();
+    expect(readLegacyComposerPrefs(store, keys, defaults, 2_000)).toEqual({
+      ...settings,
+      contextEffort: defaults.contextEffort,
+    });
   });
 
   test("expires after a day without a visit", () => {
