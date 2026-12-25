@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { FooterPlacementMap } from "./footer/footer-placement";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "radix-ui";
 
 import { ComposerActionButton } from "../composer-action-button";
@@ -36,8 +36,10 @@ export function CoreInputOptions({
   onOpenChange?: (open: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [align, setAlign] = useState<"start" | "center">("start");
+  const [allowFlip, setAllowFlip] = useState(false);
   const [shell, setShell] = useState<HTMLElement | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const available = (id: keyof FooterPlacementMap) => placement[id] !== "hidden";
@@ -56,6 +58,46 @@ export function CoreInputOptions({
   const draftFocused = () =>
     presentation === "next" &&
     shell?.querySelector('[contenteditable="true"]:focus, textarea:focus');
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+
+    if (!open || !shell || !trigger) return;
+
+    // Radix flips before it sizes. Prefer a scrollable panel above the shell while at least
+    // one control fits there. A page scroll or the soft keyboard can take even that room away.
+    const viewport = window.visualViewport;
+    const measure = () => {
+      const top = shell.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
+
+      setAllowFlip(top - PANEL_COLLISION_PADDING_PX < trigger.offsetHeight);
+    };
+    const resize = () => {
+      setAlign(panelAlign());
+      measure();
+    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+
+    resize();
+    observer?.observe(shell);
+    window.addEventListener("resize", resize, { signal });
+    window.addEventListener(
+      "scroll",
+      (event) => {
+        if (event.target instanceof Node && event.target.contains(shell)) measure();
+      },
+      { capture: true, signal }
+    );
+    viewport?.addEventListener("resize", measure, { signal });
+    viewport?.addEventListener("scroll", measure, { signal });
+
+    return () => {
+      controller.abort();
+      observer?.disconnect();
+    };
+  }, [open, shell]);
 
   const fields = (
     <>
@@ -87,7 +129,6 @@ export function CoreInputOptions({
     <Popover.Root
       open={open}
       onOpenChange={(next) => {
-        if (next) setAlign(panelAlign());
         setOpen(next);
         onOpenChange?.(next);
       }}
@@ -95,6 +136,7 @@ export function CoreInputOptions({
       <span ref={hostRef} className="contents" />
       {shell ? <Popover.Anchor virtualRef={anchorRef} /> : null}
       <ComposerActionButton
+        ref={triggerRef}
         wrapTrigger={Popover.Trigger}
         aria-label="Composer options"
         className="size-9 min-w-9 p-0"
@@ -114,6 +156,7 @@ export function CoreInputOptions({
           align={align}
           side="top"
           sideOffset={-PANEL_OVERLAP_PX}
+          avoidCollisions={allowFlip}
           collisionPadding={PANEL_COLLISION_PADDING_PX}
           data-core-input-options-panel={presentation === "next" ? "" : undefined}
           data-composer-own-tap=""

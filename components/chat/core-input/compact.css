@@ -114,6 +114,15 @@
   border-radius: var(--core-input-shell-radius);
   color: var(--popover-foreground);
 }
+/* With flipping off, Radix also stops shifting sideways. Fit the space at the anchor,
+   including a narrow composer against the right edge of a larger viewport. */
+.core-input-options-panel {
+  max-width: var(--radix-popover-content-available-width);
+  scroll-padding-block: var(--spacing-inset-sm);
+}
+.core-input-options-panel > * {
+  flex-shrink: 0;
+}
 /*
  * The slash menu is the settings panel's sibling: the same place, width, material and corners,
  * with a list's tighter padding. It never takes focus; the editor keeps the caret and the keys.
@@ -269,7 +278,8 @@
    * axes here; the minimums above alone stretched them taller than wide (a squashed Send).
    */
   .core-input-compact-row .composer-tool-chip:not(.core-input-compact-submit),
-  .core-input-compact-row .core-input-compact-submit {
+  .core-input-compact-row .core-input-compact-submit,
+  .core-input-options-toggles .composer-tool-chip {
     width: calc(var(--spacing) * 11);
     height: calc(var(--spacing) * 11);
     min-width: calc(var(--spacing) * 11);

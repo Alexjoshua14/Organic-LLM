@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
@@ -19,6 +20,7 @@ function Harness({
 }) {
   return (
     <div data-core-input-root="">
+      <div data-core-input-panel-slot="" />
       <div data-prompt-input-shell="">
         <textarea aria-label="Draft" defaultValue="Keep my selection" />
         <CoreInputOptions
@@ -27,7 +29,7 @@ function Harness({
           onOpenChange={onOpenChange}
         />
       </div>
-      <div data-core-input-panel-slot="" />
+      <button type="button">Outside</button>
     </div>
   );
 }
@@ -91,11 +93,99 @@ describe("CoreInputOptions onOpenChange", () => {
     fireEvent.click(trigger);
     await view.findByRole("dialog", { name: "Composer settings" });
     expect(document.activeElement).toBe(draft);
-    fireEvent.keyDown(draft, { key: "Escape" });
-    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(fireEvent.mouseDown(trigger)).toBe(false);
+    fireEvent.click(trigger);
+    expect(view.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(draft);
     expect([draft.selectionStart, draft.selectionEnd]).toEqual([5, 7]);
+    fireEvent.click(trigger);
+    await view.findByRole("dialog", { name: "Composer settings" });
+    fireEvent.keyDown(draft, { key: "Escape" });
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(onOpenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
+    expect(document.activeElement).toBe(draft);
+    expect([draft.selectionStart, draft.selectionEnd]).toEqual([5, 7]);
+  });
+
+  test("realigns the open panel across sm without reopening or moving focus", async () => {
+    let narrow = false;
+    const matchMedia = window.matchMedia;
+
+    window.matchMedia = (query) => ({
+      ...matchMedia(query),
+      matches: narrow && query === "(width < 40rem)",
+    });
+    const onOpenChange = mock((_open: boolean) => {});
+    const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
+    const trigger = view.getByRole("button", { name: "Composer options" });
+    const shell = trigger.closest<HTMLElement>("[data-prompt-input-shell]")!;
+
+    shell.getBoundingClientRect = () => new window.DOMRect(16, 200, 340, 60);
+    trigger.focus();
+    fireEvent.click(trigger);
+    const panel = await view.findByRole("dialog", { name: "Composer settings" });
+
+    expect(panel.dataset.side).toBe("top");
+    expect(panel.dataset.align).toBe("start");
+    narrow = true;
+    fireEvent.resize(window);
+    await waitFor(() => expect(panel.dataset.align).toBe("center"));
+    narrow = false;
+    fireEvent.resize(window);
+    await waitFor(() => expect(panel.dataset.align).toBe("start"));
+    expect(document.activeElement === panel).toBe(true);
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+  });
+
+  test("uses the room below only when scrolling leaves less than one control above", async () => {
+    // jsdom has no layout. Give Radix a viewport, a touch-sized trigger and two rows to fit.
+    const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const viewport = Object.assign(new window.EventTarget(), {
+      width: 360,
+      height: 420,
+      offsetLeft: 0,
+      offsetTop: 0,
+    });
+
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    try {
+      const onOpenChange = mock((_open: boolean) => {});
+      const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
+      const trigger = view.getByRole("button", { name: "Composer options" });
+      const shell = trigger.closest<HTMLElement>("[data-prompt-input-shell]")!;
+      let top = 32;
+
+      Object.defineProperty(trigger, "offsetHeight", { value: 44 });
+      shell.getBoundingClientRect = () => new window.DOMRect(16, top, 328, 60);
+      fireEvent.click(trigger);
+      const panel = await view.findByRole("dialog", { name: "Composer settings" });
+      const wrapper = panel.closest("[data-radix-popper-content-wrapper]")!;
+
+      Object.defineProperty(wrapper, "offsetHeight", { value: 136 });
+      fireEvent.resize(window);
+      await waitFor(() => expect(panel.dataset.side).toBe("bottom"));
+      top = 88;
+      fireEvent.scroll(view.container);
+      await waitFor(() => expect(panel.dataset.side).toBe("top"));
+      expect(onOpenChange.mock.calls).toEqual([[true]]);
+    } finally {
+      if (original) Object.defineProperty(window, "visualViewport", original);
+      else Reflect.deleteProperty(window, "visualViewport");
+    }
+  });
+
+  test("an outside click closes settings once and leaves focus on the clicked control", async () => {
+    const onOpenChange = mock((_open: boolean) => {});
+    const view = render(<Harness presentation="next" onOpenChange={onOpenChange} />);
+    const user = userEvent.setup();
+    const outside = view.getByRole("button", { name: "Outside" });
+
+    await user.click(view.getByRole("button", { name: "Composer options" }));
+    await view.findByRole("dialog", { name: "Composer settings" });
+    await user.click(outside);
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement === outside).toBe(true);
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
   test("classic Options still reports opening", async () => {
@@ -104,6 +194,8 @@ describe("CoreInputOptions onOpenChange", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Composer options" }));
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
-    await view.findByRole("dialog", { name: "Composer settings" });
+    const panel = await view.findByRole("dialog", { name: "Composer settings" });
+
+    expect(panel.hasAttribute("data-core-input-options-panel")).toBe(false);
   });
 });
