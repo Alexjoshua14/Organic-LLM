@@ -27,6 +27,7 @@ import {
   DISSECTION_SECTION_STAGGER_S,
   DISSECTION_TITLE_SWAP_S,
 } from "@/lib/dissection/motion";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { cn } from "@/lib/utils";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -159,6 +160,17 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
+function TextStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="truncate text-sm font-medium text-foreground" title={value}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 /** A labelled block inside a section: label and content sit close; blocks sit apart. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -196,23 +208,18 @@ export type MessageDissectionCardProps = {
   dissection: MessageDissection;
   title: DissectionTitle;
   onClose: () => void;
-  /** Admin-only diagnostics. Never an authorization check. */
-  isAdmin?: boolean;
 };
 
 /**
  * What went into one reply, in the space the thread used: the window it was sent with, the
  * model that answered, what it cost, and which messages, memories and tools were in play.
  */
-export function MessageDissectionCard({
-  dissection,
-  title,
-  onClose,
-  isAdmin = false,
-}: MessageDissectionCardProps) {
+export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
+  // Admin-only diagnostics. Never an authorization check.
+  const isAdmin = useIsAdmin() === true;
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const { cost, context, tools, memories, model, usage, toolOutputs } = dissection;
+  const { cost, context, tools, memories, model, usage, toolOutputs, runtime } = dissection;
   const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
   const memoryRefs = dissection.budget?.memoryContext
     ? summarizeContextMemories(dissection.budget.memoryContext)
@@ -220,6 +227,7 @@ export function MessageDissectionCard({
   const armedCategories = getActiveToolCategories(tools.armed);
   const delegates = tools.called.filter((call) => call.delegate);
   const otherCalls = tools.called.filter((call) => !call.delegate);
+  const showRuntime = isAdmin && runtime != null;
 
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -495,6 +503,25 @@ export function MessageDissectionCard({
                 ))}
               </ul>
             </Disclosure>
+          </Section>
+        ) : null}
+
+        {showRuntime && runtime ? (
+          <Section index={5} title="Runtime">
+            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-3">
+              <TextStat label="Instance" value={runtime.deployment} />
+              <TextStat label="Commit" value={runtime.sha} />
+              <TextStat label="Version" value={runtime.version} />
+              <TextStat label="Model route" value={runtime.modelRoute} />
+              <TextStat label="Memory" value={runtime.memory} />
+              <TextStat label="Time (UTC hour)" value={runtime.timeHourUtc} />
+              {runtime.client?.viewport ? (
+                <TextStat label="Viewport" value={runtime.client.viewport} />
+              ) : null}
+              {runtime.client?.input ? (
+                <TextStat label="Input" value={runtime.client.input} />
+              ) : null}
+            </dl>
           </Section>
         ) : null}
       </div>

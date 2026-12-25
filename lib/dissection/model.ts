@@ -11,6 +11,7 @@ import type {
   ContextBudgetSegment,
   ContextBudgetUsage,
 } from "@/lib/chat/context-budget";
+import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 
 import { replyPlainText } from "./title";
 import { toolOutputBreakdown, type ToolOutputBreakdown } from "./tool-breakdown";
@@ -79,6 +80,8 @@ export type MessageDissection = {
   /** The "Tool outputs" segment, per tool, from the window's messages this client holds. */
   toolOutputs: ToolOutputBreakdown;
   tools: { armed: string[]; called: DissectionToolCall[] };
+  /** Server runtime snapshot when the send recorded one (admin diagnostics). */
+  runtime: RuntimeSnapshot | null;
   /**
    * Assembled subagent calls from this reply. Admin Dissection only: counts, model, refs —
    * never assignment bodies or memory text.
@@ -337,5 +340,6 @@ export function buildMessageDissection(params: {
     tools: { armed: budget?.activeToolNames ?? [], called: toolCallsOf(message) },
     toolOutputs: toolOutputBreakdown(historyMessages),
     dispatchCalls: dispatchCallsOf(message),
+    runtime: budget?.runtime ?? null,
   };
 }

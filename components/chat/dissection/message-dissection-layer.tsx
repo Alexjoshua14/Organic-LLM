@@ -13,7 +13,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { MessageDissectionCard } from "./message-dissection-card";
 
 import { useDissectionTitle } from "@/hooks/use-dissection-title";
-import { useIsAdmin } from "@/hooks/use-is-admin";
 import { buildMessageDissection } from "@/lib/dissection/model";
 import { DISSECTION_CLOSE_MS } from "@/lib/dissection/motion";
 
@@ -59,7 +58,6 @@ export function MessageDissectionLayer({
     [message, messages]
   );
   const title = useDissectionTitle(threadId, message ?? { id: messageId, parts: [] });
-  const isAdmin = useIsAdmin() === true;
 
   const measure = useCallback((): { from: Vector4; to: Vector4 } | null => {
     const stage = stageRef.current;
@@ -152,12 +150,7 @@ export function MessageDissectionLayer({
         className="pointer-events-auto absolute left-0 top-0 overflow-hidden rounded-2xl will-change-transform"
       >
         {dissection ? (
-          <MessageDissectionCard
-            dissection={dissection}
-            isAdmin={isAdmin}
-            title={title}
-            onClose={onRequestClose}
-          />
+          <MessageDissectionCard dissection={dissection} title={title} onClose={onRequestClose} />
         ) : null}
       </div>
     </div>
