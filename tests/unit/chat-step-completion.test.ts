@@ -66,6 +66,28 @@ describe("chat completion steps", () => {
     expect(lastText(result)).not.toContain(PENULTIMATE_STEP_NOTICE);
   });
 
+  test("keeps Claude's thinking inside the loop and drops it on the tool-free last step", () => {
+    const loop: ModelMessage[] = [
+      messages[0]!,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "reasoning",
+            text: "Look it up.",
+            providerOptions: { anthropic: { signature: "sig" } },
+          },
+          { type: "tool-call", toolCallId: "t1", toolName: "lookup", input: {} },
+        ],
+      },
+    ];
+    const penultimate = prepareChatCompletionStep({ ...base, messages: loop, stepNumber: 14 });
+    const last = prepareChatCompletionStep({ ...base, messages: loop, stepNumber: 15 });
+
+    expect(penultimate?.messages?.slice(0, 2)).toEqual(loop);
+    expect(last?.messages?.slice(0, 2)).toEqual(messages);
+  });
+
   test("does not mutate the step's input messages", () => {
     const input = [...messages];
 

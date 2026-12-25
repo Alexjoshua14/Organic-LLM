@@ -425,7 +425,8 @@ export const MODEL_PROFILES: ModelProfile[] = [
       quick: 0.4,
     },
     costTier: 2,
-    delegateLanes: ["code"],
+    // Left the AI Gateway, so nothing can be handed to it.
+    delegateLanes: [],
     coreCandidate: false,
     evidence: "unverified",
     asOf: AS_OF,

@@ -50,6 +50,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
     outputPerMillion: 40.0,
     cachedInputPerMillion: 0.4,
   },
+  "openai/gpt-6.3-astra": {
+    inputPerMillion: 8.0,
+    outputPerMillion: 40.0,
+    cachedInputPerMillion: 0.4,
+  },
   "openai/gpt-6.2-sol": {
     inputPerMillion: 2.0,
     outputPerMillion: 10.0,
@@ -122,6 +127,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   "google/gemini-3.5-flash-lite": { inputPerMillion: 0.3, outputPerMillion: 2.5 },
   "google/gemini-3.1-flash-lite": { inputPerMillion: 0.25, outputPerMillion: 1.5 },
   "google/gemini-2.5-flash-lite": { inputPerMillion: 0.1, outputPerMillion: 0.4 },
+  "anthropic/claude-opus-5.6": {
+    inputPerMillion: 4.0,
+    outputPerMillion: 20.0,
+    cachedInputPerMillion: 0.2,
+  },
   "anthropic/claude-opus-5.5": {
     inputPerMillion: 4.0,
     outputPerMillion: 20.0,
@@ -137,6 +147,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   "anthropic/claude-fable-5.1": { inputPerMillion: 10.0, outputPerMillion: 50.0 },
   "anthropic/claude-fable-5": { inputPerMillion: 10.0, outputPerMillion: 50.0 },
   "anthropic/claude-opus-4.7": { inputPerMillion: 5.0, outputPerMillion: 25.0 },
+  "anthropic/claude-sonnet-5.6": {
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+    cachedInputPerMillion: 0.1,
+  },
   "anthropic/claude-sonnet-5.5": {
     inputPerMillion: 3.0,
     outputPerMillion: 15.0,

@@ -2,15 +2,20 @@ import type { UIMessage } from "ai";
 
 import { convertToModelMessages, getToolOrDynamicToolName, isToolUIPart } from "ai";
 
+import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
+
 const UNCONFIRMED_TOOL_RESULT =
   "The previous reply ended before this tool returned a result. Its outcome is unconfirmed.";
 const UNCONFIRMED_ERGON_RESULT = `${UNCONFIRMED_TOOL_RESULT} Check Ergon to see whether the change already happened. Ask the user before attempting an unconfirmed write again.`;
 
-/** Pair interrupted tool calls for a new user turn without changing the stored transcript. */
-export function convertChatModelMessages(messages: UIMessage[]) {
+/**
+ * Pair interrupted tool calls for a new user turn, and drop Claude thinking that can't be replayed,
+ * without changing the stored transcript.
+ */
+export async function convertChatModelMessages(messages: UIMessage[]) {
   const lastUserIndex = messages.findLastIndex(({ role }) => role === "user");
 
-  return convertToModelMessages(
+  const modelMessages = await convertToModelMessages(
     messages.map((message, index) =>
       message.role !== "assistant" || index >= lastUserIndex
         ? message
@@ -30,4 +35,6 @@ export function convertChatModelMessages(messages: UIMessage[]) {
           }
     )
   );
+
+  return withoutSignedThinking(modelMessages);
 }

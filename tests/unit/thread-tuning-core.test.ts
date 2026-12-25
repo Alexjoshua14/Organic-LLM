@@ -126,7 +126,7 @@ describe("core model pick", () => {
     const next =
       models.openai.flagship.id === "openai/gpt-6.2-astra"
         ? models.openai.flagship
-        : models.anthropic.opus;
+        : models.anthropic.opus_5_5;
     expect(pick?.runnerUp?.profile.modelId).toBe(next.id);
     expect(explainCoreModelPick(pick!, "deep")).toContain(`at a lower price than ${next.name}`);
   });

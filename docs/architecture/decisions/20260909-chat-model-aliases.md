@@ -32,6 +32,8 @@ getDefaultModel: () => models.anthropic.sonnet;
 3. Extend `lib/schemas/chat-effort.ts` only if the new slug needs new effort rules (slug prefixes, not aliases).
 4. Do not grep the repo for the old version unless dropping a pin.
 
+If the new version loses zero data retention, keep the last version that has it as its own row (`anthropic.opus_5_5`) and point Auto, worker tiers and background calls at that alias. Those paths run for every user, whatever their retention setting.
+
 ## Consequences
 
 App code tracks families via `models.provider.family`. The composer still lists and displays concrete gateway names. Message badges resolve stored ids via `getModelDisplayName`.
