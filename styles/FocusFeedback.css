@@ -1,4 +1,4 @@
-/* Keyboard focus is a Lumen-lit surface and lower-edge cue, never a surrounding ring. */
+/* Compact controls use an ink and lower-edge cue. Large editors use organic-lumen-field. */
 .organic-focus:focus-visible,
 .organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
   --organic-focus-ink: light-dark(oklch(0.48 0.1 65), var(--cl-lumen-oklch, #ffb266));
@@ -20,6 +20,7 @@
 
 /* System colors keep the indicator visible when gradients/shadows are suppressed. */
 @media (forced-colors: active) {
+  .organic-lumen-field:focus-visible,
   .organic-focus:focus-visible,
   .organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
     outline: 2px solid Highlight;

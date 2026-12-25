@@ -619,6 +619,50 @@ export type Database = {
           },
         ]
       }
+      jev_stage_turn_eval: {
+        Row: {
+          created_at: string
+          id: string
+          note_approved_at: string | null
+          note_ciphertext: string | null
+          revision: number
+          signal: string
+          turn_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          note_approved_at?: string | null
+          note_ciphertext?: string | null
+          revision?: number
+          signal: string
+          turn_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          note_approved_at?: string | null
+          note_ciphertext?: string | null
+          revision?: number
+          signal?: string
+          turn_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jev_stage_turn_eval_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       memory_quality_daily: {
         Row: {
           char_count_mean: number | null
@@ -2366,6 +2410,42 @@ export type Database = {
           p_thread_id: string
           p_token: string
         }
+        Returns: string
+      }
+      admin_usage_analytics: {
+        Args: { p_owner: string | null; p_since: string; p_until: string }
+        Returns: {
+          cached: number
+          calls: number
+          cost_micros: number
+          day: string
+          input: number
+          model: string
+          operation: string
+          output: number
+          reasoning: number
+          surface: string
+          uncached: number
+          unknown: number
+        }[]
+      }
+      admin_usage_profiles: {
+        Args: {
+          p_model: string | null
+          p_since: string
+          p_surface: string | null
+          p_until: string
+        }
+        Returns: {
+          calls: number
+          cost_micros: number
+          input: number
+          output: number
+          owner_id: string
+        }[]
+      }
+      admin_usage_surface: {
+        Args: { p_operation: string | null; p_route: string | null; p_surface: string | null }
         Returns: string
       }
       admin_token_analytics: {

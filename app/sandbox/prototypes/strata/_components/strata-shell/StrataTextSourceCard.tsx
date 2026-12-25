@@ -2,17 +2,36 @@
 
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 
-import { ChevronDown, ChevronUp, Pencil, Trash2 } from "lucide-react";
-
-import { glass } from "@/components/design-system/primitives";
-import { Badge } from "@/components/third-party/ui/badge";
-import { cn } from "@/lib/utils";
 import {
-  getStrataTextSourceSynopsis,
-  getStrataTextSourceTypeLabel,
-} from "@/lib/strata/text-sources";
+  ArrowDown,
+  ArrowUp,
+  Clipboard,
+  Ellipsis,
+  FileText,
+  Globe2,
+  NotebookPen,
+  Trash2,
+} from "lucide-react";
+import { memo } from "react";
 
-export function StrataTextSourceCard({
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/third-party/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { getStrataTextSourceSynopsis } from "@/lib/strata/text-sources";
+
+const icons = {
+  user_text: NotebookPen,
+  clipboard: Clipboard,
+  file: FileText,
+  web_query: Globe2,
+  url: Globe2,
+};
+
+export const StrataTextSourceCard = memo(function StrataTextSourceCard({
   source,
   index,
   total,
@@ -20,109 +39,76 @@ export function StrataTextSourceCard({
   onOpen,
   onMove,
   onRemove,
-  onEdit,
 }: {
   source: StrataTextSourceNode;
   index: number;
   total: number;
-  /** When true the card is the currently-active notepad note. */
-  active?: boolean;
-  onOpen: () => void;
+  active: boolean;
+  onOpen: (id: string) => void;
   onMove: (id: string, dir: -1 | 1) => void;
-  onRemove: (id: string) => void;
-  onEdit: (id: string) => void;
+  onRemove: (source: StrataTextSourceNode) => void;
 }) {
-  const synopsis = getStrataTextSourceSynopsis(source);
-  const typeLabel = getStrataTextSourceTypeLabel(source.kind);
-  const atFirst = index <= 0;
-  const atLast = index >= total - 1;
+  const Icon = icons[source.kind];
+  const title = source.title.trim() || "Untitled note";
+  const preview = getStrataTextSourceSynopsis(source, 100);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-current={active ? "true" : undefined}
+    <li
       className={cn(
-        glass({ opaque: true }),
-        "flex w-full cursor-pointer flex-col gap-2 rounded-xl border border-border/60 p-3 text-left transition-colors hover:border-border",
-        active && "border-primary/60 ring-1 ring-primary/30"
+        "flex min-w-0 items-start gap-inline-sm rounded-xl",
+        active ? "bg-foreground/10" : "text-muted-foreground"
       )}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
     >
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-          {source.title}
-        </h3>
-        <div className="flex shrink-0 items-center gap-1">
-          {active ? (
-            <Badge className="shrink-0 bg-primary/10 text-primary" variant="outline">
-              Editing
-            </Badge>
-          ) : null}
-          <Badge className="shrink-0" variant="outline">
-            {typeLabel}
-          </Badge>
-        </div>
-      </div>
-      {synopsis ? (
-        <p className="line-clamp-2 min-h-10 text-sm leading-snug text-muted-foreground">
-          {synopsis}
-        </p>
-      ) : (
-        <p className="line-clamp-2 min-h-10 text-sm italic text-muted-foreground/80">No preview</p>
-      )}
-
-      <div
-        className="flex items-center justify-end gap-0.5 border-t border-border/50 pt-2"
-        role="presentation"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
+      <button
+        type="button"
+        aria-current={active || undefined}
+        onClick={() => onOpen(source.id)}
+        className="organic-focus organic-lumen-interactive flex min-h-11 min-w-0 flex-1 flex-col gap-stack-xs rounded-xl py-inset-md pl-inset-md text-left hover:text-foreground"
       >
-        <button
-          type="button"
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-          disabled={atFirst}
-          title="Move up"
-          aria-label="Move up"
-          onClick={() => onMove(source.id, -1)}
-        >
-          <ChevronUp className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-          disabled={atLast}
-          title="Move down"
-          aria-label="Move down"
-          onClick={() => onMove(source.id, 1)}
-        >
-          <ChevronDown className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          title="Edit"
-          aria-label="Edit source"
-          onClick={() => onEdit(source.id)}
-        >
-          <Pencil className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          className="rounded-md p-1.5 text-destructive/80 hover:bg-destructive/10 hover:text-destructive"
-          title="Remove"
-          aria-label="Remove source"
-          onClick={() => onRemove(source.id)}
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
+        <span className="flex w-full items-center gap-inline-sm text-sm font-medium text-foreground">
+          <Icon
+            aria-hidden
+            className={cn("size-4 shrink-0", active ? "text-accent-warm" : "text-muted-foreground")}
+          />
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="line-clamp-2 break-words text-xs leading-relaxed text-muted-foreground">
+          {preview || "Empty note"}
+        </span>
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            className="organic-focus organic-lumen-interactive flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+            type="button"
+            aria-label={`Options for ${title}`}
+          >
+            <Ellipsis className="size-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="rounded-xl p-inset-sm">
+          <DropdownMenuItem
+            className="min-h-11"
+            disabled={index === 0}
+            onSelect={() => onMove(source.id, -1)}
+          >
+            <ArrowUp />
+            Move up
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="min-h-11"
+            disabled={index === total - 1}
+            onSelect={() => onMove(source.id, 1)}
+          >
+            <ArrowDown />
+            Move down
+          </DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => onRemove(source)}>
+            <Trash2 />
+            Remove source
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
   );
-}
+});

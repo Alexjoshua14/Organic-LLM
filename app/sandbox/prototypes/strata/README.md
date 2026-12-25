@@ -1,239 +1,32 @@
-# Strata README
+# Strata
 
-This README explains what was built for the `Strata` prototype, how data flows through it, and where to extend it.
+Strata turns a page of ordered notes, text files, pasted excerpts and web material into a refined draft and a synthesis. The library is at `/sandbox/prototypes/strata`. A page lives at `/sandbox/prototypes/strata/[slug]`.
 
-If you read this top to bottom, you should be comfortable reviewing the implementation and contributing directly.
+## Workspace
 
-## What Strata Is
+- The library is an editorial workspace: the heading and create field sit above a compact page list, with no explanatory blurb. On narrow screens the page count and the options menu share one line and search takes the full width below; from `@3xl` they share one line. The options menu holds the sort order and “Name N untitled pages”, which confirms before any model call. Rows are plain links: a title glyph or device mark (list metadata has no source-type field), aligned dates, and Lumen hover/focus without fill highlights. Strata uses no sparkle icons; model actions such as Generate are text-only. Contour ink is not used on the library. Search covers the full list; the first render shows at most 32 results. Page links skip prefetching.
+- The editor keeps the original five section keys. **Sources** writes `raw_text`, **Refined** reads `refined_text`, **Synthesis** reads `elaborated` and **Settings** edits `design_instructions` and `ai_instructions`. **Compare** shows the sources alongside the draft, or above it on small screens.
+- [The shell](./_components/StrataShell.tsx) keeps the selected source while changing views. [Source edits](../../../../lib/strata/editor-sources.ts) update the ordered sources, editable blocks and Markdown corpus together. The corpus limit includes source headers.
+- The hub and page assistants open on demand. [The server action](./actions.ts) resolves the current profile, checks page ownership for a page assistant and opens its deterministic thread. The panel docks on wide screens and opens in a dialog on narrow ones.
 
-Strata is a desktop-first prototype under `sandbox/prototypes` with 5 canonical sections:
+## Saving and recovery
 
-1. `raw_text`
-2. `refined_text`
-3. `elaborated`
-4. `design_instructions`
-5. `ai_instructions`
+[The save queue](../../../../lib/strata/save-queue.ts) serializes device and cloud writes independently. After editing stops, the editor attempts a device backup after half a second and a cloud save after two seconds. Command or Control + S flushes pending changes. A slow request can acknowledge only the snapshot it wrote.
 
-Core UX goals implemented:
+[The storage adapter](../../../../data/supabase/strata.ts) uses the request-bound Supabase client and the policies in [the Strata migration](../../../../docs/migrations/strata_pages_sections.sql). Changed sections share one upsert. Renames are separate. [Large saves](../../../../lib/strata/save-payload.ts) use gzip when available and beneficial. The server checks the authenticated profile and bounds the decoded payload before validating the changes.
 
-- Snap-scrolling between section cards.
-- Sticky generate/update control when Raw/Refined is visible.
-- AI create/update paths for Refined + Elaborated.
-- Multi-page browser flow (`/sandbox/prototypes/strata` -> `/sandbox/prototypes/strata/[slug]`).
-- Per-page local-only mode (ZDR) + fallback to encrypted local storage if DB is unavailable.
-- Mobile / narrow viewports: assistant overlays as a full-viewport sheet below `lg` (1024px) so the browser list stays full-width; docks beside the main column on wide desktops. Layout tokens live in `lib/strata/workspace-layout.ts`.
+Device-only editing pauses cloud writes. Resuming uploads the device edits. A different device backup on a synced page prompts a choice at open. This does not provide live merging between tabs. Section text uses the existing encryption helpers. Page titles and section JSON, including source and block data, are not separately encrypted. Device-only storage still allows explicit generation and speech requests. Web imports and the assistant need sync.
 
-## High-Level Architecture
+## Generation and playback
 
-There are three major layers:
+[The generation route](../../../api/prototypes/strata/route.ts) uses the submitted snapshot or an owned page. A single budgeted structured request returns a title and draft, plus a synthesis when needed. Long inputs request a condensed draft. The editor retains source edits made while the request was running. **Refine only** preserves an existing synthesis. Replacing the synthesis invalidates its old narration.
 
-- **UI layer** (browser/list + detail shell)
-- **Persistence layer** (Supabase + encrypted local storage)
-- **AI generation layer** (route + tools + system prompts)
+The reader copies or downloads Markdown. **Listen** supports a short summary or a reading. Long readings split into separately requested parts. The player reuses matching saved audio. Small recordings can travel with a page. Larger ones use the existing device audio cache, keyed by owner, page, content, voice, mode and part.
 
-Primary routes:
+## Measurement
 
-- `app/sandbox/prototypes/strata/page.tsx`
-- `app/sandbox/prototypes/strata/[slug]/page.tsx`
-- `app/api/prototypes/strata/route.ts`
+Administrators can open `/admin/usage` and filter by **Strata**. The report reads the existing model ledger. [The reporting migration](../../../../docs/migrations/strata_usage_analytics.sql) follows [the token analytics migration](../../../../docs/migrations/admin_token_analytics.sql). Its aggregate functions are restricted to the service role. A bounded fallback handles small windows during rollout.
 
-## File Map (What Each File Does)
+Gross USD includes recorded Gateway charges or model pricing estimates, before ledger adjustments. Standalone speech provider and web search fees are outside this ledger. The reporting queries do not read document contents.
 
-### Prototype pages and UI
-
-- `app/sandbox/prototypes/strata/page.tsx`
-  - Strata browser/list page.
-  - Tries loading pages from Supabase; if it fails, marks DB unavailable.
-- `app/sandbox/prototypes/strata/[slug]/page.tsx`
-  - Strata detail page.
-  - Loads DB page when possible, otherwise boots with defaults and local fallback.
-- `app/sandbox/prototypes/strata/_components/StrataBrowser.tsx`
-  - List/create UI.
-  - Uses server action create in DB mode, local creation in fallback mode.
-- `app/sandbox/prototypes/strata/_components/StrataShell.tsx`
-  - Main 5-section editor + generate flow + status badges.
-  - Handles local-only toggle and persistence strategy selection.
-- `app/sandbox/prototypes/strata/_components/SectionCard.tsx`
-  - Shared section card container with snap behavior.
-
-### Server actions and data
-
-- `app/sandbox/prototypes/strata/actions.ts`
-  - Server actions for DB writes and cache tag revalidation.
-- `data/supabase/strata.ts`
-  - Supabase CRUD + cached reads + section upsert semantics.
-  - Contains "do not overwrite elaborated unless explicit" behavior.
-- `docs/migrations/strata_pages_sections.sql`
-  - DB schema for `strata_pages` + `strata_sections`, indexes, RLS, triggers.
-
-### Local fallback and encryption
-
-- `lib/strata/local-store.ts`
-  - Encrypted local page CRUD.
-  - Local page index, page payload storage, per-page ZDR mode flag.
-- `lib/crypto/strata-local-encryption.ts`
-  - Client-side AES-256-GCM encryption/decryption for local section content.
-  - Uses HKDF-derived keys and contextual AAD-like binding (`pageId` + `sectionKey`).
-
-### AI and prompts
-
-- `app/api/prototypes/strata/route.ts`
-  - Strata generation route.
-  - Supports DB-backed generation (`pageId`) and local snapshot generation (`sectionsSnapshot`).
-  - Runs tool-enabled context pass first, then structured object generation.
-- `lib/system-prompt/strata-create.ts`
-- `lib/system-prompt/strata-update.ts`
-- `lib/system-prompt/strata-rubric.ts`
-  - Prompt contracts and rubric guidance.
-
-### Mem0 and knowledge graph tooling
-
-- `lib/llm/strata-memory-tool.ts`
-  - Mem0 search tool wrapper used by Strata generation route.
-- `lib/llm/strata-knowledge-graph-tools.ts`
-  - Tool definitions + stubs for:
-    - `create_knowledge_node`
-    - `update_knowledge_node`
-    - `search_knowledge_nodes`
-    - `traverse_knowledge_graph`
-  - Large TODO blocks explain what to implement later.
-
-### Schema and tests
-
-- `lib/schemas/strata.ts`
-  - Strata types + defaults + generation request/response schema.
-- `tests/unit/strata-generated-sections.test.ts`
-  - Tests generated section update semantics.
-- `tests/integration/strata-route.test.ts`
-  - Tests route auth/validation/not-found/success/snapshot behaviors.
-
-## Runtime Flows
-
-## 1) Browser/list flow
-
-1. User opens `/sandbox/prototypes/strata`.
-2. Server tries `listStrataPagesCached(ownerId)`.
-3. If successful: DB mode.
-4. If failed (e.g., tables not migrated yet): local fallback mode.
-
-## 2) Detail page load flow
-
-1. User opens `/sandbox/prototypes/strata/[slug]`.
-2. Server attempts DB read for page.
-3. UI shell mounts and loads local encrypted snapshot if it exists.
-4. If no local snapshot exists, initial payload is persisted locally immediately.
-
-Result: user can continue regardless of DB state.
-
-## 3) Save section flow
-
-`StrataShell.saveSection(...)`:
-
-- Always saves encrypted local copy.
-- Saves to Supabase only when:
-  - DB is available, and
-  - page is not in local-only mode.
-
-## 4) Generate/create/update flow
-
-`StrataShell.runGenerate(...)`:
-
-- Calls `/api/prototypes/strata` with:
-  - `pageId` in sync mode, or
-  - `sectionsSnapshot` in local-only/fallback mode.
-- Route performs:
-  1. tool-enabled context pass (Mem0 + knowledge graph tools),
-  2. structured `generateObject(...)` for final output.
-- UI then:
-  - updates local state,
-  - persists encrypted local copy,
-  - optionally persists to Supabase (if sync mode).
-
-## Storage Modes (What User Sees)
-
-There are three practical states:
-
-1. **Sync mode** (default when DB is available)
-   - Supabase + encrypted local backup.
-2. **Local-only mode (ZDR)** (user toggled for current page)
-   - Encrypted local only, no Supabase writes for that page.
-3. **DB unavailable fallback**
-   - Forced local-only encrypted mode, with warning badge.
-
-UI badges in `StrataShell` explicitly indicate these states.
-
-## Encryption Notes
-
-For local-device persistence, section content is encrypted client-side before `localStorage` write:
-
-- Algorithm: **AES-256-GCM**
-- Key derivation: **HKDF-SHA256**
-- Context binding: includes `pageId` + `sectionKey`
-
-This is implemented in `lib/crypto/strata-local-encryption.ts`.
-
-Important implementation detail:
-
-- Existing `lib/crypto/message-encryption.ts` is server-only (`server-only`) and used for DB/chat contexts.
-- Strata local persistence needed browser-safe encryption, so a dedicated client-side crypto module was added.
-- The client module mirrors the architecture style of existing encryption flows (HKDF + contextual binding), but uses Web Crypto APIs.
-
-## Knowledge Graph Stubs (What Is Real vs Placeholder)
-
-In `lib/llm/strata-knowledge-graph-tools.ts`:
-
-- Tool interfaces are real and wired into generation.
-- Implementations are currently stubs that return placeholder payloads.
-- Each stub includes a large TODO block with explicit guidance for future implementation.
-
-Planned real implementation areas:
-
-- durable node persistence
-- semantic + metadata search
-- pagination mechanics
-- BFS/DFS traversal with layer/fanout controls
-- edge and revision management
-
-## How To Review This Safely
-
-Recommended review order:
-
-1. `lib/schemas/strata.ts`
-2. `app/sandbox/prototypes/strata/_components/StrataShell.tsx`
-3. `app/api/prototypes/strata/route.ts`
-4. `lib/strata/local-store.ts`
-5. `lib/crypto/strata-local-encryption.ts`
-6. `data/supabase/strata.ts`
-7. prompt + tools files
-8. tests
-
-This order gives schema -> UX -> API -> persistence -> tooling.
-
-## How To Extend Next
-
-If you want to contribute manually, these are the highest-impact next steps:
-
-1. Implement real knowledge graph backend behind current stubs.
-2. Add migration + generated Supabase types for Strata tables.
-3. Add local-to-DB reconciliation for pages created during DB outage.
-4. Add key rotation/versioning strategy for local encrypted payloads.
-5. Add observability for tool calls (debug trace in Strata UI).
-
-## Useful Commands
-
-Run targeted Strata tests:
-
-```bash
-bun test tests/integration/strata-route.test.ts tests/unit/strata-generated-sections.test.ts
-```
-
-When you migrate DB:
-
-1. Apply `docs/migrations/strata_pages_sections.sql`
-2. Regenerate Supabase types (project convention)
-
-## Current Known Limitations
-
-- Local-only toggle currently controls write behavior; no full bidirectional conflict merge yet.
-- Knowledge graph tools are stubs by design.
-- Local encrypted storage uses browser `localStorage`; robust backup/export UX is not yet added.
+[Manual verification](../../../../docs/strata-manual-verification.md) covers the workspace and usage report.

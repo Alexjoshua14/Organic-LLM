@@ -61,8 +61,8 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   {
     slug: "usage",
     href: "/admin/usage",
-    title: "Usage ledger",
-    blurb: "Original charges and admin adjustments. Entries are never edited or deleted.",
+    title: "Usage & costs",
+    blurb: "See app and per-user spend, tokens, cache rates and ledger adjustments.",
     group: "operations",
     icon: BarChart3,
   },

@@ -22,7 +22,7 @@ export function estimateSessionContextTokens(text: string): number {
 
 export type SessionContextInput = {
   summary: string | null;
-  recentTurns: Array<{ role: "user" | "assistant"; text: string }>;
+  recentTurns: Array<{ role: "user" | "assistant"; text: string; at?: number }>;
   memories: string[];
 };
 
@@ -89,7 +89,16 @@ export async function loadSessionContext(
   const summary = summaryResult.data?.trim() || null;
   const recentTurns = (messagesResult.data ?? [])
     .filter((m): m is UIMessage & { role: "user" | "assistant" } => m.role !== "system")
-    .map((m) => ({ role: m.role, text: textOf(m) }))
+    .map((m) => {
+      // Preserve a recorded turn time for voice continuity without changing the prompt text.
+      const at = (m.metadata as { at?: unknown } | undefined)?.at;
+
+      return {
+        role: m.role,
+        text: textOf(m),
+        ...(typeof at === "number" && Number.isSafeInteger(at) && at > 0 ? { at } : {}),
+      };
+    })
     .filter((t) => t.text.length > 0);
 
   let memories: string[] = [];

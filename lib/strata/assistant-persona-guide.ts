@@ -18,46 +18,30 @@ export const STRATA_ASSISTANT_PERSONA_GUIDE_SECTIONS: StrataAssistantPersonaGuid
     level: 1,
     title: "What persona affects",
     bodyMarkdown: [
-      "Persona **adds a tone and domain bias** to the Strata page assistant on each reply.",
+      "A persona shapes the tone and subject knowledge of each reply. The assistant can use your sources, refined draft and synthesis as context.",
       "",
-      "- **System prompt**: extra instructions are merged on the server after the base chat prompt and your page grounding (raw / refined / elaborated excerpts).",
-      "- **Default model**: when you change persona on the **Source** tab, the composer’s default model is reset to that persona’s pick until you change it again in the model menu.",
-      "- **Tool defaults**: switching persona also reapplies that persona’s default Memory / Web / Messages / Knowledge toggles on the Source tab (you can still override them).",
-      "",
-      "Requests still go through `POST /api/chat` with your thread and `strataAssistantPersona` in the body.",
+      "Choosing a different assistant in **Settings** resets the default model and tool switches. You can change the switches individually and pick another model in the chat.",
     ].join("\n"),
   },
   {
     id: "strata-persona-guide-not",
     level: 2,
-    title: "What persona does not change",
-    bodyMarkdown: [
-      "Persona is **not** a second editor for your document.",
-      "",
-      "| Area | Still yours unless you change it elsewhere |",
-      "| --- | --- |",
-      "| **Source nodes & raw corpus** | Edited on the **Source** tab only |",
-      "| **Refined / Elaborated** | Updated via **Synthesis → Generate**, not by persona |",
-      "| **Thread history** | Normal chat persistence; persona does not delete messages |",
-    ].join("\n"),
+    title: "Your writing",
+    bodyMarkdown:
+      "Switching assistants keeps your chat history and your writing intact. Edit the originals in **Sources**. Choose **Generate** for the first draft, then **Update** to refine it or replace the synthesis.",
   },
   {
     id: "strata-persona-guide-inspect",
     level: 2,
-    title: "Inspect registry details",
-    bodyMarkdown: [
-      "On the **Source** tab, **right-click** a persona chip and choose **Inspect persona…** for the full registry snapshot (system augmentation, default model, tool defaults, routing note) in a modal.",
-      "",
-      "Use **Copy inspection JSON** there or from the context menu if you want to diff or archive settings.",
-    ].join("\n"),
+    title: "Inspect a persona",
+    bodyMarkdown:
+      "Use **Inspect** in Settings to see the selected assistant’s instructions, model and tools. Right-click another assistant to inspect it without changing your selection. Both views let you copy the configuration as JSON.",
   },
   {
     id: "strata-persona-guide-tips",
     level: 3,
-    title: "Quick tips",
-    bodyMarkdown: [
-      "- Prefer **Prometheus** for code/systems questions, **Spark** for finance tone, **Remy** for culinary, **Aion** for neutral breadth.",
-      "- If replies feel off-topic, switch persona or tighten **Assistant tools** on the Source tab before rewriting sources.",
-    ].join("\n"),
+    title: "Choosing a voice",
+    bodyMarkdown:
+      "Try **Prometheus** for systems and code, **Spark** for finance, **Remy** for food and **Aion** for a general perspective.",
   },
 ];

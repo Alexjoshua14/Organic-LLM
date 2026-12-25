@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolSet, UIMessage } from "ai";
 import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
+import type { SubagentGoalMessageMetadata } from "../threads/messages";
 
 import { asSchema, convertToModelMessages } from "ai";
 
@@ -16,6 +17,7 @@ import { SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_THREAD_CONTEXT_MESSAGES } from "./c
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
+import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
@@ -175,12 +177,15 @@ export async function prepareWorkerTools(args: {
   });
   const research = policy?.research === true;
   const tools: ToolSet = {};
+  const assignment = args.assignment?.metadata as SubagentGoalMessageMetadata | undefined;
   // Connected-app tools a persona's policy forces on are part of its job, not chat extras.
   const forcedByPolicy = (name: string) =>
     (policy?.chronos === true && name.startsWith("chronos_")) ||
     (policy?.ergon === true && name.startsWith("ergon_"));
 
   for (const [name, definition] of Object.entries(compiled.tools)) {
+    if (assignment?.ergonReadOnly && name.startsWith("ergon_") && !isErgonAgentReadTool(name))
+      continue;
     if (research || ALLOWED_WORKER_TOOL_NAMES.has(name) || forcedByPolicy(name)) {
       tools[name] = definition;
     }
