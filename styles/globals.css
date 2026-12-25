@@ -6,6 +6,9 @@
 @import "tw-animate-css";
 @import "./FocusFeedback.css";
 @import "./CodePalette.css";
+/* Lumen ships as @coalescence-labs/design (llm/design); Organic uses its source. */
+@import "../llm/design/css/lumen.css";
+@import "../llm/design/css/tailwind.css";
 
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";
 @source "../app/**/*.{js,ts,jsx,tsx,mdx}";
@@ -24,7 +27,10 @@
   --spacing-stack-xl: 1.25rem; /* 20px */
   --spacing-stack-2xl: 1.5rem; /* 24px */
   --spacing-stack-3xl: 2rem; /* 32px */
+  --spacing-stack-4xl: 3rem; /* 48px — page sections (blog index, article chapters) */
+  --spacing-stack-5xl: 4rem; /* 64px — hero → content on wide layouts */
 
+  --spacing-inline-xs: 0.25rem; /* 4px — compact icon clusters only; below the 8px touch gap */
   --spacing-inline-sm: 0.5rem; /* 8px — min touch gap (Apple HIG) */
   --spacing-inline-md: 0.75rem; /* 12px */
   --spacing-inline-lg: 1rem; /* 16px */
@@ -32,6 +38,25 @@
   --spacing-inset-sm: 0.5rem;
   --spacing-inset-md: 0.75rem;
   --spacing-inset-lg: 1rem;
+  --spacing-inset-xl: 1.5rem; /* 24px — card padding on phones, page gutter */
+  --spacing-inset-2xl: 2rem; /* 32px — feature card padding, page gutter on desktop */
+
+  /* Wide-screen page frame: Tailwind stops at 7xl (80rem). Container variants (@8xl) follow. */
+  --container-8xl: 90rem;
+
+  /*
+   * Composer (CoreInput) — docs/design/core-input-compact-reflow.md.
+   * A draft grows to 40% of the screen (at most the 96 step) before it scrolls.
+   */
+  --composer-draft-max: min(40dvh, calc(var(--spacing) * 96));
+  /* Inline code in the composer, in em so it scales with the text around it. */
+  --code-inline-size: 0.9em;
+  --code-inline-pad-block: 0.1em;
+  --code-inline-pad-inline: 0.25em;
+  /* Inline padding that holds the editable backtick glyphs, so entering code never reflows. */
+  --code-inline-delimiter-room: 0.65em;
+  --code-inline-delimiter-size: 0.85em;
+  --code-inline-delimiter-inset: 0.1em;
 
   --radius-sm: calc(var(--radius) - 4px);
 
@@ -103,20 +128,20 @@
 
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --color-lumen: var(--lumen-oklch);
-
-  --color-lumen-rim: var(--lumen-rim-oklch);
-
-  --color-lumen-deep: var(--lumen-deep-oklch);
+  --color-accent-warm: var(--accent-warm);
 }
 
-:root {
+/* `.light` scopes the light palette inside a dark page (side-by-side theme demos). */
+:root,
+.light {
   --radius: 0.625rem;
 
   --background: oklch(1 0 0);
 
   --foreground: oklch(0.22 0.012 70); /* #2D2B26 - warm brown-gray */
   --context-usage-amber: #916020;
+  /* Warm text accent: the Lumen-family amber, readable as text in both themes (slash commands). */
+  --accent-warm: var(--context-usage-amber);
 
   --card: oklch(1 0 0); /* Use with /80% opacity + backdrop-blur in components */
 
@@ -176,17 +201,11 @@
 
   --sidebar-ring: oklch(0.705 0.015 286.067);
 
-  /*
-   * Lumen — canonical UI light source (~3000K blackbody family).
-   * RGB channels for glows/shadows (rgb(var(--lumen) / α)); oklch for solid fills (text-lumen, bg-lumen).
-   * Kelvin reference: rim 3200K · base 3000K · deep 2800K.
-   */
-  --lumen-rim: 255 188 115;
-  --lumen: 255 178 102;
-  --lumen-deep: 255 168 92;
-  --lumen-rim-oklch: oklch(0.835 0.07 68);
-  --lumen-oklch: oklch(0.805 0.075 65);
-  --lumen-deep-oklch: oklch(0.78 0.08 62);
+  /* Dark theme's background, so light mode can borrow it for shadows. Single source: `.dark` reads it. */
+  --background-dark: oklch(0.141 0.005 285.823); /* #141516 */
+  /* Lumen tokens come from @coalescence-labs/design; these are its inputs. */
+  --cl-lumen-surface-dark: var(--background-dark);
+  --cl-lumen-orb-size: var(--spacing-stack-3xl);
 
   /* Static fallback while Liquid Chrome WebGL initializes (matches AdaptiveLiquidChrome reduced-motion). */
   --liquid-chrome-fallback-light: radial-gradient(
@@ -203,7 +222,8 @@
 
 .dark {
   --context-usage-amber: #bb8334;
-  --background: oklch(0.141 0.005 285.823); /* #141516 */
+  --accent-warm: var(--context-usage-amber);
+  --background: var(--background-dark); /* #141516 */
 
   --foreground: oklch(0.96 0.003 145); /* #F3F4F3 - slight green tint */
 
@@ -446,56 +466,6 @@ body.font-theme-commissioner {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05) !important;
 }
 
-/* Host — bleed room for outer extent + blur spread. */
-.dark .composer-tool-chip-host {
-  overflow: visible;
-  padding: var(--lumen-bleed, 6px);
-  margin: calc(-1 * var(--lumen-bleed, 6px));
-}
-
-/* Stage shrink-wraps the button. */
-.dark .composer-tool-chip-stage {
-  overflow: visible;
-}
-
-/*
- * Lumen rim backlight — canonical spec in use-composer-chip-lumen.ts
- * Rounded-rect border ring (−3% to +10% band); not an ellipse gradient.
- */
-.dark .lumen-rim-backlight {
-  position: absolute;
-  inset: calc(-1 * var(--lumen-outset, 4px));
-  z-index: 0;
-  box-sizing: border-box;
-  border: var(--lumen-band, 5px) solid rgb(var(--lumen) / 0.19);
-  border-radius: var(--chip-radius, 0.3125rem);
-  background: transparent;
-  pointer-events: none;
-  transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  filter: blur(var(--lumen-blur, 3px));
-}
-
-.dark .lumen-rim-backlight--on {
-  opacity: 0.36;
-}
-
-.dark .composer-tool-chip-host:hover .lumen-rim-backlight--on {
-  opacity: 0.18;
-}
-
-/* ~50% intensity peek on hover — inactive toggles only. */
-.dark .lumen-rim-backlight--hover {
-  opacity: 0;
-}
-
-.dark .composer-tool-chip-host:hover .lumen-rim-backlight--hover {
-  opacity: 0.18;
-}
-
-.dark .lumen-rim-backlight--pulse.lumen-rim-backlight--on {
-  animation: lumen-rim-breathe 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
-}
-
 /* Gen UI Lab — Reforge-style full-page gallery snap (native, not wheel-hijack). */
 .gen-ui-gallery-scroll {
   scroll-snap-type: y mandatory;
@@ -527,111 +497,16 @@ body.font-theme-commissioner {
   width: 100%;
 }
 
-@keyframes lumen-rim-breathe {
-  0%,
-  100% {
-    opacity: 0.36;
-  }
-
-  50% {
-    opacity: 0.26;
-  }
-}
-
-/* Homepage composer — lumen rim behind the main prompt shell. */
-.home-composer-lumen-host {
-  overflow: visible;
-  width: 100%;
-}
-
-.home-composer-lumen-stage {
-  overflow: visible;
-}
-
-.home-composer-lumen-rim {
-  position: absolute;
-  inset: calc(-1 * var(--lumen-outset, 6px));
-  z-index: 0;
-  box-sizing: border-box;
-  border: var(--lumen-band, 7px) solid rgb(var(--lumen) / 0.16);
-  border-radius: var(--composer-radius, 0.75rem);
-  pointer-events: none;
-  filter: blur(var(--lumen-blur, 5px));
-  opacity: 0.22;
-  animation: home-composer-lumen-breathe 4.2s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
-  transition: opacity 320ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-.dark .home-composer-lumen-rim {
-  border-color: rgb(var(--lumen) / 0.19);
-  opacity: 0.3;
-  animation-name: home-composer-lumen-breathe-dark;
-}
-
-.home-composer-lumen-host:focus-within .home-composer-lumen-rim {
-  animation-play-state: paused;
-  opacity: 0.34;
-}
-
-.dark .home-composer-lumen-host:focus-within .home-composer-lumen-rim {
-  opacity: 0.42;
-}
-
-/* Hover/press micro-interactions for lumen-shell action buttons (homepage top row). */
-.home-composer-lumen-host--interactive .home-composer-lumen-stage {
-  transition: transform 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-.home-composer-lumen-host--interactive:not(:has(:disabled)):hover .home-composer-lumen-stage {
-  transform: translateY(-1px);
-}
-
-.home-composer-lumen-host--interactive:not(:has(:disabled)):active .home-composer-lumen-stage {
-  transform: translateY(0) scale(0.97);
-  transition-duration: 100ms;
-}
-
-.home-composer-lumen-host--interactive:not(:has(:disabled)):hover .home-composer-lumen-rim {
-  animation-play-state: paused;
-  opacity: 0.34;
-}
-
-.dark .home-composer-lumen-host--interactive:not(:has(:disabled)):hover .home-composer-lumen-rim {
-  opacity: 0.42;
-}
-
-@keyframes home-composer-lumen-breathe {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@keyframes home-composer-lumen-breathe-dark {
-  0%,
-  100% {
-    opacity: 0.28;
-  }
-
-  50% {
-    opacity: 0.38;
-  }
-}
-
 /* Core input — warm lumen halo when memory retrieval is enabled. */
 .core-input-memory-lumen .home-composer-lumen-rim {
   animation: core-input-memory-lumen-breathe 6.4s cubic-bezier(0.33, 0.86, 0.45, 0.94) infinite;
   opacity: 0.16;
-  border-color: rgb(var(--lumen) / 0.14);
+  border-color: rgb(var(--cl-lumen) / 0.14);
 }
 
 .dark .core-input-memory-lumen .home-composer-lumen-rim {
   opacity: 0.22;
-  border-color: rgb(var(--lumen) / 0.17);
+  border-color: rgb(var(--cl-lumen) / 0.17);
   animation-name: core-input-memory-lumen-breathe-dark;
 }
 
@@ -667,10 +542,6 @@ body.font-theme-commissioner {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-composer-lumen-rim {
-    animation: none;
-  }
-
   .core-input-memory-lumen .home-composer-lumen-rim {
     opacity: 0.18;
   }
@@ -678,40 +549,13 @@ body.font-theme-commissioner {
   .dark .core-input-memory-lumen .home-composer-lumen-rim {
     opacity: 0.24;
   }
-
-  .home-composer-lumen-host--interactive .home-composer-lumen-stage {
-    transition: none;
-    transform: none;
-  }
 }
 
-.chat-style-card-host {
-  overflow: visible;
-  /* Fixed bleed on every card so selection does not reflow the grid. */
-  padding: 10px;
-  margin: -10px;
-}
-
-.dark .chat-style-card-stage {
-  overflow: visible;
-}
-
-.chat-style-lumen-rim {
-  position: absolute;
-  inset: calc(-1 * var(--lumen-outset, 4px));
-  z-index: 0;
-  box-sizing: border-box;
-  border: var(--lumen-band, 5px) solid rgb(var(--lumen) / 0.16);
-  border-radius: var(--chip-radius, 0.75rem);
-  background: transparent;
-  pointer-events: none;
-  filter: blur(var(--lumen-blur, 3px));
-  opacity: 0.26;
-}
-
-.dark .chat-style-lumen-rim {
-  border-color: rgb(var(--lumen) / 0.19);
-  opacity: 0.36;
+/* Memory retrieval on: the halo reads as the deeper shadow, even unfocused. */
+:root:not(.dark)
+  .core-input-memory-lumen
+  .home-composer-lumen-stage:has(> .home-composer-lumen-rim) {
+  box-shadow: var(--cl-lumen-shadow-hover);
 }
 
 /* A small dark-mode lift beneath the material; both renderers retain linked dot opacity. */
@@ -855,5 +699,25 @@ body.font-theme-commissioner {
   .organic-glass-frost::before,
   .organic-activity-grain {
     display: none;
+  }
+}
+
+/* Menu navigation stays neutral glass, with a contained Lumen edge rather than an amber fill. */
+:is([role^="menuitem"], [data-slot="select-item"])[data-highlighted] {
+  @apply bg-foreground/10;
+  overflow: hidden;
+  background-image: none;
+}
+.dark :is([role^="menuitem"], [data-slot="select-item"]).organic-lumen-interactive::before {
+  inset: 0;
+  border-width: var(--cl-lumen-band, var(--spacing));
+  filter: blur(var(--cl-lumen-blur, var(--spacing)));
+}
+
+@layer base {
+  :is(button, select, summary):not(:disabled),
+  a[href],
+  :is([role="button"], [role="switch"], [role="checkbox"]):not([aria-disabled="true"]) {
+    cursor: pointer;
   }
 }

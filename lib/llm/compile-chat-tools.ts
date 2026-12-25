@@ -51,6 +51,7 @@ import {
 import {
   DELPHI_GEN_UI_TOOL_INSTRUCTIONS,
   GEN_UI_TOOL_INSTRUCTIONS,
+  GEN_UI_CHOICE_GUIDANCE,
 } from "@/lib/system-prompt/gen-ui";
 import { GITHUB_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/github";
 import { RESTAURANT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/restaurant";
@@ -238,7 +239,7 @@ async function compileBaseChatTools({
     Object.assign(tools, delphi.tools);
     toolInstructions += delphi.toolInstructions ? `${delphi.toolInstructions}\n` : "";
 
-    tools["render_gen_ui"] = createRenderGenUiTool();
+    tools["render_gen_ui"] = createRenderGenUiTool("display-only");
     toolInstructions += `${DELPHI_GEN_UI_TOOL_INSTRUCTIONS}\n`;
 
     if (toolInstructions.length > 0) {
@@ -310,7 +311,7 @@ async function compileBaseChatTools({
   // started it earlier in the request pass it in, so the round trip overlaps other setup.
   const ergonSnapshot = ergonConnection ?? startErgonConnectionSnapshot(sbUserId);
 
-  // Mira's agents-scoped path stands in for the chat's write ticket tools on her turns.
+  // Mira's toolset already includes the ticket tools permitted by her connector.
   const ticketTools = useErgonAgent
     ? {}
     : await createErgonTicketTools(sbUserId, { connectionSnapshot: ergonSnapshot });
@@ -361,7 +362,10 @@ async function compileBaseChatTools({
         "You can generate Mermaid diagrams using make_mermaid_diagram. The tool returns overview + detailed sources with shared node IDs. You may also include the overview in a ```mermaid code block for prose continuity.\n";
     }
     if (jevAllows("gen_ui")) {
-      tools["render_gen_ui"] = createRenderGenUiTool();
+      tools["render_gen_ui"] = createRenderGenUiTool({
+        allowComposition:
+          experience === "arcadia" && process.env.GEN_UI_COMPOSITION_PILOT === "true",
+      });
       toolInstructions += `${GEN_UI_TOOL_INSTRUCTIONS}\n`;
     }
     if (jevAllows("restaurant_lookup")) {
@@ -411,6 +415,11 @@ async function compileBaseChatTools({
     if (jev?.voiceReply) {
       tools[VOICE_REPLY_TOOL_NAME] = createVoiceReplyTool();
     }
+  }
+
+  if (experience === undefined) {
+    tools["render_gen_ui"] = createRenderGenUiTool("choice-only");
+    toolInstructions += `${GEN_UI_CHOICE_GUIDANCE}\n`;
   }
 
   if (experience === "strata_hub") {

@@ -4,10 +4,12 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { gateResponseSize, loadOwnedSession } from "./access";
+import { sectionSourceLinks, shapeNodeSources } from "./evidence";
 import { searchRabbitHoles } from "./search";
 import {
   articleHtmlToText,
   findArticleSection,
+  nodeDisplayTitle,
   parseArticleSections,
   RABBIT_HOLE_DETAIL_LEVELS,
   rabbitHoleSessionUrl,
@@ -27,7 +29,7 @@ const detailSchema = z
   .enum(RABBIT_HOLE_DETAIL_LEVELS)
   .default("high_level")
   .describe(
-    'How much to return. "high_level": title, description, dates and the node graph (ids + titles) — start here. "overview": the same plus each node\'s key takeaways. "detailed": the full article text, sources and branch suggestions; large, use only when you need the content itself.'
+    'How much to return. "high_level": identity and structure. "overview": adds key takeaways. "detailed": includes full article text, sources and branch suggestions.'
   );
 
 const sessionIdSchema = z
@@ -36,7 +38,9 @@ const sessionIdSchema = z
 const nodeIdSchema = z
   .string()
   .min(1)
-  .describe("A node id from the session's graph (get_rabbit_hole).");
+  .describe(
+    "Copy the exact nodeId from the session map or prior tool output. A title, sourceId or sectionId is not a nodeId."
+  );
 
 const UNREADABLE = "Could not read rabbit holes right now.";
 
@@ -107,10 +111,15 @@ export function createRabbitHoleReadTools({
 
   const get_rabbit_hole = tool({
     description:
-      "Get one rabbit hole session by id. Choose `detail` to control size: high_level (title, description, date, node graph with ids and titles), overview (adds key takeaways per node), detailed (the whole session's content — large). Start with high_level, then read individual nodes with get_rabbit_hole_node.",
+      "Get one rabbit hole session by id. Start with high_level: the root question and branch map with node ids, titles, parents and short orientation. Use overview for key takeaways across nodes, or detailed for the whole session's content.",
     inputSchema: z.object({ sessionId: sessionIdSchema, detail: detailSchema }),
     execute: async ({ sessionId, detail }) => {
-      const owned = await loadOwnedSession(deps, sbUserId, sessionId);
+      const owned = await loadOwnedSession(
+        deps,
+        sbUserId,
+        sessionId,
+        detail === "detailed" ? undefined : { kind: "map" }
+      );
 
       if (!owned.ok) return owned;
 
@@ -122,18 +131,30 @@ export function createRabbitHoleReadTools({
 
   const get_rabbit_hole_node = tool({
     description:
-      "Get one node (article) of a rabbit hole by session id and node id. `detail`: high_level (title, question, parent/children, status, and the article's section outline), overview (adds key takeaways), detailed (adds the full article text, sources and branch suggestions). To read just part of an article, use get_rabbit_hole_node_section with an index from the section outline.",
+      "Get one node by session id and node id. With view omitted, high_level gives the outline, overview adds takeaways, and detailed includes the whole article. Use view summary for stored summary and takeaways, or view sources for source ids, URLs and any captured passages. Read a section by id or index from the outline.",
     inputSchema: z.object({
       sessionId: sessionIdSchema,
       nodeId: nodeIdSchema,
       detail: detailSchema,
+      view: z.enum(["summary", "sources"]).optional(),
+      sourceId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("With view sources, select one exact source id."),
     }),
-    execute: async ({ sessionId, nodeId, detail }) => {
-      const owned = await loadOwnedSession(deps, sbUserId, sessionId);
+    execute: async ({ sessionId, nodeId, detail, view, sourceId }) => {
+      const projection =
+        view === "sources"
+          ? ({ kind: view, nodeId, sourceId } as const)
+          : ({ kind: view ?? (detail === "detailed" ? "article" : "outline"), nodeId } as const);
+      const owned = await loadOwnedSession(deps, sbUserId, sessionId, projection);
 
       if (!owned.ok) return owned;
 
-      const node = owned.session.nodesById[nodeId];
+      const node = Object.hasOwn(owned.session.nodesById, nodeId)
+        ? owned.session.nodesById[nodeId]
+        : undefined;
 
       if (!node) {
         return {
@@ -142,7 +163,27 @@ export function createRabbitHoleReadTools({
         };
       }
 
-      const gated = gateResponseSize(shapeRabbitHoleNode(owned.session, node, detail));
+      const identity = { sessionId, nodeId, title: nodeDisplayTitle(node) };
+      const sources = view === "sources" ? shapeNodeSources(node, sourceId) : [];
+
+      if (view === "sources" && sourceId !== undefined && sources.length === 0) {
+        return { ok: false as const, error: "Source not found in this article." };
+      }
+
+      const payload =
+        view === "sources"
+          ? { ...identity, view, sources }
+          : view === "summary"
+            ? {
+                ...identity,
+                view,
+                userQuestion: node.userQuestion,
+                summary: node.summary?.trim() || null,
+                preview: node.summary?.trim() ? null : node.preview?.trim() || null,
+                keyTakeaways: node.keyTakeaways,
+              }
+            : shapeRabbitHoleNode(owned.session, node, detail);
+      const gated = gateResponseSize(payload);
 
       return gated.ok ? { ok: true as const, ...gated.payload } : gated;
     },
@@ -150,23 +191,29 @@ export function createRabbitHoleReadTools({
 
   const get_rabbit_hole_node_section = tool({
     description:
-      "Get one section of a node's article as plain text. Pass the `sectionIndex` (or `sectionId`) from the node's section outline (get_rabbit_hole_node, detail high_level).",
+      "Get the text and inline source links of one article section. Pass an exact sectionId (or sectionIndex for legacy sections) from get_rabbit_hole_node's outline. A source link alone does not confirm an article assertion.",
     inputSchema: z.object({
       sessionId: sessionIdSchema,
       nodeId: nodeIdSchema,
       sectionIndex: z.number().int().min(0).optional(),
-      sectionId: z.string().min(1).optional().describe("The section's DOM id, e.g. 'takeaway-1'."),
+      sectionId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Copy the exact section id from the outline. Do not derive it from the heading."),
     }),
     execute: async ({ sessionId, nodeId, sectionIndex, sectionId }) => {
       if (sectionIndex === undefined && sectionId === undefined) {
         return { ok: false as const, error: "Pass sectionIndex or sectionId." };
       }
 
-      const owned = await loadOwnedSession(deps, sbUserId, sessionId);
+      const owned = await loadOwnedSession(deps, sbUserId, sessionId, { kind: "section", nodeId });
 
       if (!owned.ok) return owned;
 
-      const node = owned.session.nodesById[nodeId];
+      const node = Object.hasOwn(owned.session.nodesById, nodeId)
+        ? owned.session.nodesById[nodeId]
+        : undefined;
 
       if (!node) {
         return {
@@ -196,6 +243,7 @@ export function createRabbitHoleReadTools({
           id: section.id,
           heading: section.heading,
           text: articleHtmlToText(section.html),
+          sourceLinks: sectionSourceLinks(section.html, node),
         },
       });
 

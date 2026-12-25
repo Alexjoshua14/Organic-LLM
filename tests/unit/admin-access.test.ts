@@ -5,28 +5,52 @@ import * as health from "@/lib/health/run-health-checks";
 
 import { GET as getStatus } from "@/app/api/status/route";
 import { getGatewayVisibilityForCurrentUser } from "@/data/supabase/gateway-visibility";
+import { canSeeLabs, requireLabAccess } from "@/lib/admin/lab-access";
 import { isAdminUser } from "@/lib/admin/read-admin-profile";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 
 const identity = { userId: "user_test", sessionId: "session_test" };
 let authIdentity: { userId: string | null; sessionId: string | null };
+// `membership` and `dbError` answer admin_access reads; `labMembership` and `labError` answer
+// lab_access reads.
 let membership: Record<string, unknown> | null;
 let dbError: { message: string; code?: string } | null;
+let labMembership: Record<string, unknown> | null;
+let labError: { message: string; code?: string } | null;
 let dbThrows: boolean;
+let adminWait: Promise<void> | undefined;
+let labWait: Promise<void> | undefined;
 let restore: Array<() => void>;
+let table = "";
 const select = mock((_fields: string) => ({ eq }));
-const eq = mock((_field: string, _value: string) => ({
-  maybeSingle: async () => ({ data: membership, error: dbError }),
-}));
-const from = mock((_table: string) => ({ select }));
+const eq = mock((_field: string, _value: string) => {
+  const lab = table === "lab_access";
+
+  return {
+    maybeSingle: async () => {
+      await (lab ? labWait : adminWait);
+
+      return lab ? { data: labMembership, error: labError } : { data: membership, error: dbError };
+    },
+  };
+});
+const from = mock((name: string) => {
+  table = name;
+
+  return { select };
+});
 const runHealthChecks = mock(async () => ({ ok: true }) as never);
 
 beforeEach(() => {
   authIdentity = { ...identity };
   membership = { profile_id: "profile_test" };
   dbError = null;
+  labMembership = null;
+  labError = null;
   dbThrows = false;
+  adminWait = undefined;
+  labWait = undefined;
   from.mockClear();
   select.mockClear();
   eq.mockClear();
@@ -48,6 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const reset of restore.reverse()) reset();
+  delete process.env.AGENT_TEST_CLERK_USER_IDS;
 });
 
 describe("gateway visibility security", () => {
@@ -170,5 +195,135 @@ describe("fresh server authorization", () => {
     dbError = null;
     expect((await getStatus(request)).status).toBe(200);
     expect(runHealthChecks).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("lab access", () => {
+  test("admins retain access when the concurrent lab read fails", async () => {
+    labError = { message: "unavailable" };
+    expect(await requireLabAccess()).toEqual({
+      clerkUserId: identity.userId,
+      sbUserId: "profile_test",
+    });
+    expect(await canSeeLabs(identity.userId)).toBe(true);
+    expect(from.mock.calls.filter(([name]) => name === "admin_access")).toHaveLength(2);
+    expect(from.mock.calls.filter(([name]) => name === "lab_access")).toHaveLength(2);
+  });
+
+  test("lab reads start before the admin lookup completes", async () => {
+    let release!: () => void;
+    adminWait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    membership = null;
+    labMembership = { profile_id: "profile_test" };
+    const access = requireLabAccess();
+
+    try {
+      // Drain setup microtasks while leaving the admin database response pending.
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      expect(from).toHaveBeenCalledWith("admin_access");
+      expect(from).toHaveBeenCalledWith("lab_access");
+    } finally {
+      release();
+    }
+    expect(await access).not.toBeNull();
+  });
+
+  test("admins do not wait for the lab lookup", async () => {
+    let release!: () => void;
+    labWait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    try {
+      expect(await requireLabAccess()).not.toBeNull();
+    } finally {
+      release();
+    }
+  });
+
+  test("lab revocation takes effect on the next server request", async () => {
+    membership = null;
+    labMembership = { profile_id: "profile_test" };
+    expect(await requireLabAccess()).not.toBeNull();
+    labMembership = null;
+    expect(await requireLabAccess()).toBeNull();
+  });
+
+  test("a lab_access row opens labs but never admin", async () => {
+    membership = null;
+    labMembership = { profile_id: "profile_test" };
+
+    expect(await requireLabAccess()).toEqual({
+      clerkUserId: identity.userId,
+      sbUserId: "profile_test",
+    });
+    expect(await canSeeLabs(identity.userId)).toBe(true);
+    expect(await getGatewayVisibilityForCurrentUser(identity)).toBe(true);
+    expect(select).toHaveBeenCalledWith("profile_id, profiles!inner(id)");
+    expect(eq).toHaveBeenCalledWith("profiles.clerk_user_id", identity.userId);
+
+    expect(await requireAdmin()).toBeNull();
+    expect(await isAdminUser(identity.userId)).toBe(false);
+    expect((await getStatus(new Request("http://localhost/api/status"))).status).toBe(403);
+  });
+
+  test("an agent account gets labs from its lab_access row, not from the agent list", async () => {
+    process.env.AGENT_TEST_CLERK_USER_IDS = identity.userId;
+
+    // Its admin_access row is ignored, and the agent list alone grants nothing.
+    expect(await canSeeLabs(identity.userId)).toBe(false);
+    expect(await requireAdmin()).toBeNull();
+
+    labMembership = { profile_id: "profile_test" };
+    expect(await canSeeLabs(identity.userId)).toBe(true);
+    expect(await requireAdmin()).toBeNull();
+  });
+
+  test("only a valid lab membership grants labs", async () => {
+    membership = null;
+
+    for (const denied of [
+      null,
+      { id: "profile_test" },
+      { labs: true },
+      { profile_id: null },
+      { profile_id: 1 },
+      { profile_id: "" },
+    ]) {
+      labMembership = denied;
+      expect(await requireLabAccess()).toBeNull();
+      expect(await canSeeLabs(identity.userId)).toBe(false);
+      expect(await getGatewayVisibilityForCurrentUser(identity)).toBe(false);
+    }
+  });
+
+  test("an unapplied lab migration denies labs without throwing", async () => {
+    membership = null;
+    labError = {
+      code: "PGRST205",
+      message: "Could not find the table 'public.lab_access' in the schema cache",
+    };
+
+    expect(await getGatewayVisibilityForCurrentUser(identity)).toBe(false);
+    expect(await requireLabAccess()).toBeNull();
+    expect(await canSeeLabs(identity.userId)).toBe(false);
+  });
+
+  test("failed lab lookups deny, and gateway visibility reports a retryable error", async () => {
+    membership = null;
+    labError = { message: "private database details" };
+
+    expect(await requireLabAccess()).toBeNull();
+    expect(await canSeeLabs(identity.userId)).toBe(false);
+    await expect(getGatewayVisibilityForCurrentUser(identity)).rejects.toThrow(
+      "Unable to load lab access."
+    );
+
+    labError = null;
+    dbThrows = true;
+    expect(await requireLabAccess()).toBeNull();
+    expect(await canSeeLabs(identity.userId)).toBe(false);
   });
 });

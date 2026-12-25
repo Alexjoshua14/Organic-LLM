@@ -1,11 +1,13 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
+import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
 
 import { UIMessage, useChat } from "@ai-sdk/react";
 import {
@@ -21,6 +23,7 @@ import { toast } from "sonner";
 
 import { Conversation, ConversationScrollButton } from "../third-party/ai-elements/conversation";
 
+import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { ArcadiaChatSettingsDialog } from "./arcadia-chat-settings-dialog";
 import { ErgonDocumentOpenProvider } from "./ergon-documents/ErgonDocumentOpenProvider";
@@ -28,7 +31,15 @@ import { CoreInput } from "./core-input";
 import { ChatStylePicker } from "./chat-style-picker";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { BtwPanel } from "./btw/btw-panel";
+import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
+import { ThreadTuningPanel } from "./thread-tuning/thread-tuning-panel";
+import { MessageDissectionProvider } from "./dissection/dissection-context";
+import {
+  MessageDissectionLayer,
+  type DissectionPhase,
+} from "./dissection/message-dissection-layer";
 
+import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { PersonaStarters } from "@/components/personas/persona-starters";
@@ -57,6 +68,13 @@ import {
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
 import { useBtwSession } from "@/hooks/use-btw-session";
+import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
+import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
+import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
+import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
+import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
+import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
+import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
 import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -96,6 +114,7 @@ import {
   useMultitaskConversationHidden,
 } from "@/app/sandbox/arcadia/_components/multitask-composer-slot";
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 const logger = createLogger("components/chat/chat");
 
 function createChatTransport({
@@ -154,6 +173,13 @@ export const Chat: React.FC<ChatProps> = ({
   onStatusChange,
 }) => {
   const experience = resolveChatRuntimeExperience(requestedExperience);
+  /** Main chat and Arcadia: the surfaces the Guide's first steps and the composer tip cover. */
+  const onboardingSurface =
+    requestedExperience === "arcadia"
+      ? "arcadia"
+      : requestedExperience === undefined && persona === undefined
+        ? "chat"
+        : null;
   const { refreshSidebarChats } = useSharedChatContext();
   /**
    * The unified persona rides along on the main chat and Arcadia (no `persona` prop); the
@@ -175,7 +201,28 @@ export const Chat: React.FC<ChatProps> = ({
   // Condensed multiagent row sits above CoreInput; CoreInput itself keeps its place.
   const composerSlot = useMultitaskComposerSlot();
   const conversationHidden = useMultitaskConversationHidden();
+  const overlayComposer = requestedExperience === "arcadia" && !conversationHidden;
   const composerAnchorRef = useRef<HTMLDivElement | null>(null);
+  // Make room at the end of the transcript as the dock grows with the draft and accessory rows.
+  const observeComposerDock = useCallback((dock: HTMLDivElement | null) => {
+    const chat = dock?.parentElement;
+
+    if (!dock || !chat) return;
+
+    const updateClearance = () => {
+      chat.style.setProperty("--arcadia-composer-height", `${dock.offsetHeight}px`);
+    };
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
+
+    updateClearance();
+    observer?.observe(dock);
+
+    return () => {
+      observer?.disconnect();
+      chat.style.removeProperty("--arcadia-composer-height");
+    };
+  }, []);
   const reduceMotion = useReducedMotion();
 
   // Multitask dashboard uses live sendMessage → /api/chat (same as Arcadia idle chat).
@@ -218,6 +265,15 @@ export const Chat: React.FC<ChatProps> = ({
     effortRef: selectedEffortRef,
     ephemeralScopeKey: btwScope?.key,
   });
+  // Thread tuning (experimental, Arcadia): intent and persona panels that own the composer
+  // the way /btw does. Only one side panel is open at a time.
+  const threadTuningFlag = useThreadTuningSettings(
+    initialComposerSettings?.experimentalThreadTuning
+  );
+  // The surface as requested: Aion resolves to Arcadia at runtime but doesn't offer tuning.
+  const threadTuningEnabled =
+    threadTuningFlag && requestedExperience === "arcadia" && Boolean(threadId);
+  const tuning = useThreadTuningSession({ threadId, enabled: threadTuningEnabled });
 
   useMorphFlip(
     composerAnchorRef,
@@ -226,7 +282,7 @@ export const Chat: React.FC<ChatProps> = ({
       arcadiaMultitask?.chatOpen ?? true,
       arcadiaMultitask?.shellOpen ?? false,
       composerSlot ? "slot" : "no-slot",
-      btw.isOpen ? "btw" : "main",
+      btw.isOpen ? "btw" : tuning.isOpen ? "tuning" : "main",
     ].join(":"),
     {
       spring: COMPOSER_SHIFT_SPRING,
@@ -242,15 +298,23 @@ export const Chat: React.FC<ChatProps> = ({
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      completeForJourney(["to-chat", "to-arcadia"], PERF_PHASES.chatReady, {
-        experience: experience ?? "chat",
-      });
+      completeForJourney(
+        ["load", "to-chat", "to-arcadia", "thread-switch"],
+        PERF_PHASES.chatReady,
+        {
+          experience: experience ?? "chat",
+        }
+      );
     });
 
     return () => cancelAnimationFrame(id);
   }, [experience]);
 
-  const [composerInject, setComposerInject] = useState<{ id: number; text: string } | null>(null);
+  const [composerInject, setComposerInject] = useState<{
+    id: number;
+    text: string;
+    onlyIfEmpty?: boolean;
+  } | null>(null);
   const [aiAction, setAiAction] = useState<
     | {
         action: ChatAIActionEnum;
@@ -309,270 +373,279 @@ export const Chat: React.FC<ChatProps> = ({
   // Temporary
   const stop = () => logger.log("chat", "stop called but functionality is currently disabled");
 
-  const {
-    messages,
-    sendMessage,
-    id,
-    status,
-    setMessages,
-    addToolOutput,
-    error,
-    clearError,
-  } = useChat({
-    id: chatData?.thread.id ?? "",
-    messages: chatData?.messages ?? [],
-    // Navigation can reuse stale thread metadata; the resume endpoint checks current state.
-    resume: true,
-    onToolCall: clientTools
-      ? async ({ toolCall }) => {
-          const execute = clientTools[toolCall.toolName];
+  const { messages, sendMessage, id, status, setMessages, addToolOutput, error, clearError } =
+    useChat({
+      id: chatData?.thread.id ?? "",
+      messages: chatData?.messages ?? [],
+      // Navigation can reuse stale thread metadata; the resume endpoint checks current state.
+      resume: true,
+      onToolCall: clientTools
+        ? async ({ toolCall }) => {
+            const execute = clientTools[toolCall.toolName];
 
-          if (!execute) return;
-          try {
-            addToolOutput({
-              tool: toolCall.toolName,
-              toolCallId: toolCall.toolCallId,
-              output: await execute(toolCall.input),
-            });
-          } catch {
-            addToolOutput({
-              tool: toolCall.toolName,
-              toolCallId: toolCall.toolCallId,
-              state: "output-error",
-              errorText: "Could not update the surface. Please try again.",
-            });
+            if (!execute) return;
+            try {
+              addToolOutput({
+                tool: toolCall.toolName,
+                toolCallId: toolCall.toolCallId,
+                output: await execute(toolCall.input),
+              });
+            } catch {
+              addToolOutput({
+                tool: toolCall.toolName,
+                toolCallId: toolCall.toolCallId,
+                state: "output-error",
+                errorText: "Could not update the surface. Please try again.",
+              });
+            }
           }
-        }
-      : undefined,
-    ...(clientTools ? { sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls } : {}),
-    transport: createChatTransport({
-      api:
-        requestedExperience === "aion"
-          ? "/api/chat"
-          : persona === "aion"
-            ? "/api/ai/aion"
-            : persona === "remy"
-              ? "/api/ai/remy"
-              : persona === "strata"
-                ? "/api/chat"
-                : (endpoint ?? (persona ? `/api/chat/${persona}` : "/api/chat")),
-      prepareSendMessagesRequest({ messages, id }) {
-        const lastMessage = messages[messages.length - 1];
-        const message = isClientPIIRedactionEnabled()
-          ? redactUIMessages([lastMessage])[0]
-          : lastMessage;
-        const sess = assistantSessionRef.current;
-        const strataPageTools =
-          experience === "strata_page" && sess
-            ? {
-                webSearch: sess.tools.toolWebSearch,
-                memory: sess.tools.toolMemory,
-                messageSearch: sess.tools.toolMessageSearch,
-                knowledgeSearch: sess.tools.toolKnowledgeSearch,
-                strataAssistantPersona: sess.personaId,
+        : undefined,
+      ...(clientTools
+        ? {
+            sendAutomaticallyWhen: (state) => {
+              const lastMessage = state.messages.at(-1);
+
+              return (
+                (!lastMessage || !readChoiceThread([lastMessage]).activeChoiceKey) &&
+                lastAssistantMessageIsCompleteWithToolCalls(state)
+              );
+            },
+          }
+        : {}),
+      transport: createChatTransport({
+        api:
+          requestedExperience === "aion"
+            ? "/api/chat"
+            : persona === "aion"
+              ? "/api/ai/aion"
+              : persona === "remy"
+                ? "/api/ai/remy"
+                : persona === "strata"
+                  ? "/api/chat"
+                  : (endpoint ?? (persona ? `/api/chat/${persona}` : "/api/chat")),
+        prepareSendMessagesRequest({ messages, id }) {
+          const lastMessage = messages[messages.length - 1];
+          const message = isClientPIIRedactionEnabled()
+            ? redactUIMessages([lastMessage])[0]
+            : lastMessage;
+          const sess = assistantSessionRef.current;
+          const strataPageTools =
+            experience === "strata_page" && sess
+              ? {
+                  webSearch: sess.tools.toolWebSearch,
+                  memory: sess.tools.toolMemory,
+                  messageSearch: sess.tools.toolMessageSearch,
+                  knowledgeSearch: sess.tools.toolKnowledgeSearch,
+                  strataAssistantPersona: sess.personaId,
+                }
+              : {
+                  webSearch: useWebSearchRef.current,
+                  memory: useMemoriesRef.current,
+                  messageSearch: true as const,
+                  knowledgeSearch: false as const,
+                };
+
+          const settings = getSettings();
+          const contextEffort = contextEffortForRequest({
+            experience,
+            memoryEnabled: strataPageTools.memory,
+            experimentalContextEffort: settings.experimentalContextEffort,
+            contextEffortLevel: contextEffortRef.current,
+          });
+
+          const req = {
+            body: {
+              message,
+              id,
+              model: selectedModelRef.current,
+              effort: selectedEffortRef.current,
+              ...strataPageTools,
+              speechFriendly: useSpeechFriendlyRef.current,
+              ...(personaHost && unifiedPersonaRef.current?.session
+                ? { personaSessionId: unifiedPersonaRef.current.session.id }
+                : {}),
+              experience: requestedExperience,
+              ...(experience === "arcadia" ? { chatStyle: getChatStyle(id) } : {}),
+              ...(strataPageId ? { strataPageId } : {}),
+              zeroDataRetention: settings.zeroDataRetention,
+              coalescenceMode: settings.coalescenceMode,
+              experimentalKnowledgeCapsuleTitles: settings.experimentalKnowledgeCapsuleTitles,
+              ...(contextEffort ? { contextEffort } : {}),
+              // Signed per-thread intent and persona; the server verifies before using either.
+              ...(requestedExperience === "arcadia" && settings.experimentalThreadTuning
+                ? { threadTuning: threadTuningTokens(id) }
+                : {}),
+              // Arcadia multitask dashboard: explicit orchestrator vs subagent destination.
+              // Sent only while Multiagent is enabled; the server checks the saved thread flag.
+              ...(experience === "arcadia" && multitaskSendTargetRef.current
+                ? { multitaskSendTarget: multitaskSendTargetRef.current }
+                : {}),
+              // Only include persistedSchemas in payload if true
+              ...(usePersistedSchemas.current ? { persistedSchemas: true } : {}),
+              ...(diagramNodeLinksRef.current.length > 0
+                ? { diagramNodeLinks: diagramNodeLinksRef.current }
+                : {}),
+            },
+          };
+
+          logger.log("chat", `Request being sent: ${JSON.stringify(req, null, 2)}`);
+
+          return req;
+        },
+        onResumeCheck(threadId) {
+          const check = { threadId, pending: true };
+
+          setResumeCheck(check);
+
+          return () =>
+            setResumeCheck((current) =>
+              current === check ? { threadId, pending: false } : current
+            );
+        },
+      }),
+      onData: (data) => {
+        /** Side channel for UI events */
+        logger.log("chat", JSON.stringify(data, null, 2));
+
+        if (data.type === "data-persona-receipt") {
+          const parsed = PersonaReceiptSchema.safeParse(data.data);
+
+          if (parsed.success) unifiedPersonaRef.current?.recordReceipt(parsed.data);
+        } else if (data.type === "data-kanban") {
+          const parsed = safeParseKanbanCommand(data.data);
+
+          if (parsed.ok && id) {
+            applyKanbanCommand(id, parsed.command);
+          }
+        } else if (data.type === "data-mise") {
+          const parsed = safeParseMiseCommand(data.data);
+
+          if (parsed.ok && id) {
+            applyMiseCommand(id, parsed.command);
+          }
+        } else if (data.type === "data-mem0-get") {
+          const payload = data.data as { memories?: { memory: string }[] };
+
+          setMem0Retrieved(payload.memories ?? []);
+          setMem0Added([]);
+        } else if (data.type === "data-mem0-update") {
+          const payload = data.data as { memories?: { memory: string }[] };
+
+          setMem0Added(payload.memories ?? []);
+        } else if (data.type === "data-notification") {
+          logger.log("chat", `DATA_NOTIFICATION ${JSON.stringify(data.data, null, 2)}`);
+          const dataObject = data.data as { message?: string };
+
+          if (dataObject.message === "chat-title-generated") {
+            refreshSidebarChats();
+          }
+        } else if (data.type === "data-aiAction") {
+          logger.log("chat", `DATA_AIACTION ${JSON.stringify(data.data, null, 2)}`);
+
+          const dataObject = data.data as {
+            action: ChatAIActionEnum;
+            message?: string;
+            sources?: ExaSearchResultSource[];
+            /** Emitted by memory search tool progress (server stream). */
+            query?: string;
+          };
+
+          switch (dataObject.action) {
+            case ChatAIActionEnum.Reasoning:
+              setAiAction({
+                action: ChatAIActionEnum.Reasoning,
+                message: dataObject.message,
+              });
+              break;
+            case ChatAIActionEnum.Tool:
+              let toolName = undefined;
+
+              if (dataObject.message) {
+                toolName = dataObject.message.split(": ")[1];
               }
-            : {
-                webSearch: useWebSearchRef.current,
-                memory: useMemoriesRef.current,
-                messageSearch: true as const,
-                knowledgeSearch: false as const,
-              };
+              switch (toolName) {
+                case "web_search":
+                  setAiAction((prev) => {
+                    let sources: ExaSearchResultSource[] | undefined = undefined;
 
-        const settings = getSettings();
-        const contextEffort = contextEffortForRequest({
-          experience,
-          memoryEnabled: strataPageTools.memory,
-          experimentalContextEffort: settings.experimentalContextEffort,
-          contextEffortLevel: contextEffortRef.current,
-        });
+                    if (prev && prev.action === ChatAIActionEnum.Search) {
+                      sources = [...(prev.sources ?? []), ...(dataObject.sources ?? [])];
+                      // Make sources unique based on id
+                      sources = sources.filter(
+                        (source, index, self) => index === self.findIndex((t) => t.id === source.id)
+                      );
+                    } else {
+                      sources = dataObject.sources;
+                    }
 
-        const req = {
-          body: {
-            message,
-            id,
-            model: selectedModelRef.current,
-            effort: selectedEffortRef.current,
-            ...strataPageTools,
-            speechFriendly: useSpeechFriendlyRef.current,
-            ...(personaHost && unifiedPersonaRef.current?.session
-              ? { personaSessionId: unifiedPersonaRef.current.session.id }
-              : {}),
-            experience: requestedExperience,
-            ...(experience === "arcadia" ? { chatStyle: getChatStyle(id) } : {}),
-            ...(strataPageId ? { strataPageId } : {}),
-            zeroDataRetention: settings.zeroDataRetention,
-            coalescenceMode: settings.coalescenceMode,
-            experimentalKnowledgeCapsuleTitles: settings.experimentalKnowledgeCapsuleTitles,
-            ...(contextEffort ? { contextEffort } : {}),
-            // Arcadia multitask dashboard: explicit orchestrator vs subagent destination.
-            // Sent only while Multiagent is enabled; the server checks the saved thread flag.
-            ...(experience === "arcadia" && multitaskSendTargetRef.current
-              ? { multitaskSendTarget: multitaskSendTargetRef.current }
-              : {}),
-            // Only include persistedSchemas in payload if true
-            ...(usePersistedSchemas.current ? { persistedSchemas: true } : {}),
-            ...(diagramNodeLinksRef.current.length > 0
-              ? { diagramNodeLinks: diagramNodeLinksRef.current }
-              : {}),
-          },
-        };
-
-        logger.log("chat", `Request being sent: ${JSON.stringify(req, null, 2)}`);
-
-        return req;
-      },
-      onResumeCheck(threadId) {
-        const check = { threadId, pending: true };
-
-        setResumeCheck(check);
-
-        return () =>
-          setResumeCheck((current) => (current === check ? { threadId, pending: false } : current));
-      },
-    }),
-    onData: (data) => {
-      /** Side channel for UI events */
-      logger.log("chat", JSON.stringify(data, null, 2));
-
-      if (data.type === "data-persona-receipt") {
-        const parsed = PersonaReceiptSchema.safeParse(data.data);
-
-        if (parsed.success) unifiedPersonaRef.current?.recordReceipt(parsed.data);
-      } else if (data.type === "data-kanban") {
-        const parsed = safeParseKanbanCommand(data.data);
-
-        if (parsed.ok && id) {
-          applyKanbanCommand(id, parsed.command);
-        }
-      } else if (data.type === "data-mise") {
-        const parsed = safeParseMiseCommand(data.data);
-
-        if (parsed.ok && id) {
-          applyMiseCommand(id, parsed.command);
-        }
-      } else if (data.type === "data-mem0-get") {
-        const payload = data.data as { memories?: { memory: string }[] };
-
-        setMem0Retrieved(payload.memories ?? []);
-        setMem0Added([]);
-      } else if (data.type === "data-mem0-update") {
-        const payload = data.data as { memories?: { memory: string }[] };
-
-        setMem0Added(payload.memories ?? []);
-      } else if (data.type === "data-notification") {
-        logger.log("chat", `DATA_NOTIFICATION ${JSON.stringify(data.data, null, 2)}`);
-        const dataObject = data.data as { message?: string };
-
-        if (dataObject.message === "chat-title-generated") {
-          refreshSidebarChats();
-        }
-      } else if (data.type === "data-aiAction") {
-        logger.log("chat", `DATA_AIACTION ${JSON.stringify(data.data, null, 2)}`);
-
-        const dataObject = data.data as {
-          action: ChatAIActionEnum;
-          message?: string;
-          sources?: ExaSearchResultSource[];
-          /** Emitted by memory search tool progress (server stream). */
-          query?: string;
-        };
-
-        switch (dataObject.action) {
-          case ChatAIActionEnum.Reasoning:
-            setAiAction({
-              action: ChatAIActionEnum.Reasoning,
-              message: dataObject.message,
-            });
-            break;
-          case ChatAIActionEnum.Tool:
-            let toolName = undefined;
-
-            if (dataObject.message) {
-              toolName = dataObject.message.split(": ")[1];
-            }
-            switch (toolName) {
-              case "web_search":
-                setAiAction((prev) => {
-                  let sources: ExaSearchResultSource[] | undefined = undefined;
-
-                  if (prev && prev.action === ChatAIActionEnum.Search) {
-                    sources = [...(prev.sources ?? []), ...(dataObject.sources ?? [])];
-                    // Make sources unique based on id
-                    sources = sources.filter(
-                      (source, index, self) => index === self.findIndex((t) => t.id === source.id)
-                    );
-                  } else {
-                    sources = dataObject.sources;
-                  }
-
-                  return {
-                    action: ChatAIActionEnum.Search,
+                    return {
+                      action: ChatAIActionEnum.Search,
+                      message: dataObject.message,
+                      sources: sources,
+                    };
+                  });
+                  break;
+                case "memory_search":
+                  setAiAction({
+                    action: ChatAIActionEnum.Memory,
                     message: dataObject.message,
-                    sources: sources,
-                  };
-                });
-                break;
-              case "memory_search":
-                setAiAction({
-                  action: ChatAIActionEnum.Memory,
-                  message: dataObject.message,
-                });
-                break;
-              default:
-                setAiAction({
-                  action: ChatAIActionEnum.Tool,
-                  message: dataObject.message,
-                });
-                break;
+                  });
+                  break;
+                default:
+                  setAiAction({
+                    action: ChatAIActionEnum.Tool,
+                    message: dataObject.message,
+                  });
+                  break;
+              }
+              break;
+            case ChatAIActionEnum.Memory: {
+              const q = dataObject.query?.trim();
+
+              setAiAction({
+                action: ChatAIActionEnum.Memory,
+                message:
+                  q && q.length > 0
+                    ? `Searching memories for "${q.length > 56 ? `${q.slice(0, 56)}…` : q}"`
+                    : (dataObject.message ?? "Searching memories..."),
+              });
+              break;
             }
-            break;
-          case ChatAIActionEnum.Memory: {
-            const q = dataObject.query?.trim();
-
-            setAiAction({
-              action: ChatAIActionEnum.Memory,
-              message:
-                q && q.length > 0
-                  ? `Searching memories for "${q.length > 56 ? `${q.slice(0, 56)}…` : q}"`
-                  : (dataObject.message ?? "Searching memories..."),
-            });
-            break;
+            default:
+              setAiAction({
+                action: dataObject.action,
+                message: dataObject.message,
+                sources: dataObject.sources,
+              });
+              break;
           }
-          default:
-            setAiAction({
-              action: dataObject.action,
-              message: dataObject.message,
-              sources: dataObject.sources,
-            });
-            break;
+        } else if (data.type === "data-context-budget") {
+          setStreamContextBudget(withLastTurnSnapshot(data.data as ContextBudgetEstimate));
+        } else if (data.type === "data-multitask-routing") {
+          applyInboundDispatchRef.current?.(
+            data.data as import("@/lib/schemas/thought-routing").MultitaskInboundDispatch
+          );
+        } else if (data.type === "data-multitask-worker") {
+          applyAwarenessEventRef.current?.(
+            data.data as import("@/lib/schemas/subagent-runtime").WorkerAwarenessEvent
+          );
         }
-      } else if (data.type === "data-context-budget") {
-        setStreamContextBudget(withLastTurnSnapshot(data.data as ContextBudgetEstimate));
-      } else if (data.type === "data-multitask-routing") {
-        applyInboundDispatchRef.current?.(
-          data.data as import("@/lib/schemas/thought-routing").MultitaskInboundDispatch
-        );
-      } else if (data.type === "data-multitask-worker") {
-        applyAwarenessEventRef.current?.(
-          data.data as import("@/lib/schemas/subagent-runtime").WorkerAwarenessEvent
-        );
-      }
-    },
-    onError: (error) => {
-      logger.error("chat", `ERROR ${JSON.stringify(error, null, 2)}`);
-      setAiAction({ action: ChatAIActionEnum.Errored, message: undefined });
-      errorRef.current = error;
-      setChatError(error);
-      const errorMessage = getChatErrorMessage(error);
+      },
+      onError: (error) => {
+        logger.error("chat", `ERROR ${JSON.stringify(error, null, 2)}`);
+        setAiAction({ action: ChatAIActionEnum.Errored, message: undefined });
+        errorRef.current = error;
+        setChatError(error);
+        const errorMessage = getChatErrorMessage(error);
 
-      toast.error(errorMessage);
-      logger.error("chat", `Chat onError: ${errorMessage}`);
-    },
-    onFinish: () => {
-      setAiAction(undefined);
-      setContextBudgetRefreshKey((key) => key + 1);
-    },
-  });
+        toast.error(errorMessage);
+        logger.error("chat", `Chat onError: ${errorMessage}`);
+      },
+      onFinish: () => {
+        setAiAction(undefined);
+        setContextBudgetRefreshKey((key) => key + 1);
+      },
+    });
 
   // Active on/off is bound to this thread only — not a user-wide sticky flag.
   usePersonaScope(personaHost && id ? chatPersonaScope(id) : null);
@@ -626,6 +699,49 @@ export const Chat: React.FC<ChatProps> = ({
 
   messageCountRef.current = messages.length;
   const openBtw = btw.open;
+  const closeBtw = btw.close;
+  const {
+    open: openTuningPanel,
+    close: closeTuningPanel,
+    submit: submitTuningText,
+    isOpen: tuningOpen,
+    mode: tuningMode,
+  } = tuning;
+  const btwScopeKey = btwScope?.key;
+  const openTuning = useCallback(
+    (kind: "intent" | "persona") => {
+      closeBtw();
+      openTuningPanel(kind);
+    },
+    [closeBtw, openTuningPanel]
+  );
+  const closeTuning = useCallback(() => {
+    closeTuningPanel();
+    if (btwScopeKey) coreInputSnapshots.clearEphemeral(btwScopeKey);
+  }, [closeTuningPanel, btwScopeKey]);
+  /**
+   * A tuning input that didn't land returns to the composer (unless a new draft is there). A
+   * rejection also shakes it.
+   */
+  const bounceRejectedText = useCallback((text: string, shake: boolean) => {
+    composerInjectSeq.current += 1;
+    setComposerInject({ id: composerInjectSeq.current, text, onlyIfEmpty: true });
+    const el = composerAnchorRef.current;
+
+    if (!el || !shake) return;
+    el.classList.remove("tt-reject");
+    void el.offsetWidth;
+    el.classList.add("tt-reject");
+    el.addEventListener("animationend", () => el.classList.remove("tt-reject"), { once: true });
+  }, []);
+  const submitTuning = useCallback(
+    async (text: string, kind?: "intent" | "persona") => {
+      const result = await submitTuningText(text, kind);
+
+      if (!result.ok && text.trim()) bounceRejectedText(text, result.rejected);
+    },
+    [submitTuningText, bounceRejectedText]
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -636,11 +752,24 @@ export const Chat: React.FC<ChatProps> = ({
 
                 return;
               }
+              closeTuningPanel();
               openBtw(question);
             },
+            ...(threadTuningEnabled
+              ? {
+                  intent: (argument: string) => {
+                    openTuning("intent");
+                    if (argument) void submitTuning(argument, "intent");
+                  },
+                  persona: (argument: string) => {
+                    openTuning("persona");
+                    if (argument) void submitTuning(argument, "persona");
+                  },
+                }
+              : {}),
           }
         : undefined,
-    [experience, threadId, openBtw]
+    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
   );
   const sendStateRef = useRef({ id, status, isCheckingStream });
 
@@ -660,18 +789,86 @@ export const Chat: React.FC<ChatProps> = ({
       const submission = { threadId: current.id };
 
       pendingSendRef.current = submission;
+      // An accepted send completes the matching first steps in the Guide.
+      if (onboardingSurface) onboardingActions.completeStep("first-message");
+      if (onboardingSurface === "arcadia") onboardingActions.completeStep("try-arcadia");
       try {
         await sendMessageWithPersona(...args);
       } finally {
         if (pendingSendRef.current === submission) pendingSendRef.current = null;
       }
     },
-    [sendMessageWithPersona]
+    [onboardingSurface, sendMessageWithPersona]
   );
+  const choiceActions = useMemo(
+    () => ({
+      submit: (reply: ChoiceReply, text: string) => {
+        void sendMessageIfIdle({ text, metadata: { genUiChoice: reply } });
+      },
+    }),
+    [sendMessageIfIdle]
+  );
+  // While the tuning panel is open, CoreInput's send goes to the tuning intake instead.
+  const tuningSendMessage = useCallback<typeof sendMessage>(
+    async (message) => {
+      const text =
+        message && "text" in message && typeof message.text === "string" ? message.text : "";
 
+      await submitTuning(text);
+    },
+    [submitTuning]
+  );
+  const noopStop = useCallback(async () => {}, []);
+
+  // Message dissection: a reply morphs into a card that takes the thread's space. The
+  // conversation stays mounted underneath (invisible, inert), so its scroll position survives.
+  const conversationStageRef = useRef<HTMLDivElement | null>(null);
+  const dissectScrollTopRef = useRef<number | null>(null);
+  const [dissection, setDissection] = useState<{
+    messageId: string;
+    phase: DissectionPhase;
+  } | null>(null);
+  const conversationScroller = () =>
+    conversationStageRef.current?.querySelector<HTMLElement>(".conversation-scroll") ?? null;
+  const openDissection = useCallback((messageId: string) => {
+    dissectScrollTopRef.current = conversationScroller()?.scrollTop ?? null;
+    setDissection({ messageId, phase: "open" });
+  }, []);
+  const requestCloseDissection = useCallback(() => {
+    // Put the thread back where it was first, so the card lands on its reply.
+    const scroller = conversationScroller();
+    const top = dissectScrollTopRef.current;
+
+    if (scroller && top != null && Math.abs(scroller.scrollTop - top) > 1) {
+      scroller.scrollTop = top;
+    }
+    setDissection((current) =>
+      current?.phase === "open" ? { ...current, phase: "closing" } : current
+    );
+  }, []);
+  const finishCloseDissection = useCallback(() => setDissection(null), []);
+  const dissectionControls = useMemo(
+    () => ({
+      activeMessageId: dissection?.messageId ?? null,
+      open: openDissection,
+      prefetch: (message: Pick<UIMessage, "id" | "parts">) =>
+        void prefetchDissectionTitle(id, message),
+    }),
+    [dissection?.messageId, openDissection, id]
+  );
+  const dissectionOpen = dissection?.phase === "open";
+
+  // A send, or another thread, returns to the conversation.
   useEffect(() => {
-    if (!onRegisterSend) return;
-    onRegisterSend(async (text) => {
+    if (status === "submitted") requestCloseDissection();
+  }, [status, requestCloseDissection]);
+  useEffect(() => {
+    setDissection(null);
+  }, [id]);
+
+  /** Like `sendMessageIfIdle`, but rejects while busy so the caller can say so. */
+  const sendTextOrThrow = useCallback(
+    async (text: string) => {
       const current = sendStateRef.current;
 
       if (
@@ -683,10 +880,17 @@ export const Chat: React.FC<ChatProps> = ({
         throw new Error("Conversation is busy. Try again when the current turn finishes.");
       }
       await sendMessageIfIdle({ text });
-    });
+    },
+    [sendMessageIfIdle]
+  );
+  const genUiChatActions = useMemo(() => ({ send: sendTextOrThrow }), [sendTextOrThrow]);
+
+  useEffect(() => {
+    if (!onRegisterSend) return;
+    onRegisterSend(sendTextOrThrow);
 
     return () => onRegisterSend(null);
-  }, [onRegisterSend, sendMessageIfIdle]);
+  }, [onRegisterSend, sendTextOrThrow]);
 
   useEffect(() => {
     onStatusChange?.(status);
@@ -821,68 +1025,127 @@ export const Chat: React.FC<ChatProps> = ({
               "min-w-0",
               conversationHidden ? "h-auto" : "h-full",
               confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
+              overlayComposer ? "relative" : "",
               "flex",
               "flex-col",
               "overflow-x-hidden",
             ].join(" ")}
           >
-            <Conversation
-              aria-hidden={conversationHidden || undefined}
-              inert={conversationHidden || undefined}
-              className={[
-                "flex-1",
-                "min-h-0",
-                "w-full",
-                "relative",
-                conversationHidden ? "hidden" : "flex",
-                "flex-col",
-                "items-center",
-                "overflow-x-hidden",
-                "overscroll-x-none",
-              ].join(" ")}
-            >
-              {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
-                <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
-              ) : null}
-              <ChatThread
-                aiActionPayload={aiAction}
-                chatId={id}
-                status={status}
-                contentClassName={persona === "remy" ? MEMORY_PANEL_RESERVE_PADDING : undefined}
-                heardMarks={heardMarks}
-                messages={messages}
-                renderEmptyState={
-                  personaActive && !confineInMultitaskDashboard
-                    ? () => <PersonaStarters />
-                    : experience === "arcadia" && !confineInMultitaskDashboard
-                      ? () => (
-                          <ChatStylePicker
-                            chatId={id}
-                            showStartersHint={messages.length === 0}
-                            starterKey={arcadiaStarterKey}
-                            onStarterKeyChange={setArcadiaStarterKey}
-                          />
-                        )
-                      : undefined
+            <MessageDissectionProvider value={dissectionControls}>
+              {/* The stage ends above the dock. Only the transcript extends behind it. */}
+              <div
+                ref={conversationStageRef}
+                className={[
+                  "relative min-h-0 w-full flex-1 flex-col",
+                  conversationHidden ? "hidden" : "flex",
+                ].join(" ")}
+                style={
+                  { "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms` } as CSSProperties
                 }
-              />
-              {persona === "remy" && (
-                <MemoryEphemeralCards
-                  overlay
-                  added={mem0Added}
-                  autoClearMs={12000}
-                  retrieved={mem0Retrieved}
-                />
-              )}
-              <ConversationScrollButton className="bottom-14" />
-            </Conversation>
+              >
+                <Conversation
+                  aria-hidden={conversationHidden || dissectionOpen || undefined}
+                  inert={conversationHidden || dissectionOpen || undefined}
+                  className={[
+                    "flex-1",
+                    "min-h-0",
+                    "w-full",
+                    overlayComposer
+                      ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                      : "relative",
+                    conversationHidden ? "hidden" : "flex",
+                    "flex-col",
+                    "items-center",
+                    "overflow-x-hidden",
+                    "overscroll-x-none",
+                    "dissection-fade",
+                    dissectionOpen ? "dissection-under" : "",
+                  ].join(" ")}
+                >
+                  {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
+                    <ChatThreadStyleOverlay threadId={id} visible={messages.length > 0} />
+                  ) : null}
+                  <GenUIChatActionsContext.Provider value={genUiChatActions}>
+                    <ChoiceProvider
+                      actions={choiceActions}
+                      disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
+                      messages={messages}
+                    >
+                      <ChatThread
+                        aiActionPayload={aiAction}
+                        chatId={id}
+                        status={status}
+                        contentClassName={
+                          overlayComposer
+                            ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                            : persona === "remy"
+                              ? MEMORY_PANEL_RESERVE_PADDING
+                              : undefined
+                        }
+                        heardMarks={heardMarks}
+                        messages={messages}
+                        renderEmptyState={
+                          personaActive && !confineInMultitaskDashboard
+                            ? () => <PersonaStarters />
+                            : experience === "arcadia" && !confineInMultitaskDashboard
+                              ? () => (
+                                  <ChatStylePicker
+                                    chatId={id}
+                                    starterKey={arcadiaStarterKey}
+                                    onStarterKeyChange={setArcadiaStarterKey}
+                                  />
+                                )
+                              : undefined
+                        }
+                      />
+                    </ChoiceProvider>
+                  </GenUIChatActionsContext.Provider>
+                  {persona === "remy" && (
+                    <MemoryEphemeralCards
+                      overlay
+                      added={mem0Added}
+                      autoClearMs={12000}
+                      retrieved={mem0Retrieved}
+                    />
+                  )}
+                  <ConversationScrollButton
+                    className={
+                      overlayComposer
+                        ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                        : "bottom-14"
+                    }
+                  />
+                </Conversation>
+                {dissection ? (
+                  <MessageDissectionLayer
+                    messageId={dissection.messageId}
+                    messages={messages}
+                    phase={dissection.phase}
+                    stageRef={conversationStageRef}
+                    threadId={id}
+                    onClosed={finishCloseDissection}
+                    onRequestClose={requestCloseDissection}
+                  />
+                ) : null}
+              </div>
+            </MessageDissectionProvider>
             <div
+              ref={overlayComposer ? observeComposerDock : undefined}
               className={[
                 "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
-                conversationHidden ? "" : "-mt-10",
+                overlayComposer
+                  ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
+                  : conversationHidden
+                    ? ""
+                    : "-mt-10",
               ].join(" ")}
             >
-              <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-2">
+              <div
+                className={[
+                  "relative mx-auto flex w-full max-w-4xl flex-col gap-2",
+                  overlayComposer ? "pointer-events-auto" : "",
+                ].join(" ")}
+              >
                 {persona === "remy" && (
                   <Sheet>
                     <SheetTrigger asChild>
@@ -907,7 +1170,25 @@ export const Chat: React.FC<ChatProps> = ({
                   </Sheet>
                 )}
                 <AnimatePresence initial={false}>
-                  {btw.isOpen ? (
+                  {tuning.isOpen && tuningMode ? (
+                    <ThreadTuningPanel
+                      key={tuning.sessionKey}
+                      className="absolute inset-x-0 bottom-full z-30 mb-2"
+                      error={tuning.error}
+                      exchange={tuning.exchange}
+                      mode={tuningMode}
+                      starters={tuning.starters}
+                      submitting={tuning.submitting}
+                      tuning={tuning.tuning}
+                      onClear={tuning.clear}
+                      onClose={closeTuning}
+                      onModeChange={tuning.setMode}
+                      onStarter={(text) => {
+                        composerInjectSeq.current += 1;
+                        setComposerInject({ id: composerInjectSeq.current, text });
+                      }}
+                    />
+                  ) : btw.isOpen ? (
                     <BtwPanel
                       key={btw.sessionId}
                       className="absolute inset-x-0 bottom-full z-30 mb-2"
@@ -919,20 +1200,32 @@ export const Chat: React.FC<ChatProps> = ({
                   ) : null}
                 </AnimatePresence>
                 {composerSlot}
-                <div ref={composerAnchorRef}>
+                <div
+                  ref={composerAnchorRef}
+                  style={
+                    threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined
+                  }
+                >
                   {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                   <CoreInput
                     initialSettings={initialComposerSettings}
                     chatId={chatData?.thread.id}
-                    clearError={btw.isOpen ? btw.clearError : clearError}
-                    disabled={btw.isOpen ? false : isCheckingStream}
+                    clearError={
+                      tuningOpen ? tuning.clearError : btw.isOpen ? btw.clearError : clearError
+                    }
+                    disabled={btw.isOpen || tuningOpen ? false : isCheckingStream}
                     composerInject={composerInject}
                     enableMarkdownInputPreview={
                       experience === "arcadia" && experimentalArcadiaMarkdownPreview
                     }
-                    error={btw.isOpen ? btw.error : (error ?? chatError)}
-                    featureHints={!(experience === "arcadia" && messages.length === 0)}
+                    error={tuningOpen ? undefined : btw.isOpen ? btw.error : (error ?? chatError)}
+                    featureHints={
+                      onboardingSurface != null &&
+                      !btw.isOpen &&
+                      !tuningOpen &&
+                      messages.some((message) => message.role === "assistant")
+                    }
                     hideWebMemorySpeechToggles={
                       experience === "strata_page" && Boolean(assistantSession)
                     }
@@ -941,14 +1234,55 @@ export const Chat: React.FC<ChatProps> = ({
                     modelRef={selectedModelRef}
                     effortRef={selectedEffortRef}
                     personaEnabled={personaHost && !btw.isOpen}
-                    sendMessage={btw.isOpen ? btw.sendMessage : sendMessageIfIdle}
-                    status={btw.isOpen ? btw.status : status}
-                    stop={btw.isOpen ? btw.stop : handleStop}
-                    snapshotScope={btw.isOpen ? btwScope : threadScope}
+                    sendMessage={
+                      tuningOpen
+                        ? tuningSendMessage
+                        : btw.isOpen
+                          ? btw.sendMessage
+                          : sendMessageIfIdle
+                    }
+                    status={
+                      tuningOpen
+                        ? tuning.submitting
+                          ? "submitted"
+                          : "ready"
+                        : btw.isOpen
+                          ? btw.status
+                          : status
+                    }
+                    stop={tuningOpen ? noopStop : btw.isOpen ? btw.stop : handleStop}
+                    snapshotScope={btw.isOpen || tuningOpen ? btwScope : threadScope}
                     contextEffortRef={contextEffortRef}
                     slashCommands={slashCommands}
-                    sideThreadKey={btw.sessionId}
-                    placeholder={btw.isOpen ? "Ask a side question…" : undefined}
+                    sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
+                    placeholder={
+                      tuningOpen
+                        ? tuningMode === "persona"
+                          ? "How should this thread answer?"
+                          : "What are you working on?"
+                        : btw.isOpen
+                          ? "Ask a side question…"
+                          : undefined
+                    }
+                    threadTuning={
+                      threadTuningEnabled
+                        ? {
+                            enabled: true,
+                            panelOpen: tuningOpen && tuningMode === "intent",
+                            pinned: tuning.tuning?.intent
+                              ? {
+                                  label: tuning.tuning.intent.view.label,
+                                  modelId: tuning.tuning.intent.view.modelId,
+                                  modelName: tuning.tuning.intent.view.modelName,
+                                }
+                              : null,
+                            onEdit: () =>
+                              tuningOpen && tuningMode === "intent"
+                                ? closeTuning()
+                                : openTuning("intent"),
+                          }
+                        : undefined
+                    }
                     useMemoriesRef={useMemoriesRef}
                     useSpeechFriendlyRef={useSpeechFriendlyRef}
                     useWebSearchRef={useWebSearchRef}

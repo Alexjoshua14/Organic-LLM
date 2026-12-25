@@ -37,7 +37,8 @@ export type EncryptionFieldName =
   | "persona_sessions.log"
   | "persona_sessions.photo"
   | "ergon_documents.content"
-  | "stage.events";
+  | "stage.events"
+  | "continuity.interaction";
 
 export type EncryptionContext = {
   userId: string;

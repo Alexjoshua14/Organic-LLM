@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { Popover } from "radix-ui";
+
+import { useCaptionTip } from "./caption-tip-scope";
 
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
-
-// Give the pointer time to cross the gap between the label and its caption.
-const CAPTION_CLOSE_GRACE_MS = 120;
 
 type QuickSettingRowProps = {
   label: string;
@@ -17,81 +16,52 @@ type QuickSettingRowProps = {
 };
 
 export function QuickSettingRow({ label, caption, icon, children }: QuickSettingRowProps) {
-  const captionId = useId();
-  const [open, setOpen] = useState(false);
-  const pinned = useRef(false);
-  const keyboardFocused = useRef(false);
+  const tip = useCaptionTip(`quick-setting:${label}`);
+  const captionDomId = useId();
   const pointerActivation = useRef(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  function cancelClose() {
-    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  }
-
-  function close() {
-    cancelClose();
-    pinned.current = false;
-    keyboardFocused.current = false;
-    setOpen(false);
-  }
-
-  function scheduleClose() {
-    cancelClose();
-    if (pinned.current || keyboardFocused.current) return;
-    closeTimer.current = setTimeout(() => setOpen(false), CAPTION_CLOSE_GRACE_MS);
-  }
-
-  useEffect(
-    () => () => {
-      if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-    },
-    []
-  );
 
   return (
     <section className="flex min-h-11 items-center justify-between gap-inline-md">
       <Popover.Root
-        open={open}
+        open={tip.open}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) close();
+          if (!nextOpen) tip.close();
         }}
       >
         <h3 className="min-w-0 text-sm font-medium text-foreground">
           <Popover.Trigger asChild>
             <button
-              aria-controls={open ? captionId : undefined}
-              aria-describedby={open ? captionId : undefined}
+              aria-controls={tip.open ? captionDomId : undefined}
+              aria-describedby={tip.open ? captionDomId : undefined}
               aria-label={`About ${label}`}
-              className="flex min-h-11 items-center gap-inline-sm rounded-sm text-left leading-snug outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 items-center gap-inline-sm rounded-sm text-left leading-snug outline-none organic-focus"
               type="button"
               onBlur={() => {
-                keyboardFocused.current = false;
                 pointerActivation.current = false;
-                scheduleClose();
+                tip.blur();
               }}
               onClick={(event) => {
                 event.preventDefault();
-                cancelClose();
                 pointerActivation.current = false;
-                pinned.current = !pinned.current;
-                setOpen(pinned.current);
+                tip.cancelPending();
+                if (tip.open && tip.reason === "pin") {
+                  tip.close();
+                } else {
+                  tip.openNow("pin");
+                }
               }}
               onFocus={() => {
                 if (pointerActivation.current) return;
-                cancelClose();
-                keyboardFocused.current = true;
-                setOpen(true);
+                tip.openNow("focus");
               }}
               onPointerDown={() => {
                 pointerActivation.current = true;
               }}
               onPointerEnter={(event) => {
                 if (event.pointerType === "touch") return;
-                cancelClose();
-                setOpen(true);
+                tip.pointerEnter();
               }}
-              onPointerLeave={scheduleClose}
+              onPointerLeave={tip.pointerLeave}
             >
               {icon}
               {label}
@@ -107,13 +77,14 @@ export function QuickSettingRow({ label, caption, icon, children }: QuickSetting
               "z-[230] w-64 max-w-[var(--radix-popover-content-available-width)] rounded-lg px-inset-md py-inset-sm text-xs leading-relaxed text-muted-foreground shadow-lg outline-none"
             )}
             collisionPadding={12}
-            id={captionId}
+            id={captionDomId}
+            role="dialog"
             side="bottom"
             sideOffset={4}
             onCloseAutoFocus={(event) => event.preventDefault()}
             onOpenAutoFocus={(event) => event.preventDefault()}
-            onPointerEnter={cancelClose}
-            onPointerLeave={scheduleClose}
+            onPointerEnter={tip.hold}
+            onPointerLeave={tip.pointerLeave}
           >
             {caption}
           </Popover.Content>

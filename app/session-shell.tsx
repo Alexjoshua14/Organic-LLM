@@ -18,6 +18,7 @@ import { TTSProvider } from "@/lib/context/tts-context";
 import { FontProvider } from "@/components/FontProvider";
 import { OnboardingHost } from "@/components/onboarding/onboarding-host";
 import { PerfHudGate } from "@/components/perf/perf-hud-gate";
+import { PerfMetricsNotice } from "@/components/perf/metrics-notice";
 import { VoiceLiveBarPageAnchor } from "@/components/voice/voice-live-bar-page-anchor";
 import { PersonaSessionProvider } from "@/components/personas/persona-session-provider";
 import { VoiceSessionProvider } from "@/components/voice/voice-session-provider";
@@ -49,12 +50,12 @@ export async function SessionShell({ children }: { children: React.ReactNode }) 
                     <VoiceSessionProvider>
                       <SidebarProvider defaultOpen={sidebarDefaultOpen}>
                         <OnboardingHost>
-                          <AppOnlyChrome>
+                          <AppOnlyChrome signedIn={Boolean(userId)}>
                             <Sidebar />
                             <ControlCluster />
                           </AppOnlyChrome>
                           <main className="app-shell grow w-full overflow-hidden bg-transparent sm:bg-transparent-secondary h-full min-h-dvh">
-                            <AppOnlyChrome>
+                            <AppOnlyChrome signedIn={Boolean(userId)}>
                               <div
                                 className={`${glass()} absolute top-[env(safe-area-inset-top,0px)] left-0 z-30 flex h-14 w-20 items-center rounded-br-lg pl-4 md:top-0 md:hidden`}
                                 data-mobile-nav-chrome="sidebar-trigger"
@@ -69,6 +70,7 @@ export async function SessionShell({ children }: { children: React.ReactNode }) 
                             {children}
                             <AionLauncherSurface />
                             <PerfHudGate />
+                            <PerfMetricsNotice />
                             <Analytics />
                           </main>
                         </OnboardingHost>

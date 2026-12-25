@@ -81,6 +81,7 @@ export function setSettings(partial: Partial<UserSettings>): UserSettings {
   writeSettingsCookie({
     experimentalContextEffort: next.experimentalContextEffort,
     experimentalArcadiaMarkdownPreview: next.experimentalArcadiaMarkdownPreview,
+    experimentalThreadTuning: next.experimentalThreadTuning,
   });
 
   // Notify listeners in the same tab (storage event doesn't fire in the same document).
