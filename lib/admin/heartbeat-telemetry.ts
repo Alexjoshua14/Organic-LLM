@@ -13,6 +13,42 @@ export const HEARTBEAT_STATUSES = [
   "invalid-target",
 ] as const;
 export const HEARTBEAT_PAGE_SIZE = 50;
+
+export const HEARTBEAT_ALL_TIME = "all" as const;
+export const HEARTBEAT_WINDOW_HOURS = [1, 24, 168, HEARTBEAT_ALL_TIME] as const;
+export type HeartbeatWindowHours = (typeof HEARTBEAT_WINDOW_HOURS)[number];
+
+export const HEARTBEAT_WINDOW_OPTIONS = [
+  { hours: 1, short: "1h", label: "Last hour", description: "Polls from the past hour" },
+  { hours: 24, short: "24h", label: "Last 24 hours", description: "Polls from the past day" },
+  { hours: 168, short: "7d", label: "Last 7 days", description: "Polls from the past week" },
+  {
+    hours: HEARTBEAT_ALL_TIME,
+    short: "All time",
+    label: "All time",
+    description: "All retained polls, including hourly totals",
+  },
+] as const satisfies ReadonlyArray<{
+  hours: HeartbeatWindowHours;
+  short: string;
+  label: string;
+  description: string;
+}>;
+
+export const HEARTBEAT_STATUS_LABELS: Record<(typeof HEARTBEAT_STATUSES)[number] | "all", string> =
+  {
+    all: "All outcomes",
+    unchanged: "Unchanged",
+    notable: "Notable",
+    quiet: "Quiet",
+    error: "Error",
+    "no-subagents": "No subagents",
+    unavailable: "Unavailable",
+    "too-soon": "Too soon",
+    "claimed-elsewhere": "Claimed elsewhere",
+    "blocked-budget": "Budget blocked",
+    "invalid-target": "Invalid target",
+  };
 const metric = z.number().finite().nonnegative().nullable();
 const count = z.number().int().nonnegative();
 
@@ -44,6 +80,9 @@ export const HeartbeatDashboardSchema = z.object({
     jev_estimated_cost: metric,
     jev_estimate_samples: count,
   }),
+  history: z
+    .object({ individual: count, archived: count, since: z.string().nullable() })
+    .optional(),
   statuses: z.array(z.object({ status: z.enum(HEARTBEAT_STATUSES), runs: count })),
   runs: z
     .array(
@@ -71,7 +110,7 @@ export const HeartbeatDashboardSchema = z.object({
 });
 export type HeartbeatDashboardData = z.infer<typeof HeartbeatDashboardSchema>;
 export type HeartbeatDashboardQuery = {
-  hours: number;
+  hours: HeartbeatWindowHours;
   status: (typeof HEARTBEAT_STATUSES)[number] | "all";
   offset: number;
   until: string;

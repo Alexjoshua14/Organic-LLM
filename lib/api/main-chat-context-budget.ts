@@ -26,7 +26,7 @@ import {
 import { estimateTokenCount } from "@/lib/llm/chat-helpers";
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { createLogger } from "@/lib/logger";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { estimatedMemoryContextTokensForEffort } from "@/lib/memory/context-effort";
 import {
   getContextMemoryReferences,
@@ -224,6 +224,8 @@ export async function buildBudgetFromAssembledTurn(params: {
   /** Stamp `lastTurn` — only for a real LLM send, never poll/scaffold. */
   recordLastTurn?: boolean;
   memoryContext?: ContextMemoryReference[];
+  /** Admin-only runtime snapshot (COA-431); omit for non-admins. */
+  runtime?: ContextBudgetEstimate["runtime"];
 }): Promise<ContextBudgetEstimate> {
   const {
     modelId,
@@ -241,6 +243,7 @@ export async function buildBudgetFromAssembledTurn(params: {
     memoriesInjected,
     recordLastTurn = false,
     memoryContext: automaticMemoryContext,
+    runtime,
   } = params;
 
   const historyMessages = validatedMessages.slice(0, -1);
@@ -324,11 +327,12 @@ export async function buildBudgetFromAssembledTurn(params: {
     ...getContextMemoryReferences(validatedMessages),
   ]);
 
-  if (!recordLastTurn) return { ...estimate, memoryContext };
+  if (!recordLastTurn) return { ...estimate, memoryContext, ...(runtime ? { runtime } : {}) };
 
   return {
     ...estimate,
     memoryContext,
+    ...(runtime ? { runtime } : {}),
     lastTurn: {
       inputTokens: estimate.nextSubmitTokens,
       memoryTokens: scaffoldTokens.memoryTokens,
@@ -352,6 +356,8 @@ async function assembleTurnPromptsAndTools(params: {
   speechFriendly?: boolean;
   scaffoldMode?: boolean;
   contextEffort?: ContextEffortLevel;
+  /** Server-resolved model route for the runtime snapshot tail. */
+  modelRoute: string;
 }) {
   const {
     log,
@@ -367,6 +373,7 @@ async function assembleTurnPromptsAndTools(params: {
     speechFriendly,
     scaffoldMode = false,
     contextEffort,
+    modelRoute,
   } = params;
 
   const draftMessage = buildDraftUserMessage(draftText);
@@ -421,11 +428,12 @@ async function assembleTurnPromptsAndTools(params: {
     chatStyle,
   });
 
-  systemPromptForRequest = appendCurrentDate(
+  systemPromptForRequest = appendTurnSystemTail(
     wrapSystemPromptWithResponseLength(systemPromptForRequest, {
       experience,
-    })
-  );
+    }),
+    { modelRoute }
+  ).prompt;
 
   const tokenBreakdown = [...(turnContext.tokenBreakdown ?? [])];
 
@@ -491,6 +499,7 @@ export async function assembleMainChatContextScaffold(
     speechFriendly,
     scaffoldMode: true,
     contextEffort,
+    modelRoute: params.modelId,
   });
 
   const scaffoldTokens = await resolveScaffoldSegmentTokens({
@@ -561,6 +570,7 @@ export async function assembleMainChatContextBudget(
     chatStyle,
     speechFriendly,
     contextEffort,
+    modelRoute: resolvedModelId,
   });
 
   return buildBudgetFromAssembledTurn({
