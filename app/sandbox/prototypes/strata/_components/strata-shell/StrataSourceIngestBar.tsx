@@ -303,7 +303,8 @@ export function StrataSourceIngestPanels({
                   <button
                     type="button"
                     ref={glance === index ? glanceTitle : undefined}
-                    className="organic-focus inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg text-left font-medium"
+                    // Focus glows. `organic-focus` would draw a hard line under the title.
+                    className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden -mx-inset-sm inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg px-inset-sm text-left font-medium"
                     aria-expanded={glance === index}
                     aria-controls={glance === index ? `strata-glance-${index}` : undefined}
                     onClick={() => setGlance(glance === index ? null : index)}

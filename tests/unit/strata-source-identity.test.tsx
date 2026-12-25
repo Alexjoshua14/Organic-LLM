@@ -91,6 +91,9 @@ describe("Strata source identity", () => {
     expect(view.getByRole("link", { name: /pools\.example\.gov/ }).getAttribute("href")).toBe(
       PAGE_URL
     );
+    expect(view.getByRole("link", { name: /pools\.example\.gov/ }).className).not.toContain(
+      "organic-focus"
+    );
     expect((view.getByLabelText("Web page title") as HTMLInputElement).value).toBe("Pools");
     expect(view.getByDisplayValue("Extracted page text.")).toBeTruthy();
     expect(saved()).toEqual([node]);

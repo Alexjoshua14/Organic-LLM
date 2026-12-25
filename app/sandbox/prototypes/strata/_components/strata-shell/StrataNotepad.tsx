@@ -46,8 +46,9 @@ export function StrataNotepad({
   );
 
   return (
+    // On a short screen the editor card scrolls, rather than squeezing the text out of it.
     <div
-      className="flex min-h-0 flex-1 flex-col gap-stack-xs"
+      className="flex min-h-64 flex-1 flex-col gap-stack-xs"
       data-strata-notepad
       data-note-id={source.id}
     >

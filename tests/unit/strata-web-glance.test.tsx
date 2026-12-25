@@ -409,4 +409,14 @@ describe("Strata web result glance", () => {
         }),
       ]);
     });
+
+  // docs/design/focus-feedback.md: Lumen is a glow. `organic-focus` draws a hard line.
+  test("a focused result title glows and never takes the focus line", async () => {
+    const { first } = await searched();
+
+    expect(first.classList.contains("organic-focus")).toBe(false);
+    expect(first.classList.contains("organic-lumen-field")).toBe(true);
+    // outline-none would also drop the forced-colors outline.
+    expect(first.classList.contains("focus-visible:outline-hidden")).toBe(true);
+  });
 });

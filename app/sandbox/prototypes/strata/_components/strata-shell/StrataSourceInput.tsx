@@ -128,7 +128,7 @@ function SourceIdentity({ source }: { source: StrataTextSourceNode }) {
       </span>
       {url && url.ok && (
         <a
-          className="organic-focus inline-flex min-h-11 min-w-0 items-center gap-inline-sm rounded-lg px-inset-sm text-muted-foreground hover:text-foreground"
+          className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden inline-flex min-h-11 min-w-0 items-center gap-inline-sm rounded-lg px-inset-sm text-muted-foreground hover:text-foreground"
           href={url.href}
           rel="noopener noreferrer"
           target="_blank"
@@ -182,7 +182,7 @@ export function StrataSourceInput({
       aria-label="Source editor"
       className={cn(
         glass({ opaque: true }),
-        "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm rounded-3xl p-inset-sm @lg:p-inset-md"
+        "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-y-auto overscroll-y-contain rounded-3xl p-inset-sm @lg:p-inset-md"
       )}
     >
       {empty ? (
