@@ -26,6 +26,7 @@ import {
   DISSECTION_SECTION_STAGGER_S,
   DISSECTION_TITLE_SWAP_S,
 } from "@/lib/dissection/motion";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { cn } from "@/lib/utils";
 
 const DISSECTION_DISMISS_SWIPE_DISTANCE = 56;
@@ -160,6 +161,17 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
+function TextStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="truncate text-sm font-medium text-foreground" title={value}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 /** A labelled block inside a section: label and content sit close; blocks sit apart. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -205,9 +217,10 @@ export type MessageDissectionCardProps = {
  */
 export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
+  const isAdmin = useIsAdmin();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const swipeStart = useRef<Touch | null>(null);
-  const { cost, context, tools, memories, model, usage, toolOutputs } = dissection;
+  const { cost, context, tools, memories, model, usage, toolOutputs, runtime } = dissection;
   const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
   const memoryRefs = dissection.budget?.memoryContext
     ? summarizeContextMemories(dissection.budget.memoryContext)
@@ -215,6 +228,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
   const armedCategories = getActiveToolCategories(tools.armed);
   const delegates = tools.called.filter((call) => call.delegate);
   const otherCalls = tools.called.filter((call) => !call.delegate);
+  const showRuntime = isAdmin === true && runtime != null;
 
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -495,6 +509,25 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
             ) : null}
           </div>
         </Section>
+
+        {showRuntime && runtime ? (
+          <Section index={4} title="Runtime">
+            <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-3">
+              <TextStat label="Instance" value={runtime.deployment} />
+              <TextStat label="Commit" value={runtime.sha} />
+              <TextStat label="Version" value={runtime.version} />
+              <TextStat label="Model route" value={runtime.modelRoute} />
+              <TextStat label="Memory" value={runtime.memory} />
+              <TextStat label="Time (UTC hour)" value={runtime.timeHourUtc} />
+              {runtime.client?.viewport ? (
+                <TextStat label="Viewport" value={runtime.client.viewport} />
+              ) : null}
+              {runtime.client?.input ? (
+                <TextStat label="Input" value={runtime.client.input} />
+              ) : null}
+            </dl>
+          </Section>
+        ) : null}
       </div>
     </article>
   );
