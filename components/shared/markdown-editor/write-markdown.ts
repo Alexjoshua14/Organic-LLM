@@ -16,6 +16,8 @@ export type WriteOptions = {
 };
 
 const isBlank = (node: ProseMirrorNode) => node.type.name === "paragraph" && !node.childCount;
+const isEmptyText = (node: ProseMirrorNode) =>
+  node.type.name === "paragraph" && !node.textContent.trim();
 const isList = (node?: ProseMirrorNode) =>
   node?.type.name === "bulletList" || node?.type.name === "orderedList";
 
@@ -39,8 +41,8 @@ export const escapeLineStarts = (text: string) =>
     .split("\n")
     .map((line) =>
       line
-        .replace(/^\s+/, "")
-        .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
+        .replace(/^[ \t]+/, "")
+        .replace(/^(\d+|[A-Za-z]{1,2}|[ivxlcdmIVXLCDM]+)([.)])(?=\s|$)/, "$1\\$2")
         .replace(/^([-+*]|#{1,6})(?=\s|$)/, "\\$1")
         .replace(/^(=+|>|[-_]{2,}|`{3,}|~{3,})/, "\\$1")
     )
@@ -59,9 +61,14 @@ const escapeText = (text: string) =>
 /** Every character escaped, with the marks that turn an address into a link. */
 const escapeAll = (text: string) =>
   escapeSyntax(text)
-    .replace(/\b(https?|ftp):(?=\/\/)/gi, "$1\\:")
-    .replace(/\b(www)\./gi, "$1\\.")
-    .replace(/(?<=\w)@(?=\w)/g, "\\@");
+    .replace(/(https?|ftp):(?=\/\/)/gi, "$1\\:")
+    .replace(/(www)\./gi, "$1\\.")
+    .replace(/(?<=\w)@(?=\w)/g, "\\@")
+    // Or `A:\*` would pass for a file path.
+    .replace(/\b([A-Za-z]):(?=\\)/g, "$1\\:");
+/** Tags take a backslash for text, so inside them syntax is spelled as character references. */
+const escapeInTags = (text: string) =>
+  text.replace(/[\\`*_[\]<>~|&]/g, (character) => `&#${character.charCodeAt(0)};`);
 
 type Span = { text: string; code: boolean; link: string | null; marks: string[] };
 
@@ -85,7 +92,7 @@ function linkTarget(href: string, title: unknown) {
   return `(${target}${title ? ` "${String(title).replace(/["\\]/g, "\\$&")}"` : ""})`;
 }
 
-function spansOf(node: ProseMirrorNode, { escape, addresses }: WriteOptions): Span[] {
+function spansOf(node: ProseMirrorNode, { escape, addresses, tags }: WriteOptions): Span[] {
   const spans: Span[] = [];
 
   node.forEach((child) => {
@@ -98,11 +105,13 @@ function spansOf(node: ProseMirrorNode, { escape, addresses }: WriteOptions): Sp
     // Text inside a link cannot hold another address.
     const write = !escape
       ? (value: string) => value
-      : link
-        ? escapeSyntax
-        : addresses
-          ? escapeAll
-          : escapeText;
+      : tags && marks.length
+        ? escapeInTags
+        : link
+          ? escapeSyntax
+          : addresses
+            ? escapeAll
+            : escapeText;
 
     if (child.type.name === "hardBreak") {
       spans.push({ ...base, code: false, marks: [], text: "\\\n" });
@@ -124,7 +133,11 @@ function spansOf(node: ProseMirrorNode, { escape, addresses }: WriteOptions): Sp
     if (after) spans.push({ ...base, marks: [], text: after });
   });
   // A break at the end of a block means nothing in Markdown, and would show as a backslash.
-  while (spans.at(-1)?.text === "\\\n") spans.pop();
+  while (
+    spans.at(-1)?.text === "\\\n" ||
+    (spans.at(-2)?.text === "\\\n" && !spans.at(-1)!.text.trim())
+  )
+    spans.pop();
 
   return spans;
 }
@@ -192,7 +205,7 @@ function writeBlocks(blocks: ProseMirrorNode[], options: WriteOptions, inItem: b
     alternate = isList(block) && previous?.type === block.type && !alternate;
     if (previous) {
       // `-` right under a line of text would underline it as a heading.
-      const startsEmpty = isList(block) && isBlank(block.firstChild!.firstChild!);
+      const startsEmpty = isList(block) && isEmptyText(block.firstChild!.firstChild!);
       const tight = inItem && previous.type.name === "paragraph" && isList(block) && !startsEmpty;
 
       text += tight ? "\n" : "\n\n";
@@ -208,7 +221,7 @@ export function writeNode(node: ProseMirrorNode, options: WriteOptions, alternat
     case "heading": {
       const text = writeInline(node, options).replace(/\\?\n/g, " ");
 
-      return `${"#".repeat(Number(node.attrs.level))} ${text.replace(/#(?=#*$)/g, "\\#")}`;
+      return `${"#".repeat(Number(node.attrs.level))} ${text.trimEnd().replace(/#(?=#*$)/g, "\\#")}`;
     }
     case "codeBlock": {
       const code = node.textContent;
@@ -284,7 +297,9 @@ export function meaning(node: ProseMirrorNode): unknown {
             mark.type.name !== "link" ||
             !isBareAddress(mark, child.text ?? "") ||
             // `a_` then a link to `b@c.com` is not the address that was typed.
-            /[\w.+-]$/.test(flat.at(-1)?.[0] ?? "")
+            (String(mark.attrs.href).startsWith("mailto:") ? /[\w.+-]$/ : /\w$/).test(
+              flat.at(-1)?.[0] ?? ""
+            )
         )
         .map((mark) =>
           mark.type.name === "link"

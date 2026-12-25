@@ -51,18 +51,32 @@ function getEngine() {
 
 const isBlank = (node: ProseMirrorNode) => node.type.name === "paragraph" && !node.childCount;
 
-/** An empty list item comes back with nothing in it, which the schema does not allow. */
+/** An empty list item or quote comes back with nothing in it, which the schema does not allow. */
 const fillEmptyItems = (node: JSONContent): JSONContent => ({
   ...node,
-  ...(node.type === "listItem" && !node.content?.length
+  ...((node.type === "listItem" || node.type === "blockquote") && !node.content?.length
     ? { content: [{ type: "paragraph" }] }
     : node.content && { content: node.content.map(fillEmptyItems) }),
 });
 
+const LETTER_MARKER = /^( {0,3}(?:[A-Za-z]{1,2}|[ivxlcdmIVXLCDM]+))([.)])(?=\s|$)/gm;
+
+/** Tiptap starts a lettered list at `a. Paris` and `Dr. Who`. Markdown has none: it is prose. */
+function keepLetterMarkers(source: string) {
+  if (source.search(LETTER_MARKER) < 0) return source;
+
+  return reader
+    .lexer(source)
+    .map((token) =>
+      token.type === "paragraph" ? token.raw.replace(LETTER_MARKER, "$1\\$2") : token.raw
+    )
+    .join("");
+}
+
 /** Parse Markdown for an editor on this schema. */
 export function parseMarkdown(source: string): JSONContent {
   const { content = [] } = fillEmptyItems(
-    getEngine().manager.parse(source.replace(/\r\n?/g, "\n"))
+    getEngine().manager.parse(keepLetterMarkers(source.replace(/\r\n?/g, "\n")))
   );
 
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
@@ -118,15 +132,19 @@ function writeBlock(node: ProseMirrorNode): string {
   if (node.type.spec.code) return written;
   const wanted = JSON.stringify(meaning(target));
   const holdsNbsp = target.textContent.includes("&nbsp;");
-  const readsBack = (candidate: string) => {
-    if (!holdsNbsp && candidate.includes("&nbsp;")) return false;
+  const readBack = (candidate: string) => {
+    if (!holdsNbsp && candidate.includes("&nbsp;")) return null;
     const nodes = parseNodes(candidate);
 
-    return nodes?.length === 1 && JSON.stringify(meaning(nodes[0]!)) === wanted;
+    return nodes?.length === 1 && JSON.stringify(meaning(nodes[0]!)) === wanted ? nodes[0]! : null;
   };
   // It must also open formatted again: `<em>` and `- [ ]` read back, but only as source.
   const reopens = (candidate: string) =>
-    !/[<[|]/.test(candidate) || !findUnsupported(reader.lexer(candidate));
+    !hasRawFilePath(candidate) &&
+    (!/[<[|]/.test(candidate) || !findUnsupported(reader.lexer(candidate)));
+  // Tiptap reads `- 2. eggs` as text. Everyone else, the support check included, reads a list.
+  const agreed = (candidate: string, node: ProseMirrorNode) =>
+    sameWhenSpelledOut([node], outlineOf(candidate));
   const plain = decodeEntities(dropEscapes(written));
   const strict = () => writeNode(target, { escape: true });
   const literal = () => writeNode(target, { escape: true, addresses: true });
@@ -144,16 +162,22 @@ function writeBlock(node: ProseMirrorNode): string {
   const tried = new Set<string>();
 
   for (const write of candidates) {
-    // A space in front of a paragraph means nothing, except to a list above it.
-    const candidate = node.type.name === "paragraph" ? write().trimStart() : write();
+    // A space in front of a paragraph means nothing, except to a list above it. Nor does a line
+    // break at its end.
+    const candidate =
+      node.type.name === "paragraph"
+        ? write().replace(/^[ \t\n]+|[ \t]*\n[ \t\n]*$/g, "")
+        : write();
 
     if (tried.has(candidate)) continue;
     tried.add(candidate);
-    if (reopens(candidate) && readsBack(candidate)) return candidate;
+    const read = reopens(candidate) && readBack(candidate);
+
+    if (read && agreed(candidate, read)) return candidate;
   }
   const tagged = writeNode(target, { escape: true, tags: true });
 
-  return readsBack(tagged) ? tagged : literal();
+  return readBack(tagged) ? tagged : literal();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -270,6 +294,20 @@ function hasRawFilePath(prose: string) {
   });
 }
 
+const outlineOf = (source: string) => JSON.stringify(outline(reader.lexer(source)));
+
+/**
+ * Do these blocks, written with every bit of syntax escaped, still describe the same document? It
+ * shows up Tiptap reading syntax as plain text. An address is left alone at first; one that would
+ * run on into the text after it (`https://x.com` then code) has to be escaped too.
+ */
+const sameWhenSpelledOut = (nodes: ProseMirrorNode[], wanted: string) =>
+  [false, true].some(
+    (addresses) =>
+      outlineOf(joinBlocks(nodes, (node) => writeNode(node, { escape: true, addresses }))) ===
+      wanted
+  );
+
 /** Syntax formatted editing has no place for, by the name a person would use. */
 function findUnsupported(tokens: Token[]): string | null {
   let found: string | null = null;
@@ -337,15 +375,9 @@ export function checkMarkdownSupport(source: string): MarkdownSupport {
 
     if (nodes) {
       const wanted = JSON.stringify(outline(tokens));
-      // The strict spelling shows up Tiptap reading syntax as plain text (it does in the second
-      // paragraph of a nested numbered item); the plain one is what an edit would save.
-      const spellings = [(node: ProseMirrorNode) => writeNode(node, { escape: true }), writeBlock];
 
-      if (
-        spellings.every(
-          (write) => JSON.stringify(outline(reader.lexer(joinBlocks(nodes, write)))) === wanted
-        )
-      )
+      // The second is what an edit would save.
+      if (sameWhenSpelledOut(nodes, wanted) && outlineOf(joinBlocks(nodes, writeBlock)) === wanted)
         return { ok: true };
     }
   } catch {

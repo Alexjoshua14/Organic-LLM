@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 import {
   checkMarkdownSupport,
@@ -44,6 +45,8 @@ const SUPPORTED: Record<string, string> = {
   links: '[a](https://x.com) [t](https://x.com "Title") <https://y.com> https://z.com',
   "relative links": "[x](./file.md) [m](mailto:a@b.c) [h](#frag)",
   "emphasis inside emphasis": "**very *important* thing** and ***both* bold** ~~a **b** c~~",
+  "lines that start with a letter and a dot":
+    "Dr. Who\n\nCapital?\na. Paris\nb) Rome\n\nJ. Smith, *Soil*\n\n```\na. code\n```",
   "bold link": "**[a](https://x.com)**",
   "nested bullets": "- a\n- b\n  - c\n\nafter",
   "star bullets": "* a\n* b",
@@ -272,6 +275,7 @@ function saveAndReopen(...content: Json[]) {
 /** Text, structure and marks, spelled out so it does not lean on the code under test. */
 function shape(editor: Editor) {
   const lines: string[] = [];
+  let beside: ProseMirrorNode | null = null;
 
   editor.state.doc.descendants((node, _pos, parent) => {
     if (node.isText) {
@@ -282,8 +286,19 @@ function shape(editor: Editor) {
       // An address linked to itself, or not linked yet, is the same text.
       if (own && ["", "http://", "mailto:"].some((at) => own.attrs.href === at + node.text))
         marks.splice(marks.indexOf(`link${own.attrs.href}`), 1);
-      for (const word of node.text!.split(/\s+/)) if (word) lines.push(`${word} ${marks}`);
-    } else if (node.type.name === "hardBreak") lines.push("break");
+      node.text!.split(/\s+/).forEach((word, index) => {
+        // `-https://x.com` is one word, whether or not the address in it is a link yet.
+        const joins = !index && beside === parent && lines.at(-1)?.endsWith(` ${marks}`);
+
+        if (word && joins) lines.push(lines.pop()!.replace(/ (?=[^ ]*$)/, `${word} `));
+        else if (word) lines.push(`${word} ${marks}`);
+      });
+      beside = /\s$/.test(node.text!) ? null : parent;
+
+      return;
+    }
+    beside = null;
+    if (node.type.name === "hardBreak") lines.push("break");
     else if (node.childCount || parent?.type.name === "listItem")
       lines.push(`<${node.type.name} ${node.attrs.level ?? node.attrs.language ?? ""}>`);
   });
@@ -327,6 +342,30 @@ describe("structure survives saving", () => {
       "-\n  - y\n- z",
     ],
     "an empty item with a quote": [[ul(li(p(), quote(p(words("q in")))))]],
+    "numbers typed into a numbered list": [
+      [{ type: "orderedList", content: [li(p(words("Fry"))), li(p(words("2. Add stock")))] }],
+      "1. Fry\n2. 2\\. Add stock",
+    ],
+    "a year in a bullet": [[ul(li(p(words("2025. what a year"))))]],
+    "a leading space in an item with a sub-list": [
+      [
+        {
+          type: "orderedList",
+          content: [li(p(words(" oat milk")), ul(li(p(words("2 litres"))))), li(p(words("Eggs")))],
+        },
+      ],
+      "1. oat milk\n   - 2 litres\n2. Eggs",
+    ],
+    "a heading that ends in # and a space": [
+      [{ type: "heading", attrs: { level: 1 }, content: [words("Learn C # ")] }],
+      "# Learn C \\#",
+    ],
+    "a label that looks like a drive": [[ul(li(p(words("Option A:*maybe*"))))]],
+    "an empty nested item holding a space": [[ul(li(p(words("Steps")), ul(li(p(words(" "))))))]],
+    "an address straight after a dash": [[p(words("*x* -https://x.com/a_b"))]],
+    "an address that code follows": [
+      [p(words("note", "bold"), words("https://x.com/a_b"), words("q", "code"))],
+    ],
     "two lists in a row": [[ul(li(p(words("a")))), ul(li(p(words("b"))))], "- a\n\n* b"],
     "code after a list": [
       [ul(li(p(words("a")))), { type: "codeBlock", content: [words("x\n\n  y")] }],
@@ -363,6 +402,51 @@ describe("structure survives saving", () => {
     editor.commands.insertContentAt(editor.state.doc.content.size, p(words("after")) as never);
     expect(text()).toBe(`${source}\n\`\`\`\n\nafter`);
     expect(open(text()).editor.state.doc.lastChild?.textContent).toBe("after");
+  });
+
+  test("a break and a space at the end leave no backslash", () => {
+    expect(saveAndReopen(p(words("*x*"), BREAK, words(" "))).saved).toBe("\\*x\\*");
+  });
+
+  test("a list typed with letters is still a list after saving", () => {
+    for (const marker of ["a.", "i.", "A.", "1."]) {
+      const { editor, text } = open("");
+      const { view } = editor;
+
+      for (const key of `${marker} Paris`) {
+        const { from, to } = view.state.selection;
+
+        // Input rules run on typed text only.
+        if (
+          !view.someProp("handleTextInput", (type) =>
+            type(view, from, to, key, () => view.state.tr)
+          )
+        )
+          view.dispatch(view.state.tr.insertText(key));
+      }
+      expect(shape(open(text()).editor)).toEqual(shape(editor));
+    }
+  });
+
+  test("an empty quote opens formatted", () => {
+    expect(checkMarkdownSupport("Intro\n\n>")).toEqual({ ok: true });
+  });
+
+  test("a wide space that starts a paragraph is kept", () => {
+    for (const space of ["\u3000", "\u00a0", "\u2003"]) {
+      const { editor, text } = open(`${space}text a_b (5*3)`);
+
+      typeAfter(editor, "3)", "!");
+      expect(text()).toBe(`${space}text a_b (5*3)!`);
+    }
+  });
+
+  test("bold that touches the next word keeps its text and formatting", () => {
+    for (const bold of ["max_size:", "Total [net]:", "~10%", "a & b*."]) {
+      const { before, after } = saveAndReopen(p(words(bold, "bold"), words("10 MB")));
+
+      expect(shape(after)).toEqual(shape(before));
+    }
   });
 
   test("formatting Markdown cannot spell is still saved, never dropped", () => {
@@ -463,7 +547,7 @@ describe("structure survives saving", () => {
     };
     const pick = <T>(from: T[]) => from[random(from.length)]!;
     const TEXT =
-      "a|word|- b|1. c|# d|> e|---|===|a_b|*x*|[y]|[ ] z|`q|&amp;|AT&T|<b>|2 * 3|+|a\\b|~~|f(x)|$5|![i](j)|::x|https://x.com/a_b|m_e@x.com|www.x.com/~me|\nsoft".split(
+      "a|word|- b|1. c|# d|> e|---|===|a_b|*x*|[y]|[ ] z|`q|&amp;|AT&T|<b>|2 * 3|+|a\\b|~~|f(x)|$5|![i](j)|::x|a. b|Dr. Who|max_x:|C #|A:*b*|2. c|https://x.com/a_b|m_e@x.com|www.x.com/~me|\nsoft".split(
         "|"
       );
     const inline = (): Json[] =>
@@ -471,7 +555,7 @@ describe("structure survives saving", () => {
         if (i && !random(4)) return BREAK;
         const marks = ["bold", "italic", "strike"].filter(() => !random(4));
 
-        return words(`${pick(TEXT)} `, ...(random(8) ? marks : ["code"]));
+        return words(`${pick(TEXT)}${random(6) ? " " : ""}`, ...(random(8) ? marks : ["code"]));
       });
     const block = (depth: number): Json => {
       const kind = random(depth ? 7 : 3);
@@ -510,7 +594,10 @@ describe("structure survives saving", () => {
           .replace(/(<listItem >\n<paragraph >)\n<paragraph >/g, "$1")
           .replace(/(?<!<listItem >)\n<paragraph >(?=\n<|$)/g, "");
 
-      if (!support.ok) source++;
+      // Tags open as source and still have to read back.
+      const tagged = !support.ok && support.reason === "HTML";
+
+      if (!support.ok && (!tagged || JSON.stringify(content).includes("orderedList"))) source++;
       else if (clean(before) !== clean(after))
         wrong.push(`${saved}\n---\n${clean(before)}\n---\n${clean(after)}`);
       for (const editor of editors.splice(0)) editor.destroy();
