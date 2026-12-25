@@ -36,10 +36,11 @@ cookie hydration, the context budget (compaction) meter, attachments, thread ref
 Arcadia pins the composer to the bottom of the thread. Growing its layout to fit settings
 moves the editor and the button under the pointer. Both Next surfaces therefore use the
 compact composer's non-modal [options popover](../../components/chat/core-input/core-input-options.tsx).
-The shell anchors the panel, which floats over the thread in Arcadia and prefers the space
-below the editor in the lab. The single-column lab leaves room above its formatting tools.
-The existing panel styles center it on small screens, align it to the start on larger screens
-and let its contents scroll when vertical space runs out.
+The panel opens above the shell in both places. The shell covers the bottom of the glass by
+half its compact padding, the same [overlap](../../components/chat/core-input/panel-placement.ts)
+as the slash menu. The panel stays in its own slot so the shell's backdrop filter leaves its
+blur intact. It centers over the composer below `sm`, aligns to the start from `sm` up and
+scrolls internally on short screens.
 
 A click or tap on Options keeps a focused draft and its selection intact. Opening from the
 keyboard focuses the panel. Tab reaches the first control. Escape closes a nested picker first,

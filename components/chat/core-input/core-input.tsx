@@ -189,6 +189,8 @@ type CoreInputProps = {
    * (Settings → Classic Arcadia composer switches it back); other surfaces stay `classic`.
    */
   presentation?: "classic" | "next";
+  /** A synthetic lab story has no thread, saved preferences or background draft routing. */
+  labPreview?: boolean;
   /** Optional realtime start/stop control. It takes the dictation mic's place. */
   voiceControl?: ReactNode;
   /**
@@ -308,7 +310,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   status,
   disabled,
   className,
-  chatId,
+  chatId: threadId,
   isBlankChat,
   enableMarkdownInputPreview = false,
   initialDraft,
@@ -330,6 +332,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   secondarySubmitPending = false,
   variant = "default",
   presentation = "classic",
+  labPreview = false,
   voiceControl,
   featureHints = false,
   showContextBudget = true,
@@ -341,7 +344,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   queueSendMode = false,
   queueTargetAgentId,
   personaEnabled = false,
-  snapshotScope,
+  snapshotScope: settingsScope,
   initialSettings,
   contextEffortRef,
   slashCommands,
@@ -349,6 +352,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   placeholder,
   threadTuning,
 }) => {
+  const chatId = labPreview ? undefined : threadId;
+  const snapshotScope = labPreview ? undefined : settingsScope;
   const { refreshSidebarChats } = useSharedChatContext();
   const persona = usePersonaSessionOptional();
   const personaActive = personaEnabled && Boolean(persona?.session);
@@ -374,7 +379,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [pendingSend, setPendingSend] = useState<typeof pendingSendRef.current>(null);
   const hydrated = useHydrated();
   const seed =
-    initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
+    !labPreview && initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
       ? initialSettings
       : null;
   // Client navigation starts from the last displayed frame; hydration must use the server seed.
@@ -603,7 +608,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       const settled = { ...next, modelId: nextModel.id };
 
       settingsRef.current = settled;
-      if (variant !== "stage-beta") lastDisplayedSettings = settled;
+      if (!labPreview && variant !== "stage-beta") lastDisplayedSettings = settled;
       setModel((current) => (current.id === nextModel.id ? current : nextModel));
       setEffort(settled.effort);
       setContextEffort(settled.contextEffort);
@@ -623,6 +628,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffortRef,
       defaultModel,
       effortRef,
+      labPreview,
       modelRef,
       useMemoriesRef,
       useSpeechFriendlyRef,
@@ -633,6 +639,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   const persistUserSettings = useCallback(
     (next: CoreInputSettings, previous: CoreInputSettings) => {
+      if (labPreview) return;
       const scope = snapshotScopeRef.current;
 
       // A side thread's changes end with it: no cache, no sync, no legacy prefs.
@@ -653,7 +660,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         setSettings({ contextEffortLevel: next.contextEffort });
       }
     },
-    [legacyPrefKeys, variant]
+    [labPreview, legacyPrefKeys, variant]
   );
 
   /** The only path that persists: settings the user chose, never settings they were shown. */
@@ -749,6 +756,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Resolve settings on mount and on every scope change, morphing from what was on screen.
   useLayoutEffect(() => {
     const scope = snapshotScopeRef.current;
+
+    if (labPreview) {
+      hasHydratedRef.current = true;
+      // Stories remount for each preset. Keep edits if a caller passes a new control ref.
+      applySettings(settingsRef.current);
+
+      return;
+    }
+
     const defaults: CoreInputSettings = {
       modelId: defaultModel.id,
       effort: defaultEffort,
@@ -784,6 +800,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       writeLegacyComposerPrefs(localStorage, legacyPrefKeys, target);
     morphTo(target, from);
   }, [
+    applySettings,
+    labPreview,
     scopeKey,
     initialFrame,
     legacyPrefKeys,
@@ -812,10 +830,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   // Unscoped composers follow the global context-effort setting (e.g. changed in Settings).
   useEffect(() => {
-    if (scopeKey || !hasHydratedRef.current) return;
+    if (labPreview || scopeKey || !hasHydratedRef.current) return;
     if (savedContextEffort === settingsRef.current.contextEffort) return;
     applySettings({ ...settingsRef.current, contextEffort: savedContextEffort });
-  }, [savedContextEffort, scopeKey, applySettings]);
+  }, [labPreview, savedContextEffort, scopeKey, applySettings]);
 
   // Snap effort when the selected model doesn't support the current level. A correction,
   // not a choice, so it is applied without persisting.
@@ -1010,6 +1028,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   );
 
   const routedAutoPreview = useAutoModelPreview({
+    enableNetworkPreview: !labPreview,
     selectedModelId: model.id,
     text,
     experience,
