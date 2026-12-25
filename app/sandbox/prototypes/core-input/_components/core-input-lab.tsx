@@ -19,6 +19,7 @@ import { ProductStoryPicker } from "./product-story-picker";
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
 import Page from "@/components/layout/page";
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
+import { PrototypeAboutPanel } from "@/components/sandbox/PrototypeAboutPanel";
 import { useContextEffortSettings } from "@/hooks/use-context-effort-settings";
 import { setSettings } from "@/lib/user-settings";
 import { cn } from "@/lib/utils";
@@ -127,9 +128,12 @@ export function CoreInputLab() {
               view === "product" && "flex flex-wrap items-center justify-between gap-inline-sm"
             )}
           >
-            <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
-              CoreInput lab
-            </h1>
+            <div className="flex items-center gap-inline-sm">
+              <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
+                CoreInput lab
+              </h1>
+              <PrototypeAboutPanel slug="core-input" />
+            </div>
             {view === "product" ? (
               <ProductStoryPicker
                 story={story}
@@ -232,7 +236,7 @@ function ViewSwitch({ value, onChange }: { value: LabView; onChange: (view: LabV
             key={entry.id}
             aria-selected={active}
             className={cn(
-              "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+              "organic-focus organic-lumen-interactive min-h-11 cursor-pointer rounded-full px-3 py-1 text-xs font-medium",
               active
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"

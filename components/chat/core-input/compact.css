@@ -123,6 +123,13 @@
 .core-input-options-panel > * {
   flex-shrink: 0;
 }
+/* A disabled-looking control is particularly hard to discover on a touch screen. */
+.core-input-options-panel .composer-tool-chip:not(:disabled, :hover, :focus-visible, .composer-tool-chip-active) {
+  color: var(--muted-foreground);
+}
+:root:not(.dark) .core-input-options-panel:not(:focus-visible) {
+  box-shadow: var(--cl-lumen-shadow-rest);
+}
 /*
  * The slash menu is the settings panel's sibling: the same place, width, material and corners,
  * with a list's tighter padding. It never takes focus; the editor keeps the caret and the keys.

@@ -139,7 +139,7 @@ export function CoreInputOptions({
         ref={triggerRef}
         wrapTrigger={Popover.Trigger}
         aria-label="Composer options"
-        className="size-9 min-w-9 p-0"
+        className="size-9 min-w-9 p-0 text-muted-foreground aria-expanded:text-foreground dark:text-muted-foreground"
         disabled={!ready}
         title="Model, tools, and composer settings"
         onMouseDown={(event) => {

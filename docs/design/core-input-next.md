@@ -40,14 +40,18 @@ The panel opens above the shell in both places. The shell covers the bottom of t
 half its compact padding, the same [overlap](../../components/chat/core-input/panel-placement.ts)
 as the slash menu. The panel stays in its own slot so the shell's backdrop filter leaves its
 blur intact. It centers over the composer below `sm`, aligns to the start from `sm` up and
-scrolls internally on short screens.
+scrolls internally on short screens. A long draft scrolls sooner on short viewports, so opening
+settings leaves the first row usable. Only when the space above the shell is smaller than a
+single trigger can Radix place the panel on the other side.
 
 A click or tap on Options keeps a focused draft and its selection intact. Opening from the
 keyboard focuses the panel. Tab reaches the first control. Escape closes a nested picker first,
 then the panel and returns focus to Options. Escape from a focused draft leaves the caret there.
 
-`bun run test:composer --project chromium --grep "Next options"` checks the real editor, shell,
-action buttons and lab tools at phone and desktop widths in both themes, without an app server.
+`bun run test:composer --project chromium --grep "Next options|Product story"` checks the real
+editor, shell, action buttons and lab tools in both themes without an app server. It also
+resizes an open panel across `sm`, exercises a short landscape window and checks that Product
+stories leave saved preferences alone.
 
 ## Model and effort pickers
 

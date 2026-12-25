@@ -10,6 +10,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/third-party/ui/dialog";
 import { getPrototypeBySlug } from "@/app/sandbox/prototypes/_config/prototypes";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -77,7 +78,7 @@ export function PrototypeAboutPanel({ slug }: { slug: string }) {
 
   return (
     <>
-      {showNeedsInput || showWhatIsThis ? (
+      {!prototype.about.inHeader && (showNeedsInput || showWhatIsThis) ? (
         <div className="pointer-events-none fixed right-4 top-20 z-40 flex flex-col items-end gap-2 sm:right-6">
           {showNeedsInput ? (
             <DismissibleAboutChip
@@ -106,6 +107,22 @@ export function PrototypeAboutPanel({ slug }: { slug: string }) {
       ) : null}
 
       <Dialog open={open} onOpenChange={setOpen}>
+        {prototype.about.inHeader ? (
+          <DialogTrigger asChild>
+            <button
+              type="button"
+              className="organic-focus organic-lumen-interactive flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground"
+              aria-label={showNeedsInput ? "Open needs your input" : "About this prototype"}
+              title={showNeedsInput ? "Needs your input" : "About this prototype"}
+            >
+              {showNeedsInput ? (
+                <AlertTriangle aria-hidden className="size-4 text-accent-warm" />
+              ) : (
+                <BookOpen aria-hidden className="size-4" />
+              )}
+            </button>
+          </DialogTrigger>
+        ) : null}
         <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           {questionFirst ? (
             <>

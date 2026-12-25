@@ -400,3 +400,16 @@
   font-size: inherit;
   outline: none;
 }
+
+/*
+ * In short landscape windows, leave room for the action strip, a settings row and their
+ * insets before the draft itself starts to scroll. This cap is the same with the panel open
+ * or closed, so opening it never moves the caret. A draft always keeps a readable line.
+ */
+.core-input-compact-row .organic-composer.composer-editor .editor-surface,
+.organic-composer .editor-row .editor-surface {
+  max-height: min(
+    var(--composer-draft-max),
+    max(calc(var(--spacing) * 12), calc(100dvh - var(--spacing) * 48))
+  );
+}

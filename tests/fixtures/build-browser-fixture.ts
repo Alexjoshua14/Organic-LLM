@@ -14,7 +14,8 @@ if (!entry || !outfile) throw new Error("usage: build-browser-fixture.ts <entry>
 const result = await Bun.build({
   entrypoints: [entry],
   target: "browser",
-  define: { "process.env.NODE_ENV": '"production"' },
+  // Next's Link checks optional router flags. No server environment belongs in a fixture.
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   plugins: [
     {
       name: "drop-css-imports",
