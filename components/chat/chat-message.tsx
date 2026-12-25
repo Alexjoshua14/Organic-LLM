@@ -1,7 +1,7 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 
 import { FC, memo, ReactNode, useCallback, useMemo, useState } from "react";
-import { getToolOrDynamicToolName, isToolUIPart, UIMessage } from "ai";
+import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
 
 import { glass } from "../design-system/primitives";
 
@@ -27,6 +27,7 @@ import {
 } from "./memory-search-tool-result";
 import { tryParseWebSearchToolOutput, WebSearchToolResultCard } from "./web-search-tool-result";
 import { OrganicToolCallPresence } from "./organic-tool-call-presence";
+import { ChatTurnRecovery } from "./chat-turn-recovery";
 import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
@@ -45,6 +46,7 @@ import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
 import { inlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
+import { readChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
 import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
 import { type ActivityDisclosure, messageActivity } from "@/lib/chat/activity-trail";
@@ -69,6 +71,9 @@ type ChatMessageProps = {
   /** Owning thread id; required for stateful gen-UI like the Ergon kanban board. */
   chatId?: string;
   isLastMessage?: boolean;
+  /** Authoritative reply status when rendered inside a live thread. */
+  isStreaming?: boolean;
+  canRecover?: boolean;
   showModelBadge?: boolean;
   /** The orchestrator shows accepted dispatches in their own rows. */
   hideInlineDispatches?: boolean;
@@ -109,10 +114,12 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
         <AIMessage
           key={message.id}
           aiActionPayload={aiActionPayload}
+          canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
           hideInlineDispatches={props.hideInlineDispatches}
           isLatestArcadiaHelp={isLatestArcadiaHelp}
+          isStreaming={props.isStreaming}
           message={message}
           showActions={showActions}
           showModelBadge={showModelBadge}
@@ -132,7 +139,9 @@ const AIMessage: FC<ChatMessageProps> = ({
   message,
   chatId,
   aiActionPayload,
+  canRecover = false,
   isLatestArcadiaHelp,
+  isStreaming,
   showModelBadge,
   hideInlineDispatches,
   embedded = false,
@@ -153,7 +162,7 @@ const AIMessage: FC<ChatMessageProps> = ({
     isArcadiaHelp && (isLatestArcadiaHelp === undefined || isLatestArcadiaHelp);
 
   const isActivelyStreaming =
-    Boolean(aiActionPayload) || messagePartsIndicateStreaming(message.parts);
+    isStreaming ?? (Boolean(aiActionPayload) || messagePartsIndicateStreaming(message.parts));
   const modelLabel = showModelBadge ? getModelDisplayName(getMessageModelId(message)) : null;
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
@@ -162,6 +171,16 @@ const AIMessage: FC<ChatMessageProps> = ({
     [message, isActivelyStreaming]
   );
   const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
+  const stopPart = message.parts
+    .filter(isDataUIPart)
+    .find((part) => part.type === "data-turn-stop");
+  const hasUnconfirmedAction =
+    canRecover &&
+    [...connectors.groupsByStartIndex.values()].some((group) =>
+      group.some(({ status }) => status === "unconfirmed")
+    );
+  const stopReason =
+    readChatTurnStopReason(stopPart?.data) ?? (hasUnconfirmedAction ? "interrupted" : undefined);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
       trailStartIndices: new Set(disclosures.keys()),
@@ -639,7 +658,10 @@ const AIMessage: FC<ChatMessageProps> = ({
           return renderPart(part, i);
         })}
 
+        {stopReason && <ChatTurnRecovery reason={stopReason} canRecover={canRecover} />}
+
         {aiActionPayload &&
+          !stopReason &&
           !liveTrailOwnsStatus &&
           shouldShowTailAiAction(aiActionPayload, message.parts) && (
             <ChatAIAction aiActionPayload={aiActionPayload} />

@@ -39,19 +39,32 @@ compact composer's non-modal [options popover](../../components/chat/core-input/
 The panel opens above the shell in both places. The shell covers the bottom of the glass by
 half its compact padding, the same [overlap](../../components/chat/core-input/panel-placement.ts)
 as the slash menu. The panel stays in its own slot so the shell's backdrop filter leaves its
-blur intact. It centers over the composer below `sm`, aligns to the start from `sm` up and
-scrolls internally on short screens. A long draft scrolls sooner on short viewports, so opening
-settings leaves the first row usable. Only when the space above the shell is smaller than a
-single trigger can Radix place the panel on the other side.
+blur intact. From `sm` up it aligns to the composer's start and is never wider than it. Below
+`sm` it centers over the composer, stepped in from the shell's rounded corners. It scrolls
+internally on short screens, and its bottom padding makes up for the few pixels under the shell.
+A long draft scrolls sooner on short viewports, stopping on a whole line, so opening settings
+leaves the first row usable. The panel goes below only when a whole first row with its padding no
+longer fits above and there is more room below. Classic keeps Radix's own collision handling.
+
+Settings and the slash menu share that place, so typing a command closes settings and leaves the
+caret where it is.
 
 A click or tap on Options keeps a focused draft and its selection intact. Opening from the
 keyboard focuses the panel. Tab reaches the first control. Escape closes a nested picker first,
 then the panel and returns focus to Options. Escape from a focused draft leaves the caret there.
 
-`bun run test:composer --project chromium --grep "Next options|Product story"` checks the real
-editor, shell, action buttons and lab tools in both themes without an app server. It also
-resizes an open panel across `sm`, exercises a short landscape window and checks that Product
-stories leave saved preferences alone.
+`bun run test:composer --project chromium --grep "Next options|Product story|slash command"`
+checks the real editor, shell, action buttons and lab tools in both themes without an app server.
+It also resizes an open panel across `sm`, exercises a short landscape window and checks that
+Product stories leave saved preferences alone and call no API. The page it builds loads every
+stylesheet the components import, so its screenshots match the app.
+
+## Component workbench
+
+The Product tab of the CoreInput lab (`/sandbox/prototypes/core-input`) is the workbench for this
+component: named, linkable stories for Next and Classic at phone, tablet and desktop widths. A
+story mounts the shipped `CoreInput` with `labPreview`, which leaves out threads, saved
+preferences, thread references and draft routing, and always shows the fullest settings panel.
 
 ## Model and effort pickers
 
@@ -79,7 +92,7 @@ Open question for the owner: the picker halves are `h-8` (32px), below the 44px 
 
 ## Switching back
 
-Settings → Appearance → *Classic Arcadia composer* turns Next off for Arcadia without a deploy.
+Settings → Labs → *Classic Arcadia composer* turns Next off for Arcadia without a deploy.
 To remove Next entirely, drop the `presentation` prop in `chat.tsx`; nothing else depends on it.
 
 ## Promote recipe (lab → production)

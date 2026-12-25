@@ -186,7 +186,7 @@ type CoreInputProps = {
    * `next` is CoreInput Next (promoted from the CoreInput lab, COA-934): the compact row at every
    * width, settings that leave the focused draft in place, and a Lumen
    * rim that answers focus and hover. Behaviour is the same composer. Arcadia uses it by default
-   * (Settings → Classic Arcadia composer switches it back); other surfaces stay `classic`.
+   * (Settings → Labs → Classic Arcadia composer switches it back); other surfaces stay `classic`.
    */
   presentation?: "classic" | "next";
   /** A synthetic lab story has no thread, thread references, saved preferences or draft routing. */
