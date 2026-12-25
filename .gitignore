@@ -69,6 +69,12 @@ memory.db
 /.claude/rules/*
 !/.claude/rules/subagent-card-lab.md
 !/.claude/rules/design-backbone.md
+# Antigravity legacy skill root (.agents/skills is preferred).
+/.agent/*
+!/.agent/skills/
+# Codex local state; version only the thin project adapter note.
+/.codex/*
+!/.codex/README.md
 
 # Local profile (personal data, never committed)
 .local-profile.md

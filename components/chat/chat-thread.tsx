@@ -4,6 +4,7 @@ import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { ChatStatus, UIMessage } from "ai";
 
 import { FC, Fragment, useId } from "react";
+import { isDataUIPart } from "ai";
 
 import { ConversationContent } from "../third-party/ai-elements/conversation";
 
@@ -135,6 +136,16 @@ export const ChatThread: FC<ChatThreadProps> = ({
   );
   const lastMessageIndex = messages.length - 1;
   const lastMessage = messages[lastMessageIndex];
+  const lastAssistantIndex = messages.findLastIndex(
+    (message) =>
+      message.role === "assistant" &&
+      message.parts.some((part) => {
+        if (part.type === "text" || part.type === "reasoning") return Boolean(part.text.trim());
+        if (isDataUIPart(part)) return part.type === "data-turn-stop";
+
+        return part.type !== "step-start";
+      })
+  );
   const liveAiAction = resolveThreadLiveAiAction({
     lastMessageRole: lastMessage?.role,
     lastMessageHasContent: lastMessage
@@ -220,9 +231,17 @@ export const ChatThread: FC<ChatThreadProps> = ({
                           ? liveAiAction.payload
                           : undefined
                       }
+                      canRecover={
+                        index === lastAssistantIndex && (status === "ready" || status === "error")
+                      }
                       chatId={chatId}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined
+                      }
+                      isStreaming={
+                        status == null
+                          ? undefined
+                          : status === "streaming" && index === lastMessageIndex
                       }
                       message={rowMessage(message, rowParts)}
                       showActions={showActions}
