@@ -77,14 +77,14 @@ export function prepareChatCompletionStep({
   if (!hasTools) return {};
   const remainingSteps = maxSteps - stepNumber;
 
+  // The Anthropic adapter drops the tool definitions for `toolChoice: "none"`, which invalidates
+  // the thinking Claude signed earlier in this turn.
+  if (remainingSteps <= 1) messages = withoutSignedThinking(messages);
+
   if (remainingSteps <= 1) {
     // Keep the tool definitions (no `activeTools: []`): removing them also breaks the cache
     // prefix, and the final step still carries tool calls and results from earlier steps.
-    // The Anthropic adapter still drops them for "none", which invalidates this turn's thinking.
-    return {
-      toolChoice: "none",
-      messages: withNotice(withoutSignedThinking(messages), FINAL_STEP_NOTICE),
-    };
+    return { toolChoice: "none", messages: withNotice(messages, FINAL_STEP_NOTICE) };
   }
   if (remainingSteps === 3) {
     return { messages: withNotice(messages, THREE_STEPS_NOTICE) };
