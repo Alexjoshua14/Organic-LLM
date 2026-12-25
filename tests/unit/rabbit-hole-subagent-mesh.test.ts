@@ -383,7 +383,7 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
       })
     ).toEqual({
       ok: true,
-      modelId: models.anthropic.opus.id,
+      modelId: models.anthropic.opus_5_5.id,
       tier: "frontier",
     });
 
@@ -399,7 +399,7 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
   });
 
   test("allows up to 4 parallel dispatches in Rabbit Hole mode and enforces hard USD budget with downshift feedback", async () => {
-    // Allow enough for ~2 economy dispatches or 1 micro dispatch, but block frontier/standard
+    // Allow enough for ~2 economy dispatches or 1 micro dispatch, but block frontier
     const { run, deps } = createTestHarness({
       hardLimitUsd: 0.015,
       planBudget: { spentUsd: 9.985, limitUsd: 10, canDispatch: true },
@@ -416,7 +416,7 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
     expect(frontierAttempt.success).toBe(false);
     expect(frontierAttempt.ok).toBe(false);
     expect(String(frontierAttempt.error)).toContain("exceeding");
-    expect(["micro", "economy"]).toContain(frontierAttempt.suggestedTier as string);
+    expect(["micro", "economy", "standard"]).toContain(frontierAttempt.suggestedTier as string);
     expect(frontierAttempt.budget).toMatchObject({
       hardLimitUsd: 0.015,
       zeroDataRetention: true,

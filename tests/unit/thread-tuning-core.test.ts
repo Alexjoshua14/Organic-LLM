@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { models } from "@/lib/schemas/chat-models";
+
 import {
   fallbackIntentLabel,
   isIntentLabel,
@@ -100,6 +102,18 @@ describe("core model pick", () => {
     }
   });
 
+  test("the deep lane follows the catalog without transferring release-specific evidence", () => {
+    const profile = MODEL_PROFILES.find((row) => row.modelId === models.openai.flagship.id);
+    expect(profile?.delegateLanes).toContain("deep");
+    if (models.openai.flagship.id === "openai/gpt-6.2-astra") {
+      expect(profile?.evidence).toBe("independent");
+    } else {
+      expect(profile?.evidence).toBe("unverified");
+      expect(profile?.sources).toEqual([]);
+      expect(profile?.summary).not.toContain("Artificial Analysis");
+    }
+  });
+
   test("ideating an advanced tech product pins Gemini 4 Neon from the profiles", () => {
     const text = "Ideating advanced tech product";
     const pick = pickCoreModel({
@@ -109,8 +123,12 @@ describe("core model pick", () => {
 
     expect(classifyIntentDepth(text)).toBe("deep");
     expect(pick?.profile.modelId).toBe("google/gemini-4-neon");
-    expect(pick?.runnerUp?.profile.modelId).toBe("openai/gpt-6.2-astra");
-    expect(explainCoreModelPick(pick!, "deep")).toContain("at a lower price than GPT-6.2 Astra");
+    const next =
+      models.openai.flagship.id === "openai/gpt-6.2-astra"
+        ? models.openai.flagship
+        : models.anthropic.opus_5_5;
+    expect(pick?.runnerUp?.profile.modelId).toBe(next.id);
+    expect(explainCoreModelPick(pick!, "deep")).toContain(`at a lower price than ${next.name}`);
   });
 
   test("coding work pins a coding model; light chat pins a cheap one", () => {

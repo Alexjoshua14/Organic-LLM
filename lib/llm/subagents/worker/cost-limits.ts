@@ -2,6 +2,7 @@ import type { ModelMessage, PrepareStepFunction, ToolSet } from "ai";
 
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { AGENT_MODEL } from "@/lib/llm/helpers";
+import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { models } from "@/lib/schemas/chat-models";
 
@@ -520,7 +521,6 @@ export function prepareSubagentStep(args: {
   const finishingInstructions = `${args.instructions}${FINISHING_INSTRUCTIONS_SUFFIX}`;
   let instructions = finishing ? finishingInstructions : args.instructions;
   let messages = args.messages;
-  let compactedMessages = false;
   let inputTokens = estimateStepInputTokens(instructions, args.toolSchemaText, messages);
 
   if (inputTokens > limits.maxInputTokens) {
@@ -536,7 +536,6 @@ export function prepareSubagentStep(args: {
 
     if (compacted.compacted && compacted.estimatedInputTokens <= limits.maxInputTokens) {
       messages = compacted.messages;
-      compactedMessages = true;
       finishing = true;
       instructions = targetInstructions;
       inputTokens = compacted.estimatedInputTokens;
@@ -551,10 +550,13 @@ export function prepareSubagentStep(args: {
     );
   }
 
+  // Finishing edits the instructions, which invalidates this run's Claude thinking.
+  if (finishing) messages = withoutSignedThinking(messages);
+
   return {
     maxOutputTokens: Math.min(limits.maxOutputTokens, remainingOutput),
     ...(finishing ? { toolChoice: "none" as const, instructions } : {}),
-    ...(compactedMessages ? { messages } : {}),
+    ...(messages !== args.messages ? { messages } : {}),
   };
 }
 

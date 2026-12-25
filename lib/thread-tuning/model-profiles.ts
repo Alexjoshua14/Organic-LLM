@@ -15,6 +15,8 @@
 
 import type { IntentDomain } from "./types";
 
+import { models } from "@/lib/schemas/chat-models";
+
 export type ModelEvidence = "independent" | "vendor" | "unverified";
 export type DelegateLane = "fast" | "balanced" | "code" | "deep";
 
@@ -44,6 +46,11 @@ const AA = (slug: string): ModelSource => ({
   title: "Artificial Analysis comparison",
   url: `https://artificialanalysis.ai/models/comparisons/${slug}`,
 });
+
+// The catalog may roll forward while this assessment still belongs to an earlier release.
+// Keep the lane and editorial weights, but never transfer benchmark claims to a successor.
+const flagship = models.openai.flagship;
+const flagshipAssessed = flagship.id === "openai/gpt-6.2-astra";
 
 export const MODEL_PROFILES: ModelProfile[] = [
   {
@@ -167,17 +174,30 @@ export const MODEL_PROFILES: ModelProfile[] = [
     sources: [AA("gemini-4-argon-vs-gemini-4-hydrogen")],
   },
   {
-    modelId: "openai/gpt-6.2-astra",
-    summary:
-      "OpenAI's top tier for hard professional work (Artificial Analysis 62, max; $8/$40 per M).",
-    strengths: [
-      "Top independent intelligence index score",
-      "Agentic and science tasks (Terminal-Bench-Science 77.1%)",
-    ],
-    weaknesses: [
-      "Most expensive core candidate; roughly 2.7x Gemini 4 Neon per input token",
-      "Coding trails Claude Fable 5.2 on FrontierCode 2.0 (44.2% vs 50.2%)",
-    ],
+    modelId: flagship.id,
+    ...(flagshipAssessed
+      ? {
+          summary:
+            "OpenAI's top tier for hard professional work (Artificial Analysis 62, max; $8/$40 per M).",
+          strengths: [
+            "Top independent intelligence index score",
+            "Agentic and science tasks (Terminal-Bench-Science 77.1%)",
+          ],
+          weaknesses: [
+            "Most expensive core candidate; roughly 2.7x Gemini 4 Neon per input token",
+            "Coding trails Claude Fable 5.2 on FrontierCode 2.0 (44.2% vs 50.2%)",
+          ],
+          evidence: "independent" as const,
+          sources: [AA("gpt-6-2-astra-vs-gpt-6-2-sol")],
+        }
+      : {
+          summary:
+            "OpenAI flagship for deep work. Routing weights are provisional until this version is evaluated.",
+          strengths: ["Available for deep delegation"],
+          weaknesses: ["Independent evaluation for this version is pending"],
+          evidence: "unverified" as const,
+          sources: [],
+        }),
     domains: {
       ideation: 0.93,
       strategy: 0.92,
@@ -191,9 +211,7 @@ export const MODEL_PROFILES: ModelProfile[] = [
     costTier: 4,
     delegateLanes: ["deep"],
     coreCandidate: true,
-    evidence: "independent",
     asOf: AS_OF,
-    sources: [AA("gpt-6-2-astra-vs-gpt-6-2-sol")],
   },
   {
     modelId: "openai/gpt-6.2-sol",
@@ -407,7 +425,8 @@ export const MODEL_PROFILES: ModelProfile[] = [
       quick: 0.4,
     },
     costTier: 2,
-    delegateLanes: ["code"],
+    // Left the AI Gateway, so nothing can be handed to it.
+    delegateLanes: [],
     coreCandidate: false,
     evidence: "unverified",
     asOf: AS_OF,

@@ -18,7 +18,7 @@ export const MODEL_ALIASES = {
     "flashLite_2_5",
     "flashLite_3_1",
   ],
-  anthropic: ["opus", "sonnet", "haiku", "fable"],
+  anthropic: ["opus", "opus_5_5", "sonnet", "sonnet_5_5", "haiku", "fable"],
   perplexity: ["sonar"],
   moonshotai: ["kimi", "kimiCode", "kimi_2_6"],
   deepseek: ["pro", "flash"],
@@ -68,8 +68,8 @@ export const AUTO_CHAT_MODEL: ChatModel = {
  */
 const catalog: ChatModel[] = [
   {
-    id: "openai/gpt-6.2-astra",
-    name: "GPT-6.2 Astra",
+    id: "openai/gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
     alias: "openai.flagship",
     supportsZeroDataRetention: true,
   },
@@ -179,15 +179,31 @@ const catalog: ChatModel[] = [
     supportsZeroDataRetention: true,
   },
   {
+    // Opus 5.6 requires 30-day retention (gateway `zdr: none`). ZDR paths use `opus_5_5`.
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
+    alias: "anthropic.opus",
+    supportsZeroDataRetention: false,
+  },
+  {
+    /** Newest Opus with a ZDR route: Auto, frontier workers and background calls stay here. */
     id: "anthropic/claude-opus-5.5",
     name: "Claude Opus 5.5",
-    alias: "anthropic.opus",
+    alias: "anthropic.opus_5_5",
     supportsZeroDataRetention: true,
   },
   {
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
+    alias: "anthropic.sonnet",
+    supportsZeroDataRetention: true,
+  },
+  {
+    // Keeps threads pinned to 5.5, and its thread-tuning profile, resolvable.
     id: "anthropic/claude-sonnet-5.5",
     name: "Claude Sonnet 5.5",
-    alias: "anthropic.sonnet",
+    alias: "anthropic.sonnet_5_5",
+    picker: false,
     supportsZeroDataRetention: true,
   },
   {
@@ -217,9 +233,11 @@ const catalog: ChatModel[] = [
     supportsZeroDataRetention: true,
   },
   {
+    // Left the AI Gateway (404). Kept so old threads still show its name; never call it.
     id: "moonshotai/kimi-k2.7-code",
     name: "Kimi K2.7 Code",
     alias: "moonshotai.kimiCode",
+    picker: false,
     supportsZeroDataRetention: true,
   },
   {

@@ -87,7 +87,7 @@ export function formatWorkbenchCompactGuide(): string {
     '- Tools: `worktable` (bundle CRUD + `action:"man"`), `dispatch_subagent` (parallel specialist delegation + `dryRun`), `read_subagent_thread` (inspect child threads).',
     "- Shorthand refs (`shorthand` / `shorthandRefs` in `worktable` & `dispatch_subagent`): `node:<nodeId>` (Rabbit Hole node summary/takeaways/sources), `connector:<slice>` (`connector:github`, `connector:ergon`, `connector:dossier`, `connector:education`, `connector:career`, `connector:resume`, `connector:preferences`), `bundle:<id>` (saved bundle), `msg:<messageId>` (thread message), `out:<agentId>` (live subagent output), `th:<threadId>` (child thread output).",
     "- Specialists: `@lyra` (`agent-researcher`, primary-source research & dossier/career synthesis), `@reed` (`agent-coder`, concrete code, GitHub repo inspection via `connector:github`, & verification), `@archer` (`subagent-architect`, system design, trade-offs, & infra `connector:preferences`), `@mira` (`agent-planner`, Ergon MCP docs/tickets context & agent runs via `connector:ergon`), `@cass` (`agent-writer`, docs & synthesis), `@vesper` (`agent-critic`, adversarial review).",
-    `- Model tiers: \`micro\` (${models.google.flashLite.name} — fast triage), \`economy\` (${models.anthropic.haiku.name} — default), \`standard\` (${models.anthropic.sonnet.name} — complex code/research/arch, needs modelReason>=20c), \`frontier\` (${models.anthropic.opus.name} — deepest reasoning when budget allows, needs modelReason>=20c).`,
+    `- Model tiers: \`micro\` (${models.google.flashLite.name} — fast triage), \`economy\` (${models.anthropic.haiku.name} — default), \`standard\` (${models.anthropic.sonnet.name} — complex code/research/arch, needs modelReason>=20c), \`frontier\` (${models.anthropic.opus_5_5.name} — deepest reasoning when budget allows, needs modelReason>=20c).`,
     '- Manpages: call `worktable({ action: "man", topic: "<topic>" })` (`overview | worktable | dispatch_subagent | budget | shorthand | connectors | rabbit_hole | lyra | reed | archer | mira | cass | vesper`) for full syntax & examples.',
   ].join("\n");
 }
@@ -175,7 +175,7 @@ const MANPAGES: Record<WorkbenchManpageTopic, string> = {
     `  micro     ${models.google.flashLite.id} (${models.google.flashLite.name}) — ~0.3x economy; fast triage, extraction, formatting.`,
     `  economy   ${models.anthropic.haiku.id} (${models.anthropic.haiku.name}) — 1.0x baseline; default specialist worker.`,
     `  standard  ${models.anthropic.sonnet.id} (${models.anthropic.sonnet.name}) — ~3.8x economy; complex code, architecture, synthesis (reason>=20c).`,
-    `  frontier  ${models.anthropic.opus.id} (${models.anthropic.opus.name}) — ~5.0x economy; hardest multi-invariant reasoning (reason>=20c).`,
+    `  frontier  ${models.anthropic.opus_5_5.id} (${models.anthropic.opus_5_5.name}) — ~5.0x economy; hardest multi-invariant reasoning (reason>=20c).`,
     "SHORTHAND",
     "  Use `node:<id>`, `connector:<slice>`, and bundle `offset`/`limit` slices to keep `estimatedInputTokens` low.",
     "BUDGET & ZDR",

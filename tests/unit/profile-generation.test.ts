@@ -101,7 +101,7 @@ const fakeGenerateText = mock(async (args: FakeCall) => {
           message: "No object generated: could not parse the response.",
           text: `{"title":"Title","body":"Wants a`,
           finishReason: "length",
-          response: { id: "resp", timestamp: new Date(), modelId: "anthropic/claude-sonnet-5.5" },
+          response: { id: "resp", timestamp: new Date(), modelId: "anthropic/claude-sonnet-5.6" },
           usage: {
             inputTokens: 100,
             outputTokens: 1200,
@@ -233,7 +233,11 @@ describe("profile generation", () => {
     const planCall = calls.find((call) => callKind(call) === "ProfileSectionPlan");
     const cachedBlock = sectionCall?.messages?.[0]?.content;
 
-    expect(sectionCall?.providerOptions?.anthropic?.thinking?.type).toBe("between_tools");
+    // Claude 5.6 rejects every thinking-off setting.
+    expect(sectionCall?.providerOptions?.anthropic).toEqual({
+      thinking: { type: "adaptive" },
+      effort: "low",
+    });
     expect(planCall?.providerOptions?.anthropic).toBeUndefined();
     expect(Array.isArray(cachedBlock) ? cachedBlock[0]?.text : "").toContain(
       "Baseline memory evidence"
