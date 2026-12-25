@@ -4,7 +4,7 @@ import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { Result } from "@/types";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 
-import { smoothStream, isStepCount, streamText } from "ai";
+import { isToolUIPart, smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
 import { after } from "next/server";
@@ -16,6 +16,7 @@ import { recordThreadActivityWithAdmin } from "@/data/supabase/chat-admin";
 import { shouldAttemptInitialTitle } from "@/lib/chat/summary-title-cadence";
 import { saveChat } from "@/lib/chat/chat-store";
 import { persistDissectionTitle } from "@/lib/dissection/title-server";
+import { getChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { createActivityTrailTimer } from "@/lib/chat/activity-trail";
 import { finalizeStreamingParts } from "@/lib/chat/finalize-message-parts";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
@@ -99,6 +100,8 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
   const toolNames = Object.keys(tools);
   let contextBudget = params.contextBudget;
   const usageSteps: ContextBudgetUsageStep[] = [];
+  let finalStepHadText = false;
+  let awaitingChoice = false;
   const publishContextBudget = (complete = false) => {
     if (!contextBudget?.lastTurn) return;
 
@@ -196,6 +199,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     async onStepEnd(step) {
       await budgetHooks.onStepFinish(step);
       usageSteps.push({ usage: step.usage, providerMetadata: step.providerMetadata });
+      finalStepHadText = Boolean(step.text?.trim());
 
       if (contextBudget) {
         contextBudget = {
@@ -270,7 +274,14 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     },
     tools,
     toolChoice: hasTools ? "auto" : "none",
-    stopWhen: [isStepCount(maxSteps), renderedGenUiChoice],
+    stopWhen: [
+      (state) => {
+        awaitingChoice = renderedGenUiChoice(state);
+
+        return awaitingChoice;
+      },
+      isStepCount(maxSteps),
+    ],
   });
 
   void Promise.resolve(result.totalUsage)
@@ -329,7 +340,28 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
 
         return "An unexpected error occurred";
       },
-      onEnd: async ({ messages, isAborted, finishReason }) => {
+      onEnd: async ({ messages, responseMessage, isAborted, finishReason }) => {
+        const stopReason =
+          experience === "arcadia"
+            ? getChatTurnStopReason({
+                finishReason,
+                isAborted,
+                stoppedForBudget,
+                awaitingChoice,
+                incompleteToolCalls: responseMessage.parts.some(
+                  (part) =>
+                    isToolUIPart(part) &&
+                    (part.state === "input-streaming" || part.state === "input-available")
+                ),
+                reachedStepLimit: usageSteps.length >= maxSteps,
+                finalStepHadText,
+              })
+            : undefined;
+        const stopPart = stopReason
+          ? { type: "data-turn-stop" as const, id: "turn-stop", data: stopReason }
+          : undefined;
+
+        if (stopPart) writer.write(stopPart);
         logger.log("POST", "Stream finished", {
           finishReason: finishReason ?? "unknown",
           isAborted,
@@ -397,8 +429,12 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         try {
           // Saved after the stream ends, so any part still `streaming` was cut off.
           const messagesWithModel = messages.map((message) => {
-            const savedMessage =
+            const finalized =
               message.role === "assistant" ? finalizeStreamingParts(message) : message;
+            const savedMessage =
+              finalized.id === assistantMessageId && stopPart
+                ? { ...finalized, parts: [...finalized.parts, stopPart] }
+                : finalized;
 
             return savedMessage.role === "assistant"
               ? {
