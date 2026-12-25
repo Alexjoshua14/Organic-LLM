@@ -35,12 +35,14 @@ export function assignStageSubagents(
           name: mira ? "Mira" : assignment.name,
           agentId: mira ? STAGE_MIRA_AGENT_ID : assignment.agentId,
           id: crypto.randomUUID(),
-          status: "queued",
+          // Arcadia-backed specialists are already working on a child thread.
+          status: assignment.backend === "arcadia" ? "working" : "queued",
           startedAt,
           result: null,
           memory: settings?.memory === true,
           // Mira's hard-set policy keeps web search off; Ergon is her source of truth.
           webSearch: mira ? false : settings?.webSearch === true,
+          backend: assignment.backend ?? "stage",
         };
       }),
     ],
