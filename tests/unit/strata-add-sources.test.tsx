@@ -1,21 +1,17 @@
 import type { StrataPageWithSections, StrataTextSourceNode } from "@/lib/schemas/strata";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { AppRouterProvider } from "../helpers/app-router";
 import { render } from "../helpers/render";
 
+import { StrataShell } from "@/app/sandbox/prototypes/strata/_components/StrataShell";
+import * as actions from "@/app/sandbox/prototypes/strata/actions";
 import { buildDefaultStrataSections } from "@/lib/schemas/strata";
 import { newSource } from "@/lib/strata/editor-sources";
 import { buildCorpusFromTextSources } from "@/lib/strata/text-sources";
-
-mock.module("@/app/sandbox/prototypes/strata/actions", () => ({
-  saveStrataChangesAction: async () => {},
-}));
-
-const { StrataShell } = await import("@/app/sandbox/prototypes/strata/_components/StrataShell");
 
 const session = {} as StrataPageAssistantSession;
 const note = () => newSource("user_text", "Tide log", "Sheltered pool, 14 degrees.");
@@ -26,7 +22,17 @@ const GENERATED = {
   elaborated: "A synthesis.",
 };
 
-afterEach(cleanup);
+// A spy, not a module mock: Bun keeps module mocks for the files that run after this one.
+let save: { mockRestore(): void };
+
+beforeEach(() => {
+  save = spyOn(actions, "saveStrataChangesAction").mockResolvedValue(undefined);
+});
+afterEach(() => {
+  // Leaving the page saves, so the stub has to outlast it.
+  cleanup();
+  save.mockRestore();
+});
 
 function open(nodes: StrataTextSourceNode[], { refined = "", synthesis = "", local = false } = {}) {
   const sections = buildDefaultStrataSections();
