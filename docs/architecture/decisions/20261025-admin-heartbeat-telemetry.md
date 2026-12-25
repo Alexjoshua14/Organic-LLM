@@ -19,12 +19,15 @@ owner IDs, thread IDs, generation IDs, snapshot text, raw errors, and provider p
 excluded. Database table access and the reporting RPC remain service-role-only; admin browser
 sessions cannot query the tables or RPC directly. Failures deny access or report unavailable.
 
-The dashboard queries 1-hour, 24-hour, or 7-day raw windows. SQL computes summary percentiles
-across the whole filtered window, not just a page. Individual polls use 50-row pages, ordered
-by timestamp and run UUID, anchored to the same window end while paging, up to offset 10,000.
-The end may be at most one day old, keeping the entire window inside 10-day raw retention.
-Hourly history remains stored but is not displayed here; exact percentiles are unavailable
-once raw runs compact. Concurrent late inserts or thread deletion can still shift pages.
+The dashboard uses the existing reporting function for the last hour, day or week.
+All time reads the retained measurements and hourly summaries through the same server-side
+admin gate. A single deadline covers all pages. Rollups contribute counts, sums and
+sample-weighted means. Only individual polls have enough information to compute exact
+percentiles or the largest measured input. They alone appear in the paginated list.
+A changing count during compaction fails the read instead of presenting a partial total.
+Late inserts and deletions may still shift pages. Pages use the same end time, at most
+one day old, and 50 rows ordered by timestamp and run UUID up to offset 10,000.
+This view needs no additional database migration.
 
 Reported evaluation cost and a separate Jev estimate are overlapping diagnostics, never
 additive. The supplied Jev rate is $0.04 per million input tokens and zero output cost; it
