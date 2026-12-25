@@ -60,6 +60,18 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "arcadia-shell",
+    title: "Arcadia shells",
+    description: "Compare three ways to talk to a team, follow its work and review a decision.",
+    about: {
+      inHeader: true,
+      what: "Three interactive layouts for the same simulated Arcadia conversation. Presence starts with chat, Roster keeps recipients close, and Briefing brings the next decision forward.",
+      authorThoughts: "This top area takes up what feels like too much space on mobile.",
+      howToUse: "Choose a layout, try the sample trip and preview the decision. Switch layouts mid-draft to compare them. Open the layout name on a phone for scenes and reset. All activity is simulated.",
+    },
+    ranking: { importance: 9, createdAt: "2026-12-25", updatedAt: "2026-12-25" },
+  },
+  {
     slug: "session-glyphs",
     title: "Session glyphs",
     description:
