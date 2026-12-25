@@ -33,6 +33,14 @@ export function chatUsageSurface(experience?: ChatExperience): UsageSurface {
   return "other";
 }
 
+/** The ledger still stores both Strata chat experiences under the Stage surface. */
+export function chatUsageOperation(experience?: ChatExperience) {
+  if (experience === "strata_hub") return "strata.chat.hub";
+  if (experience === "strata_page") return "strata.chat.page";
+
+  return "chat";
+}
+
 /** Only classify operations whose execution surface is unambiguous. */
 export function operationUsageSurface(operation = "", route = ""): UsageSurface {
   if (
@@ -45,7 +53,7 @@ export function operationUsageSurface(operation = "", route = ""): UsageSurface 
   if (
     operation.startsWith("strata") ||
     operation.startsWith("llm/strata") ||
-    route.startsWith("/api/strata")
+    /^\/api\/(?:prototypes\/)?strata(?:\/|$)/.test(route)
   )
     return "stage";
   if (operation.startsWith("speak") || route.startsWith("/api/ai/speak/")) return "speak";

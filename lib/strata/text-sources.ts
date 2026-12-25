@@ -87,13 +87,38 @@ export function getStrataTextSourceSynopsis(node: StrataTextSourceNode, maxLen =
     }
   }
 
-  const collapsed = text.replace(/\s+/g, " ").trim();
+  // The sidebar renders on each edit. Stop at the visible prefix, even on a long note.
+  let preview = "";
+  let space = false;
 
-  if (!collapsed) return "";
+  for (const character of text) {
+    if (/\s/u.test(character)) {
+      space = true;
+      continue;
+    }
+    if (space) preview += " ";
+    preview += character;
+    if (preview.length > maxLen) {
+      let end = Math.max(0, maxLen - 1);
 
-  if (collapsed.length <= maxLen) return collapsed;
+      if (/[\uD800-\uDBFF]/.test(preview.charAt(end - 1))) end--;
 
-  return `${collapsed.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+      return preview.slice(0, end).trimEnd() + "…";
+    }
+    space = false;
+  }
+
+  return preview;
+}
+
+/** Counts whitespace-separated words without allocating a match for each word. */
+export function countStrataWords(text: string): number {
+  const word = /\S+/gu;
+  let count = 0;
+
+  while (word.test(text)) count++;
+
+  return count;
 }
 
 export function getStrataTextSourceTypeLabel(kind: StrataTextSourceKind): string {
