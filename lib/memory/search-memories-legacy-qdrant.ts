@@ -16,6 +16,7 @@ import {
 import { getMemoryQdrantClient } from "@/config/memory-qdrant-client";
 import { decryptMemory, isEncrypted } from "@/lib/crypto/memory-encryption";
 import { OLLAMA_URL, ollamaHeaders } from "@/lib/memory/ollama-config";
+import { readOllamaEmbedResponse } from "@/lib/memory/ollama-embed-response";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
 function payloadUserId(payload: Record<string, unknown>): string | undefined {
@@ -36,32 +37,30 @@ function decryptDataField(raw: string): string {
 }
 
 async function embedLegacyQuery(text: string): Promise<number[]> {
-  const res = await fetch(`${OLLAMA_URL}/api/embed`, {
-    method: "POST",
-    headers: ollamaHeaders(),
-    body: JSON.stringify({ model: MEMORY_LEGACY_EMBEDDER_MODEL, input: text }),
+  return runMemoryStore("embedLegacyQuery", async () => {
+    const res = await fetch(`${OLLAMA_URL}/api/embed`, {
+      method: "POST",
+      headers: ollamaHeaders(),
+      body: JSON.stringify({ model: MEMORY_LEGACY_EMBEDDER_MODEL, input: text }),
+    });
+    const data = await readOllamaEmbedResponse(res);
+
+    if (!res.ok || data.error) {
+      throw new Error(`Ollama embed failed: ${res.status}`);
+    }
+    const vec = data.embeddings?.[0] ?? data.embedding;
+
+    if (!vec?.length) {
+      throw new Error("Unexpected Ollama embed response shape");
+    }
+    if (vec.length !== MEMORY_LEGACY_EMBEDDING_DIMS) {
+      throw new Error(
+        `Legacy embed dim mismatch: got ${vec.length}, expected ${MEMORY_LEGACY_EMBEDDING_DIMS}`
+      );
+    }
+
+    return vec;
   });
-  const data = (await res.json()) as {
-    embeddings?: number[][];
-    embedding?: number[];
-    error?: string;
-  };
-
-  if (!res.ok || data.error) {
-    throw new Error(data.error ?? res.statusText);
-  }
-  const vec = data.embeddings?.[0] ?? data.embedding;
-
-  if (!vec?.length) {
-    throw new Error("Unexpected Ollama embed response shape");
-  }
-  if (vec.length !== MEMORY_LEGACY_EMBEDDING_DIMS) {
-    throw new Error(
-      `Legacy embed dim mismatch: got ${vec.length}, expected ${MEMORY_LEGACY_EMBEDDING_DIMS}`
-    );
-  }
-
-  return vec;
 }
 
 function dot(a: number[], b: number[]): number {

@@ -11,6 +11,7 @@ import { exaSearchOptionsSchema, searchOptionsSchema } from "../exa/types";
 import { searchWeb, searchWebWithQuery } from "../exa/client";
 import { mapSearchResponseToExaSources } from "../exa/utils";
 
+import { publicMemoryFailure } from "@/lib/memory/memory-store-failure";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { models } from "@/lib/schemas/chat-models";
 import { MERMAID_DIAGRAM_TOOL_DESCRIPTION } from "@/lib/system-prompt/gen-ui";
@@ -251,7 +252,7 @@ export function createMemorySearchTool(
           rawQuery: trimmedQuery,
           queryRewriteUsed: false,
           rewrittenQueries: [trimmedQuery],
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: publicMemoryFailure(error),
           memories: [],
           count: 0,
         };
@@ -332,7 +333,7 @@ export function createListRecentMemoriesTool(userId: string, writer?: WebSearchS
           success: false,
           window: windowKey,
           since: sinceIso,
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: publicMemoryFailure(error),
           memories: [],
           count: 0,
           truncated: false,
