@@ -258,6 +258,7 @@ export async function runQueuedChatTurn(args: {
 
       const shellAgent = getHardSetSubagent(multitask?.hardSetAgentId);
       const compiledTools = await compileChatTools({
+        executionMode: "queued",
         ergonConnection: ergonConnectionPromise,
         useSearch: shellAgent?.tools.webSearch ?? payload.webSearch ?? false,
         useResearch: shellAgent?.tools.research ?? false,

@@ -598,6 +598,7 @@ export async function POST(req: Request) {
         };
 
         const compiledTools = await compileChatTools({
+          requestedExperience,
           ergonConnection: ergonConnectionPromise,
           useSearch: shellAgent?.tools.webSearch ?? parseResult.data.webSearch ?? false,
           useResearch: shellAgent?.tools.research ?? false,

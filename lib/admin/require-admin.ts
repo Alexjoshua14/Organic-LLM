@@ -12,11 +12,15 @@ export type AdminContext = {
 /**
  * Returns admin context when the signed-in user passes the sandbox/admin gate.
  * Used by `app/admin/*` pages and `/api/admin/*` routes.
+ * A session precondition lets settings reject a stale tab after an account switch.
+ * Only the authenticated identity can select the profile.
  */
-export async function requireAdmin(): Promise<AdminContext | null> {
-  const { userId: clerkUserId } = await auth();
+export async function requireAdmin(options?: {
+  expectedSessionId: string | null;
+}): Promise<AdminContext | null> {
+  const { userId: clerkUserId, sessionId } = await auth();
 
-  if (!clerkUserId) {
+  if (!clerkUserId || (options && (!sessionId || sessionId !== options.expectedSessionId))) {
     return null;
   }
 

@@ -227,6 +227,18 @@ export function resolveOrganicToolVisualIdentity(
     };
   }
 
+  if (key === "report_organic_bug") {
+    return {
+      seed: "tool-organic-bug-report",
+      category: "Organic LLM",
+      inFlightTitle: "Sending bug report…",
+      completedTitle: outputRec?.sent === true ? "Bug report sent" : "Bug report unconfirmed",
+      subtitle: "Coalescence Labs",
+      specialistName: null,
+      intensity: 0.58,
+    };
+  }
+
   if (key === "web_search") {
     const query = firstNonEmptyString(inputRec?.query, inputRec?.q);
 

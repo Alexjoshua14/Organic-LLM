@@ -16,7 +16,7 @@ export type ErgonConnectionScope = (typeof ERGON_CONNECTION_SCOPES)[number];
 
 export const ErgonConnectionScopeSchema = z.enum(ERGON_CONNECTION_SCOPES);
 
-/** OAuth is the only way in: each user delegates their own Ergon session in-app. */
+/** Personal Ergon connections always use the signed-in user's OAuth grant. */
 export const ERGON_AUTH_MODES = ["oauth"] as const;
 export type ErgonAuthMode = (typeof ERGON_AUTH_MODES)[number];
 

@@ -6,6 +6,10 @@ import { useAuth, useUser } from "@clerk/nextjs";
 import { X } from "lucide-react";
 
 import { Switch } from "@/components/design-system/switch";
+import {
+  AgentBugReportsSetting,
+  useAgentBugReports,
+} from "@/components/settings/agent-bug-reports";
 import { BackgroundActivitySetting } from "@/components/settings/background-activity-setting";
 import { LightweightModeSetting } from "@/components/settings/lightweight-mode-setting";
 import { PerformanceMetricsSetting } from "@/components/settings/performance-metrics-setting";
@@ -52,6 +56,7 @@ export default function SettingsPage() {
   const [coalescenceMode, setCoalescenceMode] = useState(false);
   const onboarding = useOnboardingSnapshot();
   const { userId } = useAuth();
+  const bugReports = useAgentBugReports();
   const { user } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress ?? null;
 
@@ -310,6 +315,7 @@ export default function SettingsPage() {
                     title="Labs"
                   />
                   <LabsSettings />
+                  {bugReports && <AgentBugReportsSetting key={userId} {...bugReports} />}
                 </SettingsPanel>
               </SettingsTabsContent>
 
