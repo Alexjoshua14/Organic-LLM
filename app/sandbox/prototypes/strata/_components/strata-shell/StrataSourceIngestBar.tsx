@@ -149,7 +149,9 @@ export function StrataSourceIngestPanels({
   }
 
   return (
-    <div className="min-h-0 flex-1 space-y-stack-lg overflow-y-auto overscroll-y-contain p-inset-md">
+    // Scrolling clips at this box's edge. Reach into the card's padding (at least `inset-sm`) so the
+    // glow around a result title is not cut off.
+    <div className="-mx-inset-sm min-h-0 flex-1 space-y-stack-lg overflow-y-auto overscroll-y-contain px-inset-xl py-inset-md">
       {mode === "files" ? (
         <div className="flex flex-col items-start gap-stack-md">
           <h2 className="text-lg font-medium">Import text files</h2>
@@ -304,7 +306,7 @@ export function StrataSourceIngestPanels({
                     type="button"
                     ref={glance === index ? glanceTitle : undefined}
                     // Focus glows. `organic-focus` would draw a hard line under the title.
-                    className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden -mx-inset-sm inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg px-inset-sm text-left font-medium"
+                    className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden -mx-inset-sm inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg px-inset-sm py-inset-sm text-left font-medium"
                     aria-expanded={glance === index}
                     aria-controls={glance === index ? `strata-glance-${index}` : undefined}
                     onClick={() => setGlance(glance === index ? null : index)}
