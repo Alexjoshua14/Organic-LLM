@@ -186,7 +186,15 @@ export default function SettingsPage() {
               </SettingsTabsContent>
 
               <SettingsTabsContent value="connectors">
-                <SettingsPanel measure="wide">
+                <SettingsPanel className="flex flex-col gap-stack-lg" measure="wide">
+                  <p className="text-sm">
+                    <Link
+                      className="organic-focus rounded-sm text-foreground underline decoration-foreground/40 hover:decoration-foreground"
+                      href="/settings/subscriptions"
+                    >
+                      Manage AI subscriptions
+                    </Link>
+                  </p>
                   <ConnectorsSettingsTab />
                 </SettingsPanel>
               </SettingsTabsContent>
