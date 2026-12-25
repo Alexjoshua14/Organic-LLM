@@ -23,13 +23,13 @@ const nav = () => screen.getByRole("navigation", { name: "Page views" });
 const lenses = () => nav().querySelectorAll("[data-strata-selected-view]");
 
 const matchMedia = window.matchMedia;
-let reducedTransparency = false;
+let solidQuery = "";
 
 beforeEach(() => {
-  reducedTransparency = false;
+  solidQuery = "";
   window.matchMedia = ((media: string) => ({
     media,
-    matches: media.includes("transparency") && reducedTransparency,
+    matches: solidQuery !== "" && media.includes(solidQuery),
     addEventListener: () => {},
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
@@ -62,6 +62,8 @@ describe("Strata bottom navigation", () => {
     }
     expect(classes).toContain("@3xl:col-start-2");
     expect(classes).toContain("order-last");
+    // Without a bounded column the tabs overflow a 320px page.
+    expect(nav().parentElement!.className).toContain("grid-cols-1");
   });
 
   test("one lens is kept across views, hidden from assistive technology", () => {
@@ -96,12 +98,14 @@ describe("Strata bottom navigation", () => {
     expect(lens.querySelector("[data-voice-bar-fallback]")).not.toBeNull();
   });
 
-  test("reduced transparency keeps the CSS surface instead of FluidGlass", () => {
-    reducedTransparency = true;
-    render(<StrataShellBottomChrome {...props} reduceMotion={false} />);
-    expect(lenses()[0]!.querySelector("[data-voice-fluid-glass]")).toBeNull();
-    expect(lenses()[0]!.querySelector("[data-voice-bar-fallback]")).not.toBeNull();
-  });
+  for (const query of ["prefers-reduced-transparency", "prefers-contrast", "forced-colors"]) {
+    test(`${query} keeps the CSS surface instead of FluidGlass`, () => {
+      solidQuery = query;
+      render(<StrataShellBottomChrome {...props} reduceMotion={false} />);
+      expect(lenses()[0]!.querySelector("[data-voice-fluid-glass]")).toBeNull();
+      expect(lenses()[0]!.querySelector("[data-voice-bar-fallback]")).not.toBeNull();
+    });
+  }
 
   test("icon-only views keep their names, and views stay native buttons", () => {
     const setActiveTab = mock(() => {});

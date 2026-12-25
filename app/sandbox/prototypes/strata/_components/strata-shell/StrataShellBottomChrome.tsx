@@ -60,7 +60,7 @@ export function StrataShellBottomChrome({
   return (
     // The views keep their own centred column, or the bottom row on narrow pages, so an action that
     // appears, disappears or changes its label never moves them.
-    <footer className="sticky bottom-0 z-10 grid shrink-0 items-center justify-items-center gap-x-inline-lg gap-y-stack-sm pb-[env(safe-area-inset-bottom)] @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @3xl:justify-items-start">
+    <footer className="sticky bottom-0 z-10 grid shrink-0 grid-cols-1 items-center justify-items-center gap-x-inline-lg gap-y-stack-sm pb-[env(safe-area-inset-bottom)] @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @3xl:justify-items-start">
       <nav
         className={cn(
           glass({ opaque: true }),

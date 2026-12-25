@@ -5,7 +5,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { VoiceBarSurface } from "@/components/voice/voice-bar-surface";
 import { cn } from "@/lib/utils";
 
-const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce), (prefers-contrast: more)";
+const NEEDS_SOLID_SURFACE =
+  "(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)";
 
 /**
  * The FluidGlass lens behind the selected view. One lens moves between the buttons, because a lens
@@ -45,7 +46,7 @@ export function StrataSelectedView({
   }, [view]);
 
   useLayoutEffect(() => {
-    const query = window.matchMedia(REDUCED_TRANSPARENCY);
+    const query = window.matchMedia(NEEDS_SOLID_SURFACE);
     const sync = () => setSolid(query.matches);
 
     sync();
@@ -66,8 +67,9 @@ export function StrataSelectedView({
     >
       {/* Without motion the glass would hold a still of the place it left, so use the CSS glass. */}
       <VoiceBarSurface glass={!solid && !reduceMotion} />
-      {/* The glass shows the moving page. This keeps the label readable and leaves the rim clear. */}
-      <span className="absolute inset-1 rounded-lg bg-background/80 blur-xs" />
+      {/* The glass shows the moving page, so the label gets a steady fill and the rim stays clear.
+          The tint matches the source type tabs: glass alone is lost against a flat page. */}
+      <span className="absolute inset-1 rounded-lg bg-background/80 bg-linear-to-b from-foreground/10 to-foreground/10 blur-xs forced-colors:border-2 forced-colors:blur-none" />
     </span>
   );
 }
