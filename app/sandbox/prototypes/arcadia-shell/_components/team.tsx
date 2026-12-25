@@ -1,10 +1,11 @@
-import type { Member, Recipient, Scene, Choice } from "../_lib/scenes";
+import type { Choice, Member, Recipient, Scene } from "../_lib/scenes";
 
-import { AudioLines, Check, ChevronDown, CirclePause, Layers3 } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
+import { useState } from "react";
 
-import { activity, team } from "../_lib/scenes";
+import { activity, needsYou, team, teamSummary } from "../_lib/scenes";
 
-import { StudyDialog, action, selection } from "./study-controls";
+import { StudyDialog, action, floating, selection } from "./study-controls";
 
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { DialogClose } from "@/components/third-party/ui/dialog";
@@ -35,6 +36,16 @@ export function Mark({
   );
 }
 
+/** The one open question, marked the same way wherever its owner appears. */
+function NeedsYou({ className }: { className?: string }) {
+  return (
+    <span className={cn("shrink-0", className)}>
+      <span aria-hidden className="block size-2 rounded-full bg-accent-warm" />
+      <span className="sr-only">Needs you</span>
+    </span>
+  );
+}
+
 export function TeamList({
   selected,
   scene,
@@ -46,7 +57,7 @@ export function TeamList({
     <div role="group" aria-label="Recipients" className="grid min-w-0 gap-stack-sm">
       {team.map((member) => {
         const active = member === selected;
-        const { label } = activity(member, scene, choice);
+        const { label, state } = activity(member, scene, choice);
         const row = (
           <button
             key={member.id}
@@ -54,7 +65,7 @@ export function TeamList({
             aria-pressed={active}
             className={cn(
               action,
-              "min-w-0 w-full justify-start gap-inline-md rounded-2xl p-inset-sm text-left",
+              "w-full min-w-0 justify-start gap-inline-md rounded-2xl p-inset-sm pr-inset-md text-left",
               active && selection
             )}
             onClick={() => onSelect(member.id)}
@@ -64,7 +75,11 @@ export function TeamList({
               <span className="block font-medium">{member.name}</span>
               <span className="block text-xs font-normal text-muted-foreground">{label}</span>
             </span>
-            {active ? <Check className="mr-1 size-4" aria-hidden /> : null}
+            {needsYou(member, scene, choice) ? (
+              <NeedsYou />
+            ) : state === "complete" ? (
+              <Check className="size-4 text-muted-foreground" aria-hidden />
+            ) : null}
           </button>
         );
 
@@ -80,117 +95,131 @@ export function TeamList({
   );
 }
 
-/** A rail when it fits. On a phone the same order becomes four persistent touch targets. */
-export function Roster(props: TeamState) {
+/** Roster on a wide screen: everyone and what they are doing, beside the open thread. */
+export function RosterRail(props: TeamState) {
   return (
-    <aside
-      aria-label="Team"
-      className="shrink-0 px-inset-sm pb-stack-sm lg:w-64 lg:overflow-auto lg:p-inset-lg"
-    >
-      <div className="hidden lg:block">
-        <h2 className="mb-stack-lg px-inset-sm text-sm text-muted-foreground">Your team</h2>
-        <TeamList {...props} />
-      </div>
-      <div className="grid grid-cols-4 gap-1 lg:hidden" role="group" aria-label="Recipients">
-        {team.map((member) => {
-          const active = member === props.selected;
-
-          return (
-            <button
-              key={member.id}
-              type="button"
-              aria-pressed={active}
-              aria-label={member.name}
-              onClick={() => props.onSelect(member.id)}
-              className={cn(
-                action,
-                "min-w-0 flex-col gap-1 rounded-2xl px-0 py-2 text-xs",
-                active ? selection : "text-muted-foreground"
-              )}
-            >
-              <Mark member={member} scene={props.scene} choice={props.choice} />
-              <span className="max-w-full truncate">
-                {member.id === "lead" ? "Lead" : member.name}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+    <aside aria-label="Team" className="hidden w-64 shrink-0 overflow-y-auto p-inset-sm lg:block">
+      <h2 className="mb-stack-md px-inset-sm text-sm text-muted-foreground">Your team</h2>
+      <TeamList {...props} />
     </aside>
   );
 }
 
-export function RecipientHeader({
-  voice,
-  toggleVoice,
-  ...props
-}: TeamState & {
-  voice: boolean;
-  toggleVoice: () => void;
-}) {
+/** Roster on a phone or tablet: the same order, within thumb reach and attached to the draft. */
+export function RosterStrip(props: TeamState) {
+  return (
+    <div
+      role="group"
+      aria-label="Recipients"
+      className="mx-auto grid w-full max-w-3xl shrink-0 grid-cols-4 gap-inline-sm pt-stack-sm lg:hidden"
+    >
+      {team.map((member) => {
+        const active = member === props.selected;
+
+        return (
+          <button
+            key={member.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => props.onSelect(member.id)}
+            className={cn(
+              action,
+              "min-w-0 flex-col gap-stack-xs rounded-2xl px-0 py-inset-sm text-xs sm:flex-row sm:gap-inline-sm sm:text-sm",
+              active ? selection : "text-muted-foreground"
+            )}
+          >
+            <span className="relative">
+              <Mark
+                member={member}
+                scene={props.scene}
+                choice={props.choice}
+                className="size-8 rounded-lg"
+              />
+              {needsYou(member, props.scene, props.choice) ? (
+                <NeedsYou className="absolute -right-1 -top-1" />
+              ) : null}
+            </span>
+            <span aria-hidden>{member.short}</span>
+            <span className="sr-only">{member.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Presence's only chrome: who hears you. It floats, so the conversation starts at the top. */
+export function RecipientCapsule(props: TeamState) {
   const { selected, scene, choice } = props;
-  const { label } = activity(selected, scene, choice);
 
   return (
-    <div className="flex w-full min-w-0 items-center justify-between gap-inline-sm py-stack-xs">
-      <StudyDialog
-        title="Message a teammate"
-        description="Your draft stays in place when you switch."
-        trigger={
-          <button
-            type="button"
-            className={cn(action, "min-w-0 shrink gap-inline-md rounded-2xl p-inset-sm text-left")}
-            aria-label={`Message ${selected.name}. Change recipient`}
-          >
-            <Mark member={selected} scene={scene} choice={choice} />
-            <span className="min-w-0">
-              <span className="flex items-center gap-1 font-medium">
-                {selected.name}
-                <ChevronDown className="size-3.5" aria-hidden />
-              </span>
-              <span className="block truncate text-xs text-muted-foreground">{label}</span>
-            </span>
-          </button>
-        }
-      >
-        <TeamList {...props} inDialog />
-      </StudyDialog>
-      <div className="flex gap-inline-sm">
+    <StudyDialog
+      title="Who should hear this?"
+      description="Your draft stays in place when you switch."
+      trigger={
         <button
           type="button"
-          aria-label="Voice demo"
-          aria-pressed={voice}
-          onClick={toggleVoice}
-          className={cn(action, "size-11 px-0", voice && selection)}
-          title="Voice demo"
-        >
-          {voice ? (
-            <CirclePause className="size-5" aria-hidden />
-          ) : (
-            <AudioLines className="size-5" aria-hidden />
+          className={cn(
+            action,
+            floating,
+            "min-w-0 gap-inline-sm rounded-2xl py-0 pl-inset-sm pr-inset-md text-left"
           )}
-        </button>
-        <StudyDialog
-          title="Team activity"
-          description="Choose a conversation to see its progress."
-          trigger={
-            <button
-              type="button"
-              aria-label="Team activity"
-              className={cn(action, "px-3")}
-              title="Team activity"
-            >
-              <Layers3 aria-hidden className="size-5" />
-              <span className="hidden sm:inline">Team</span>
-              {scene === "review" && !choice ? (
-                <span className="text-xs font-medium text-accent-warm">1</span>
-              ) : null}
-            </button>
-          }
+          aria-label={`Message ${selected.name}. Change recipient`}
         >
-          <TeamList {...props} inDialog />
-        </StudyDialog>
-      </div>
+          <Mark member={selected} scene={scene} choice={choice} className="size-8 rounded-lg" />
+          <span className="font-medium">{selected.name}</span>
+          <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
+        </button>
+      }
+    >
+      <TeamList {...props} inDialog />
+    </StudyDialog>
+  );
+}
+
+/** The team's work inside the reply: one line first, a line each when asked. */
+export function TeamPulse({ scene, choice }: Pick<TeamState, "scene" | "choice">) {
+  const [open, setOpen] = useState(false);
+  const members = team.slice(1);
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={cn(action, "-ml-inset-sm gap-inline-sm rounded-2xl px-inset-sm")}
+        onClick={() => setOpen(!open)}
+      >
+        {open
+          ? null
+          : members.map((member) => (
+              <Mark
+                key={member.id}
+                member={member}
+                scene={scene}
+                choice={choice}
+                className="size-8 rounded-lg"
+              />
+            ))}
+        <span className="text-muted-foreground">{teamSummary(scene, choice)}</span>
+        <ChevronDown
+          className={cn("size-4 text-muted-foreground", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+      {open ? (
+        <ul className="mt-stack-sm grid gap-stack-md">
+          {members.map((member) => (
+            <li key={member.id} className="flex items-center gap-inline-md">
+              <Mark member={member} scene={scene} choice={choice} className="size-8 rounded-lg" />
+              <span className="min-w-0 text-sm">
+                {activity(member, scene, choice).label}
+                <span className="block text-xs text-muted-foreground">{member.name}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

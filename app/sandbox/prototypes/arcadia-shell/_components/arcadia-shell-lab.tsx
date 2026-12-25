@@ -3,14 +3,13 @@
 import type { Layout, Scene, Recipient, Choice } from "../_lib/scenes";
 
 import { useRef, useState } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import { activity, team } from "../_lib/scenes";
 
 import { Conversation, Briefing } from "./conversation";
 import { LabComposer } from "./lab-composer";
-import { action, StudyControls } from "./study-controls";
-import { RecipientHeader, Roster } from "./team";
+import { StudyControls } from "./study-controls";
+import { RecipientCapsule, RosterRail, RosterStrip } from "./team";
 
 import Page from "@/components/layout/page";
 import { cn } from "@/lib/utils";
@@ -20,14 +19,17 @@ type Study = { layout: Layout; scene: Scene };
 export function ArcadiaShellLab({ initial }: { initial: Study }) {
   const [{ layout, scene }, setStudy] = useState(initial);
   const [target, setTarget] = useState<Recipient>("lead");
-  const [inThread, setInThread] = useState(false);
   const [choice, choose] = useState<Choice | null>(null);
   const [voice, setVoice] = useState(false);
   const [sent, setSent] = useState<Partial<Record<Recipient, string>>>({});
   const [resetId, setResetId] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const selected = team.find((member) => member.id === target) ?? team[0];
-  const briefing = layout === "briefing" && !inThread;
+  const briefing = layout === "briefing";
+
+  // A thread scrolls in reverse, so 0 is its newest words and it stays there as the composer
+  // grows. A briefing scrolls normally, so 0 is the decision.
+  const home = () => requestAnimationFrame(() => scroll.current?.scrollTo({ top: 0 }));
 
   const show = (next: Study) => {
     setStudy(next);
@@ -36,34 +38,26 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
     url.searchParams.set("layout", next.layout);
     url.searchParams.set("scene", next.scene);
     window.history.replaceState(null, "", url);
-    scroll.current?.scrollTo({ top: 0 });
+    home();
   };
   const changeScene = (next: Scene) => {
     show({ layout, scene: next });
-    setInThread(false);
     setVoice(false);
     setSent({});
     choose(null);
   };
-  const changeLayout = (next: Layout) => {
-    show({ layout: next, scene });
-    setInThread(false);
-  };
   const onSelect = (id: Recipient) => {
     setTarget(id);
-    setInThread(true);
     setVoice(false);
-    scroll.current?.scrollTo({ top: 0 });
+    if (!briefing) home();
   };
   const toggleVoice = () => setVoice((value) => !value);
   const participants = { selected, scene, choice, onSelect };
   const conversation = {
-    scene,
+    ...participants,
     layout,
-    selected,
-    choice,
     choose,
-    advance: changeScene,
+    begin: () => changeScene("working"),
     sent: sent[target],
   };
 
@@ -72,12 +66,13 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
       chrome="full-bleed"
       className="app-header-safe-top items-stretch justify-start gap-0 overflow-hidden"
     >
-      <div className="pt-16">
-        <h1 className="sr-only">Arcadia shell prototypes</h1>
+      <h1 className="sr-only">Arcadia shell prototypes</h1>
+      {/* The app's floating header covers the first h-14. The prototype starts right below it. */}
+      <div className="relative mt-14 flex min-h-0 flex-1 flex-col">
         <StudyControls
           layout={layout}
           scene={scene}
-          changeLayout={changeLayout}
+          changeLayout={(next) => show({ layout: next, scene })}
           changeScene={changeScene}
           reset={() => {
             changeScene("start");
@@ -85,64 +80,63 @@ export function ArcadiaShellLab({ initial }: { initial: Study }) {
             setResetId((value) => value + 1);
           }}
         />
-      </div>
-      <div
-        data-arcadia-study={layout}
-        data-scene={scene}
-        className={cn(
-          "scroll-area-safe-bottom mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-inset-lg sm:px-inset-xl lg:pt-stack-xl",
-          layout === "roster" && "lg:flex-row lg:gap-8"
-        )}
-      >
-        {layout === "roster" ? <Roster {...participants} /> : null}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className={cn("mx-auto w-full shrink-0", !briefing && "max-w-3xl")}>
+        <div
+          data-arcadia-study={layout}
+          data-scene={scene}
+          className="scroll-area-safe-bottom mx-auto flex min-h-0 w-full max-w-6xl flex-1 px-inset-lg sm:px-inset-xl lg:gap-inline-lg lg:pt-stack-lg"
+        >
+          {layout === "roster" ? <RosterRail {...participants} /> : null}
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {layout === "presence" ? (
-              <RecipientHeader {...participants} voice={voice} toggleVoice={toggleVoice} />
-            ) : layout === "briefing" ? (
-              <button
-                type="button"
-                className={cn(action, "px-1")}
-                onClick={() => setInThread(!inThread)}
-              >
-                {inThread ? <ArrowLeft className="size-4" aria-hidden /> : null}
-                {inThread ? "Briefing" : "Chat with " + selected.name}
-                {!inThread ? <ArrowRight className="size-4" aria-hidden /> : null}
-              </button>
+              <div className="pointer-events-none absolute inset-x-0 top-stack-xs z-20 mx-auto flex w-full max-w-2xl *:pointer-events-auto">
+                <RecipientCapsule {...participants} />
+              </div>
             ) : null}
-          </div>
-          <div
-            ref={scroll}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-inset-sm"
-            role="region"
-            aria-label={briefing ? "Briefing" : "Conversation with " + selected.name}
-          >
-            <div className={cn("mx-auto flex w-full flex-1 flex-col", !briefing && "max-w-2xl")}>
-              {briefing ? (
-                <Briefing {...conversation} open={(member) => onSelect(member.id)} />
-              ) : (
-                <Conversation {...conversation} />
+            {/* Wider than the column by one inset, so an edge glow is never clipped. */}
+            <div
+              ref={scroll}
+              className={cn(
+                "-mx-inset-sm flex min-h-0 flex-1 overflow-y-auto overscroll-contain px-inset-lg",
+                briefing ? "flex-col" : "flex-col-reverse"
               )}
+              role="region"
+              aria-label={briefing ? "Briefing" : "Conversation with " + selected.name}
+            >
+              <div
+                className={cn(
+                  "mx-auto flex w-full flex-1 flex-col",
+                  briefing ? "max-w-2xl lg:max-w-none" : "max-w-2xl"
+                )}
+              >
+                {briefing ? <Briefing {...conversation} /> : <Conversation {...conversation} />}
+              </div>
             </div>
+            {/* Text fades out before it meets the floating controls and the composer. */}
+            {briefing || (scene === "start" && !sent[target]) ? null : (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 lg:hidden bg-linear-to-b from-background via-background/80 to-transparent"
+              />
+            )}
+            <div
+              aria-hidden
+              className="pointer-events-none relative z-10 -mt-6 h-6 shrink-0 bg-linear-to-t from-background to-transparent"
+            />
+            <p className="sr-only" role="status">
+              {selected.name} · {activity(selected, scene, choice).label}
+            </p>
+            {layout === "roster" ? <RosterStrip {...participants} /> : null}
+            <LabComposer
+              key={resetId}
+              recipient={selected}
+              voice={voice}
+              toggleVoice={toggleVoice}
+              onSend={(text) => {
+                setSent((current) => ({ ...current, [target]: text }));
+                if (!briefing) home();
+              }}
+            />
           </div>
-          <p className="sr-only" role="status">
-            {selected.name} · {activity(selected, scene, choice).label}
-          </p>
-          <LabComposer
-            key={resetId}
-            recipient={selected}
-            voice={voice}
-            toggleVoice={toggleVoice}
-            onSend={(text) => {
-              setSent((current) => ({ ...current, [target]: text }));
-              setInThread(true);
-              requestAnimationFrame(() => {
-                const node = scroll.current;
-
-                if (node) node.scrollTop = node.scrollHeight;
-              });
-            }}
-          />
         </div>
       </div>
     </Page>

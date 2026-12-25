@@ -65,9 +65,15 @@ export const prototypes: PrototypeEntry[] = [
     description: "Compare three ways to talk to a team, follow its work and review a decision.",
     about: {
       inHeader: true,
-      what: "Three interactive layouts for the same simulated Arcadia conversation. Presence starts with chat, Roster keeps recipients close, and Briefing brings the next decision forward.",
+      what:
+        "Three interactive layouts for the same simulated Arcadia conversation. " +
+        "Presence gives the team one voice, Roster gives everyone a thread, " +
+        "and Briefing puts the next decision first.",
       authorThoughts: "This top area takes up what feels like too much space on mobile.",
-      howToUse: "Choose a layout, try the sample trip and preview the decision. Switch layouts mid-draft to compare them. Open the layout name on a phone for scenes and reset. All activity is simulated.",
+      howToUse:
+        "Pick a layout and a scene, then write a draft and switch layouts to compare them. " +
+        "On a phone, the numbered button at the top right opens the layouts, scenes and reset. " +
+        "All activity is simulated.",
     },
     ranking: { importance: 9, createdAt: "2026-12-25", updatedAt: "2026-12-25" },
   },

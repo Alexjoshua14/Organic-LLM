@@ -4,12 +4,12 @@ import type { Member } from "../_lib/scenes";
 import { useRef } from "react";
 import { Mic, X } from "lucide-react";
 
+import { action } from "./study-controls";
+
 import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { CoreInput } from "@/components/chat/core-input";
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { cn } from "@/lib/utils";
-
-import { action } from "./study-controls";
 
 type ComposerProps = ComponentProps<typeof CoreInput>;
 
@@ -56,7 +56,7 @@ export function LabComposer({
         defaultWebSearch
         experience="arcadia"
         modelRef={model}
-        placeholder={recipient.id === "lead" ? "Drop a thought" : "Message " + recipient.name}
+        placeholder={recipient.id === "lead" ? "Drop a thought" : `Ask ${recipient.name}`}
         presentation="next"
         sendMessage={send}
         status="ready"
