@@ -16,7 +16,7 @@ import {
   revealSubagentActivity,
 } from "./subagent-activity";
 
-import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import {
   inlineSubagentDispatch,
   liveAgentForDispatch,

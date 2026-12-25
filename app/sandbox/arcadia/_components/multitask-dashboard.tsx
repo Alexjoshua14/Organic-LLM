@@ -3,27 +3,36 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { ArcadiaMultitaskSendTarget } from "@/lib/arcadia/multitask/layout-mode";
 
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Layers3, MessageSquare, X } from "lucide-react";
 
 import { MultitaskComposerSlotProvider } from "./multitask-composer-slot";
-import { MultitaskSidebarGate } from "./multitask-sidebar-gate";
 import {
   MULTITASK_PANEL_WIDTH_MS,
   MULTITASK_PANEL_EASE,
   MULTITASK_PANEL_ENTER_MS,
   MULTITASK_PANEL_EXIT_MS,
 } from "./multitask-panel-timing";
-import { useArcadiaMultitask } from "./multitask-provider";
+import { useArcadiaMultitask } from "./multitask-context";
 import { runAnchoredLayoutChange } from "./multitask-scroll-anchor";
-import { SendTargetPicker } from "./send-target-picker";
-import { SubagentCard } from "./subagent-card";
-import { SubagentDetail } from "./subagent-detail";
-import { SubagentSwipeRow } from "./subagent-swipe-row";
 import { useVisibleSubagents } from "./use-visible-subagents";
 import { useMultitaskCondensed } from "./use-multitask-condensed";
+
+/** Board chrome — deferred until Multiagent is on so plain Arcadia stays light. */
+const MultitaskSidebarGate = dynamic(() =>
+  import("./multitask-sidebar-gate").then((m) => m.MultitaskSidebarGate)
+);
+const SendTargetPicker = dynamic(() =>
+  import("./send-target-picker").then((m) => m.SendTargetPicker)
+);
+const SubagentCard = dynamic(() => import("./subagent-card").then((m) => m.SubagentCard));
+const SubagentDetail = dynamic(() => import("./subagent-detail").then((m) => m.SubagentDetail));
+const SubagentSwipeRow = dynamic(() =>
+  import("./subagent-swipe-row").then((m) => m.SubagentSwipeRow)
+);
 
 import { glass } from "@/components/design-system/primitives";
 import { FeatureTip } from "@/components/onboarding/feature-tip";

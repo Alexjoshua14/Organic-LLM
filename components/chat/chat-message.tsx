@@ -1,6 +1,6 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 
-import { FC, memo, ReactNode, useCallback, useState } from "react";
+import { FC, memo, ReactNode, useCallback, useRef, useState } from "react";
 import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
 
 import { glass } from "../design-system/primitives";
@@ -134,6 +134,17 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
 
 ChatMessage.displayName = "ChatMessage";
 
+/** The SDK clones every part on each streamed chunk, so finished output differs only by identity. */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 const AIMessage: FC<ChatMessageProps> = ({
   message,
   chatId,
@@ -152,6 +163,29 @@ const AIMessage: FC<ChatMessageProps> = ({
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
     setPinnedToolIds((prev) => ({ ...prev, [toolInvocationId]: !prev[toolInvocationId] }));
   }, []);
+
+  // Tool cards are memoized, so the props handed to finished ones must not change per chunk:
+  // one callback per tool call, and values reused while their content is unchanged.
+  const pinToggles = useRef(new Map<string, () => void>());
+  const stableValues = useRef(new Map<string, unknown>());
+  const pinToggle = (toolInvocationId: string): (() => void) => {
+    let toggle = pinToggles.current.get(toolInvocationId);
+
+    if (!toggle) {
+      toggle = () => toggleToolPinned(toolInvocationId);
+      pinToggles.current.set(toolInvocationId, toggle);
+    }
+
+    return toggle;
+  };
+  const stable = <T,>(key: string, value: T): T => {
+    const previous = stableValues.current.get(key);
+
+    if (previous !== undefined && sameContent(previous, value)) return previous as T;
+    stableValues.current.set(key, value);
+
+    return value;
+  };
 
   const copyMarkdown = messagePartsToCopyMarkdown(message.parts);
   const text = copyMarkdown;
@@ -376,20 +410,26 @@ const AIMessage: FC<ChatMessageProps> = ({
 
             if (part.state === "output-available" || part.state === "output-error") {
               const displayBody = part.state === "output-error" ? part.errorText : part.output;
-              const parsed = tryParseMermaidToolOutput(displayBody) ?? {
-                kind: "error" as const,
-                message: "Unexpected tool output.",
-              };
+              const parsed = stable(
+                `${toolCallId}:parsed`,
+                tryParseMermaidToolOutput(displayBody) ?? {
+                  kind: "error" as const,
+                  message: "Unexpected tool output.",
+                }
+              );
 
               return (
                 <div key={`${message.id}-${i}-mermaid-result`} className="not-prose">
                   <MermaidToolAckCard
                     isPinned={pinnedToolIds[toolCallId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(toolCallId)}
+                    onTogglePin={pinToggle(toolCallId)}
                   />
                   {part.state === "output-available" && parsed.kind === "ok" ? (
-                    <MermaidToolDiagram output={part.output} toolCallId={toolCallId} />
+                    <MermaidToolDiagram
+                      output={stable(`${toolCallId}:diagram`, part.output)}
+                      toolCallId={toolCallId}
+                    />
                   ) : null}
                 </div>
               );
@@ -416,20 +456,21 @@ const AIMessage: FC<ChatMessageProps> = ({
                 return null;
               }
 
-              const parsed =
+              const parsedOutput =
                 webSearchFold.anchorToolCallId === toolCallId && webSearchFold.combined
                   ? webSearchFold.combined
                   : tryParseWebSearchToolOutput(
                       part.state === "output-error" ? part.errorText : part.output
                     );
+              const parsed = parsedOutput && stable(`${toolCallId}:parsed`, parsedOutput);
 
-              if (parsed !== null) {
+              if (parsed) {
                 return (
                   <WebSearchToolResultCard
                     key={`${message.id}-${i}-tool-result`}
                     isPinned={pinnedToolIds[toolCallId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(toolCallId)}
+                    onTogglePin={pinToggle(toolCallId)}
                   />
                 );
               }
@@ -437,12 +478,15 @@ const AIMessage: FC<ChatMessageProps> = ({
               return (
                 <ArcadiaToolResultCard
                   key={`${message.id}-${i}-tool-result`}
-                  displayBody={part.state === "output-error" ? part.errorText : part.output}
-                  input={"input" in part ? part.input : undefined}
+                  displayBody={stable(
+                    `${toolCallId}:body`,
+                    part.state === "output-error" ? part.errorText : part.output
+                  )}
+                  input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                   isError={part.state === "output-error"}
                   isPinned={pinnedToolIds[toolCallId] === true}
                   toolName={toolName}
-                  onTogglePin={() => toggleToolPinned(toolCallId)}
+                  onTogglePin={pinToggle(toolCallId)}
                 />
               );
             }
@@ -465,11 +509,11 @@ const AIMessage: FC<ChatMessageProps> = ({
             return (
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
-                displayBody={part.output}
-                input={"input" in part ? part.input : undefined}
+                displayBody={stable(`${toolCallId}:body`, part.output)}
+                input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                 isPinned={pinnedToolIds[toolCallId] === true}
                 toolName={toolName}
-                onTogglePin={() => toggleToolPinned(toolCallId)}
+                onTogglePin={pinToggle(toolCallId)}
               />
             );
           }
@@ -478,11 +522,11 @@ const AIMessage: FC<ChatMessageProps> = ({
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
                 displayBody={part.errorText}
-                input={"input" in part ? part.input : undefined}
+                input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                 isError
                 isPinned={pinnedToolIds[toolCallId] === true}
                 toolName={toolName}
-                onTogglePin={() => toggleToolPinned(toolCallId)}
+                onTogglePin={pinToggle(toolCallId)}
               />
             );
           }
@@ -514,18 +558,19 @@ const AIMessage: FC<ChatMessageProps> = ({
               }
 
               const displayBody = tp.state === "output-error" ? tp.errorText : tp.result;
-              const parsed =
+              const parsedOutput =
                 webSearchFold.anchorToolCallId === tp.toolInvocationId && webSearchFold.combined
                   ? webSearchFold.combined
                   : tryParseWebSearchToolOutput(displayBody);
+              const parsed = parsedOutput && stable(`${tp.toolInvocationId}:parsed`, parsedOutput);
 
-              if (parsed !== null) {
+              if (parsed) {
                 return (
                   <WebSearchToolResultCard
                     key={`${message.id}-${i}-tool-result`}
                     isPinned={pinnedToolIds[tp.toolInvocationId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(tp.toolInvocationId)}
+                    onTogglePin={pinToggle(tp.toolInvocationId)}
                   />
                 );
               }
@@ -534,12 +579,15 @@ const AIMessage: FC<ChatMessageProps> = ({
             return (
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
-                displayBody={tp.state === "output-error" ? tp.errorText : tp.result}
-                input={tp.args}
+                displayBody={stable(
+                  `${tp.toolInvocationId}:body`,
+                  tp.state === "output-error" ? tp.errorText : tp.result
+                )}
+                input={stable(`${tp.toolInvocationId}:input`, tp.args)}
                 isError={tp.state === "output-error"}
                 isPinned={pinnedToolIds[tp.toolInvocationId] === true}
                 toolName={tp.toolName}
-                onTogglePin={() => toggleToolPinned(tp.toolInvocationId)}
+                onTogglePin={pinToggle(tp.toolInvocationId)}
               />
             );
           }
@@ -634,7 +682,7 @@ const AIMessage: FC<ChatMessageProps> = ({
                     <ToolResultPinButton
                       isPinned={isPinned}
                       quiet
-                      onTogglePin={() => toggleToolPinned(callId)}
+                      onTogglePin={pinToggle(callId)}
                     />
                   ) : null
                 }

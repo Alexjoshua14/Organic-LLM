@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { memo, useState } from "react";
 import { SendTargetPicker } from "@/app/sandbox/arcadia/_components/send-target-picker";
 import { SubagentSwipeRow } from "@/app/sandbox/arcadia/_components/subagent-swipe-row";
@@ -140,10 +140,15 @@ describe("mobile multiagent controls", () => {
         const layout = draft.closest("section")!.parentElement!;
         const columns = layout.style.gridTemplateColumns;
         // Unused roster slots stay hidden; choosing a recipient makes it available.
+        await waitFor(() => app.getByRole("button", { name: "Orchestrator", exact: true }));
+        // Unused roster slots stay hidden; choosing a recipient makes it available.
         expect(app.queryByRole("button", { name: /^View / })).toBeNull();
         fireEvent.click(app.getByRole("button", { name: "Orchestrator", exact: true }));
         fireEvent.click(app.getByRole("button", { name: "Lyra", exact: true }));
-        const select = app.getByRole("button", { name: "View Lyra", exact: true });
+        // SubagentCard loads through next/dynamic once the board is enabled.
+        const select = await waitFor(() =>
+          app.getByRole("button", { name: "View Lyra", exact: true })
+        );
         fireEvent.pointerDown(select);
         fireEvent.focusIn(select);
         fireEvent.click(select);
