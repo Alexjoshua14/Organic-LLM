@@ -1125,6 +1125,7 @@ export const Chat: React.FC<ChatProps> = ({
                 <MessageDissectionLayer
                   messageId={dissection.messageId}
                   messages={messages}
+                  overlayComposer={overlayComposer}
                   phase={dissection.phase}
                   stageRef={conversationStageRef}
                   threadId={id}

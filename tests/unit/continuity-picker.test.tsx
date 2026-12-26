@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { waitUntil } from "../helpers/wait";
 import { ContextPicker } from "@/components/continuity/context-picker";
 import type { ContinuitySelection } from "@/lib/continuity/schema";
 
@@ -45,7 +47,7 @@ test("discovery is explicit and choosing a source does not mint a voice call", a
   fireEvent.click(view.getByText("Add previous context"));
   expect(calls).toHaveLength(0);
   // The panel renders at the document root, outside the picker's own container.
-  await waitFor(() => expect(screen.getByRole("dialog")).toBeDefined());
+  await waitUntil(() => screen.queryByRole("dialog") !== null);
   fireEvent.change(screen.getByPlaceholderText("e.g. Aion architecture"), {
     target: { value: "Aion" },
   });
@@ -76,10 +78,10 @@ test("expired selection clears client context and explains the failure", async (
   };
   const view = render(<ContextPicker surface="stage" onChange={(value) => selected.push(value)} />);
   fireEvent.click(view.getByText("Add previous context"));
-  await waitFor(() => expect(screen.getByRole("dialog")).toBeDefined());
+  await waitUntil(() => screen.queryByRole("dialog") !== null);
   fireEvent.submit(screen.getByRole("button", { name: "Find context" }).closest("form")!);
   await waitFor(() => expect(screen.getByText("Old conversation")).toBeDefined());
   fireEvent.click(screen.getByText("Old conversation"));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("expired"));
+  await waitUntil(() => screen.queryByRole("alert")?.textContent?.includes("expired") === true);
   expect(selected).toEqual([undefined]);
 });
