@@ -98,12 +98,12 @@ describe("reminder times", () => {
 });
 
 describe("Ergon reminder tools", () => {
-  const connect = async (handler: (name: string, input: unknown) => unknown) => {
+  const connect = async (handler: (name: string, input: unknown) => unknown, clock = now) => {
     const { calls, callTool } = recordingErgonCalls(handler);
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, {
       callTool,
       userTimeZone: ZONE,
-      now,
+      now: clock,
     });
 
     return { calls, tools };
@@ -158,9 +158,26 @@ describe("Ergon reminder tools", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("preserves seconds and milliseconds in a relative reminder and its receipt", async () => {
+    const { calls, tools } = await connect(
+      (_, input) => saved(input),
+      () => now() + 59_987
+    );
+    const result = await tools.ergon_set_reminder!.execute!(
+      { issue: "COA-911", inMinutes: 2 },
+      options
+    );
+
+    const expected = "2026-12-13T08:02:59.987Z";
+
+    expect(calls[0]?.input).toMatchObject({ remindAt: expected });
+    expect(result).toMatchObject({ ok: true, remindAtUtc: expected });
+  });
+
   test.each([
     ["an empty reply", () => ({})],
     ["another time", (input: unknown) => saved(input, { remindAt: "2027-01-01T00:00:00.000Z" })],
+    ["a 1 ms mismatch", (input: unknown) => saved(input, { remindAt: "2026-12-13T09:00:00.001Z" })],
     ["a timeout", () => ({ error: "Ergon MCP did not respond: timeout" })],
   ])("does not claim a reminder after %s", async (_, reply) => {
     const { calls, tools } = await connect((_name, input) => reply(input));
@@ -193,9 +210,9 @@ describe("Ergon reminder tools", () => {
       name === "list_issue_reminders" ? [reminder] : { ...reminder, status: "canceled" }
     );
 
-    expect(
-      await tools.ergon_list_reminders!.execute!({ issue: "COA-911" }, options)
-    ).toMatchObject({ ok: true, reminders: [{ reminderId: "rem-1", status: "pending" }] });
+    expect(await tools.ergon_list_reminders!.execute!({ issue: "COA-911" }, options)).toMatchObject(
+      { ok: true, reminders: [{ reminderId: "rem-1", status: "pending" }] }
+    );
     expect(
       await tools.ergon_cancel_reminder!.execute!({ reminderId: "rem-1" }, options)
     ).toMatchObject({ ok: true, status: "canceled" });
