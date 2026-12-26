@@ -14,11 +14,9 @@ import { StrataAssistantOpenHint } from "../StrataWorkspace";
 import { PageNavBack } from "@/components/layout/page-content-frame";
 import { Button } from "@/components/third-party/ui/button";
 import { Input } from "@/components/third-party/ui/input";
-import { JEV_STAGE_PATH, strataHref, type StrataSurface } from "@/lib/strata/routes";
 import { cn } from "@/lib/utils";
 
 export function StrataShellHeader({
-  surface,
   title,
   pageId,
   status,
@@ -26,7 +24,6 @@ export function StrataShellHeader({
   onSave,
   onRename,
 }: {
-  surface: StrataSurface;
   title: string;
   pageId: string;
   status: { download?: () => void; state: SourceSaveState; message: string };
@@ -36,8 +33,7 @@ export function StrataShellHeader({
 }) {
   const router = useRouter();
   const leaving = useRef(false);
-  const libraryHref = strataHref(surface);
-  const otherHref = strataHref(surface === "stage" ? "standalone" : "stage", pageId);
+  const libraryHref = "/sandbox/prototypes/strata";
 
   const saveAndNavigate =
     (href: string): ComponentProps<typeof Link>["onNavigate"] =>
@@ -111,25 +107,6 @@ export function StrataShellHeader({
           Strata
         </span>
       </PageNavBack>
-      <nav aria-label="Workspace" className="flex flex-wrap items-center gap-inline-md">
-        {surface === "stage" && (
-          <Link
-            href={JEV_STAGE_PATH}
-            onNavigate={saveAndNavigate(JEV_STAGE_PATH)}
-            className="organic-focus inline-flex min-h-11 items-center text-sm text-muted-foreground"
-          >
-            Back to Stage
-          </Link>
-        )}
-        <Link
-          href={otherHref}
-          prefetch={false}
-          onNavigate={saveAndNavigate(otherHref)}
-          className="organic-focus inline-flex min-h-11 items-center text-sm text-muted-foreground"
-        >
-          {surface === "stage" ? "Open standalone" : "Open in Stage"}
-        </Link>
-      </nav>
       {draft === null ? (
         <h1 className="flex min-w-0 items-center justify-between gap-inline-lg">
           <button

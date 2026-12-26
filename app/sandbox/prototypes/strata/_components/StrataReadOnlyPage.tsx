@@ -3,14 +3,12 @@
 import type { StrataPageWithSections } from "@/lib/schemas/strata";
 
 import { useState } from "react";
-import Link from "next/link";
 
 import { StrataContour } from "./StrataContour";
 import { StrataReader } from "./strata-shell/StrataReader";
 
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { Button } from "@/components/third-party/ui/button";
-import { strataHref, type StrataSurface } from "@/lib/strata/routes";
 
 const views = [
   { key: "raw_text", label: "Sources" },
@@ -21,18 +19,15 @@ const views = [
 export function StrataReadOnlyPage({
   initialData,
   dbAvailable,
-  surface = "standalone",
 }: {
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
-  surface?: StrataSurface;
 }) {
   const [view, setView] = useState<(typeof views)[number]>(views[0]);
-  const other = surface === "stage" ? "standalone" : "stage";
 
   return (
     <PageContentFrame className="flex min-h-0 flex-1 flex-col gap-stack-md">
-      <PageNavBack href={strataHref(surface)}>← Strata</PageNavBack>
+      <PageNavBack href="/sandbox/prototypes/strata">← Strata</PageNavBack>
       {dbAvailable ? (
         <>
           <div className="flex items-start justify-between gap-inline-md">
@@ -59,13 +54,6 @@ export function StrataReadOnlyPage({
                 </Button>
               ))}
             </nav>
-            <Link
-              prefetch={false}
-              href={strataHref(other, initialData.page.id)}
-              className="organic-focus rounded-md px-inset-sm py-inset-xs text-sm"
-            >
-              {other === "stage" ? "Open in Stage" : "Open standalone"}
-            </Link>
           </div>
           <StrataReader
             label={view.label}

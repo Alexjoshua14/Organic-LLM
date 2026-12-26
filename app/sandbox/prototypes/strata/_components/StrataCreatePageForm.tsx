@@ -8,18 +8,15 @@ import { createAndOpenStrataPageAction } from "../actions";
 
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
-import { strataHref, type StrataSurface } from "@/lib/strata/routes";
 import { cn } from "@/lib/utils";
 import { createLocalStrataPage } from "@/lib/strata/local-store";
 
 export function StrataCreatePageForm({
   dbAvailable,
   ownerId,
-  surface,
 }: {
   dbAvailable: boolean;
   ownerId: string;
-  surface: StrataSurface;
 }) {
   const router = useRouter();
   const creating = useRef(false);
@@ -43,7 +40,7 @@ export function StrataCreatePageForm({
 
         return;
       }
-      router.push(strataHref(surface, result.pageId));
+      router.push(`/sandbox/prototypes/strata/${result.pageId}`);
     } catch {
       setError(
         dbAvailable

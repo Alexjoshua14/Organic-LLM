@@ -1,7 +1,6 @@
 "use client";
 
 import type { StrataPage } from "@/lib/schemas/strata";
-import type { StrataSurface } from "@/lib/strata/routes";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis, Search, Square } from "lucide-react";
@@ -103,13 +102,11 @@ export function StrataBrowser({
   pages,
   dbAvailable,
   ownerId,
-  surface = "standalone",
   readOnly = false,
 }: {
   pages: StrataPage[];
   dbAvailable: boolean;
   ownerId: string;
-  surface?: StrataSurface;
   readOnly?: boolean;
 }) {
   const router = useRouter();
@@ -250,7 +247,7 @@ export function StrataBrowser({
             Read-only preview. You can browse synced pages. Editing and device copies are paused.
           </p>
         ) : (
-          <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} surface={surface} />
+          <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
         )}
       </header>
 
@@ -390,7 +387,7 @@ export function StrataBrowser({
           <>
             <ul className="min-w-0 rounded-xl border border-border/50 bg-background/55 px-inset-sm py-inset-xs backdrop-blur-sm dark:bg-background/40">
               {visible.slice(0, limit).map((entry) => (
-                <StrataPageCard key={entry.page.id} {...entry} surface={surface} />
+                <StrataPageCard key={entry.page.id} {...entry} />
               ))}
             </ul>
             {limit < visible.length && (

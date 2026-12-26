@@ -2,12 +2,11 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { listStrataPages } from "@/data/supabase/strata";
-import { strataHref, type StrataSurface } from "@/lib/strata/routes";
 
 /**
  * Hub-side tools for the Strata list assistant (navigate + search corpus).
  */
-export function createStrataHubAssistantTools(ownerId: string, surface: StrataSurface = "standalone") {
+export function createStrataHubAssistantTools(ownerId: string) {
   const navigate_to_strata_page = tool({
     description:
       "Find a Strata page and return its in-app path. Use a full page UUID or a distinctive title fragment. When multiple titles match, the tool returns candidates instead of guessing.",
@@ -22,7 +21,7 @@ export function createStrataHubAssistantTools(ownerId: string, surface: StrataSu
       if (byId) {
         return {
           ok: true as const,
-          path: strataHref(surface, byId.id),
+          path: `/sandbox/prototypes/strata/${byId.id}`,
           title: byId.title,
           match: "id" as const,
         };
@@ -35,7 +34,7 @@ export function createStrataHubAssistantTools(ownerId: string, surface: StrataSu
 
         return {
           ok: true as const,
-          path: strataHref(surface, p.id),
+          path: `/sandbox/prototypes/strata/${p.id}`,
           title: p.title,
           match: "title" as const,
         };

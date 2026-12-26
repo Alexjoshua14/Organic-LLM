@@ -1,5 +1,3 @@
-import type { StrataSurface } from "@/lib/strata/routes";
-
 import { loadStrataLibrary } from "../load-workspace";
 
 import { StrataAssistantPanel } from "./StrataAssistantPanel";
@@ -7,12 +5,10 @@ import { StrataBrowser } from "./StrataBrowser";
 import { StrataAssistantOpenHint, StrataWorkspace } from "./StrataWorkspace";
 
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
-import { JEV_STAGE_PATH } from "@/lib/strata/routes";
 import { isStrataPreviewReadOnly } from "@/lib/strata/preview-read-only";
 
-export async function StrataLibrary({ surface = "standalone" }: { surface?: StrataSurface }) {
+export async function StrataLibrary() {
   const library = await loadStrataLibrary();
-  const stage = surface === "stage";
   const readOnly = isStrataPreviewReadOnly();
 
   return (
@@ -26,18 +22,14 @@ export async function StrataLibrary({ surface = "standalone" }: { surface?: Stra
           maxWidth="6xl"
           className="@container flex w-full min-w-0 flex-col px-inset-lg pb-0 sm:px-inset-xl"
         >
-          <PageNavBack
-            href={stage ? JEV_STAGE_PATH : "/sandbox/prototypes"}
-            trailing={<StrataAssistantOpenHint />}
-          >
-            {stage ? "← Back to Stage" : "← Prototypes"}
+          <PageNavBack href="/sandbox/prototypes" trailing={<StrataAssistantOpenHint />}>
+            ← Prototypes
           </PageNavBack>
           {"pages" in library ? (
             <StrataBrowser
               dbAvailable={library.dbAvailable}
               ownerId={library.ownerId}
               pages={library.pages}
-              surface={surface}
               readOnly={readOnly}
             />
           ) : (
