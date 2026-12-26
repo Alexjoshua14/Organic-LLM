@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 
 import {
   HISTORY_CHECK_PAUSE_MS,
@@ -41,6 +41,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A hook left mounted keeps its pause timer and sends a request during the next test.
+  cleanup();
   globalThis.fetch = originalFetch;
 });
 
