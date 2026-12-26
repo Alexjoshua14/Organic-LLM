@@ -9,6 +9,14 @@ import {
   ergonToolsAvailable,
   type ErgonConfigDeps,
 } from "@/lib/llm/ergon-config";
+import {
+  createErgonCheckpointReadTools,
+  createErgonCheckpointWriteTools,
+} from "@/lib/llm/ergon-checkpoint-tools";
+import {
+  createErgonReminderReadTools,
+  createErgonReminderWriteTools,
+} from "@/lib/llm/ergon-reminder-tools";
 
 export {
   ergonConfigForUser,
@@ -41,6 +49,9 @@ type TicketToolDeps = ErgonConfigDeps & {
   fetch?: Fetch;
   callTool?: typeof callErgonTool;
   readOnly?: boolean;
+  /** The browser's IANA zone, for reminder times. */
+  userTimeZone?: string | null;
+  now?: () => number;
 };
 
 export async function createErgonTicketTools(sbUserId: string, deps: TicketToolDeps = {}) {
@@ -94,7 +105,12 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
     }
   };
 
+  const clock = () => new Date(deps.now?.() ?? Date.now());
+  const followUp = { userTimeZone: deps.userTimeZone, now: clock };
+
   const reads = {
+    ...createErgonReminderReadTools(call, followUp),
+    ...createErgonCheckpointReadTools(call, followUp),
     ergon_list_issues: tool({
       description:
         "Search and list engineering tickets in the connected Ergon workspace. Find existing tickets before creating new work.",
@@ -142,6 +158,8 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
 
   return {
     ...reads,
+    ...createErgonReminderWriteTools(call, followUp),
+    ...createErgonCheckpointWriteTools(call, followUp),
     ergon_save_issue: tool({
       description:
         "Create or update an engineering ticket. Omit id and supply title to create; pass id to update. Only supplied fields change. Discover project, status and label names first.",
