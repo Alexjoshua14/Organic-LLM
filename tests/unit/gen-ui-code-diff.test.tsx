@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, within } from "@testing-library/react";
 
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 import { CodeDiff } from "@/components/chat/gen-ui/blocks/CodeDiff";
 import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
@@ -391,7 +392,7 @@ describe("CodeDiff: copy", () => {
     const view = render(<CodeDiff block={FIXTURE_CODE_DIFF} />);
 
     fireEvent.click(view.getByRole("button", { name: "Copy diff of lib/exa/client.ts" }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Copied" })).toBeTruthy());
+    await waitUntil(() => view.queryByRole("button", { name: "Copied" }) !== null);
     expect(writeText).toHaveBeenCalledWith(FIXTURE_CODE_DIFF.files[0]!.diff!);
     // Assistive tech hears it too, through the polite live region.
     expect(view.getAllByRole("status").map((el) => el.textContent)).toContain("Diff copied");
@@ -405,7 +406,7 @@ describe("CodeDiff: copy", () => {
     const view = render(<CodeDiff block={FIXTURE_CODE_DIFF_SINGLE_FIX} />);
 
     fireEvent.click(view.getByRole("button", { name: /Copy diff/ }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Copy failed" })).toBeTruthy());
+    await waitUntil(() => view.queryByRole("button", { name: "Copy failed" }) !== null);
   });
 });
 

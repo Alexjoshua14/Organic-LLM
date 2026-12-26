@@ -28,7 +28,14 @@ if (!process.execArgv.includes("--no-env-file")) {
   process.exit(2);
 }
 
-const PRELOADS = ["./tests/jsdom-preload.ts", "./tests/preload.ts", "./tests/quiet-preload.ts"];
+// Standalone DOM probes reuse tests/preload.ts outside Bun's test runner. Only the
+// runner can install lifecycle hooks such as afterEach.
+const PRELOADS = [
+  "./tests/jsdom-preload.ts",
+  "./tests/preload.ts",
+  "./tests/dom-cleanup-preload.ts",
+  "./tests/quiet-preload.ts",
+];
 
 const SUITES = {
   unit: ["tests/unit", "tests/getNMessages.test.ts", "tests/organicStateProtocol.test.ts", "lib/organic-relay/contract.test.ts"],
