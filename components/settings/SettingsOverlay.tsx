@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Brain, ExternalLink, GitBranch, Settings2Icon, LogOut, Sparkles } from "lucide-react";
 import { SignedIn, SignOutButton, useAuth, useUser } from "@clerk/nextjs";
 
+import { CaptionTipScope } from "./caption-tip-scope";
 import { QuickSettingRow } from "./quick-setting-row";
 import { LightweightModeSetting } from "./lightweight-mode-setting";
 
@@ -93,123 +94,125 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
             </SheetTitle>
           </SheetHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-            <div className="flex flex-col gap-stack-sm px-0 pt-inset-sm">
-              <QuickSettingRow caption="System / Light / Dark" label="Theme">
-                <ThemeSwitch className="text-foreground" />
-              </QuickSettingRow>
-
-              <LightweightModeSetting compact />
-
-              {onboarding.status === "ready" ? (
-                <QuickSettingRow
-                  caption="A short pointer the first time you reach a feature. Read every tip, or replay them, in the Guide (?)."
-                  icon={<Sparkles aria-hidden className="size-4 shrink-0 text-lumen" />}
-                  label="Feature tips"
-                >
-                  <Switch
-                    aria-label="Feature tips"
-                    isSelected={onboarding.state.tipsEnabled}
-                    onValueChange={(enabled) => onboardingActions.setTipsEnabled(enabled)}
-                  />
+          <CaptionTipScope>
+            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+              <div className="flex flex-col gap-stack-sm px-0 pt-inset-sm">
+                <QuickSettingRow caption="System / Light / Dark" label="Theme">
+                  <ThemeSwitch className="text-foreground" />
                 </QuickSettingRow>
-              ) : null}
 
-              <QuickSettingRow
-                caption="Unlock Organic’s full potential by connecting its features."
-                label="Coalescence Mode"
-              >
-                <Switch
-                  aria-label="Coalescence Mode"
-                  isSelected={coalescenceMode}
-                  onValueChange={(enabled) => {
-                    setCoalescenceMode(enabled);
-                    setSettings({ coalescenceMode: enabled });
-                    if (userId) void persistUserSettingsToSupabase(userId, getSettings());
-                  }}
-                />
-              </QuickSettingRow>
+                <LightweightModeSetting compact />
 
-              <QuickSettingRow
-                caption="When on, Arcadia shows a slider for how hard Organic LLM works to compile your memories and portrait before answering. Off keeps today's retrieval."
-                label="Context effort (beta)"
-              >
-                <Switch
-                  aria-label="Context effort (beta)"
-                  isSelected={experimentalContextEffort}
-                  onValueChange={(enabled) => {
-                    setExperimentalContextEffort(enabled);
-                    setSettings({ experimentalContextEffort: enabled });
-                    if (userId) void persistUserSettingsToSupabase(userId, getSettings());
-                  }}
-                />
-              </QuickSettingRow>
+                {onboarding.status === "ready" ? (
+                  <QuickSettingRow
+                    caption="A short pointer the first time you reach a feature. Read every tip, or replay them, in the Guide (?)."
+                    icon={<Sparkles aria-hidden className="size-4 shrink-0 text-lumen" />}
+                    label="Feature tips"
+                  >
+                    <Switch
+                      aria-label="Feature tips"
+                      isSelected={onboarding.state.tipsEnabled}
+                      onValueChange={(enabled) => onboardingActions.setTipsEnabled(enabled)}
+                    />
+                  </QuickSettingRow>
+                ) : null}
 
-              <QuickSettingRow
-                caption="When on, Arcadia lets you tell a thread what you're working on so Auto pins the best model for it, and /persona tunes how that thread answers."
-                label="Thread tuning (experimental)"
-              >
-                <Switch
-                  aria-label="Thread tuning (experimental)"
-                  isSelected={experimentalThreadTuning}
-                  onValueChange={(enabled) => {
-                    setExperimentalThreadTuning(enabled);
-                    setSettings({ experimentalThreadTuning: enabled });
-                    if (userId) void persistUserSettingsToSupabase(userId, getSettings());
-                  }}
-                />
-              </QuickSettingRow>
-
-              {onErgonPage ? (
                 <QuickSettingRow
-                  caption="Animated liquid chrome behind the task list."
-                  label="Ergon background"
+                  caption="Unlock Organic’s full potential by connecting its features."
+                  label="Coalescence Mode"
                 >
                   <Switch
-                    aria-label="Ergon liquid chrome background"
-                    isSelected={ergonLiquidChrome}
+                    aria-label="Coalescence Mode"
+                    isSelected={coalescenceMode}
                     onValueChange={(enabled) => {
-                      setErgonLiquidChrome(enabled);
-                      setSettings({ ergonLiquidChrome: enabled });
+                      setCoalescenceMode(enabled);
+                      setSettings({ coalescenceMode: enabled });
                       if (userId) void persistUserSettingsToSupabase(userId, getSettings());
                     }}
                   />
                 </QuickSettingRow>
-              ) : null}
-            </div>
 
-            <div className="mt-stack-lg border-t border-border pt-inset-sm px-0">
-              <section className="space-y-2 pb-2">
-                <h3 className="text-sm font-medium text-foreground">Knowledge</h3>
-                <button
-                  aria-label="What Organic LLM knows about you"
-                  className="flex min-h-12 w-full items-center gap-2 rounded-lg py-3 text-left text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
-                  title="What Organic LLM knows about you"
-                  type="button"
-                  onClick={() => setKnowledgeOpen(true)}
+                <QuickSettingRow
+                  caption="When on, Arcadia shows a slider for how hard Organic LLM works to compile your memories and portrait before answering. Off keeps today's retrieval."
+                  label="Context effort (beta)"
                 >
-                  <Brain className="size-4 shrink-0" />
-                  Memory
-                </button>
-              </section>
-              <Link
-                className="flex min-h-12 items-center gap-2 rounded-lg py-3 text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
-                href="/settings?tab=connectors"
-                onClick={() => onOpenChange(false)}
-              >
-                <GitBranch className="size-4 shrink-0" />
-                Connectors
-              </Link>
-              <Link
-                className="flex min-h-12 items-center gap-2 rounded-lg py-3 text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
-                href="/settings"
-                onClick={() => onOpenChange(false)}
-              >
-                <ExternalLink className="size-4 shrink-0" />
-                Open full settings
-              </Link>
+                  <Switch
+                    aria-label="Context effort (beta)"
+                    isSelected={experimentalContextEffort}
+                    onValueChange={(enabled) => {
+                      setExperimentalContextEffort(enabled);
+                      setSettings({ experimentalContextEffort: enabled });
+                      if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                    }}
+                  />
+                </QuickSettingRow>
+
+                <QuickSettingRow
+                  caption="When on, Arcadia lets you tell a thread what you're working on so Auto pins the best model for it, and /persona tunes how that thread answers."
+                  label="Thread tuning (experimental)"
+                >
+                  <Switch
+                    aria-label="Thread tuning (experimental)"
+                    isSelected={experimentalThreadTuning}
+                    onValueChange={(enabled) => {
+                      setExperimentalThreadTuning(enabled);
+                      setSettings({ experimentalThreadTuning: enabled });
+                      if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                    }}
+                  />
+                </QuickSettingRow>
+
+                {onErgonPage ? (
+                  <QuickSettingRow
+                    caption="Animated liquid chrome behind the task list."
+                    label="Ergon background"
+                  >
+                    <Switch
+                      aria-label="Ergon liquid chrome background"
+                      isSelected={ergonLiquidChrome}
+                      onValueChange={(enabled) => {
+                        setErgonLiquidChrome(enabled);
+                        setSettings({ ergonLiquidChrome: enabled });
+                        if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                      }}
+                    />
+                  </QuickSettingRow>
+                ) : null}
+              </div>
+
+              <div className="mt-stack-lg border-t border-border pt-inset-sm px-0">
+                <section className="space-y-2 pb-2">
+                  <h3 className="text-sm font-medium text-foreground">Knowledge</h3>
+                  <button
+                    aria-label="What Organic LLM knows about you"
+                    className="flex min-h-12 w-full items-center gap-2 rounded-lg py-3 text-left text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
+                    title="What Organic LLM knows about you"
+                    type="button"
+                    onClick={() => setKnowledgeOpen(true)}
+                  >
+                    <Brain className="size-4 shrink-0" />
+                    Memory
+                  </button>
+                </section>
+                <Link
+                  className="flex min-h-12 items-center gap-2 rounded-lg py-3 text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
+                  href="/settings?tab=connectors"
+                  onClick={() => onOpenChange(false)}
+                >
+                  <GitBranch className="size-4 shrink-0" />
+                  Connectors
+                </Link>
+                <Link
+                  className="flex min-h-12 items-center gap-2 rounded-lg py-3 text-sm text-muted-foreground organic-focus organic-lumen-interactive hover:text-foreground"
+                  href="/settings"
+                  onClick={() => onOpenChange(false)}
+                >
+                  <ExternalLink className="size-4 shrink-0" />
+                  Open full settings
+                </Link>
+              </div>
             </div>
-          </div>
+          </CaptionTipScope>
           <footer className="flex shrink-0 items-center justify-between gap-inline-sm border-t border-border pt-inset-sm">
             <SignedIn>
               <SignOutButton>
