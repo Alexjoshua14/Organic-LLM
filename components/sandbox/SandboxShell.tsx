@@ -57,16 +57,15 @@ function resolveScenarioId(candidate: string | undefined): string {
 export type SandboxShellProps = {
   /** Optional scenario id from Platform Explorer deep links. */
   initialScenarioId?: string;
+  /** Explorer supplies the scenario navigation, description and scroll container. */
+  embedded?: boolean;
 };
 
-export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
+export function SandboxShell({ initialScenarioId, embedded = false }: SandboxShellProps = {}) {
   const [activeScenarioId, setActiveScenarioId] = useState<string>(() =>
     resolveScenarioId(initialScenarioId)
   );
   const [environment, setEnvironment] = useState<SandboxEnvironment>(DEFAULT_ENVIRONMENT);
-  const [runState, setRunState] = useState<unknown>(null);
-  const [lastInput, setLastInput] = useState<unknown>(null);
-  const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
 
   useEffect(() => {
     const nextId = resolveScenarioId(initialScenarioId);
@@ -75,11 +74,36 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
     setActiveScenarioId((prev) => (prev === nextId ? prev : nextId));
   }, [initialScenarioId]);
 
-  useEffect(() => {
-    setRunState(null);
-    setLastInput(null);
-    setSelectedFixtureIndex(0);
-  }, [activeScenarioId]);
+  // A title result cannot be normalized or inspected by the branch scenario, even
+  // for one render. Keep the environment and discard pending runs with the old view.
+  return (
+    <ScenarioRunner
+      key={activeScenarioId}
+      activeScenarioId={activeScenarioId}
+      embedded={embedded}
+      environment={environment}
+      setActiveScenarioId={setActiveScenarioId}
+      setEnvironment={setEnvironment}
+    />
+  );
+}
+
+function ScenarioRunner({
+  activeScenarioId,
+  embedded,
+  environment,
+  setActiveScenarioId,
+  setEnvironment,
+}: {
+  activeScenarioId: string;
+  embedded: boolean;
+  environment: SandboxEnvironment;
+  setActiveScenarioId: (id: string) => void;
+  setEnvironment: (environment: SandboxEnvironment) => void;
+}) {
+  const [runState, setRunState] = useState<unknown>(null);
+  const [lastInput, setLastInput] = useState<unknown>(null);
+  const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
 
   const activeScenario = useMemo(
     () => SANDBOX_SCENARIO_REGISTRY.find((s) => s.id === activeScenarioId) ?? null,
@@ -114,7 +138,7 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
     const raw = runState as { trace?: { latencyMs: number } };
     const timings = { latencyMs: raw?.trace?.latencyMs ?? 0 };
     const data = activeScenario.getDebugData(lastInput, runState, timings);
-    const { trace: _t, ...rest } = data;
+    const rest = Object.fromEntries(Object.entries(data).filter(([key]) => key !== "trace"));
 
     return Object.keys(rest).length > 0 ? rest : undefined;
   }, [activeScenario, lastInput, runState]);
@@ -181,6 +205,123 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
       ? activeScenario.normalize(runState)
       : undefined;
 
+  const environmentSelect = (
+    <select
+      className={cn(
+        "rounded-md border border-border bg-card px-3 py-1.5 text-sm text-foreground",
+        embedded && "organic-lumen-field min-h-11 max-w-full focus-visible:outline-hidden"
+      )}
+      id="sandbox-environment-select"
+      value={environment.type}
+      onChange={(e) => {
+        const t = e.target.value as SandboxEnvironment["type"];
+
+        setEnvironment(
+          t === "fixture"
+            ? createFixtureEnvironment("rabbit-holes", "Rabbit Holes fixtures")
+            : createEphemeralEnvironment()
+        );
+      }}
+    >
+      {ENVIRONMENTS.map((env) => (
+        <option key={env.id} title={env.tooltip} value={env.id}>
+          {env.label}
+        </option>
+      ))}
+    </select>
+  );
+  const artifact = activeScenario.render({
+    seedData,
+    normalizedResult,
+    runState: runState ?? undefined,
+    lastInput: lastInput ?? undefined,
+  });
+  const input = (
+    <AdaptiveSandboxInput
+      buttonLabel="Generate"
+      hybridOptions={hybridOptions}
+      inputMode={activeScenario.inputMode}
+      placeholder={
+        activeScenario.inputMode === "chat"
+          ? activeScenario.id === "rabbit-hole-refine"
+            ? "Enter a question to refine…"
+            : "Enter text or HTML for title…"
+          : undefined
+      }
+      onSubmit={handleSubmit}
+    />
+  );
+  const actions = activeScenario.actions != null && activeScenario.actions.length > 0 && (
+    <div className="p-4 border-t border-border">
+      <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+        Scenario actions
+      </h3>
+      <div className="flex flex-col gap-2">
+        {activeScenario.actions.map((action) => (
+          <button
+            key={action.id}
+            className={cn(
+              "text-sm px-3 py-1.5 rounded-md",
+              embedded
+                ? "organic-lumen-interactive organic-lumen-field min-h-11 focus-visible:outline-hidden"
+                : action.kind === "destructive"
+                  ? "text-destructive hover:bg-destructive/10"
+                  : "text-foreground hover:bg-muted"
+            )}
+            type="button"
+            onClick={() => action.run(environment, seedData, runState)}
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="min-w-0 space-y-stack-2xl border-t border-border/70 p-inset-lg wrap-anywhere @sm/detail:p-inset-xl">
+        <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+          <label className="text-sm font-medium" htmlFor="sandbox-environment-select">
+            Environment
+          </label>
+          {environmentSelect}
+        </div>
+        <div className="min-w-0">{artifact}</div>
+        <div
+          className={cn(
+            "flex min-w-0 flex-col items-center",
+            activeScenario.inputMode !== "chat" &&
+              "organic-focus-scope [&_select]:min-h-11 [&_button]:min-h-11"
+          )}
+        >
+          {input}
+        </div>
+        <details className="group">
+          <summary className="organic-lumen-interactive organic-lumen-field flex min-h-11 cursor-pointer items-center gap-inline-sm rounded-xl px-inset-md text-sm font-medium focus-visible:outline-hidden">
+            <HelpCircle aria-hidden className="size-4" />
+            Lab guide
+          </summary>
+          <div className="space-y-stack-sm px-inset-md text-sm leading-relaxed text-muted-foreground">
+            {ENVIRONMENTS.map((env) => (
+              <p key={env.id}>
+                <strong>{env.label}</strong> · {env.tooltip}
+              </p>
+            ))}
+            <p>{INPUT_TOOLTIP}</p>
+            <p>{DEBUG_PANEL_TOOLTIP}</p>
+          </div>
+        </details>
+        <DebugTracePanel
+          className="organic-focus-scope min-w-0 [&_button]:min-h-11"
+          extra={debugExtra}
+          trace={trace}
+        />
+        {actions}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full">
       {/* Scenario selector */}
@@ -240,26 +381,7 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
               </TooltipContent>
             </Tooltip>
           </label>
-          <select
-            className="rounded-md border border-border bg-card px-3 py-1.5 text-sm text-foreground"
-            id="sandbox-environment-select"
-            value={environment.type}
-            onChange={(e) => {
-              const t = e.target.value as SandboxEnvironment["type"];
-
-              setEnvironment(
-                t === "fixture"
-                  ? createFixtureEnvironment("rabbit-holes", "Rabbit Holes fixtures")
-                  : createEphemeralEnvironment()
-              );
-            }}
-          >
-            {ENVIRONMENTS.map((env) => (
-              <option key={env.id} title={env.tooltip} value={env.id}>
-                {env.label}
-              </option>
-            ))}
-          </select>
+          {environmentSelect}
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="text-xs text-muted-foreground cursor-help border-b border-dotted border-muted-foreground">
@@ -308,12 +430,7 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
               "rounded-lg border border-border bg-muted/20 p-6"
             )}
           >
-            {activeScenario.render({
-              seedData,
-              normalizedResult,
-              runState: runState ?? undefined,
-              lastInput: lastInput ?? undefined,
-            })}
+            {artifact}
           </section>
           <section className="shrink-0 flex flex-col items-center gap-1.5">
             <div className="flex items-center gap-1.5">
@@ -331,19 +448,7 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
                 </TooltipContent>
               </Tooltip>
             </div>
-            <AdaptiveSandboxInput
-              buttonLabel="Generate"
-              hybridOptions={hybridOptions}
-              inputMode={activeScenario.inputMode}
-              placeholder={
-                activeScenario.inputMode === "chat"
-                  ? activeScenario.id === "rabbit-hole-refine"
-                    ? "Enter a question to refine…"
-                    : "Enter text or HTML for title…"
-                  : undefined
-              }
-              onSubmit={handleSubmit}
-            />
+            {input}
           </section>
         </div>
 
@@ -352,30 +457,7 @@ export function SandboxShell({ initialScenarioId }: SandboxShellProps = {}) {
           <div className="p-4 overflow-auto">
             <DebugTracePanel extra={debugExtra} headerTooltip={DEBUG_PANEL_TOOLTIP} trace={trace} />
           </div>
-          {activeScenario.actions != null && activeScenario.actions.length > 0 && (
-            <div className="p-4 border-t border-border">
-              <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                Scenario actions
-              </h3>
-              <div className="flex flex-col gap-2">
-                {activeScenario.actions.map((action) => (
-                  <button
-                    key={action.id}
-                    className={cn(
-                      "text-sm px-3 py-1.5 rounded-md",
-                      action.kind === "destructive"
-                        ? "text-destructive hover:bg-destructive/10"
-                        : "text-foreground hover:bg-muted"
-                    )}
-                    type="button"
-                    onClick={() => action.run(environment, seedData, runState)}
-                  >
-                    {action.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {actions}
         </aside>
       </div>
     </div>
