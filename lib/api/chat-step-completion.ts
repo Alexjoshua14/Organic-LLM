@@ -1,5 +1,7 @@
 import type { ModelMessage, PrepareStepResult, ToolSet } from "ai";
 
+import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
+
 export const THREE_STEPS_NOTICE =
   "You have three model steps remaining, including this one. Only this step and the next can use tools. Prioritize essential checks and leave the final step for your reply.";
 
@@ -74,6 +76,10 @@ export function prepareChatCompletionStep({
 }): PrepareStepResult<ToolSet> {
   if (!hasTools) return {};
   const remainingSteps = maxSteps - stepNumber;
+
+  // The Anthropic adapter drops the tool definitions for `toolChoice: "none"`, which invalidates
+  // the thinking Claude signed earlier in this turn.
+  if (remainingSteps <= 1) messages = withoutSignedThinking(messages);
 
   if (remainingSteps <= 1) {
     // Keep the tool definitions (no `activeTools: []`): removing them also breaks the cache
