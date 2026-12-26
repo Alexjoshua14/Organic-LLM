@@ -3,15 +3,24 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
   Brain,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
+  FileSearch,
+  List,
+  ListChecks,
+  PanelTop,
+  X,
   FlaskConical,
   GitBranch,
   Globe,
@@ -26,6 +35,7 @@ import {
 } from "lucide-react";
 
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { glass } from "@/components/design-system/primitives";
 import { SandboxShell } from "@/components/sandbox/SandboxShell";
 import { pageTopBarInsets, triggerRowAlignY } from "@/lib/layout/nav-chrome";
 import {
@@ -38,7 +48,6 @@ import {
   PLATFORM_VIEWS,
   type PlatformOpenAction,
   type PlatformView,
-  findPlatformTask,
   findPlatformTool,
   groupByCategory,
   listPlatformModels,
@@ -58,10 +67,12 @@ type ExplorerSelection = {
 type ListRow = {
   id: string;
   title: string;
-  subtitle?: string;
+  summary: string;
   category: string;
   icon: LucideIcon;
-  seed: string;
+  facts: Fact[];
+  action?: PlatformOpenAction;
+  identity?: string;
 };
 
 const VIEW_ICONS: Record<PlatformView, LucideIcon> = {
@@ -116,41 +127,34 @@ function readSelection(params: URLSearchParams): ExplorerSelection {
   };
 }
 
-function FactList({ label, items }: { label: string; items: readonly string[] }) {
-  if (items.length === 0) return null;
+type Fact = { label: string; icon: LucideIcon; items: readonly string[] };
 
-  return (
-    <section className="space-y-stack-sm">
-      <h3 className="font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground">
-        {label}
-      </h3>
-      <ul className="space-y-stack-sm text-sm leading-relaxed text-foreground/90">
-        {items.map((item) => (
-          <li key={item} className="flex gap-inline-sm">
-            <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-foreground/35" />
-            <span>{item}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
+const control =
+  "organic-lumen-interactive organic-lumen-field min-h-11 cursor-pointer rounded-xl focus-visible:outline-hidden focus-visible:font-bold";
+const raised = "shadow-(--cl-lumen-shadow-rest) dark:shadow-none";
+const eyebrow = "text-xs font-medium uppercase tracking-wider text-muted-foreground";
 
 function OpenActionButton({
   action,
-  onLab,
+  navigate,
 }: {
   action: PlatformOpenAction;
-  onLab: (scenarioId?: string) => void;
+  navigate: (selection: ExplorerSelection) => void;
 }) {
+  const className = cn(
+    control,
+    raised,
+    "inline-flex items-center justify-center gap-inline-sm bg-primary px-inset-lg py-inset-sm text-sm font-medium text-primary-foreground"
+  );
+
   if (action.kind === "lab") {
     return (
       <button
-        className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center gap-inline-sm rounded-xl border border-border/70 px-inset-lg text-sm text-foreground"
+        className={className}
         type="button"
-        onClick={() => onLab(action.scenarioId)}
+        onClick={() => navigate({ view: "lab", focus: action.scenarioId ?? null })}
       >
-        <FlaskConical aria-hidden className="size-4" />
+        <FlaskConical aria-hidden className="size-4 shrink-0" />
         {action.label}
       </button>
     );
@@ -158,111 +162,149 @@ function OpenActionButton({
 
   const href = resolvePlatformOpenHref(action);
 
-  if (!href) return null;
+  return href ? (
+    <Link className={className} href={href}>
+      {action.label}
+      <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+    </Link>
+  ) : null;
+}
+
+function FactList({ fact, navigate }: { fact: Fact; navigate: (next: ExplorerSelection) => void }) {
+  const { label, icon: Icon, items } = fact;
+
+  if (!items.length) return null;
+  const preview = label === "Tools" ? (findPlatformTool(items[0])?.label ?? items[0]) : items[0];
 
   return (
-    <Link
-      className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center gap-inline-sm rounded-xl border border-border/70 px-inset-lg text-sm text-foreground"
-      href={href}
+    <details className="group min-w-0 self-start rounded-2xl bg-muted/50 only:col-span-full">
+      <summary
+        className={cn(
+          control,
+          "flex list-none items-center gap-inline-md rounded-2xl px-inset-md py-inset-md text-sm font-medium [&::-webkit-details-marker]:hidden @xl/detail:p-inset-lg @8xl:text-base"
+        )}
+      >
+        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          {label}
+          <span
+            aria-hidden
+            className="mt-stack-xs hidden truncate text-xs font-normal text-muted-foreground @xl/detail:block @8xl:text-sm @xl/detail:group-open:hidden"
+          >
+            {preview}
+          </span>
+        </span>
+        <span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>
+        <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
+      </summary>
+      <ul className="grid gap-stack-sm px-inset-lg py-stack-sm pl-10 text-sm leading-relaxed text-muted-foreground">
+        {items.map((item) => {
+          const tool = label === "Tools" ? findPlatformTool(item) : undefined;
+
+          return (
+            <li key={item} className="wrap-anywhere">
+              {tool ? (
+                <button
+                  className={cn(
+                    control,
+                    "inline-flex items-center gap-inline-sm border border-border px-inset-md text-foreground"
+                  )}
+                  type="button"
+                  onClick={() => navigate({ view: "tools", focus: tool.id })}
+                >
+                  {tool.label}
+                  <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+                </button>
+              ) : (
+                item
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function Identity({ row }: { row: ListRow }) {
+  const Icon = row.icon;
+
+  return (
+    <div
+      aria-hidden
+      className="relative col-start-2 row-span-2 row-start-1 grid size-16 place-items-center self-center justify-self-end @lg/detail:shrink-0 @lg/detail:size-36 @2xl/detail:size-52"
     >
-      {action.label}
-      <ArrowUpRight aria-hidden className="size-4" />
-    </Link>
+      <div className="absolute inset-0 rounded-full border border-accent/25">
+        <div className="absolute inset-0 rounded-full bg-radial from-accent/30 to-transparent blur-lg" />
+        <div className="absolute inset-4 hidden rounded-full border border-dashed border-accent/40 @lg/detail:block @2xl/detail:inset-6" />
+        <div className="absolute left-1/2 top-0 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent" />
+        <div className="absolute right-0 top-1/2 size-2 -translate-y-1/2 translate-x-1/2 rounded-full bg-accent/60" />
+      </div>
+      <div
+        className={cn(
+          glass(),
+          raised,
+          "relative grid size-11 rotate-12 place-items-center rounded-xl bg-card/70 @lg/detail:size-20 @lg/detail:rounded-2xl @2xl/detail:size-28 @2xl/detail:rounded-3xl"
+        )}
+      >
+        <OrganicAgentMark
+          className="absolute inset-0 size-full rounded-xl opacity-30 @lg/detail:rounded-2xl @2xl/detail:rounded-3xl"
+          seed={row.id}
+          state="idle"
+        />
+      </div>
+      <Icon className="absolute size-5 @lg/detail:size-9 @2xl/detail:size-12" />
+    </div>
   );
 }
 
 function DetailShell({
-  eyebrow,
-  title,
-  summary,
-  markSeed,
-  markLabel,
-  identity,
+  row,
+  navigate,
   children,
-  action,
 }: {
-  eyebrow: string;
-  title: string;
-  summary?: string;
-  markSeed: string;
-  markLabel: string;
-  identity?: ReactNode;
-  children: ReactNode;
-  action?: ReactNode;
+  row: ListRow;
+  navigate: (next: ExplorerSelection) => void;
+  children?: ReactNode;
 }) {
   return (
-    <article className="organic-lumen-interactive mx-auto w-full max-w-3xl space-y-stack-2xl rounded-2xl border border-border/60 p-inset-lg sm:p-inset-xl">
-      <header className="flex gap-inline-lg">
-        <OrganicAgentMark
-          className="size-14 shrink-0 rounded-2xl sm:size-16"
-          label={markLabel}
-          seed={markSeed}
-          state="idle"
-        />
-        <div className="min-w-0 space-y-stack-sm">
-          <p className="font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground">
-            {eyebrow}
-          </p>
-          <h2 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
-            {title}
+    <article
+      className={cn(
+        raised,
+        "@container/detail min-w-0 rounded-3xl border border-border/70 bg-card"
+      )}
+    >
+      <header className="grid grid-cols-[1fr_auto] items-center gap-x-inline-lg gap-y-stack-sm rounded-t-3xl @sm/detail:gap-y-stack-md @lg/detail:flex @lg/detail:flex-row-reverse bg-linear-to-bl from-accent/15 via-transparent to-transparent p-inset-lg wrap-anywhere @sm/detail:p-inset-xl @2xl/detail:p-inset-2xl">
+        <Identity row={row} />
+        <div className="contents min-w-0 flex-1 flex-col gap-stack-md @lg/detail:flex">
+          <p className={eyebrow}>{row.category}</p>
+          <h2 className="self-start text-balance font-commissioner text-2xl font-medium tracking-tight @md/detail:text-3xl @2xl/detail:text-4xl">
+            {row.title}
           </h2>
-          {identity}
-          {summary ? (
-            <p className="max-w-prose text-sm leading-relaxed text-muted-foreground sm:text-base">
-              {summary}
-            </p>
-          ) : null}
+          <p className="col-span-full max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground @lg/detail:text-base">
+            {row.summary}
+          </p>
+          {row.identity && (
+            <code className="col-span-full select-text text-xs text-muted-foreground">
+              {row.identity}
+            </code>
+          )}
+          {row.action && (
+            <div className="col-span-full @sm/detail:pt-stack-sm">
+              <OpenActionButton action={row.action} navigate={navigate} />
+            </div>
+          )}
         </div>
       </header>
       {children}
-      {action ? <div className="pt-stack-sm">{action}</div> : null}
-    </article>
-  );
-}
-
-function MasterListButton({
-  selected,
-  title,
-  subtitle,
-  icon: Icon,
-  onSelect,
-}: {
-  selected: boolean;
-  title: string;
-  subtitle?: string;
-  icon: LucideIcon;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      aria-current={selected ? "true" : undefined}
-      className={cn(
-        "organic-focus organic-lumen-interactive flex w-full items-start gap-inline-md rounded-xl px-inset-md py-stack-md text-left transition-colors motion-reduce:transition-none",
-        selected
-          ? "border border-border/80 text-foreground"
-          : "border border-transparent text-muted-foreground hover:text-foreground"
+      {row.facts.length > 0 && (
+        <div className="grid gap-stack-sm p-inset-md pt-0 @sm/detail:p-inset-lg @sm/detail:pt-0 @xl/detail:grid-cols-2 @xl/detail:gap-stack-md @2xl/detail:p-inset-xl @2xl/detail:pt-0">
+          {row.facts.map((fact) => (
+            <FactList key={fact.label} fact={fact} navigate={navigate} />
+          ))}
+        </div>
       )}
-      type="button"
-      onClick={onSelect}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/50",
-          selected ? "text-foreground" : "text-muted-foreground"
-        )}
-      >
-        <Icon className="size-4" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">{title}</span>
-        {subtitle ? (
-          <span className="mt-stack-xs block text-xs leading-relaxed text-muted-foreground line-clamp-2">
-            {subtitle}
-          </span>
-        ) : null}
-      </span>
-    </button>
+    </article>
   );
 }
 
@@ -292,31 +334,63 @@ function modelEffort(levels: readonly string[]) {
   return `${levels[0]}–${levels[levels.length - 1]}`;
 }
 
-const MODEL_COLUMNS = ["Model", "Context", "$ / 1M in · out", "Effort", "ZDR", "Access", "Used by"];
+function modelValues(model: PlatformModelRow) {
+  return {
+    Context: model.contextTokens ? tokenCount.format(model.contextTokens) : "—",
+    "USD / 1M in · out":
+      model.inputPerMillion !== undefined && model.outputPerMillion !== undefined
+        ? `${usd.format(model.inputPerMillion)} · ${usd.format(model.outputPerMillion)}`
+        : "—",
+    Effort: modelEffort(model.effortLevels),
+    ZDR: modelZdr(model),
+    Access: modelAccess(model),
+    "Used by": model.routes.join(", ") || "—",
+  };
+}
 
 function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
-  const groups = useMemo(
-    () => groupByCategory(rows.map((row) => ({ ...row, category: row.provider }))),
-    [rows]
-  );
-
-  if (rows.length === 0) {
-    return (
-      <p className="px-inset-lg py-stack-lg text-sm text-muted-foreground">
-        No model matches that search.
-      </p>
-    );
-  }
+  const groups = groupByCategory(rows.map((row) => ({ ...row, category: row.provider })));
+  const columns = Object.keys(modelValues(rows[0]));
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-inset-lg py-stack-md sm:px-inset-xl">
-      <table className="w-full min-w-max border-collapse text-left text-sm">
+    <section
+      className={cn(
+        raised,
+        "rounded-3xl border border-border/70 bg-card p-inset-lg @lg:p-inset-xl"
+      )}
+    >
+      <details className="group mb-stack-md">
+        <summary
+          className={cn(
+            control,
+            "flex w-fit items-center gap-inline-sm px-inset-sm text-sm font-medium [&::-webkit-details-marker]:hidden"
+          )}
+        >
+          Pricing &amp; column guide
+          <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+        </summary>
+        <p className="max-w-prose px-inset-sm py-stack-sm text-sm leading-relaxed text-muted-foreground">
+          Input and output prices per million tokens come from the rate-limit table (
+          {MODEL_PRICING_AS_OF}). Context is measured in tokens. ZDR means zero data retention. Pins
+          are internal models. A dash means no value is listed. The catalog doesn’t track tool or
+          vision support.
+        </p>
+      </details>
+      <table className="hidden w-full table-fixed text-left text-sm @5xl:table">
+        <caption className="sr-only">Models by provider</caption>
         <thead>
-          <tr className="border-b border-border/60">
-            {MODEL_COLUMNS.map((column) => (
+          <tr className="text-xs text-muted-foreground">
+            <th className="w-1/4 px-inset-sm" scope="col">
+              Model
+            </th>
+            {columns.map((column) => (
               <th
                 key={column}
-                className="px-inset-sm py-stack-sm font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground"
+                className={cn(
+                  "px-inset-sm",
+                  column === "Used by" && "w-1/5",
+                  column === "USD / 1M in · out" && "w-1/6"
+                )}
                 scope="col"
               >
                 {column}
@@ -328,94 +402,283 @@ function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
           <tbody key={group.category}>
             <tr>
               <th
-                className="px-inset-sm pb-stack-xs pt-stack-lg font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground"
-                colSpan={MODEL_COLUMNS.length}
-                scope="colgroup"
+                className={cn(eyebrow, "px-inset-sm pt-stack-2xl pb-stack-sm text-left")}
+                colSpan={columns.length + 1}
+                scope="rowgroup"
               >
                 {group.category}
               </th>
             </tr>
             {group.items.map((model) => (
-              <tr key={model.id} className="border-b border-border/40 align-top">
-                <th className="px-inset-sm py-stack-sm font-normal" scope="row">
-                  <span className="block text-foreground">{model.name}</span>
-                  <span className="block font-mono text-2xs text-muted-foreground">{model.id}</span>
-                </th>
-                <td className="px-inset-sm py-stack-sm tabular-nums text-foreground/90">
-                  {model.contextTokens ? tokenCount.format(model.contextTokens) : "—"}
-                </td>
-                <td className="px-inset-sm py-stack-sm tabular-nums text-foreground/90">
-                  {model.inputPerMillion !== undefined && model.outputPerMillion !== undefined
-                    ? `${usd.format(model.inputPerMillion)} · ${usd.format(model.outputPerMillion)}`
-                    : "—"}
-                </td>
-                <td className="px-inset-sm py-stack-sm text-foreground/90">
-                  {modelEffort(model.effortLevels)}
-                </td>
-                <td
-                  className={cn(
-                    "px-inset-sm py-stack-sm",
-                    model.supportsZeroDataRetention ? "text-foreground/90" : "text-foreground"
-                  )}
+              <tr key={model.id} className="border-t border-border/70 align-top">
+                <th
+                  className="px-inset-sm py-inset-md text-left font-medium wrap-anywhere"
+                  scope="row"
                 >
-                  {modelZdr(model)}
-                </td>
-                <td className="px-inset-sm py-stack-sm text-foreground/90">{modelAccess(model)}</td>
-                <td className="max-w-xs px-inset-sm py-stack-sm text-xs leading-relaxed text-muted-foreground">
-                  {model.routes.length > 0 ? model.routes.join(", ") : "—"}
-                </td>
+                  {model.name}
+                  <code className="block select-text text-xs font-normal text-muted-foreground">
+                    {model.id}
+                  </code>
+                </th>
+                {Object.entries(modelValues(model)).map(([label, value]) => (
+                  <td
+                    key={label}
+                    className={cn(
+                      "px-inset-sm py-inset-md tabular-nums wrap-anywhere",
+                      label === "Used by" && "text-xs leading-relaxed text-muted-foreground"
+                    )}
+                  >
+                    {value}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         ))}
       </table>
-      <p className="pt-stack-md text-xs text-muted-foreground">
-        Prices from the app&apos;s rate-limit table, as of {MODEL_PRICING_AS_OF}. — means the app
-        lists no value. Tool and vision support are not recorded in code.
-      </p>
-    </div>
+      <div className="space-y-stack-2xl @5xl:hidden">
+        {groups.map((group) => (
+          <section key={group.category} className="space-y-stack-sm">
+            <h2 className={cn(eyebrow, "px-inset-sm")}>{group.category}</h2>
+            {group.items.map((model) => (
+              <details key={model.id} className="group">
+                <summary
+                  className={cn(
+                    control,
+                    "flex items-center gap-inline-sm px-inset-sm text-sm font-medium wrap-anywhere [&::-webkit-details-marker]:hidden"
+                  )}
+                >
+                  <span className="min-w-0 flex-1">{model.name}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {model.contextTokens ? tokenCount.format(model.contextTokens) : "—"}
+                  </span>
+                  <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
+                </summary>
+                <dl className="space-y-stack-sm rounded-xl bg-muted/60 p-inset-md text-sm wrap-anywhere">
+                  {Object.entries({ ID: model.id, ...modelValues(model) }).map(([label, value]) => (
+                    <div key={label} className="flex flex-wrap justify-between gap-inline-sm">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="select-text">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            ))}
+          </section>
+        ))}
+      </div>
+    </section>
   );
 }
 
-function CategorizedList({
+const catalog: Record<Exclude<PlatformView, "models">, ListRow[]> = {
+  tasks: PLATFORM_TASKS.map((task) => ({
+    ...task,
+    icon: TASK_ICONS[task.id] ?? MessageSquare,
+    action: task.open,
+    facts: [
+      { label: "Actions", icon: ListChecks, items: task.actions },
+      { label: "Evidence", icon: FileSearch, items: task.evidence },
+      { label: "Tools", icon: Wrench, items: task.tools },
+      { label: "Models", icon: Cpu, items: task.models },
+      { label: "Context", icon: Layers, items: task.context },
+      { label: "Boundaries", icon: Shield, items: task.safety },
+    ],
+  })),
+  tools: PLATFORM_TOOLS.map((tool) => ({
+    ...tool,
+    title: tool.label,
+    summary: tool.purpose,
+    identity: tool.name,
+    icon: TOOL_ICONS[tool.id] ?? Wrench,
+    facts: [
+      { label: "Available when", icon: ListChecks, items: [tool.availableWhen] },
+      { label: "Actions", icon: Sparkles, items: tool.actions },
+      { label: "Evidence", icon: FileSearch, items: tool.evidence },
+      { label: "Surfaces", icon: PanelTop, items: tool.surfaces },
+      { label: "Boundaries", icon: Shield, items: tool.safety },
+    ],
+  })),
+  context: PLATFORM_CONTEXT_SOURCES.map((source) => ({
+    ...source,
+    icon: CONTEXT_ICONS[source.id] ?? Layers,
+    facts: [
+      { label: "When it’s included", icon: ListChecks, items: [source.howArmed] },
+      { label: "What it carries", icon: Layers, items: source.whatItCarries },
+      { label: "Boundaries", icon: Shield, items: source.safety },
+    ],
+  })),
+  safety: PLATFORM_SAFETY_FACTS.map((fact) => ({
+    ...fact,
+    icon: Shield,
+    facts: [{ label: "Applies to", icon: PanelTop, items: fact.appliesTo }],
+  })),
+  lab: SANDBOX_SCENARIO_REGISTRY.map((scenario) => ({
+    id: scenario.id,
+    title: scenario.label,
+    summary: scenario.description,
+    category: "Rabbit Holes",
+    icon: FlaskConical,
+    facts: [],
+  })),
+};
+
+function filteredCatalog(query: string) {
+  function filter(rows: ListRow[]) {
+    const matches = rows.filter((row) =>
+      matchesPlatformQuery(query, row.title, row.category, row.id, row.identity, row.summary)
+    );
+
+    return groupByCategory(matches).flatMap((group) => group.items);
+  }
+
+  return {
+    tasks: filter(catalog.tasks),
+    tools: filter(catalog.tools),
+    safety: filter(catalog.safety),
+    context: filter(catalog.context),
+    lab: filter(catalog.lab),
+    models: listPlatformModels().filter((model) =>
+      matchesPlatformQuery(
+        query,
+        model.name,
+        model.id,
+        model.provider,
+        modelAccess(model),
+        ...model.routes
+      )
+    ),
+  };
+}
+
+function CatalogBrowser({
   rows,
-  selectedId,
-  onSelect,
-  emptyLabel,
+  view,
+  focus,
+  navigate,
 }: {
   rows: ListRow[];
-  selectedId?: string;
-  onSelect: (id: string) => void;
-  emptyLabel: string;
+  view: Exclude<PlatformView, "models">;
+  focus: string | null;
+  navigate: (next: ExplorerSelection) => void;
 }) {
-  const groups = useMemo(() => groupByCategory(rows), [rows]);
+  const [expanded, setExpanded] = useState(false);
+  const browseRef = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const index = Math.max(
+    0,
+    rows.findIndex((row) => row.id === focus)
+  );
+  const active = rows[index];
+  const label = PLATFORM_VIEW_META[view].label;
 
-  if (rows.length === 0) {
-    return <p className="px-inset-md py-stack-lg text-sm text-muted-foreground">{emptyLabel}</p>;
+  function closeOnEscape(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (expanded && event.key === "Escape") {
+      setExpanded(false);
+      browseRef.current?.focus();
+    }
+  }
+
+  function select(row: ListRow) {
+    if (expanded) browseRef.current?.focus();
+    setExpanded(false);
+    navigate({ view, focus: row.id });
   }
 
   return (
-    <div className="space-y-stack-lg px-inset-sm py-stack-sm">
-      {groups.map((group) => (
-        <section key={group.category} className="space-y-stack-xs">
-          <h3 className="px-inset-md font-commissioner text-2xs font-medium uppercase tracking-widest text-muted-foreground">
-            {group.category}
-          </h3>
-          <ul className="space-y-stack-xs">
-            {group.items.map((row) => (
+    <div className="grid items-start gap-stack-sm @4xl:grid-cols-5 @4xl:gap-stack-2xl @6xl:grid-cols-3 @6xl:gap-stack-3xl">
+      <aside className="min-w-0 @4xl:col-span-2 @6xl:col-span-1">
+        <div className="flex items-center gap-inline-sm @4xl:hidden">
+          <button
+            ref={browseRef}
+            aria-controls={id}
+            aria-expanded={expanded}
+            className={cn(
+              control,
+              "mr-auto flex items-center gap-inline-sm px-inset-sm text-sm font-medium"
+            )}
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            onKeyDown={closeOnEscape}
+          >
+            {expanded ? (
+              <X aria-hidden className="size-4" />
+            ) : (
+              <List aria-hidden className="size-4" />
+            )}
+            {expanded ? "Close" : "Browse"} {view === "lab" ? "scenarios" : label.toLowerCase()}
+          </button>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {index + 1} / {rows.length}
+          </span>
+          {rows.length > 1 &&
+            ([-1, 1] as const).map((step) => {
+              const Icon = step === -1 ? ChevronLeft : ChevronRight;
+
+              return (
+                <button
+                  key={step}
+                  aria-label={step === -1 ? "Previous item" : "Next item"}
+                  className={cn(
+                    control,
+                    "grid size-11 shrink-0 place-items-center border border-border/70"
+                  )}
+                  type="button"
+                  onClick={() => select(rows[(index + step + rows.length) % rows.length])}
+                  onKeyDown={closeOnEscape}
+                >
+                  <Icon aria-hidden className="size-4" />
+                </button>
+              );
+            })}
+        </div>
+        <ul
+          className={cn(
+            "space-y-stack-sm @4xl:block",
+            expanded ? "mt-stack-lg @4xl:mt-0" : "hidden"
+          )}
+          id={id}
+        >
+          {rows.map((row) => {
+            const Icon = row.icon;
+            const selected = row.id === active.id;
+
+            return (
               <li key={row.id}>
-                <MasterListButton
-                  icon={row.icon}
-                  selected={selectedId === row.id}
-                  subtitle={row.subtitle}
-                  title={row.title}
-                  onSelect={() => onSelect(row.id)}
-                />
+                <button
+                  aria-current={selected || undefined}
+                  className={cn(
+                    control,
+                    "flex w-full items-center gap-inline-md px-inset-md py-inset-md text-left text-sm @6xl:px-inset-lg @8xl:py-inset-lg @8xl:text-base",
+                    selected
+                      ? [raised, "bg-card text-foreground dark:bg-muted"]
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  data-highlighted={selected || undefined}
+                  type="button"
+                  onClick={() => select(row)}
+                  onKeyDown={closeOnEscape}
+                >
+                  <Icon aria-hidden className={cn("size-5 shrink-0", selected && "text-accent")} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs text-muted-foreground">{row.category}</span>
+                    <span className="block font-medium text-foreground">{row.title}</span>
+                  </span>
+                  {selected && <ChevronRight aria-hidden className="size-4 shrink-0" />}
+                </button>
               </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+            );
+          })}
+        </ul>
+      </aside>
+      <section className="min-w-0 @4xl:sticky @4xl:top-4 @4xl:col-span-3 @6xl:col-span-2">
+        <span aria-live="polite" className="sr-only">
+          {active.title}
+        </span>
+        <DetailShell key={view === "lab" ? view : active.id} navigate={navigate} row={active}>
+          {view === "lab" && <SandboxShell embedded initialScenarioId={active.id} />}
+        </DetailShell>
+      </section>
     </div>
   );
 }
@@ -423,442 +686,200 @@ function CategorizedList({
 export function PlatformExplorer() {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const tablistId = useId();
-  const searchId = useId();
+  const params = useSearchParams();
+  const { view, focus } = readSelection(params);
   const searchRef = useRef<HTMLInputElement>(null);
-  const models = useMemo(() => listPlatformModels(), []);
-  const labScenarios = useMemo(
-    () =>
-      SANDBOX_SCENARIO_REGISTRY.map((scenario) => ({
-        id: scenario.id,
-        label: scenario.label,
-        description: scenario.description,
-        category: "Scenarios",
-      })),
-    []
-  );
-
-  const selection = useMemo(() => readSelection(searchParams), [searchParams]);
-  const [labScenarioId, setLabScenarioId] = useState<string | undefined>(undefined);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const returnToTab = useRef(false);
   const [query, setQuery] = useState("");
+  const results = useMemo(() => filteredCatalog(query), [query]);
 
-  const setSelection = useCallback(
-    (next: ExplorerSelection) => {
-      const params = new URLSearchParams(searchParams.toString());
+  function navigate(next: ExplorerSelection, clear = false) {
+    const nextParams = new URLSearchParams(params.toString());
 
-      params.set("view", next.view);
-      if (next.focus) params.set("focus", next.focus);
-      else params.delete("focus");
-      const nextQuery = params.toString();
-
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
-    },
-    [pathname, router, searchParams]
-  );
-
-  const openLab = useCallback(
-    (scenarioId?: string) => {
-      setLabScenarioId(scenarioId);
-      setSelection({ view: "lab", focus: scenarioId ?? null });
-    },
-    [setSelection]
-  );
+    nextParams.set("view", next.view);
+    if (next.focus) nextParams.set("focus", next.focus);
+    else nextParams.delete("focus");
+    if (clear) {
+      returnToTab.current = true;
+      setQuery("");
+      scrollRef.current?.scrollTo({ top: 0 });
+    }
+    router.replace(`${pathname}?${nextParams}`, { scroll: false });
+  }
 
   useEffect(() => {
-    if (selection.view === "lab" && selection.focus) {
-      setLabScenarioId(selection.focus);
-    }
-  }, [selection.focus, selection.view]);
+    if (!returnToTab.current) return;
+    returnToTab.current = false;
+    scrollRef.current
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.focus({ preventScroll: true });
+  }, [view]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      const editing =
-        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable;
 
       if (
-        (event.key === "/" ||
-          ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) &&
-        !editing
+        event.defaultPrevented ||
+        target?.matches?.("input, textarea, select") ||
+        target?.isContentEditable ||
+        target?.closest?.('[role="dialog"]')
+      )
+        return;
+
+      const command = event.metaKey || event.ctrlKey;
+
+      if (
+        !event.altKey &&
+        !event.shiftKey &&
+        (command ? event.key.toLowerCase() === "k" : event.key === "/")
       ) {
         event.preventDefault();
-        searchRef.current?.focus();
+        // Claim the catalog shortcut before the global launcher handles it.
+        event.stopPropagation();
+        scrollRef.current?.scrollTo({ top: 0 });
+        searchRef.current?.focus({ preventScroll: true });
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
 
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
-  const viewCounts = useMemo(
-    () => ({
-      tasks: PLATFORM_TASKS.length,
-      models: models.length,
-      tools: PLATFORM_TOOLS.length,
-      context: PLATFORM_CONTEXT_SOURCES.length,
-      safety: PLATFORM_SAFETY_FACTS.length,
-      lab: labScenarios.length,
-    }),
-    [labScenarios.length, models.length]
-  );
-
-  const taskRows = useMemo(
-    () =>
-      PLATFORM_TASKS.filter((task) =>
-        matchesPlatformQuery(query, task.title, task.summary, task.category, task.id)
-      ).map(
-        (task): ListRow => ({
-          id: task.id,
-          title: task.title,
-          subtitle: task.summary,
-          category: task.category,
-          icon: TASK_ICONS[task.id] ?? MessageSquare,
-          seed: task.id,
-        })
-      ),
-    [query]
-  );
-
-  const modelRows = useMemo(
-    () =>
-      models.filter((model) =>
-        matchesPlatformQuery(
-          query,
-          model.name,
-          model.id,
-          model.provider,
-          modelAccess(model),
-          ...model.routes
-        )
-      ),
-    [models, query]
-  );
-
-  const toolRows = useMemo(
-    () =>
-      PLATFORM_TOOLS.filter((tool) =>
-        matchesPlatformQuery(query, tool.label, tool.name, tool.purpose, tool.category, tool.id)
-      ).map(
-        (tool): ListRow => ({
-          id: tool.id,
-          title: tool.label,
-          subtitle: tool.purpose,
-          category: tool.category,
-          icon: TOOL_ICONS[tool.id] ?? Wrench,
-          seed: tool.id,
-        })
-      ),
-    [query]
-  );
-
-  const contextRows = useMemo(
-    () =>
-      PLATFORM_CONTEXT_SOURCES.filter((source) =>
-        matchesPlatformQuery(query, source.title, source.summary, source.category, source.id)
-      ).map(
-        (source): ListRow => ({
-          id: source.id,
-          title: source.title,
-          subtitle: source.summary,
-          category: source.category,
-          icon: CONTEXT_ICONS[source.id] ?? Layers,
-          seed: source.id,
-        })
-      ),
-    [query]
-  );
-
-  const safetyRows = useMemo(
-    () =>
-      PLATFORM_SAFETY_FACTS.filter((fact) =>
-        matchesPlatformQuery(query, fact.title, fact.summary, fact.category, fact.id)
-      ).map(
-        (fact): ListRow => ({
-          id: fact.id,
-          title: fact.title,
-          subtitle: fact.summary,
-          category: fact.category,
-          icon: Shield,
-          seed: fact.id,
-        })
-      ),
-    [query]
-  );
-
-  const labRows = useMemo(
-    () =>
-      labScenarios
-        .filter((scenario) =>
-          matchesPlatformQuery(query, scenario.label, scenario.description, scenario.id)
-        )
-        .map(
-          (scenario): ListRow => ({
-            id: scenario.id,
-            title: scenario.label,
-            subtitle: scenario.description,
-            category: scenario.category,
-            icon: FlaskConical,
-            seed: scenario.id,
-          })
-        ),
-    [labScenarios, query]
-  );
-
-  const activeTask =
-    findPlatformTask(selection.focus) ??
-    (selection.view === "tasks"
-      ? (findPlatformTask(taskRows[0]?.id) ?? PLATFORM_TASKS[0])
-      : undefined);
-  const activeTool =
-    findPlatformTool(selection.focus) ??
-    (selection.view === "tools"
-      ? (findPlatformTool(toolRows[0]?.id) ?? PLATFORM_TOOLS[0])
-      : undefined);
-  const activeContext =
-    PLATFORM_CONTEXT_SOURCES.find((item) => item.id === selection.focus) ??
-    (selection.view === "context"
-      ? (PLATFORM_CONTEXT_SOURCES.find((item) => item.id === contextRows[0]?.id) ??
-        PLATFORM_CONTEXT_SOURCES[0])
-      : undefined);
-  const activeSafety =
-    PLATFORM_SAFETY_FACTS.find((item) => item.id === selection.focus) ??
-    (selection.view === "safety"
-      ? (PLATFORM_SAFETY_FACTS.find((item) => item.id === safetyRows[0]?.id) ??
-        PLATFORM_SAFETY_FACTS[0])
-      : undefined);
-  const masterSelectedId =
-    selection.view === "tasks"
-      ? activeTask?.id
-      : selection.view === "tools"
-        ? activeTool?.id
-        : selection.view === "context"
-          ? activeContext?.id
-          : selection.view === "safety"
-            ? activeSafety?.id
-            : labScenarioId;
-
-  const masterRows =
-    selection.view === "tasks"
-      ? taskRows
-      : selection.view === "tools"
-        ? toolRows
-        : selection.view === "context"
-          ? contextRows
-          : selection.view === "safety"
-            ? safetyRows
-            : labRows;
-
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className={cn("shrink-0 border-b border-border/60", pageTopBarInsets)}>
-        <div
+    <div className="@container flex h-full min-h-0 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground">
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-8xl shrink-0 items-center",
+          pageTopBarInsets,
+          triggerRowAlignY
+        )}
+      >
+        <Link
+          aria-label="Back to Sandbox"
           className={cn(
-            "flex flex-wrap items-center justify-between gap-inline-md",
-            triggerRowAlignY
+            control,
+            "inline-flex min-w-11 items-center justify-center gap-inline-sm px-inset-sm text-sm text-muted-foreground hover:text-foreground"
           )}
+          href="/sandbox"
         >
-          <Link
-            className="organic-focus organic-lumen-interactive inline-flex min-h-11 items-center gap-inline-sm rounded-lg px-inset-sm text-sm text-muted-foreground hover:text-foreground"
-            href="/sandbox"
-          >
-            <ArrowLeft aria-hidden className="size-4" />
-            Sandbox
-          </Link>
-          <p className="text-2xs font-medium uppercase tracking-widest text-muted-foreground">
-            Admin · live catalog
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-stack-md pb-stack-md pt-stack-sm lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl space-y-stack-xs">
-            <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
+          <ArrowLeft aria-hidden className="size-4" />
+          <span className="hidden @sm:inline">Sandbox</span>
+        </Link>
+      </div>
+      <div
+        ref={scrollRef}
+        className="scroll-area-safe-bottom min-h-0 flex-1 scroll-py-6 overflow-y-auto"
+      >
+        <Tabs.Root
+          className="mx-auto w-full max-w-8xl space-y-stack-sm px-inset-lg py-inset-sm @sm:space-y-stack-md @sm:py-inset-lg @lg:px-inset-xl @4xl:space-y-stack-2xl @4xl:px-inset-2xl @8xl:pt-stack-3xl"
+          value={view}
+          onValueChange={(value) => navigate({ view: parsePlatformView(value), focus: null })}
+        >
+          <header className="flex flex-col gap-stack-sm @sm:gap-stack-md @2xl:flex-row @2xl:items-center @2xl:justify-between">
+            <h1 className="font-commissioner text-2xl font-normal tracking-tight @lg:text-3xl @5xl:text-4xl">
               Platform Explorer
             </h1>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Tasks, models, tools, context, and safety — as Organic actually arms them. No invented
-              metrics.
-            </p>
-          </div>
-
-          <label
-            className="organic-lumen-field flex h-11 w-full max-w-sm items-center gap-inline-sm rounded-xl border border-input px-inset-md"
-            htmlFor={searchId}
-          >
-            <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              ref={searchRef}
-              aria-label="Search platform catalog"
-              // The field glows on focus. outline-hidden keeps the forced-colors outline.
-              className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden"
-              id={searchId}
-              placeholder="Search catalog…"
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <kbd className="hidden shrink-0 rounded-md border border-border/60 px-inset-sm py-stack-xs text-2xs text-muted-foreground sm:inline">
-              / or ⌘K
-            </kbd>
-          </label>
-        </div>
-
-        <nav aria-label="Platform explorer views" className="pb-stack-md" id={tablistId}>
-          <div className="flex gap-inline-xs overflow-x-auto pb-stack-xs" role="tablist">
-            {PLATFORM_VIEWS.map((view) => {
-              const meta = PLATFORM_VIEW_META[view];
-              const Icon = VIEW_ICONS[view];
-              const selected = selection.view === view;
-              const count = viewCounts[view];
-
-              return (
+            <div className="organic-lumen-field flex min-h-11 w-full items-center gap-inline-sm rounded-2xl border border-input bg-card pl-inset-md @2xl:max-w-xs @5xl:max-w-sm">
+              <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <input
+                ref={searchRef}
+                aria-label="Search platform catalog"
+                aria-keyshortcuts="/ Meta+k Control+k"
+                className="organic-lumen-field min-h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground focus-visible:outline-hidden"
+                placeholder="Search catalog"
+                type="text"
+                role="searchbox"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setQuery("");
+                }}
+              />
+              {query ? (
                 <button
-                  key={view}
-                  aria-controls={`${tablistId}-${view}`}
-                  aria-selected={selected}
-                  className={cn(
-                    "organic-focus organic-lumen-interactive inline-flex min-h-11 shrink-0 items-center gap-inline-sm rounded-xl border px-inset-md text-sm transition-colors motion-reduce:transition-none",
-                    selected
-                      ? "border-border/80 text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  )}
-                  role="tab"
+                  aria-label="Clear search"
+                  className={cn(control, "grid size-11 place-items-center")}
                   type="button"
                   onClick={() => {
                     setQuery("");
-                    setSelection({ view, focus: null });
+                    searchRef.current?.focus();
                   }}
                 >
-                  <Icon aria-hidden className="size-4" />
-                  <span className="font-medium">{meta.label}</span>
-                  <span className="font-commissioner text-2xs tabular-nums text-muted-foreground">
-                    {count}
-                  </span>
+                  <X aria-hidden className="size-4" />
                 </button>
+              ) : (
+                <kbd className="mr-3 hidden rounded-md border border-border px-inset-sm text-xs text-muted-foreground @lg:block">
+                  /
+                </kbd>
+              )}
+            </div>
+          </header>
+          <Tabs.List
+            aria-label="Platform explorer views"
+            className="grid grid-cols-3 gap-inline-sm rounded-2xl bg-muted/70 p-inset-sm @2xl:grid-cols-6"
+          >
+            {PLATFORM_VIEWS.map((key) => {
+              const Icon = VIEW_ICONS[key];
+              const selected = view === key;
+
+              return (
+                <Tabs.Trigger
+                  key={key}
+                  className={cn(
+                    control,
+                    "inline-flex min-w-0 items-center justify-center gap-inline-sm text-xs @sm:text-sm @8xl:text-base",
+                    selected
+                      ? [raised, "bg-card font-medium dark:bg-background"]
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  data-highlighted={selected || undefined}
+                  value={key}
+                >
+                  <Icon
+                    aria-hidden
+                    className="hidden size-4 shrink-0 @md:block @2xl:hidden @5xl:block"
+                  />
+                  {PLATFORM_VIEW_META[key].label}
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {results[key].length}
+                  </span>
+                </Tabs.Trigger>
               );
             })}
-          </div>
-        </nav>
-      </header>
-
-      <div
-        className="flex min-h-0 flex-1 flex-col lg:flex-row"
-        id={`${tablistId}-${selection.view}`}
-      >
-        {selection.view === "lab" ? (
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            <aside className="max-h-64 w-full shrink-0 overflow-y-auto border-b border-border/50 lg:max-h-none lg:w-96 lg:border-r lg:border-b-0">
-              <CategorizedList
-                emptyLabel="No lab scenarios match that search."
-                rows={labRows}
-                selectedId={labScenarioId}
-                onSelect={(id) => openLab(id)}
-              />
-            </aside>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <div className="shrink-0 border-b border-border/50 px-inset-lg py-stack-md">
-                <p className="text-sm text-muted-foreground">{PLATFORM_VIEW_META.lab.blurb}</p>
-              </div>
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <SandboxShell initialScenarioId={labScenarioId} />
-              </div>
-            </div>
-          </div>
-        ) : selection.view === "models" ? (
-          <ModelTable rows={modelRows} />
-        ) : (
-          <>
-            <aside className="max-h-72 w-full shrink-0 overflow-y-auto border-b border-border/50 lg:max-h-none lg:w-96 lg:border-r lg:border-b-0">
-              <CategorizedList
-                emptyLabel="Nothing in this view matches that search."
-                rows={masterRows}
-                selectedId={masterSelectedId}
-                onSelect={(id) => setSelection({ view: selection.view, focus: id })}
-              />
-            </aside>
-
-            <section className="min-w-0 flex-1 overflow-y-auto p-inset-lg sm:p-inset-xl">
-              {selection.view === "tasks" && activeTask ? (
-                <DetailShell
-                  action={<OpenActionButton action={activeTask.open} onLab={openLab} />}
-                  eyebrow={`${activeTask.category} · Task`}
-                  markLabel={activeTask.title}
-                  markSeed={activeTask.id}
-                  summary={activeTask.summary}
-                  title={activeTask.title}
-                >
-                  <div className="grid gap-stack-2xl sm:grid-cols-2">
-                    <FactList items={activeTask.evidence} label="Evidence" />
-                    <FactList items={activeTask.actions} label="Actions" />
-                    <FactList items={activeTask.safety} label="Boundaries" />
-                    <FactList items={activeTask.models} label="Models" />
-                    <FactList items={activeTask.context} label="Context" />
-                    <FactList items={activeTask.tools} label="Tools" />
-                  </div>
-                </DetailShell>
-              ) : null}
-
-              {selection.view === "tools" && activeTool ? (
-                <DetailShell
-                  eyebrow={`${activeTool.category} · Tool`}
-                  identity={
-                    <p className="font-mono text-xs text-muted-foreground break-all">
-                      {activeTool.name}
-                    </p>
-                  }
-                  markLabel={activeTool.label}
-                  markSeed={activeTool.id}
-                  summary={activeTool.purpose}
-                  title={activeTool.label}
-                >
-                  <p className="rounded-xl border border-border/60 px-inset-md py-stack-md text-sm text-foreground/90">
-                    <span className="font-medium">Available when: </span>
-                    {activeTool.availableWhen}
-                  </p>
-                  <div className="grid gap-stack-2xl sm:grid-cols-2">
-                    <FactList items={activeTool.evidence} label="Evidence" />
-                    <FactList items={activeTool.actions} label="Actions" />
-                    <FactList items={activeTool.safety} label="Boundaries" />
-                    <FactList items={activeTool.surfaces} label="Surfaces" />
-                  </div>
-                </DetailShell>
-              ) : null}
-
-              {selection.view === "context" && activeContext ? (
-                <DetailShell
-                  eyebrow={`${activeContext.category} · Context`}
-                  markLabel={activeContext.title}
-                  markSeed={activeContext.id}
-                  summary={activeContext.summary}
-                  title={activeContext.title}
-                >
-                  <p className="text-sm text-foreground/90">
-                    <span className="font-medium">How it arms: </span>
-                    {activeContext.howArmed}
-                  </p>
-                  <div className="grid gap-stack-2xl sm:grid-cols-2">
-                    <FactList items={activeContext.whatItCarries} label="What it carries" />
-                    <FactList items={activeContext.safety} label="Boundaries" />
-                  </div>
-                </DetailShell>
-              ) : null}
-
-              {selection.view === "safety" && activeSafety ? (
-                <DetailShell
-                  eyebrow={`${activeSafety.category} · Safety`}
-                  markLabel={activeSafety.title}
-                  markSeed={activeSafety.id}
-                  summary={activeSafety.summary}
-                  title={activeSafety.title}
-                >
-                  <FactList items={activeSafety.appliesTo} label="Applies to" />
-                </DetailShell>
-              ) : null}
-            </section>
-          </>
-        )}
+          </Tabs.List>
+          {PLATFORM_VIEWS.map((key) => (
+            <Tabs.Content key={key} className="min-w-0 pb-stack-2xl" tabIndex={-1} value={key}>
+              {!results[view].length ? (
+                <div className="flex flex-col items-center gap-stack-lg py-stack-3xl text-center">
+                  <p role="status">No matches in {PLATFORM_VIEW_META[view].label}</p>
+                  <button
+                    className={cn(control, "border border-border px-inset-lg text-sm")}
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </button>
+                </div>
+              ) : view === "models" ? (
+                <ModelTable rows={results.models} />
+              ) : (
+                <CatalogBrowser
+                  key={view}
+                  focus={focus}
+                  navigate={(next) => navigate(next, next.view !== view)}
+                  rows={results[view]}
+                  view={view}
+                />
+              )}
+            </Tabs.Content>
+          ))}
+        </Tabs.Root>
       </div>
     </div>
   );

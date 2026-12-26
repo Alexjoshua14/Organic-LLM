@@ -143,15 +143,14 @@ const DRAFTS = {
 export const PLATFORM_TASKS: readonly PlatformTask[] = [
   {
     id: "chat-memory-web",
-    title: "Ask with memory and web evidence",
+    title: "Search memory and the web",
     category: "Chat",
-    summary:
-      "Main chat can recall Mem0/Qdrant memories and pull Exa web highlights when those toggles are on.",
+    summary: "Turn on Memory and Search to pair saved memories with web citations.",
     evidence: ["Memory search hits", "Web highlight excerpts with citations"],
     actions: ["Toggle Search", "Toggle Memory", "Send from the homepage composer"],
     safety: ["Memory encrypted at rest", "Web results are excerpts, not full pages"],
     models: ["Any picker model", "Auto"],
-    context: ["Last-N messages", "Optional memory hits", "Optional web sources"],
+    context: ["Last-N messages", "Optional Mem0/Qdrant memory hits", "Optional Exa web sources"],
     tools: ["search_memories", "web_search"],
     open: {
       kind: "draft",
@@ -162,10 +161,9 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "arcadia-gen-ui",
-    title: "Publish structured UI in Arcadia",
+    title: "Create an interface in Arcadia",
     category: "Arcadia",
-    summary:
-      "Arcadia-style chat can emit validated gen-UI blocks and Mermaid diagrams instead of prose alone.",
+    summary: "Ask Arcadia to turn a reply into interactive UI blocks or a Mermaid diagram.",
     evidence: ["Gen-UI block props", "Validated Mermaid source"],
     actions: ["render_gen_ui", "make_mermaid_diagram"],
     safety: ["Schemas validated server-side", "Mermaid sanitized for the renderer"],
@@ -181,7 +179,7 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "rabbit-hole-explore",
-    title: "Grow a Rabbit Hole session",
+    title: "Explore a Rabbit Hole",
     category: "Research",
     summary:
       "Start or extend a research graph with article nodes, takeaways, and branch suggestions.",
@@ -200,10 +198,10 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "noesis-explore",
-    title: "Steer a Noesis topic thread",
+    title: "Follow a topic in Noesis",
     category: "Noesis",
     summary:
-      "Topic-explore chat keeps memory read-only while sparks and steerable assist help the next line.",
+      "Use sparks and writing suggestions to steer the conversation. Noesis only reads memory.",
     evidence: ["Read-only memory hits", "Spark suggestions"],
     actions: ["Open Noesis", "Follow a spark", "Continue the thread"],
     safety: ["No Mem0 writes from this mode"],
@@ -218,10 +216,9 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "ergon-todos",
-    title: "Manage durable Ergon todos",
+    title: "Manage Ergon tasks",
     category: "Work",
-    summary:
-      "Main chat can create, update, complete, and list RLS-scoped todos that land on /ergon.",
+    summary: "Create, update, complete or list your Ergon tasks from chat.",
     evidence: ["Task list payload", "Link to /ergon"],
     actions: ["manage_tasks CREATE/UPDATE/COMPLETE/LIST"],
     safety: ["Supabase RLS scoped to the signed-in user"],
@@ -232,14 +229,14 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
       kind: "draft",
       href: "/",
       draft: DRAFTS.ergonTasks,
-      label: "Open draft for Ergon tasks",
+      label: "Open Ergon draft",
     },
   },
   {
     id: "speak-brief",
-    title: "Hear a spoken brief",
+    title: "Listen to a briefing",
     category: "Speak",
-    summary: "Speak / TTS surfaces turn a reply into audio-friendly pacing for playback.",
+    summary: "Turn a reply into a spoken brief with pacing for audio playback.",
     evidence: ["Spoken transcript structure", "Audio playback controls"],
     actions: ["Open Speak", "Generate TTS-tuned reply"],
     safety: ["Uses the existing Speak / TTS routes only"],
@@ -254,10 +251,9 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "subagent-lab",
-    title: "Probe a hard-set subagent",
+    title: "Test a subagent",
     category: "Agents",
-    summary:
-      "Admin Subagent lab opens a shell thread against one hard-set specialist to verify behavior.",
+    summary: "Open a test thread with one specialist and inspect which tools it can use.",
     evidence: ["Subagent thread replies", "Tool policy in force for that agent"],
     actions: ["Pick a subagent", "Send a probe", "Inspect the shell"],
     safety: ["Admin-only sandbox access"],
@@ -272,20 +268,19 @@ export const PLATFORM_TASKS: readonly PlatformTask[] = [
   },
   {
     id: "pipeline-lab",
-    title: "Debug a Rabbit Hole pipeline",
+    title: "Inspect a Rabbit Hole run",
     category: "Lab",
-    summary:
-      "This page’s Lab runs real title, branch, and refinement scenarios against production components.",
-    evidence: ["Center-stage artifact", "Debug trace (latency, model/function, errors)"],
+    summary: "Generate a title, suggest branches or refine a question, then inspect the run trace.",
+    evidence: ["Scenario result", "Debug trace (latency, model/function, errors)"],
     actions: ["Pick scenario", "Choose fixture or ephemeral", "Generate"],
-    safety: ["Admin-only route", "Fixture data is synthetic", "No invented metrics"],
+    safety: ["Admin-only route", "Fixture data is synthetic"],
     models: ["Scenario pipeline models"],
     context: ["Fixture seed or last ephemeral run"],
     tools: ["Scenario.run pipelines"],
     open: {
       kind: "lab",
       scenarioId: "rabbit-hole-title",
-      label: "Open Lab · title generation",
+      label: "Try title generation",
     },
   },
 ];
