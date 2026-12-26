@@ -4,7 +4,7 @@ import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import { describe, expect, test } from "bun:test";
 
 import { contextMessageIdsFor, CONTEXT_MESSAGE_IDS_CAP } from "@/lib/api/main-chat-context-budget";
-import { formatTokens, formatUsd } from "@/lib/dissection/format";
+import { formatGatewayUsd, formatTokens, formatUsd } from "@/lib/dissection/format";
 import { buildMessageDissection, costBreakdown } from "@/lib/dissection/model";
 import {
   fitsOneLine,
@@ -62,7 +62,10 @@ const budget = (overrides: Partial<ContextBudgetEstimate> = {}): ContextBudgetEs
 describe("dissection title", () => {
   test("a reply that fits on one line is its own title, no model needed", () => {
     expect(fitsOneLine("Yes, ship it.")).toBe(true);
-    expect(heuristicTitle("**Yes**, ship it.")).toEqual({ title: "Yes, ship it", source: "verbatim" });
+    expect(heuristicTitle("**Yes**, ship it.")).toEqual({
+      title: "Yes, ship it",
+      source: "verbatim",
+    });
     expect(fitsOneLine("First line\nSecond line")).toBe(false);
   });
 
@@ -246,26 +249,67 @@ describe("dissection model", () => {
 });
 
 describe("cost breakdown", () => {
-  test("splits fresh input, cached input and output at list prices", () => {
-    const cost = costBreakdown("google/gemini-4-neon", {
+  test("keeps provider token totals and only Gateway-billed money", () => {
+    const cost = costBreakdown({
+      inputTokens: 1_000_000,
+      cachedInputTokens: 400_000,
+      cacheWriteTokens: 12_000,
+      outputTokens: 100_000,
+      costUsd: 0.1304,
+      costSource: "gateway",
+      modelCalls: 1,
+      complete: true,
+    });
+
+    expect(cost.uncachedInput.tokens).toBe(588_000);
+    expect(cost.cachedInput.tokens).toBe(400_000);
+    expect(cost.cacheWrite.tokens).toBe(12_000);
+    expect(cost.output.tokens).toBe(100_000);
+    expect(cost.totalUsd).toBe(0.1304);
+    expect(cost.totalSource).toBe("gateway");
+    expect(cost).not.toHaveProperty("uncachedInput.usd");
+  });
+
+  test("list-price estimates never become dissection money", () => {
+    const cost = costBreakdown({
       inputTokens: 1_000_000,
       cachedInputTokens: 400_000,
       outputTokens: 100_000,
       costUsd: 3.5,
       costSource: "estimate",
-      modelCalls: 1,
+      modelCalls: 2,
       complete: true,
     });
 
-    expect(cost.uncachedInput.tokens).toBe(600_000);
-    expect(cost.uncachedInput.usd).toBeCloseTo(1.8);
-    expect(cost.cachedInput.usd).toBeCloseTo(0.06);
-    expect(cost.output.usd).toBeCloseTo(1.5);
-    expect(cost.totalUsd).toBe(3.5);
+    expect(cost.uncachedInput.tokens).toBeNull();
+    expect(cost.totalUsd).toBeNull();
+    expect(cost.totalSource).toBeNull();
+  });
+
+  test("zero Gateway cost stays zero; missing cost stays unavailable", () => {
+    expect(
+      costBreakdown({
+        inputTokens: 10,
+        cachedInputTokens: 0,
+        outputTokens: 1,
+        costUsd: 0,
+        costSource: "gateway",
+        modelCalls: 1,
+        complete: true,
+      })
+    ).toMatchObject({ totalUsd: 0, totalSource: "gateway" });
+    expect(
+      costBreakdown({
+        inputTokens: 10,
+        outputTokens: 1,
+        modelCalls: 1,
+        complete: false,
+      })
+    ).toMatchObject({ totalUsd: null, totalSource: null, cachedInput: { tokens: null } });
   });
 
   test("unknown provider fields stay unknown instead of reading as zero", () => {
-    const cost = costBreakdown("google/gemini-4-neon", {
+    const cost = costBreakdown({
       inputTokens: 1000,
       outputTokens: 10,
       modelCalls: 1,
@@ -273,13 +317,37 @@ describe("cost breakdown", () => {
     });
 
     expect(cost.cachedInput.tokens).toBeNull();
-    expect(cost.uncachedInput.tokens).toBe(1000);
+    expect(cost.cacheWrite.tokens).toBeNull();
+    expect(cost.uncachedInput.tokens).toBeNull();
   });
 
-  test("formats small amounts legibly", () => {
+  test("never shows an interrupted or malformed Gateway total", () => {
+    const incomplete = {
+      costSource: "gateway" as const,
+      costUsd: 0.23,
+      modelCalls: 2,
+      complete: false,
+      uncachedInputTokens: 58,
+    };
+    expect(costBreakdown(incomplete)).toMatchObject({
+      totalUsd: null,
+      totalSource: null,
+      uncachedInput: { tokens: 58 },
+    });
+    for (const costUsd of [undefined, Number.NaN, -1]) {
+      expect(costBreakdown({ ...incomplete, complete: true, costUsd }).totalSource).toBeNull();
+    }
+  });
+
+  test("formats compact and Gateway amounts without inventing precision", () => {
     expect(formatUsd(0.00042)).toBe("$0.0004");
     expect(formatUsd(0.0234)).toBe("$0.023");
     expect(formatUsd(null)).toBe("—");
+    expect(formatGatewayUsd(0.1304)).toBe("$0.1304");
+    expect(formatGatewayUsd(0.00000012)).toBe("$0.00000012");
+    expect(formatGatewayUsd(0.1 + 0.2)).toBe("$0.3");
+    expect(formatGatewayUsd(0)).toBe("$0");
+    expect(formatGatewayUsd(null)).toBe("—");
     expect(formatTokens(12_345)).toBe("12.3k");
     expect(formatTokens(950)).toBe("950");
   });
