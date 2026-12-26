@@ -243,7 +243,11 @@ async function thread(): Promise<ThreadMetricsRow[]> {
 
 describe("buildThreadMetrics", () => {
   test("tells the thread message by message, without any of its text", async () => {
-    const metrics = buildThreadMetrics({ threadId: THREAD, exportedAt: at(60), rows: await thread() });
+    const metrics = buildThreadMetrics({
+      threadId: THREAD,
+      exportedAt: at(60),
+      rows: await thread(),
+    });
     const [user, first, , second, unreadable, bare] = metrics.messages as unknown as Record<
       string,
       unknown
@@ -295,7 +299,9 @@ describe("buildThreadMetrics", () => {
       cacheHitPercent: 25.8,
       toolsOfferedButNeverUsed: ["unused"],
     });
-    expect(summary.tools).toMatchObject([{ name: "lookup", calls: 1, failed: 0, largestInMessage: 2 }]);
+    expect(summary.tools).toMatchObject([
+      { name: "lookup", calls: 1, failed: 0, largestInMessage: 2 },
+    ]);
     expect(summary.highlights.some((line) => line.startsWith("lookup returned about"))).toBe(true);
     expect(summary.cacheMissReasons.map((r) => r.name)).toContain("gap_too_long");
   });
