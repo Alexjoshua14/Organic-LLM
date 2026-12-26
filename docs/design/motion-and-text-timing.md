@@ -183,10 +183,9 @@ After burn-in settles, sustain uses **`ShinyText`** at `5s` (`PROCESSING_TEXT_BU
 
 `/compact` reports in the thread, not in a toast: a `ThreadCompactionNotice` row under the
 message it was asked after, on the same icon-and-label line as the reasoning row. "Compacting
-context" sustains the shimmer; the same row then burns into the result and stays there as a
-marker. "Nothing to compact" and failures leave once the thread moves on. The row uses
-`--muted-foreground` with a `--foreground` sweep, because the default gray and white sweep is
-too faint on light backgrounds.
+context" uses the standard processing shimmer unchanged; the same row then burns into the result
+and stays there as a marker, in `--muted-foreground` because it is no longer an activity label.
+"Nothing to compact" and failures leave once the thread moves on.
 
 ### Title regeneration indication
 
