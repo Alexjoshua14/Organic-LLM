@@ -56,6 +56,7 @@ import {
   GEN_UI_TOOL_INSTRUCTIONS,
   GEN_UI_CHOICE_GUIDANCE,
 } from "@/lib/system-prompt/gen-ui";
+import { EVIDENCE_CLAIMS_INSTRUCTIONS } from "@/lib/system-prompt/evidence-claims";
 import { GITHUB_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/github";
 import { RESTAURANT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/restaurant";
 import { createStrataHubAssistantTools } from "@/lib/llm/strata-assistant-tools";
@@ -275,7 +276,7 @@ async function compileBaseChatTools({
   }
 
   const tools: ToolSet = {};
-  let toolInstructions = "";
+  let toolInstructions = `${EVIDENCE_CLAIMS_INSTRUCTIONS}\n`;
 
   if (useMemory) {
     const memorySearchTool = createMemorySearchTool(sbUserId, writer);
