@@ -20,6 +20,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Conversation scrolling](./conversation-scrolling.md) | Native reading, reduced-motion following, and isolated browser regression checks |
 | [Rabbit-hole tool presence](./rabbit-hole-tool-presence.md) | Data-shaped rabbit-hole cards in the app's path-rail language, distinct from web search; dev-only tool details |
 | [Connector activity](./connector-activity.md) | Ergon identity, live status, grouped receipts and action timing |
+| [Recipe card lab](./recipe-card-lab.md) | Redesigning the chat recipe card: glance vs opened, container-query layout, open questions |
 | [Reasoning display](./reasoning-display.md) | Secondary summary typography, stable streaming disclosure, and provider-stream verification |
 | [Subagent card lab](./subagent-card-lab.md) | Refining the subagent card: Current vs Next, "promote", shared Speak bar |
 | [Subagent identity mark](./subagent-identity-mark.md) | Layered SVG dots, glass diffusion, agent-state motion |
