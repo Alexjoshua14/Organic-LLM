@@ -179,6 +179,15 @@ After burn-in settles, sustain uses **`ShinyText`** at `5s` (`PROCESSING_TEXT_BU
 — the same primitive and speed as legacy `ChatThinking`. Burn chars settle on
 `--ptb-shine-dim` (`#b5b5b5`), matching ShinyText at `background-position: 100%`.
 
+### Compaction row
+
+`/compact` reports in the thread, not in a toast: a `ThreadCompactionNotice` row under the
+message it was asked after, on the same icon-and-label line as the reasoning row. "Compacting
+context" sustains the shimmer; the same row then burns into the result and stays there as a
+marker. "Nothing to compact" and failures leave once the thread moves on. The row uses
+`--muted-foreground` with a `--foreground` sweep, because the default gray and white sweep is
+too faint on light backgrounds.
+
 ### Title regeneration indication
 
 Sidebar and collapsed-thread titles stay in **one line box** (`thread-title` / `thread-title-line`).

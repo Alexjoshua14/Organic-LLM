@@ -38,7 +38,6 @@ import {
   type DissectionPhase,
 } from "./dissection/message-dissection-layer";
 
-import { boundArcadiaCompactGuidance } from "@/lib/chat/arcadia-manual-compaction";
 import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -67,6 +66,7 @@ import {
   type ContextEffortLevel,
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
+import { useArcadiaCompact } from "@/hooks/use-arcadia-compact";
 import { useBtwSession } from "@/hooks/use-btw-session";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
@@ -698,6 +698,9 @@ export const Chat: React.FC<ChatProps> = ({
   const messageCountRef = useRef(messages.length);
 
   messageCountRef.current = messages.length;
+  const lastMessageIdRef = useRef<string | undefined>(undefined);
+
+  lastMessageIdRef.current = messages.at(-1)?.id;
   const openBtw = btw.open;
   const closeBtw = btw.close;
   const {
@@ -745,92 +748,12 @@ export const Chat: React.FC<ChatProps> = ({
   const sendStateRef = useRef({ id, status, isCheckingStream });
 
   sendStateRef.current = { id, status, isCheckingStream };
-  const runArcadiaCompact = useCallback(
-    async (guidance: string) => {
-      if (!threadId) return;
-
-      const forThreadId = threadId;
-      const toastId = toast.loading("Compacting context…");
-
-      try {
-        const boundedGuidance = boundArcadiaCompactGuidance(guidance);
-        const response = await fetch(
-          `/api/chat/${encodeURIComponent(forThreadId)}/arcadia/compact`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(boundedGuidance ? { guidance: boundedGuidance } : {}),
-          }
-        );
-
-        const payload = (await response.json().catch(() => null)) as {
-          status?: string;
-          reason?: string;
-          error?: string;
-          condensedMessageCount?: number;
-          previewUpdated?: boolean;
-        } | null;
-
-        // User switched threads while this request was in flight — ignore the result.
-        if (sendStateRef.current.id !== forThreadId) {
-          toast.dismiss(toastId);
-
-          return;
-        }
-
-        if (response.status === 409 || payload?.status === "busy") {
-          toast.info("Compaction already running for this thread", { id: toastId });
-
-          return;
-        }
-
-        if (!response.ok) {
-          toast.error(payload?.error ?? "Couldn’t compact this thread", { id: toastId });
-
-          return;
-        }
-
-        if (payload?.status !== "compacted" && payload?.status !== "noop") {
-          toast.error("Couldn’t confirm compaction", { id: toastId });
-
-          return;
-        }
-
-        // Refresh the server-stamped boundary before another turn is sent.
-        setContextBudgetRefreshKey((key) => key + 1);
-
-        if (payload.status === "noop") {
-          toast.info(
-            payload.reason === "already_up_to_date"
-              ? "Already compact — summary is up to date"
-              : "Nothing to compact yet",
-            { id: toastId }
-          );
-
-          return;
-        }
-
-        if (payload.previewUpdated === false) {
-          toast.info("Context compacted. The thread preview couldn’t be updated.", { id: toastId });
-
-          return;
-        }
-
-        toast.success(
-          typeof payload.condensedMessageCount === "number" && payload.condensedMessageCount > 0
-            ? `Compacted ${payload.condensedMessageCount} older turn${payload.condensedMessageCount === 1 ? "" : "s"}`
-            : "Context compacted",
-          { id: toastId }
-        );
-      } catch {
-        if (sendStateRef.current.id === forThreadId) {
-          toast.error("Couldn’t compact this thread", { id: toastId });
-        } else {
-          toast.dismiss(toastId);
-        }
-      }
-    },
-    [threadId]
+  const refreshBudgetAfterCompact = useCallback((compactedThreadId: string) => {
+    if (sendStateRef.current.id === compactedThreadId) setContextBudgetRefreshKey((key) => key + 1);
+  }, []);
+  const { compact: runArcadiaCompact, notice: compactionNotice } = useArcadiaCompact(
+    threadId,
+    refreshBudgetAfterCompact
   );
   const slashCommands = useMemo(
     () =>
@@ -846,13 +769,15 @@ export const Chat: React.FC<ChatProps> = ({
               openBtw(question);
             },
             compact: (argument: string) => {
-              if (messageCountRef.current === 0) {
+              const lastMessageId = lastMessageIdRef.current;
+
+              if (!lastMessageId) {
                 toast.info("/compact needs a message in this thread first.");
 
                 return;
               }
               closeTuningPanel();
-              void runArcadiaCompact(argument);
+              void runArcadiaCompact(argument, lastMessageId);
             },
             ...(threadTuningEnabled
               ? {
@@ -1178,6 +1103,7 @@ export const Chat: React.FC<ChatProps> = ({
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
+                      compactionNotice={compactionNotice}
                       status={status}
                       contentClassName={
                         overlayComposer

@@ -1,0 +1,23 @@
+/* `/compact` row: readable in both themes, so the sweep is text color over muted, not white. */
+.thread-compaction .processing-text-burn {
+  --ptb-shine-dim: var(--muted-foreground);
+  --ptb-shine-bright: var(--foreground);
+}
+
+.thread-compaction .shiny-text {
+  background-image: linear-gradient(
+    120deg,
+    var(--muted-foreground) 40%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 60%
+  );
+}
+
+@media (forced-colors: active) {
+  .thread-compaction .shiny-text {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: inherit;
+  }
+}

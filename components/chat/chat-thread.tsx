@@ -1,6 +1,7 @@
 "use client";
 
 import type { ExaSearchResultSource } from "@/lib/exa/types";
+import type { ThreadCompactionNotice as CompactionNotice } from "@/hooks/use-arcadia-compact";
 import type { ChatStatus, UIMessage } from "ai";
 
 import { FC, Fragment, useId } from "react";
@@ -15,6 +16,7 @@ import {
   InlineSubagentActivity,
   revealSubagentActivity,
 } from "./subagent-activity";
+import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-provider";
 import {
@@ -56,6 +58,8 @@ type ChatThreadProps = {
   renderEmptyState?: () => React.ReactNode;
   /** Unified persona: user messages it heard and chose not to answer, by message id. */
   heardMarks?: Readonly<Record<string, { label: string; pulseKey: number | null }>>;
+  /** Progress or result of `/compact`, under the message it was asked after. */
+  compactionNotice?: CompactionNotice;
 };
 
 /** Inline subagent dispatches render as their own rows, not as message parts. */
@@ -104,6 +108,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   aiActionPayload,
   renderEmptyState,
   heardMarks,
+  compactionNotice,
 }) => {
   const activityId = useId();
   const multitask = useArcadiaMultitaskOptional();
@@ -155,6 +160,15 @@ export const ChatThread: FC<ChatThreadProps> = ({
     aiActionPayload,
   });
   const modelSummary = getAssistantModelSummary(messages);
+  const noticeAnchor = messages.findIndex(
+    (message) => message.id === compactionNotice?.afterMessageId
+  );
+  const noticeIndex = noticeAnchor === -1 ? lastMessageIndex : noticeAnchor;
+  // A finished compaction marks its place in the thread; "nothing to do" goes once it moves on.
+  const compactionRow =
+    compactionNotice && (compactionNotice.state !== "note" || noticeIndex === lastMessageIndex) ? (
+      <ThreadCompactionNotice notice={compactionNotice} />
+    ) : null;
 
   const lastArcadiaHelpMessageId =
     ARCADIA_HELP_LATEST_ONLY &&
@@ -212,7 +226,13 @@ export const ChatThread: FC<ChatThreadProps> = ({
             )
           ) : (
             messages.map((message, index) => {
-              if (message.role === "user" && choiceReceiptMessageIds.has(message.id)) return null;
+              const compactionHere = index === noticeIndex ? compactionRow : null;
+
+              if (message.role === "user" && choiceReceiptMessageIds.has(message.id)) {
+                return compactionHere ? (
+                  <Fragment key={message.id}>{compactionHere}</Fragment>
+                ) : null;
+              }
 
               const isLatestArcadiaHelp =
                 !ARCADIA_HELP_LATEST_ONLY ||
@@ -267,6 +287,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                       ))}
                     </div>
                   )}
+                  {compactionHere}
                 </Fragment>
               );
             })
