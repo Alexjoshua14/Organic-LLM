@@ -11,7 +11,11 @@ import {
 } from "../threads/context-items";
 
 import { buildWorkerSystem } from "./run-with-model";
-import { SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_THREAD_CONTEXT_MESSAGES } from "./cost-limits";
+import {
+  SUBAGENT_MAX_INPUT_TOKENS,
+  SUBAGENT_THREAD_CONTEXT_MESSAGES,
+  subagentToolsCallable,
+} from "./cost-limits";
 
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
@@ -83,6 +87,16 @@ export type WorkerInputInspection = {
   budget: WorkerInputBudget;
   /** Continue-mode history after oldest turns were dropped to fit the preflight window. */
   windowedHistory?: UIMessage[];
+  tools?: WorkerToolInventory;
+};
+
+export type WorkerToolInventory = {
+  /** What this subagent's tool policy allows, before any per-dispatch allowlist. */
+  available: string[];
+  /** What the run is given. */
+  effective: string[];
+  /** False when the model is too costly to take a tool step under the run ceiling. */
+  callable: boolean;
 };
 export type WorkerInputRequest = {
   assignment: UIMessage;
@@ -90,6 +104,7 @@ export type WorkerInputRequest = {
   threadId: string;
   modelId: string;
   agentId: string;
+  toolAllowlist?: ReadonlyArray<string>;
 };
 
 export type PreparedWorkerTools = {
@@ -98,6 +113,7 @@ export type PreparedWorkerTools = {
   toolSchemaText: string;
   research: boolean;
   budget: WorkerInputBudget;
+  availableToolNames: string[];
 };
 
 export function buildSubagentThreadSystem(name?: string, role?: string): string {
@@ -156,6 +172,8 @@ export async function prepareWorkerTools(args: {
   initialMessageCount: number;
   toolPolicy?: HardSetSubagent["tools"];
   assignment?: UIMessage;
+  /** Narrows the policy's tools for one assignment. Names outside the policy have no effect. */
+  toolAllowlist?: ReadonlyArray<string>;
 }): Promise<PreparedWorkerTools> {
   const policy = args.toolPolicy;
   const compiled = await compileChatTools({
@@ -186,6 +204,14 @@ export async function prepareWorkerTools(args: {
     }
   }
 
+  const availableToolNames = Object.keys(tools).sort();
+
+  if (args.toolAllowlist) {
+    for (const name of availableToolNames) {
+      if (!args.toolAllowlist.includes(name)) delete tools[name];
+    }
+  }
+
   if (args.assignment) {
     const items = readSubagentContext(args.assignment)?.items ?? [];
 
@@ -195,6 +221,9 @@ export async function prepareWorkerTools(args: {
     args.system,
     filterWorkerToolInstructions(compiled.toolInstructions, research, tools),
     args.assignment ? CONTEXT_DATA_INSTRUCTIONS : "",
+    args.toolAllowlist
+      ? `For this assignment you have only these tools: ${Object.keys(tools).sort().join(", ") || "none"}.`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -212,6 +241,7 @@ export async function prepareWorkerTools(args: {
     tools,
     instructions,
     toolSchemaText,
+    availableToolNames,
     research: policy?.research === true,
     budget: estimateWorkerInput({
       instructions,
@@ -252,7 +282,13 @@ export async function inspectWorkerInput(
     initialMessageCount: history.length + 1,
     toolPolicy: args.lockedPersona?.tools,
     assignment: args.assignment,
+    toolAllowlist: args.toolAllowlist,
   });
+  const tools: WorkerToolInventory = {
+    available: prepared.availableToolNames,
+    effective: Object.keys(prepared.tools).sort(),
+    callable: subagentToolsCallable(args.modelId, prepared.research),
+  };
 
   const inspection = estimateWorkerInput({
     instructions: prepared.instructions,
@@ -272,11 +308,12 @@ export async function inspectWorkerInput(
 
     return {
       ...trimmed.inspection,
+      tools,
       ...(trimmed.history.length < history.length ? { windowedHistory: trimmed.history } : {}),
     };
   }
 
-  return inspection;
+  return { ...inspection, tools };
 }
 
 export async function trimWorkerHistoryToBudget(args: {

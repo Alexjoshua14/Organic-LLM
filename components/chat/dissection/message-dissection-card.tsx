@@ -10,6 +10,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { ComposerActionButton } from "../composer-action-button";
 
+import { AssembledCallDiagnostics } from "@/components/chat/assembled-call-summary";
 import {
   ContextCompositionBar,
   ContextDonut,
@@ -483,8 +484,30 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
           </div>
         </Section>
 
+        {/* Admin-only diagnostics. Never an authorization check. */}
+        {isAdmin === true && dissection.dispatchCalls.length > 0 ? (
+          <Section index={4} title="Subagent calls">
+            <Disclosure
+              meta={`${dissection.dispatchCalls.length}`}
+              summary="Assembled worker calls · counts and refs only"
+            >
+              <ul aria-label="Assembled worker calls" className="space-y-stack-md">
+                {dissection.dispatchCalls.map((row) => (
+                  <li key={row.id}>
+                    <AssembledCallDiagnostics
+                      call={row.call}
+                      dryRun={row.dryRun}
+                      specialist={row.specialist ?? undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          </Section>
+        ) : null}
+
         {showRuntime && runtime ? (
-          <Section index={4} title="Runtime">
+          <Section index={5} title="Runtime">
             <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-3">
               <TextStat label="Instance" value={runtime.deployment} />
               <TextStat label="Commit" value={runtime.sha} />

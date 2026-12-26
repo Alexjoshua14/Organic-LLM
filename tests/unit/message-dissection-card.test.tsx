@@ -103,6 +103,7 @@ describe("dissection card", () => {
     // Runtime diagnostics are admin-only; non-admins must not see them.
     expect(queryByText("Runtime")).toBeNull();
     expect(queryByText("aetherion")).toBeNull();
+    expect(queryByText("Subagent calls")).toBeNull();
   });
 
   test("admins see the runtime snapshot section", () => {
@@ -122,5 +123,64 @@ describe("dissection card", () => {
     expect(getByText("Runtime")).toBeTruthy();
     expect(getByText("aetherion")).toBeTruthy();
     expect(getByText("89e5c90")).toBeTruthy();
+  });
+
+  test("admins see assembled worker-call diagnostics; everyone else does not", () => {
+    const withDispatch: UIMessage = {
+      ...reply,
+      parts: [
+        ...reply.parts,
+        {
+          type: "tool-dispatch_subagent",
+          toolCallId: "d1",
+          state: "output-available",
+          input: { brief: "SECRET BRIEF" },
+          output: {
+            success: true,
+            dryRun: true,
+            name: "Reed",
+            call: {
+              model: { id: "google/gemini-4-neon", name: "Gemini 4 Neon" },
+              effort: "high",
+              tools: { effective: ["read_context_item"], withheld: ["web_search"], callable: true },
+              memories: [{ ref: "memory:m-9", text: "PRIVATE MEMORY" }],
+              cost: { estimatedInputTokens: 400, estimatedColdCostUsd: 0.01 },
+              reservation: { status: "would_reserve", ceilingUsd: 0.25 },
+              omissions: ["Memory is off for this turn, so no memories were retrieved."],
+            },
+          },
+        } as never,
+      ],
+    };
+    const dissection = buildMessageDissection({
+      message: withDispatch,
+      threadMessages: [history, prompt, withDispatch],
+    });
+    const hidden = render(
+      <MessageDissectionCard
+        dissection={dissection}
+        title={{ title: "Deeper take", source: "verbatim" }}
+        onClose={() => {}}
+      />
+    );
+
+    expect(hidden.queryByText("Subagent calls")).toBeNull();
+    expect(JSON.stringify(dissection.dispatchCalls)).not.toContain("PRIVATE MEMORY");
+    expect(JSON.stringify(dissection.dispatchCalls)).not.toContain("SECRET BRIEF");
+
+    hidden.unmount();
+    adminFlag = true;
+    const admin = render(
+      <MessageDissectionCard
+        dissection={dissection}
+        title={{ title: "Deeper take", source: "verbatim" }}
+        onClose={() => {}}
+      />
+    );
+
+    expect(admin.getByText("Subagent calls")).toBeTruthy();
+    expect(admin.getByText(/Reed · sized only · Gemini 4 Neon/)).toBeTruthy();
+    expect(admin.queryByText("PRIVATE MEMORY")).toBeNull();
+    expect(admin.container.querySelectorAll("details[open]")).toHaveLength(0);
   });
 });

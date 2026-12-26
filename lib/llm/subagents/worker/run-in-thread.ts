@@ -6,12 +6,14 @@ import type { SubagentThreadStatus } from "@/lib/llm/subagents/threads/status";
 import type { RunWorkerGoalResult } from "@/lib/llm/subagents/worker/run";
 import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
+import type { ChatEffortLevel, EffortProviderOptions } from "@/lib/schemas/chat-effort";
 
 import { randomUUID } from "crypto";
 
 import { generateText, isStepCount } from "ai";
 
 import { subagentRunLimits, withSubagentCostLimits } from "./cost-limits";
+import { planReportRecovery, requireReport } from "./deliverable";
 import { researchToolParts } from "./research-tool-parts";
 import {
   buildSubagentThreadSystem,
@@ -37,6 +39,7 @@ import {
   shortError,
   summarizeOutcome,
 } from "@/lib/llm/subagents/worker/run-with-model";
+import { buildEffortProviderOptions } from "@/lib/schemas/chat-effort";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 
@@ -62,7 +65,8 @@ export type SubagentTurnGenerate = (args: {
   system: string;
   messages: ModelMessage[];
   assignment?: UIMessage;
-  providerOptions: {
+  toolAllowlist?: ReadonlyArray<string>;
+  providerOptions: EffortProviderOptions & {
     gateway: Pick<GatewayProviderOptions, "zeroDataRetention" | "user" | "tags">;
   };
 }) => Promise<{
@@ -87,6 +91,10 @@ export type RunSubagentThreadTurnInput = {
   ownerId: string;
   /** The user's ZDR setting for this turn — worker calls honour it like the orchestrator's. */
   zeroDataRetention: boolean;
+  /** The dispatch's reasoning effort; `auto` or omitted keeps the provider default. */
+  effort?: ChatEffortLevel;
+  /** The dispatch's narrowing of the subagent's tools. */
+  toolAllowlist?: ReadonlyArray<string>;
   workerName?: string;
   workerRole?: string;
   /** A hard-set subagent locked into the roster: runs on its own instructions and tool policy. */
@@ -108,6 +116,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     sbUserId,
     assignment,
     tools: toolPolicy,
+    toolAllowlist,
     ...options
   } = args;
   const research = toolPolicy?.research === true;
@@ -121,6 +130,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     assignment,
     system,
     toolPolicy,
+    toolAllowlist,
     model: options.model,
     messages,
   });
@@ -149,6 +159,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
             assignment,
             system,
             toolPolicy,
+            toolAllowlist,
             model: options.model,
             messages,
           })
@@ -176,6 +187,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     route: "/api/chat/queue",
   });
 
+  const abortSignal = AbortSignal.timeout(180_000);
   const result = await generateText({
     ...options,
     messages,
@@ -191,15 +203,38 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     toolChoice: hasTools ? "auto" : "none",
     stopWhen: isStepCount(limits.maxSteps),
     maxRetries: 1,
-    abortSignal: AbortSignal.timeout(180_000),
+    abortSignal,
   });
 
+  const recovery = planReportRecovery(result, {
+    modelId: options.model,
+    research,
+    instructions,
+    messages,
+  });
+  // This call deliberately has no tools and shares both the deadline and ledger.
+  const report = recovery
+    ? await generateText({
+        model: options.model,
+        providerOptions: options.providerOptions,
+        ...recovery,
+        ...budgetHooks,
+        maxRetries: 0,
+        abortSignal,
+      })
+    : null;
+
+  if (report && report.finishReason !== "stop") {
+    throw new Error("The final report was interrupted. The assignment is incomplete.");
+  }
+  const steps = report ? [...result.steps, ...report.steps] : result.steps;
+
   return {
-    text: result.text,
+    text: report?.text ?? result.text,
     ...(research ? { toolParts: researchToolParts(result.steps) } : {}),
     usage: result.totalUsage,
     providerMetadata: result.providerMetadata,
-    contextUsage: summarizeContextBudgetUsage(options.model, result.steps, true),
+    contextUsage: summarizeContextBudgetUsage(options.model, steps, true),
   };
 };
 
@@ -272,7 +307,9 @@ export async function runSubagentThreadTurn(
         : buildSubagentThreadSystem(input.workerName, input.workerRole),
       ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
       messages: await workerModelMessages(history, assignment),
+      ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
       providerOptions: {
+        ...buildEffortProviderOptions(input.modelId, input.effort),
         gateway: {
           zeroDataRetention: input.zeroDataRetention,
           ...gatewayAttribution({ userId: input.ownerId, operation: "subagent_worker" }),
@@ -288,7 +325,7 @@ export async function runSubagentThreadTurn(
         providerMetadata: result.providerMetadata,
       });
 
-    const text = result.text.trim() || "I finished without anything to report.";
+    const text = requireReport(result.text);
 
     const saved = await store.appendMessages(threadId, [
       buildSubagentReplyMessage({
