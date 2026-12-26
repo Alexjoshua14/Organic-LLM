@@ -29,12 +29,8 @@ import {
   newJevStageInterruption,
   type JevStageInterruption,
 } from "@/lib/jev-stage/interruption";
-import {
-  applyErgonTrackingChange,
-  ERGON_TRACKING_POLL_MS,
-  TrackedErgonTicketsSchema,
-  type TrackedErgonTicket,
-} from "@/lib/jev-stage/ergon-tracking";
+import type { TrackedErgonTicket } from "@/lib/jev-stage/ergon-tracking";
+import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
 import { createLiveStreamBatch } from "@/lib/jev-stage/live-stream-batch";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { shortModel } from "@/lib/jev-stage/trace-view";
@@ -162,8 +158,6 @@ export function useJevStage(): StageController & {
         : "Building your stage pieces"
     : null;
   const current = useRef(bundle);
-  const trackedTickets = useRef<TrackedErgonTicket[]>([]);
-  const [trackingRevision, setTrackingRevision] = useState(0);
   const [trackingNotices, setTrackingNotices] = useState<
     { afterId: string | undefined; message: StageState["messages"][number] }[]
   >([]);
@@ -289,63 +283,19 @@ export function useJevStage(): StageController & {
     };
   }, [accept, designActive, specialistActive, recovery, recovering]);
 
-  useEffect(() => {
-    if (!trackedTickets.current.length) return;
-
-    const abort = new AbortController();
-    let timer: number;
-
-    async function poll() {
-      const watched = trackedTickets.current;
-
-      try {
-        const result = await stageRequest<{ tickets: unknown }>("/api/prototypes/jev-stage/tracking", {
-          method: "POST",
-          body: JSON.stringify({ ids: watched.map(({ id }) => id) }),
-          signal: abort.signal,
-        });
-        const parsed = TrackedErgonTicketsSchema.safeParse(result.tickets);
-
-        if (abort.signal.aborted || !parsed.success) return;
-
-        const byUrl = new Map(parsed.data.map((ticket) => [ticket.url, ticket]));
-        const notices: StageState["messages"] = [];
-
-        trackedTickets.current = trackedTickets.current.map((previous) => {
-          const ticket = watched.includes(previous) ? byUrl.get(previous.url) : undefined;
-
-          if (!ticket) return previous;
-          if (previous.status !== ticket.status) {
-            notices.push({
-              id: crypto.randomUUID(),
-              role: "assistant",
-              text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
-            });
-          }
-
-          return ticket;
-        });
-        if (notices.length) {
-          const afterId = current.current.stage.messages.at(-1)?.id;
-
-          setTrackingNotices((existing) =>
-            [...existing, ...notices.map((message) => ({ afterId, message }))].slice(-24)
-          );
-        }
-      } catch {
-        // Keep the last known status and retry at the normal cadence.
-      } finally {
-        if (!abort.signal.aborted) timer = window.setTimeout(poll, ERGON_TRACKING_POLL_MS);
-      }
-    }
-
-    timer = window.setTimeout(poll, ERGON_TRACKING_POLL_MS);
-
-    return () => {
-      abort.abort();
-      window.clearTimeout(timer);
+  const reportTrackedStatus = useCallback((previous: TrackedErgonTicket, ticket: TrackedErgonTicket) => {
+    const afterId = current.current.stage.messages.at(-1)?.id;
+    const message = {
+      id: crypto.randomUUID(),
+      role: "assistant" as const,
+      text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
     };
-  }, [trackingRevision]);
+
+    setTrackingNotices((existing) => [...existing, { afterId, message }].slice(-24));
+  }, []);
+  const { trackedTickets, updateTracking, clearTracking } = useErgonTicketTracking({
+    onTrackedStatusChange: reportTrackedStatus,
+  });
 
   /**
    * Post one turn and follow its stream. A resend passes the interrupted turn's request ID, so
@@ -492,8 +442,7 @@ export function useJevStage(): StageController & {
               }
             }
             if (event.type === "ergon_tracking") {
-              trackedTickets.current = applyErgonTrackingChange(trackedTickets.current, event.change);
-              setTrackingRevision((revision) => revision + 1);
+              updateTracking(event.change);
               return;
             }
             if (event.type === "admission") {
@@ -668,7 +617,7 @@ export function useJevStage(): StageController & {
 
       return submitted;
     },
-    [accept]
+    [accept, trackedTickets, updateTracking]
   );
 
   const send = useCallback(
@@ -769,8 +718,7 @@ export function useJevStage(): StageController & {
       });
 
       resetRevision.current = data.stage.revision;
-      trackedTickets.current = [];
-      setTrackingRevision((revision) => revision + 1);
+      clearTracking();
       setTrackingNotices([]);
       latestRequest.current = null;
       accept(data);
@@ -787,7 +735,7 @@ export function useJevStage(): StageController & {
 
       return false;
     }
-  }, [accept]);
+  }, [accept, clearTracking]);
 
   const setEval = useCallback(
     async (turnId: string, signal: "up" | "down", note?: string | null) => {
