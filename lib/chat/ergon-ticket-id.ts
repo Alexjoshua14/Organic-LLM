@@ -3,8 +3,10 @@
 // API lookup accepts normalised keys. Automatic prose detection is deliberately
 // stricter so model names, dates, standards and URL paths stay as written.
 const TICKET_ID = /\b((?:[A-Z][A-Z0-9]+|[Cc][Oo][Aa])-\d+)\b/g;
+// Key sizes (RSA-2048), architectures (X86-64), serial standards (RS-232) and fiscal or
+// calendar periods (FY-2026, Q3-2025, H1-2026) read like keys but never are.
 const NON_TICKET_PREFIX =
-  /^(?:GPT|COVID|UTF|ISO|SHA|CVE|HTTP|RFC|TLS|AES|HMAC|IP|ISBN|SOC|WCAG|CSS|HTML|ARIA|IEC|SD|DALL|PCI)-/;
+  /^(?:GPT|COVID|UTF|ISO|SHA|CVE|HTTP|RFC|TLS|AES|HMAC|IP|ISBN|SOC|WCAG|CSS|HTML|ARIA|IEC|SD|DALL|PCI|RSA|DSA|ECDSA|X86|X64|ARM|RS|FY|CY|Q[1-4]|H[12])-/;
 const TICKET_ID_EXACT = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 
 /** Normalize a candidate; returns null when it is not a ticket identifier. */

@@ -37,6 +37,23 @@ describe("splitErgonTicketMentions", () => {
     expect(splitErgonTicketMentions("coa-42")).toEqual([{ kind: "ticket", id: "COA-42" }]);
   });
 
+  test("key sizes, architectures, serial standards and fiscal periods are not tickets", () => {
+    const plain = "RSA-2048 on X86-64 over RS-232, due FY-2026 or Q3-2025 (H1-2026)";
+    expect(splitErgonTicketMentions(plain)).toEqual([{ kind: "text", value: plain }]);
+  });
+
+  test("keeps real project keys, including digit-bearing ones", () => {
+    expect(splitErgonTicketMentions("COA-2026, ATLAS-4, R2D2-9 and RSX-12")).toEqual([
+      { kind: "ticket", id: "COA-2026" },
+      { kind: "text", value: ", " },
+      { kind: "ticket", id: "ATLAS-4" },
+      { kind: "text", value: ", " },
+      { kind: "ticket", id: "R2D2-9" },
+      { kind: "text", value: " and " },
+      { kind: "ticket", id: "RSX-12" },
+    ]);
+  });
+
   test("leaves ordinary text alone", () => {
     expect(splitErgonTicketMentions("No tickets here.")).toEqual([
       { kind: "text", value: "No tickets here." },

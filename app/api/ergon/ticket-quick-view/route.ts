@@ -1,3 +1,6 @@
+import { auth } from "@clerk/nextjs/server";
+
+import { isAdminUser } from "@/lib/admin/read-admin-profile";
 import { threadReferenceActor } from "@/lib/chat/thread-reference-actor";
 import { parseErgonTicketId } from "@/lib/chat/ergon-ticket-id";
 import { loadTicketQuickView } from "@/lib/chat/ergon-ticket-quick-view";
@@ -113,7 +116,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await loadTicketQuickView(ownerId, id);
+    const { userId: clerkUserId } = await auth();
+    // Linked PR titles come from the deployment's GitHub token, which only admins may spend.
+    const result = await loadTicketQuickView(ownerId, id, {
+      canUseDeploymentGithub: async () => (clerkUserId ? isAdminUser(clerkUserId) : false),
+    });
 
     if (!result.ok) {
       return Response.json(result, { status: statusForCode(result.code), headers: NO_STORE });
