@@ -1,7 +1,7 @@
 "use client";
 
 import type { StageController } from "@/components/stage/stage";
-import type { StageOperation, StageTurnSettings } from "@/lib/stage/schema";
+import type { StageState, StageOperation, StageTurnSettings } from "@/lib/stage/schema";
 import type {
   JevStageActionKind,
   JevStageBundle,
@@ -15,7 +15,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
-import { emptyStageState } from "@/lib/stage/schema";
 import {
   JEV_STAGE_CLIENT_TIMEOUT_MS,
   JEV_STAGE_DESIGN_POLL_MS,
@@ -30,6 +29,12 @@ import {
   newJevStageInterruption,
   type JevStageInterruption,
 } from "@/lib/jev-stage/interruption";
+import {
+  applyErgonTrackingChange,
+  ERGON_TRACKING_POLL_MS,
+  TrackedErgonTicketsSchema,
+  type TrackedErgonTicket,
+} from "@/lib/jev-stage/ergon-tracking";
 import { createLiveStreamBatch } from "@/lib/jev-stage/live-stream-batch";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { shortModel } from "@/lib/jev-stage/trace-view";
@@ -157,6 +162,11 @@ export function useJevStage(): StageController & {
         : "Building your stage pieces"
     : null;
   const current = useRef(bundle);
+  const trackedTickets = useRef<TrackedErgonTicket[]>([]);
+  const [trackingRevision, setTrackingRevision] = useState(0);
+  const [trackingNotices, setTrackingNotices] = useState<
+    { afterId: string | undefined; message: StageState["messages"][number] }[]
+  >([]);
   const sendLock = useRef(false);
   const mounted = useRef(true);
   const latestRequest = useRef<string | null>(null);
@@ -279,6 +289,64 @@ export function useJevStage(): StageController & {
     };
   }, [accept, designActive, specialistActive, recovery, recovering]);
 
+  useEffect(() => {
+    if (!trackedTickets.current.length) return;
+
+    const abort = new AbortController();
+    let timer: number;
+
+    async function poll() {
+      const watched = trackedTickets.current;
+
+      try {
+        const result = await stageRequest<{ tickets: unknown }>("/api/prototypes/jev-stage/tracking", {
+          method: "POST",
+          body: JSON.stringify({ ids: watched.map(({ id }) => id) }),
+          signal: abort.signal,
+        });
+        const parsed = TrackedErgonTicketsSchema.safeParse(result.tickets);
+
+        if (abort.signal.aborted || !parsed.success) return;
+
+        const byUrl = new Map(parsed.data.map((ticket) => [ticket.url, ticket]));
+        const notices: StageState["messages"] = [];
+
+        trackedTickets.current = trackedTickets.current.map((previous) => {
+          const ticket = watched.includes(previous) ? byUrl.get(previous.url) : undefined;
+
+          if (!ticket) return previous;
+          if (previous.status !== ticket.status) {
+            notices.push({
+              id: crypto.randomUUID(),
+              role: "assistant",
+              text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
+            });
+          }
+
+          return ticket;
+        });
+        if (notices.length) {
+          const afterId = current.current.stage.messages.at(-1)?.id;
+
+          setTrackingNotices((existing) =>
+            [...existing, ...notices.map((message) => ({ afterId, message }))].slice(-24)
+          );
+        }
+      } catch {
+        // Keep the last known status and retry at the normal cadence.
+      } finally {
+        if (!abort.signal.aborted) timer = window.setTimeout(poll, ERGON_TRACKING_POLL_MS);
+      }
+    }
+
+    timer = window.setTimeout(poll, ERGON_TRACKING_POLL_MS);
+
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+    };
+  }, [trackingRevision]);
+
   /**
    * Post one turn and follow its stream. A resend passes the interrupted turn's request ID, so
    * the server answers with the saved turn, reports it still running, or runs it once.
@@ -396,7 +464,7 @@ export function useJevStage(): StageController & {
             method: "POST",
             cache: "no-store",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message, requestId, settings }),
+            body: JSON.stringify({ message, requestId, settings, trackedTickets: trackedTickets.current }),
             signal: abort.signal,
           });
 
@@ -422,6 +490,11 @@ export function useJevStage(): StageController & {
                 coded = { kind, message: event.message };
                 return;
               }
+            }
+            if (event.type === "ergon_tracking") {
+              trackedTickets.current = applyErgonTrackingChange(trackedTickets.current, event.change);
+              setTrackingRevision((revision) => revision + 1);
+              return;
             }
             if (event.type === "admission") {
               markAdmission(event.phase, event.t);
@@ -696,6 +769,9 @@ export function useJevStage(): StageController & {
       });
 
       resetRevision.current = data.stage.revision;
+      trackedTickets.current = [];
+      setTrackingRevision((revision) => revision + 1);
+      setTrackingNotices([]);
       latestRequest.current = null;
       accept(data);
       setApprovals([]);
@@ -770,9 +846,28 @@ export function useJevStage(): StageController & {
   const shownInterruption =
     interruption && submittedMessage?.id === interruption.requestId ? interruption : null;
 
+  const stageWithTrackingNotices = useMemo(() => {
+    if (!trackingNotices.length) return bundle.stage;
+
+    const messages = bundle.stage.messages;
+    const availableIds = new Set(messages.map(({ id }) => id));
+    const notices = trackingNotices.filter(({ afterId }) => !afterId || !availableIds.has(afterId));
+
+    return {
+      ...bundle.stage,
+      messages: [
+        ...notices.map(({ message }) => message),
+        ...messages.flatMap((message) => [
+          message,
+          ...trackingNotices.filter(({ afterId }) => afterId === message.id).map((notice) => notice.message),
+        ]),
+      ],
+    };
+  }, [bundle.stage, trackingNotices]);
+
   return useMemo(
     () => ({
-      state: bundle.stage ?? emptyStageState(),
+      state: stageWithTrackingNotices,
       error,
       loading,
       sending,
@@ -806,7 +901,7 @@ export function useJevStage(): StageController & {
       setEval,
     }),
     [
-      bundle.stage,
+      stageWithTrackingNotices,
       bundle.insights,
       approvals,
       deciding,

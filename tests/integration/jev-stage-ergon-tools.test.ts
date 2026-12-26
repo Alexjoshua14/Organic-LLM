@@ -21,7 +21,15 @@ const stream = mock((_args: { tools: ai.ToolSet; instructions: string }) => ({
   finishReason: "stop",
 }));
 const ticket = { id: "DEMO-7", title: "Check the release", status: "Open" };
-const { calls, callTool } = recordingErgonCalls(() => ({ issues: [ticket] }));
+const secondTicket = { id: "DEMO-8", title: "Check the preview release", status: "Open" };
+const { calls, callTool } = recordingErgonCalls((_name, input) => {
+  const query = input as { query?: string };
+
+  if (query.query === "release") return { issues: [ticket, secondTicket] };
+  if (query.query === "unknown") return { issues: [] };
+
+  return { issues: [ticket] };
+});
 
 afterAll(
   mockModulePreservingReal("ai", ai, { streamText: stream as unknown as typeof ai.streamText })
@@ -42,7 +50,7 @@ afterEach(() => {
 
 const { streamJevRespond } = await import("@/lib/jev-stage/respond");
 const { streamJevOrchestrate } = await import("@/lib/jev-stage/orchestrate");
-const { searchStageErgon } = await import("@/lib/jev-stage/ergon-read");
+const { createStageErgonReadTools, searchStageErgon } = await import("@/lib/jev-stage/ergon-read");
 
 for (const run of [streamJevRespond, streamJevOrchestrate]) {
   describe(run.name, () => {
@@ -116,4 +124,65 @@ test("search distinguishes a missing read grant, a disconnect and a store outage
     error: expect.stringMatching(/unavailable/i),
   });
   expect(calls).toHaveLength(0);
+});
+
+describe("Stage session ticket tracking", () => {
+  async function setup() {
+    await installConnectedErgon({ scopes: ["read"] });
+    const onChange = mock(() => {});
+    const tools = await createStageErgonReadTools(ERGON_TEST_OWNER, { tickets: [], onChange });
+    const options = { toolCallId: "test", messages: [] };
+
+    return {
+      track: (query: string) => tools.track_ergon_ticket.execute!({ query }, options),
+      list: () => tools.list_tracked_ergon_tickets.execute!({}, options),
+      stop: (id?: string) => tools.stop_tracking_ergon_ticket.execute!({ id }, options),
+      onChange,
+    };
+  }
+
+  test("tracks an explicit ID and reports the open-page duration", async () => {
+    const stage = await setup();
+
+    expect(await stage.track("demo-7")).toMatchObject({
+      outcome: "tracking",
+      ticket,
+      duration: expect.stringMatching(/while this Stage page is open/),
+    });
+    expect(calls[0]).toMatchObject({ name: "list_issues", input: { query: "DEMO-7" } });
+    expect(stage.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  test("tracks a single topic result", async () => {
+    const stage = await setup();
+
+    expect(await stage.track("Check the release")).toMatchObject({ outcome: "tracking", ticket });
+    expect(calls[0]).toMatchObject({ name: "list_issues", input: { query: "Check the release" } });
+  });
+
+  test("asks the model to disambiguate a topic without starting a watch", async () => {
+    const stage = await setup();
+
+    expect(await stage.track("release")).toMatchObject({ outcome: "choose_ticket", matches: [ticket, secondTicket] });
+    expect(stage.onChange).not.toHaveBeenCalled();
+  });
+
+  test("returns no match for an unknown topic or ID", async () => {
+    const stage = await setup();
+
+    expect(await stage.track("unknown")).toEqual({ outcome: "no_match" });
+    expect(await stage.track("DEMO-900")).toEqual({ outcome: "no_match" });
+    expect(stage.onChange).not.toHaveBeenCalled();
+  });
+
+  test("lists the active ticket and can stop the sole watch", async () => {
+    const stage = await setup();
+
+    expect(await stage.list()).toMatchObject({ tickets: [] });
+    await stage.track(ticket.id);
+    expect(await stage.list()).toMatchObject({ tickets: [ticket] });
+    expect(await stage.stop()).toMatchObject({ outcome: "stopped", ticket });
+    expect(await stage.list()).toMatchObject({ tickets: [] });
+    expect(stage.onChange).toHaveBeenCalledTimes(2);
+  });
 });

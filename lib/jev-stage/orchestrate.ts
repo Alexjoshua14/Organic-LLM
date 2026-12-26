@@ -7,6 +7,7 @@ import { prepareJevStageStep } from "./step-completion";
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
 
+import type { ErgonTrackingSession } from "./ergon-tracking";
 import { createStageErgonReadTools } from "./ergon-read";
 
 import {
@@ -118,6 +119,7 @@ function wrapArcadiaDispatch(
 
 export async function streamJevOrchestrate(args: {
   ownerId: string;
+  ergonTracking?: ErgonTrackingSession;
   clerkUserId: string;
   state: StageState;
   message: string;
@@ -141,7 +143,7 @@ export async function streamJevOrchestrate(args: {
 }> {
   const [model, ergonTools] = await Promise.all([
     resolveRespondModel(args),
-    createStageErgonReadTools(args.ownerId),
+    createStageErgonReadTools(args.ownerId, args.ergonTracking),
   ]);
   const packed = packMessagesForInputBudget(
     [

@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { streamText, stepCountIs, tool, type ModelMessage, type ToolSet } from "ai";
 import { z } from "zod";
 
+import type { ErgonTrackingSession } from "./ergon-tracking";
 import { createStageErgonReadTools } from "./ergon-read";
 
 import {
@@ -375,6 +376,7 @@ export function jevRespondSpeechLines(args: {
 
 export async function streamJevRespond(args: {
   ownerId: string;
+  ergonTracking?: ErgonTrackingSession;
   clerkUserId: string;
   requestId: string;
   state: StageState;
@@ -406,7 +408,7 @@ export async function streamJevRespond(args: {
 }> {
   const [model, ergonTools] = await Promise.all([
     resolveRespondModel(args),
-    createStageErgonReadTools(args.ownerId),
+    createStageErgonReadTools(args.ownerId, args.ergonTracking),
   ]);
   const packed = packMessagesForInputBudget(
     [
