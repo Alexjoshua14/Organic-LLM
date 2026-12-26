@@ -749,7 +749,7 @@ export function PlatformExplorer() {
   }, []);
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground">
+    <div className="@container flex h-full min-h-0 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground motion-reduce:[&_.organic-lumen-interactive::before]:transition-none!">
       <div
         className={cn(
           "mx-auto flex w-full max-w-8xl shrink-0 items-center",
