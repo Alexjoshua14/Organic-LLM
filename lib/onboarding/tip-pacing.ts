@@ -39,10 +39,23 @@ export function tipPacingBlock(
   if (input.now - input.routeEnteredAt < timing.settleMs) return "settling";
   if (input.now - input.lastActivityAt < timing.idleMs) return "active";
 
-  const recent = pruneTipLog(input.tipLog, input.now);
+  return tipLogBlock(input.tipLog, input.now, timing);
+}
+
+/**
+ * The shared part of pacing, read from the persisted tip log: the cooldown since the last tip or
+ * lesson and the rolling daily cap. Composer lessons push through this too, so tips and lessons
+ * never stack.
+ */
+export function tipLogBlock(
+  tipLog: readonly number[],
+  now: number,
+  timing: Pick<TipTiming, "cooldownMs" | "maxPerWindow"> = TIP_TIMING
+): "cooldown" | "window-cap" | null {
+  const recent = pruneTipLog(tipLog, now);
   const last = recent.length > 0 ? Math.max(...recent) : null;
 
-  if (last != null && input.now - last < timing.cooldownMs) return "cooldown";
+  if (last != null && now - last < timing.cooldownMs) return "cooldown";
   if (recent.length >= timing.maxPerWindow) return "window-cap";
 
   return null;

@@ -17,6 +17,11 @@ import { createKanbanBoardTool, type KanbanStreamWriter } from "@/lib/llm/kanban
 import { KANBAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/kanban";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
+import {
+  COMPOSER_LESSON_TOOL_INSTRUCTIONS,
+  createShowComposerLessonTool,
+} from "@/lib/llm/composer-lesson-tool";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
 import { createChronosTools, CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
@@ -291,6 +296,12 @@ async function compileBaseChatTools({
   // Durable Ergon todos: always available so Aion can capture/manage tasks in any chat.
   tools["manage_tasks"] = createManageTasksTool();
   toolInstructions += `${MANAGE_TASKS_TOOL_INSTRUCTIONS}\n`;
+
+  // Composer lessons exist on the surfaces whose composer runs them: main chat and Arcadia.
+  if (experience === undefined || experience === "arcadia") {
+    tools[SHOW_COMPOSER_LESSON_TOOL_NAME] = createShowComposerLessonTool();
+    toolInstructions += `${COMPOSER_LESSON_TOOL_INSTRUCTIONS}\n`;
+  }
 
   // One read of the user's Ergon connection serves every Ergon gate below. Callers that already
   // started it earlier in the request pass it in, so the round trip overlaps other setup.

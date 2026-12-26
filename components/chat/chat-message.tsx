@@ -63,6 +63,8 @@ import { RENDER_GEN_UI_TOOL_NAME } from "@/lib/llm/gen-ui-tool";
 import { KANBAN_BOARD_TOOL_NAME } from "@/lib/llm/kanban-tool";
 import { MISE_PLAN_TOOL_NAME } from "@/lib/llm/mise-tool";
 import { MANAGE_TASKS_TOOL_NAME } from "@/lib/schemas/ergon-tasks";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
+import { ComposerLessonCard } from "@/components/onboarding/lessons/composer-lesson-card";
 import { peekKanbanCommandType } from "@/lib/schemas/kanban";
 import { cn } from "@/lib/utils";
 import { ChatAIActionEnum } from "@/types/ai";
@@ -287,6 +289,19 @@ const AIMessage: FC<ChatMessageProps> = ({
             if (part.state === "output-available") {
               return (
                 <ErgonTaskResult key={`${message.id}-${i}-ergon-tasks`} output={part.output} />
+              );
+            }
+
+            return null;
+          }
+
+          if (toolName === SHOW_COMPOSER_LESSON_TOOL_NAME) {
+            if (part.state === "output-available") {
+              return (
+                <ComposerLessonCard
+                  key={`${message.id}-${i}-composer-lesson`}
+                  output={part.output}
+                />
               );
             }
 

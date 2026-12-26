@@ -198,6 +198,19 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "composer-onboarding",
+    title: "Composer lessons",
+    description:
+      "The composer's in-place lessons (send key, search and memory, /btw, threads) on the real, docked composer.",
+    about: {
+      what: "The shipped CoreInput docked at the bottom, as in Chat and Arcadia, running its own lessons on simulated sends and your real lesson progress.",
+      howToUse:
+        "Start lessons runs every lesson this surface can teach, one after another: do what each one says and it moves on. Switch between Arcadia and Chat, and check light and dark, a narrow window and Reduce Motion.",
+      adminQuestion:
+        "Should a learned send key turn the hint beside Send into keycaps, or disappear?",
+    },
+  },
+  {
     slug: "llm-states",
     title: "LLM states",
     description:

@@ -41,6 +41,38 @@ const TipRecordSchema = z.object({
   outcome: z.enum(["dismissed", "acted", "off"]),
 });
 
+/**
+ * One composer lesson's progress (see `lesson-state.ts`). Every field has a default, and a
+ * malformed record falls back to a fresh one, so one bad entry never costs the others.
+ */
+export const LessonRecordSchema = z.object({
+  /** The lesson version that `completedAt` / `declinedAt` refer to. */
+  version: z.number().int().nonnegative().default(0),
+  /** Times the lesson appeared on its own (pulls from the Guide or Aion are not counted). */
+  shows: z.number().int().nonnegative().default(0),
+  /** Last time it was on screen, pushed or pulled; uses soon after it are prompted. */
+  lastShownAt: z.number().optional(),
+  completedAt: z.number().optional(),
+  /** `lesson`: done while the lesson was showing. `observed`: the skill was seen unprompted. */
+  via: z.enum(["lesson", "observed"]).optional(),
+  declinedAt: z.number().optional(),
+  implicitCloses: z.number().int().nonnegative().default(0),
+  /** Unprompted uses that count toward Learned. */
+  uses: z.number().int().nonnegative().default(0),
+  /** Local calendar days (`YYYY-MM-DD`) with a counted use, newest last, the last few only. */
+  useDays: z.array(z.string()).default([]),
+  /** Counted uses since the last slip. */
+  streak: z.number().int().nonnegative().default(0),
+  learnedAt: z.number().optional(),
+  slipAt: z.number().optional(),
+});
+
+export type LessonRecord = z.infer<typeof LessonRecordSchema>;
+
+export function createLessonRecord(): LessonRecord {
+  return { version: 0, shows: 0, implicitCloses: 0, uses: 0, useDays: [], streak: 0 };
+}
+
 export const OnboardingStateSchema = z.object({
   v: z.literal(ONBOARDING_STATE_VERSION),
   tipsEnabled: z.boolean().default(true),
@@ -58,6 +90,17 @@ export const OnboardingStateSchema = z.object({
       hiddenAt: z.number().optional(),
     })
     .default({ done: {} }),
+  /**
+   * Composer lessons by id. Added without a version bump: older state simply has none. A tab
+   * still running an older build drops this field when it writes, which only resets lessons.
+   */
+  lessons: z
+    .record(
+      z.string(),
+      LessonRecordSchema.catch(() => createLessonRecord())
+    )
+    .catch({})
+    .default({}),
 });
 
 export type OnboardingState = z.infer<typeof OnboardingStateSchema>;
@@ -71,6 +114,7 @@ export function createOnboardingState(): OnboardingState {
     implicitCloses: {},
     tipLog: [],
     checklist: { done: {} },
+    lessons: {},
   };
 }
 
@@ -169,9 +213,23 @@ export function setChecklistHidden(
 
 /**
  * Guide → Replay onboarding: every tip and the welcome card become new again, tips turn on, and
- * the account-age window is bypassed. Checklist progress is kept (it records real actions).
+ * the account-age window is bypassed. Checklist progress is kept (it records real actions), and
+ * so is lesson mastery: lessons may show again, but a skill already learned stays learned.
  */
 export function replayOnboarding(state: OnboardingState, now: number): OnboardingState {
+  const lessons: Record<string, LessonRecord> = {};
+
+  for (const [id, record] of Object.entries(state.lessons)) {
+    lessons[id] = {
+      ...record,
+      shows: 0,
+      completedAt: undefined,
+      via: undefined,
+      declinedAt: undefined,
+      implicitCloses: 0,
+    };
+  }
+
   return {
     ...state,
     welcomeDismissedAt: undefined,
@@ -181,6 +239,7 @@ export function replayOnboarding(state: OnboardingState, now: number): Onboardin
     implicitCloses: {},
     tipLog: [],
     checklist: { ...state.checklist, hiddenAt: undefined },
+    lessons,
   };
 }
 

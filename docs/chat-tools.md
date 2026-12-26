@@ -162,6 +162,12 @@ Implementation: [`ergon-ticket-tools.ts`](../lib/llm/ergon-ticket-tools.ts) ·
 [`ergon-mcp-client.ts`](../lib/llm/ergon-mcp-client.ts) ·
 [`ergonConfigForUser`](../lib/llm/ergon-config.ts).
 
+### `show_composer_lesson` (composer lessons on request)
+
+Main chat and Arcadia only. When the user asks how to use the composer (sending vs a new line, the search and memory toggles, `/btw`, attaching a thread), Aion calls it with one lesson id. It returns `{ kind: "composer-lesson", lessonId }`, rendered by [`ComposerLessonCard`](../components/onboarding/lessons/composer-lesson-card.tsx): the lesson's title, one line and **Show me**. The lesson runs only when Show me is pressed, so a re-rendered thread never replays it; where it can't run (another surface, a touch device) the card says why. Adds about 150–300 prompt tokens per turn. See [Composer lessons](./design/composer-onboarding.md).
+
+- Implementation: [`createShowComposerLessonTool`](../lib/llm/composer-lesson-tool.ts) · schema [`lib/schemas/composer-lessons.ts`](../lib/schemas/composer-lessons.ts)
+
 ### `manage_tasks` (durable Ergon todos)
 
 Always available in the main chat. Lets Aion manage the user's **durable** todo list (the `/ergon` page) via the Supabase data layer (RLS-scoped): `CREATE_TASKS`, `UPDATE_TASK`, `COMPLETE_TASK`, `LIST_TASKS`. Categories are passed by name (resolve-or-create). Returns a compact `{ kind: "ergon-tasks", action, tasks }` payload rendered by [`ErgonTaskResult`](../components/ergon/ErgonTaskResult.tsx) with a link to `/ergon`. Distinct from `kanban_board`: that is a client-side puppet board; `manage_tasks` writes through to the database.

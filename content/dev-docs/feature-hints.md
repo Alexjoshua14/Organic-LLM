@@ -65,7 +65,7 @@ Suggest my reply and Tune.
 
 | Key | Holds |
 |-----|-------|
-| `organic-llm-onboarding:<userId>` (localStorage) | Versioned JSON: tips on/off, seen tips and how they ended, implicit-close counts, tip log (pacing), welcome dismissal, checklist progress, replay flag |
+| `organic-llm-onboarding:<userId>` (localStorage) | Versioned JSON: tips on/off, seen tips and how they ended, implicit-close counts, tip log (pacing), welcome dismissal, checklist progress, replay flag, composer lesson progress (`lessons`) |
 | `organic-llm-onboarding-session:<userId>` (sessionStorage) | Tips hidden for this tab session |
 
 Writes re-read current storage. Browsers with Web Locks also serialize updates and check pacing
@@ -96,4 +96,25 @@ are read once per account for migration and left in place for one release.
 | Anchor registry | `lib/onboarding/feature-tip-registry.ts`, `components/onboarding/feature-tip.tsx` |
 | Tip layer and card | `components/onboarding/feature-tip-layer.tsx`, `feature-tip-card.tsx` |
 | Host, Guide, welcome | `components/onboarding/onboarding-host.tsx`, `onboarding-guide.tsx`, `welcome-card.tsx` |
-| Tests | `tests/unit/onboarding-*.test.ts*`, `tip-pacing.test.ts`, `feature-tip-layer.test.tsx`, `guide-content.test.ts`, `keyboard-shortcuts.test.ts` |
+| Composer lessons | `lib/onboarding/lessons.ts`, `lesson-*.ts`, `composer-signals.ts`, `components/onboarding/lessons/` |
+| Tests | `tests/unit/onboarding-*.test.ts*`, `tip-pacing.test.ts`, `feature-tip-layer.test.tsx`, `guide-content.test.ts`, `keyboard-shortcuts.test.ts`, `composer-lesson*.test.ts*` |
+
+## Composer lessons
+
+Composer skills (the send key, search and memory, `/btw`, attaching a thread) are taught by
+**lessons** rather than tips: a tab on the composer's own edge that finishes when the person does
+the thing. Rules and motion: [`docs/design/composer-onboarding.md`](https://github.com/Alexjoshua14/Organic-LLM/blob/develop/docs/design/composer-onboarding.md).
+Try them at `/sandbox/prototypes/composer-onboarding`.
+
+To add one:
+
+1. Add the id to `COMPOSER_LESSON_IDS` and its definition to `COMPOSER_LESSONS` in
+   `lib/onboarding/lessons.ts` (surfaces, when it pushes, audience, mastery), with its line in
+   `STATIC_LESSON_INSTRUCTIONS` and a completion fact.
+2. Emit the signal that proves it was done from CoreInput (`lessonSignals.emit`) at the point the
+   action is accepted, and handle it in `ComposerLessonLayer`'s signal switch.
+3. Aion's tool enum and the Guide's Composer tab pick the new id up on their own.
+4. Cover it in `tests/unit/composer-lessons.test.ts` and `composer-lesson-layer.test.tsx`.
+
+QA: Guide → Tips → **Replay onboarding** makes lessons new again (Learned stays). Guide →
+Composer → **Show me** runs any lesson now.

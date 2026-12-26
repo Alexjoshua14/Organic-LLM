@@ -28,11 +28,13 @@ feel — so improvements stay consistent and do not regress quality.
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
+| [CoreInput send key](./core-input-submit-key.md) | The send-key preference, its safety rules, the sequence timeout and the hint beside Send |
 | [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |
 | [Message dissection](./message-dissection.md) | Reply → dissection card morph, hidden-but-mounted thread, title in under 125 ms |
 | [Motion & character text timing](./motion-and-text-timing.md) | Any char-by-char / stagger / status-label / loading-state animation |
 | [Sidebar session signals](./sidebar-session-signals.md) | Sidebar rows: experience glyphs, working / new / live signals, gaze hierarchy |
 | [Onboarding](./onboarding.md) | Welcome card, the Guide, feature tips: pacing, dismissal, non-blocking presentation |
+| [Composer lessons](./composer-onboarding.md) | In-place CoreInput lessons: the lesson tab, finish-by-doing, mastery, cue and keycap motion |
 | [⌘K launcher](./launcher.md) | The idea switcher: real homepage input, recent-idea cards, no-scroll layout, in-memory cues |
 | [Adaptive background](../adaptive-background.md) + [timing](../adaptive-background-timing.md) | Ambient dim / focus atmospheres |
 | [Organic presence](../organic-presence.md) | Presence indicators and ambient life |

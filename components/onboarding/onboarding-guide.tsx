@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 
+import { GuideComposerTab } from "./guide-composer-tab";
 import { GuideShortcutsTab } from "./guide-shortcuts-tab";
 import { GuideStartTab } from "./guide-start-tab";
 import { GuideTipsTab } from "./guide-tips-tab";
@@ -20,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 const TABS: Array<{ value: GuideTab; label: string }> = [
   { value: "start", label: "Start here" },
+  { value: "composer", label: "Composer" },
   { value: "shortcuts", label: "Shortcuts" },
   { value: "tips", label: "Tips" },
 ];
@@ -76,7 +78,8 @@ export function OnboardingGuide() {
           <DialogTitle className="font-commissioner text-xl font-light tracking-wide sm:text-2xl">
             Guide
           </DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+          {/* Said to screen readers only: the ? button that opened it already shows the way back. */}
+          <DialogDescription className="sr-only">
             Reopen the Guide any time from the ? button.
           </DialogDescription>
         </DialogHeader>
@@ -109,6 +112,9 @@ export function OnboardingGuide() {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]">
             <TabsPrimitive.Content className="outline-none" value="start">
               <GuideStartTab onHandoff={closeForHandoff} />
+            </TabsPrimitive.Content>
+            <TabsPrimitive.Content className="outline-none" value="composer">
+              <GuideComposerTab onHandoff={closeForHandoff} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content className="outline-none" value="shortcuts">
               <GuideShortcutsTab />

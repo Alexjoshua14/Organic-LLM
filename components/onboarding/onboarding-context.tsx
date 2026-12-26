@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from "react";
 
-export type GuideTab = "start" | "shortcuts" | "tips";
+export type GuideTab = "start" | "composer" | "shortcuts" | "tips";
 
 export type OnboardingContextValue = {
   /** Signed in and the account is new enough for the welcome card and automatic tips. */
