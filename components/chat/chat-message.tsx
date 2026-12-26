@@ -1,6 +1,6 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 
-import { FC, memo, ReactNode, useCallback, useMemo, useState } from "react";
+import { FC, memo, ReactNode, useCallback, useState } from "react";
 import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
 
 import { glass } from "../design-system/primitives";
@@ -43,13 +43,14 @@ import { KanbanInFlight } from "@/components/chat/kanban/KanbanInFlight";
 import { KanbanToolResult } from "@/components/chat/kanban/KanbanToolResult";
 import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
 import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
+import { useMessageActivity } from "@/hooks/use-message-activity";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
 import { inlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
 import { readChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
 import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
-import { type ActivityDisclosure, messageActivity } from "@/lib/chat/activity-trail";
+import { type ActivityDisclosure } from "@/lib/chat/activity-trail";
 import { trailLiveHeadline, trailSummaryLabel } from "@/lib/chat/activity-trail-summary";
 import {
   collectWebSearchSnapshotsFromParts,
@@ -166,9 +167,9 @@ const AIMessage: FC<ChatMessageProps> = ({
   const modelLabel = showModelBadge ? getModelDisplayName(getMessageModelId(message)) : null;
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
-  const { disclosures, foldedIndices, liveTrailOwnsStatus } = useMemo(
-    () => messageActivity(message, isActivelyStreaming),
-    [message, isActivelyStreaming]
+  const { disclosures, foldedIndices, liveTrailOwnsStatus } = useMessageActivity(
+    message,
+    isActivelyStreaming
   );
   const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
   const stopPart = message.parts
