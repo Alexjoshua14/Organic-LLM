@@ -25,6 +25,7 @@ import {
   editSources,
   newSource,
   readSources,
+  storedSourceCount,
   type SourceCollection,
   type SourceEdit,
 } from "@/lib/strata/editor-sources";
@@ -89,8 +90,11 @@ export function StrataSourceTab({
   const [draft, setDraft] = useState(() => {
     const empty = newSource("user_text");
 
-    // An empty source isn't saved, so rebuild the one that was open before another view.
-    return selected && !collection.nodes.some((node) => node.id === selected)
+    // An empty source isn't saved, so rebuild the one that was open before another view. Text from
+    // before sources had ids gets a new id on each visit, so there an unknown one is that text.
+    const legacy = collection.nodes.length > 0 && !storedSourceCount(sections.raw_text);
+
+    return selected && !legacy && !collection.nodes.some((node) => node.id === selected)
       ? { ...empty, id: selected }
       : empty;
   });

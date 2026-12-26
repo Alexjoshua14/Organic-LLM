@@ -39,6 +39,11 @@ export function readSources(raw: StrataSection): SourceCollection {
   return { nodes, blocks: parseNotepadBlocksByNoteId(raw.contentJson) };
 }
 
+/** Sources saved with their own ids. Zero while a page still holds only its original plain text. */
+export function storedSourceCount(raw: StrataSection) {
+  return parseTextSourcesFromContentJson(raw.contentJson).length;
+}
+
 export function blocksForSource(source: StrataTextSourceNode, collection: SourceCollection) {
   const saved = collection.blocks[source.id];
 
