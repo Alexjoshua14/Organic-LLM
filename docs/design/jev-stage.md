@@ -180,7 +180,9 @@ aside in the lab's CSS module, so `/stage` is unchanged.
 
 The pointer keeps the arrow over static content and takes the text cursor only over fields. Enabled
 controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.
-Text stays selectable.
+Text stays selectable. Ctrl or Cmd+A selects the visible pieces and reply after a click on blank
+Stage. Within a piece, the reply, an approval or desktop Insight, it selects that area. Editors,
+dialogs and focus outside the lab keep their native shortcuts.
 
 Jev’s hover reaches its glow or shadow in 100ms and releases in 140ms with the shared ease-out.
 Those timings apply to hover alone. Press and pending feedback keep their own rhythm.

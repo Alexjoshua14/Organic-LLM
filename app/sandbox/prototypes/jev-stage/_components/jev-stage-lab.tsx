@@ -11,6 +11,7 @@ import { Dialog } from "radix-ui";
 import { JevStageInterruptionNotice } from "./jev-stage-interruption";
 import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
+import { useJevStageSelection } from "./use-jev-stage-selection";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
 import { RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 export function JevStageLab() {
   const stage = useJevStage();
+  const selection = useJevStageSelection();
   const voice = useVoiceSessionOptional();
   const voiceWorking = voice?.jevStage && voice.phase === "thinking";
   const pendingApproval = stage.approvals[0];
@@ -117,6 +119,7 @@ export function JevStageLab() {
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
       <div ref={lumenScope} className="organic-lumen-scope @container relative flex min-h-0 flex-1">
         <div
+          {...selection}
           className="jev-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
           data-adaptive-active={pendingApproval || stage.deciding ? "true" : undefined}
         >
@@ -133,7 +136,7 @@ export function JevStageLab() {
                     decide: (approved, note) =>
                       stage.decideApproval(pendingApproval.id, approved, note),
                     render: (onDecide) => (
-                      <div data-dim-background className="contents">
+                      <div data-dim-background data-stage-approval className="contents">
                         <JevStageApprovalCard
                           approval={pendingApproval}
                           remaining={stage.approvals.length - 1}
@@ -244,6 +247,7 @@ export function JevStageLab() {
           />
           <div
             data-dim-background
+            data-stage-insight
             className="pointer-events-none absolute inset-x-4 bottom-28 top-28 z-20"
           >
             <JevStageInsightPanel
