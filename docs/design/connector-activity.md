@@ -17,7 +17,8 @@ is still preparing. Completed, failed and unconfirmed receipts use static text a
 
 | Motion | Value | Range |
 |---|---|---|
-| Live verb or status settle | 160ms, ease-out | 100–200ms for short functional feedback |
+| Verb or status settle | 160ms, ease-out | 100–200ms for short functional feedback, following [motion and text timing](./motion-and-text-timing.md) |
+| Outgoing status in a crossfade | 120ms, ease-in | Faster than the settle, so the old state clears first |
 | Text shimmer | 5s, shared `ShinyText` loop | [Motion and text timing](./motion-and-text-timing.md) |
 | Running icon | Shared pulse utility | Active calls only |
 

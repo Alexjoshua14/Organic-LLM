@@ -187,7 +187,7 @@ export default function SettingsPage() {
 
               <SettingsTabsContent value="connectors">
                 <SettingsPanel measure="wide">
-                  <ConnectorsSettingsTab />
+                  <ConnectorsSettingsTab key={userId} accountId={userId} />
                 </SettingsPanel>
               </SettingsTabsContent>
 

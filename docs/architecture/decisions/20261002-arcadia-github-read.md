@@ -36,3 +36,8 @@ Arcadia registers four custom read-only tools — `github_repo_overview`, `githu
 - The tools are no longer Arcadia-only: main chat registers them for an admin who has also saved a GitHub username under Settings → Connectors. The shared deployment token is why the admin requirement exists; see [Who gets the GitHub tools](../../chat-tools.md#who-gets-the-github-tools).
 - Arcadia's existing registration is unchanged, so any Arcadia turn still reads through the shared token. Narrowing that is a separate decision.
 
+## Update 2026-12-15 (COA-506)
+
+- Users connect their own GitHub through the Organic LLM GitHub App (Settings → Connectors → Connect GitHub). Each read mints a one-repository, read-only installation token; see [credentials](../../chat-tools.md#github_repo_overview-github_recent_commits-github_pull_requests-github_pr_status-github_read_file).
+- Main chat registers the tools for any user with a linked installation, admin or not. The shared deployment token stays an admin-only fallback.
+

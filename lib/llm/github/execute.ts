@@ -1,4 +1,7 @@
+import type { GithubConnection } from "@/lib/github/connection";
+
 import { createLogger } from "@/lib/logger";
+import { GithubAppError } from "@/lib/github/app/api";
 import { GithubApiError, type GithubReadClient } from "@/lib/github/read-client";
 import {
   GITHUB_LIST_CAPS,
@@ -29,6 +32,15 @@ export type GithubToolFailure = {
 export type GithubExecuteDeps = PresentRepositoryDeps & {
   userId: string;
   loadSettings: () => GithubReadSettings;
+  /** A legacy token connection (read until reconnect or purge). */
+  loadConnection?: (owner: string) => Promise<GithubConnection | null>;
+  /** A per-read App token for `owner/repo`, or null when no installation covers it. */
+  resolveAppAccess?: (
+    profileId: string,
+    owner: string,
+    repo: string
+  ) => Promise<{ token: string; login: string } | null>;
+  canUseDeploymentToken?: (owner: string) => Promise<boolean>;
   checkRateLimit: (userId: string) => Promise<{ success: boolean; error?: string }>;
   createClient: (token: string | null) => GithubReadClient;
 };
@@ -66,7 +78,7 @@ async function openClient(
   ownerRaw: string,
   repoRaw: string
 ): Promise<
-  | { client: GithubReadClient; owner: string; repo: string; token: string | null }
+  | { client: GithubReadClient; owner: string; repo: string; token: string | null; login?: string }
   | GithubToolFailure
 > {
   const owner = parseGithubName(ownerRaw);
@@ -81,19 +93,12 @@ async function openClient(
   }
 
   const settings = deps.loadSettings();
-
-  if (!settings.enabled) {
-    return { ok: false, code: settings.code, error: settings.error };
-  }
-
-  if (!githubRepoAllowed(settings, owner, repo)) {
-    return {
-      ok: false,
-      code: "not_allowlisted",
-      error: `${owner}/${repo} is not in GITHUB_READ_ALLOWLIST.`,
-    };
-  }
-
+  const unavailable: GithubToolFailure = {
+    ok: false,
+    code: "github_error",
+    error: "GitHub connection unavailable. Check Settings → Connectors.",
+  };
+  // Every path below may call GitHub, so the budget is checked first.
   const limit = await deps.checkRateLimit(deps.userId);
 
   if (!limit.success) {
@@ -101,6 +106,92 @@ async function openClient(
       ok: false,
       code: "rate_limited",
       error: limit.error ?? "Too many GitHub reads.",
+    };
+  }
+
+  // 1. The GitHub App: a read-only token minted for this one repository, from the installation
+  //    that owns it, after checking the user can see the repository.
+  try {
+    const access = await deps.resolveAppAccess?.(deps.userId, owner, repo);
+
+    if (access) {
+      return {
+        client: deps.createClient(access.token),
+        owner,
+        repo,
+        token: access.token,
+        login: access.login,
+      };
+    }
+  } catch (error) {
+    // None of these fall back: the App answered for this owner, or couldn't be asked.
+    if (error instanceof GithubAppError) {
+      switch (error.code) {
+        case "reconnect":
+          return {
+            ok: false,
+            code: "github_error",
+            error: "GitHub needs reconnecting. Reconnect in Settings → Connectors.",
+          };
+        case "not_selected":
+        case "not_found":
+          return {
+            ok: false,
+            code: "not_allowlisted",
+            error: `Organic can't read ${owner}/${repo} through your GitHub connection. Check the name, or choose the repository with Change repos in Settings → Connectors.`,
+          };
+        case "rate_limited":
+          return {
+            ok: false,
+            code: "rate_limited",
+            error: "GitHub's rate limit was reached. Try again in a few minutes.",
+          };
+        default:
+          return unavailable;
+      }
+    }
+    // Organic's own store failed (for example before its migration is applied). That says
+    // nothing about this user's GitHub, so fall through: step 3 stays admin-gated as before.
+  }
+
+  // 2. A legacy token connection, only for the repositories it was saved with, until the user
+  //    reconnects with the App or it is purged.
+  let legacy: GithubConnection | null = null;
+
+  try {
+    legacy = (await deps.loadConnection?.(deps.userId)) ?? null;
+  } catch {
+    legacy = null;
+  }
+  if (legacy?.repos.includes((owner + "/" + repo).toLowerCase())) {
+    return {
+      client: deps.createClient(legacy.token),
+      owner,
+      repo,
+      token: legacy.token,
+      login: legacy.login,
+    };
+  }
+
+  // 3. The deployment allowlist: admins only when it carries a token.
+  if (!settings.enabled) {
+    return {
+      ok: false,
+      code: "not_configured",
+      error: "Connect GitHub in Settings → Connectors, then choose repositories on GitHub.",
+    };
+  }
+  if (
+    !githubRepoAllowed(settings, owner, repo) ||
+    (settings.token &&
+      deps.canUseDeploymentToken &&
+      !(await deps.canUseDeploymentToken(deps.userId).catch(() => false)))
+  ) {
+    return {
+      ok: false,
+      code: "not_allowlisted",
+      error:
+        "This repository isn't in your GitHub connection. Choose it on GitHub with Change repos in Settings → Connectors.",
     };
   }
 
@@ -151,7 +242,6 @@ export async function executeGithubRepoOverview(
 
     logger.log("overview", "read repository", {
       event: "github_overview",
-      repo: repo.fullName,
     });
 
     return {
@@ -218,7 +308,6 @@ export async function executeGithubRecentCommits(
 
     logger.log("commits", "read commits", {
       event: "github_commits",
-      repo: `${opened.owner}/${opened.repo}`,
       count: commits.length,
       router: presentation.router,
     });
@@ -291,8 +380,6 @@ export async function executeGithubPullRequests(
 
       logger.log("pull", "read pull request", {
         event: "github_pull",
-        repo: `${opened.owner}/${opened.repo}`,
-        number: pull.number,
         router: presentation.router,
       });
 
@@ -343,7 +430,6 @@ export async function executeGithubPullRequests(
 
     logger.log("pulls", "listed pull requests", {
       event: "github_pulls",
-      repo: `${opened.owner}/${opened.repo}`,
       count: pulls.length,
     });
 
@@ -428,8 +514,6 @@ export async function executeGithubReadFile(
 
     logger.log("file", "read file", {
       event: "github_file",
-      repo: `${opened.owner}/${opened.repo}`,
-      path: contents.path,
       router: presentation.router,
       fidelity: presentation.fidelity,
     });
@@ -459,7 +543,7 @@ async function readSource<T>(read: Promise<T>): Promise<T | { unavailable: strin
     return {
       unavailable:
         status === 403 || status === 404
-          ? `the deployment token cannot read them (HTTP ${status})`
+          ? `the GitHub connection cannot read them (HTTP ${status})`
           : "GitHub did not return them",
     };
   }
@@ -524,7 +608,7 @@ export async function executeGithubPrStatus(
       let username: string | null = null;
 
       if (input.mine) {
-        username = await deps.loadGithubUsername(deps.userId).catch(() => null);
+        username = opened.login ?? (await deps.loadGithubUsername(deps.userId).catch(() => null));
         if (!username) {
           return {
             ok: false,
@@ -553,7 +637,6 @@ export async function executeGithubPrStatus(
 
     logger.log("status", "read pull request status", {
       event: "github_pr_status",
-      repo: `${owner}/${repo}`,
       count: pulls.length,
     });
 
