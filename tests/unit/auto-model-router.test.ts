@@ -190,7 +190,8 @@ describe("Stage 2 — selectAutoRouteModel & full routeAutoModel pipeline", () =
     });
     expect(math.selectedSelectorId).toBe("auto");
     expect(math.domain).toBe("math_science");
-    expect(math.routedModelId).toBe(models.anthropic.opus.id);
+    // Auto promises zero data retention, which Opus 5.6 does not have.
+    expect(math.routedModelId).toBe(models.anthropic.opus_5_5.id);
     expect(math.routedModelLabel).toContain("Opus");
 
     const research = await routeAutoModel({
@@ -207,12 +208,12 @@ describe("Stage 2 — selectAutoRouteModel & full routeAutoModel pipeline", () =
   test("handles disconnected and idle activity states gracefully", async () => {
     const disconnectedHeld = await selectAutoRouteModel({
       text: "Still editing offline",
-      previousModelId: models.anthropic.opus.id,
+      previousModelId: models.anthropic.opus_5_5.id,
       activityState: "disconnected",
     });
     expect(disconnectedHeld.selectedSelectorId).toBe("auto");
     expect(disconnectedHeld.activityState).toBe("disconnected");
-    expect(disconnectedHeld.routedModelId).toBe(models.anthropic.opus.id);
+    expect(disconnectedHeld.routedModelId).toBe(models.anthropic.opus_5_5.id);
     expect(disconnectedHeld.changedMaterially).toBe(false);
 
     const idleEmpty = previewAutoModelClientSync({
