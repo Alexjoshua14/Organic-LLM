@@ -8,6 +8,11 @@ export type SourceSaveState = "idle" | "saving" | "saved" | "error";
 
 export type SourceDocLayout = "raw" | "refined" | "split";
 
+export type StrataIngestMode = "web" | "url" | "files" | "paste";
+
+/** What was last typed or pasted into an import field and not added yet. */
+export type StrataImportDraft = { mode: StrataIngestMode; value: string };
+
 export function getSectionLabels(): Record<StrataSectionKey, { title: string; subtitle: string }> {
   return {
     raw_text: {

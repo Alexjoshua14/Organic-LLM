@@ -1,26 +1,20 @@
 "use client";
 
 import type { StrataPageWithSections, StrataSourceComposerSettings } from "@/lib/schemas/strata";
-import type { StrataSurface } from "@/lib/strata/routes";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
+import type { StrataImportDraft } from "./strata-shell/strata-shell-model";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 
 import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome";
 import { StrataShellHeader } from "./strata-shell/StrataShellHeader";
 import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter";
 import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
+import { usePageTextExtraction } from "./strata-shell/usePageTextExtraction";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
 import { Button } from "@/components/third-party/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/third-party/ui/dialog";
 import { needsCondensedDraft } from "@/lib/schemas/strata";
 import { PageContentFrame } from "@/components/layout/page-content-frame";
 
@@ -42,7 +36,6 @@ export function StrataShell({
   initialData,
   dbAvailable,
   initialLocalOnly,
-  surface,
   onStorageModeChange,
   assistantSession,
   onRegisterComposerPersist,
@@ -50,22 +43,25 @@ export function StrataShell({
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
   initialLocalOnly: boolean;
-  surface: StrataSurface;
   onStorageModeChange: (enabled: boolean) => void;
   assistantSession: StrataPageAssistantSession;
   onRegisterComposerPersist: (fn: (patch: Partial<StrataSourceComposerSettings>) => void) => void;
 }) {
   const shell = useStrataShellController(initialData, initialLocalOnly);
   const [selectedSource, selectSource] = useState<string>();
-  const sourceProps = {
-    pageId: shell.page.id,
-    selected: selectedSource,
-    setSelected: selectSource,
-    sections: shell.sections,
-    setSections: shell.setSections,
-    localOnlyMode: shell.localOnly,
-    reduceMotion: shell.reducedMotion,
-  };
+  // Set until Sources has opened an empty source.
+  const [adding, setAdding] = useState(false);
+  // Outlives the import fields, which unmount in every other view.
+  const importDraft = useRef<StrataImportDraft | null>(null);
+  // Also outlives the views, so changing view doesn't stop it.
+  const extraction = usePageTextExtraction(shell.page.id, shell.setSections);
+  const { setActiveTab, setSourceDocLayout } = shell;
+  const addSources = useCallback(() => {
+    setSourceDocLayout("raw");
+    setActiveTab("source");
+    setAdding(true);
+  }, [setActiveTab, setSourceDocLayout]);
+  const finishAdding = useCallback(() => setAdding(false), []);
 
   useEffect(() => {
     onRegisterComposerPersist(shell.applySourceComposerSettingsPatch);
@@ -81,7 +77,6 @@ export function StrataShell({
       className="@container flex h-full min-h-0 min-w-0 flex-col gap-stack-md overflow-y-auto overscroll-y-contain px-inset-md pb-inset-sm sm:gap-stack-lg sm:px-inset-xl sm:pb-inset-lg"
     >
       <StrataShellHeader
-        surface={surface}
         title={shell.page.title}
         pageId={shell.page.id}
         localOnly={shell.localOnly}
@@ -107,28 +102,22 @@ export function StrataShell({
           )}
         </div>
       )}
-      {shell.activeTab === "source" && shell.sourceDocLayout === "refined" && (
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button type="button" variant="outline" className="min-h-11 self-start rounded-full">
-              Add sources
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="@container flex h-4/5 max-w-3xl flex-col gap-stack-lg overflow-hidden">
-            <div className="shrink-0">
-              <DialogTitle>Add sources</DialogTitle>
-              <DialogDescription>Write a note or import material for this page.</DialogDescription>
-            </div>
-            <StrataSourceTab {...sourceProps} sourceDocLayout="raw" />
-          </DialogContent>
-        </Dialog>
-      )}
       <div className="flex min-h-64 min-w-0 flex-1 flex-col">
         {shell.activeTab === "source" ? (
           <StrataSourceTab
-            key={shell.sourceDocLayout === "refined" ? "reader" : "editor"}
-            {...sourceProps}
+            pageId={shell.page.id}
+            selected={selectedSource}
+            setSelected={selectSource}
+            sections={shell.sections}
+            setSections={shell.setSections}
             sourceDocLayout={shell.sourceDocLayout}
+            localOnlyMode={shell.localOnly}
+            reduceMotion={shell.reducedMotion}
+            adding={adding}
+            onAddReady={finishAdding}
+            onAddSources={addSources}
+            importDraft={importDraft}
+            extraction={extraction}
           />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab
@@ -138,10 +127,7 @@ export function StrataShell({
             sections={shell.sections}
             isGenerating={shell.isGenerating}
             onPersistElaboratedJson={shell.persistElaboratedContentJson}
-            onOpenSources={() => {
-              shell.setSourceDocLayout("raw");
-              shell.setActiveTab("source");
-            }}
+            onAddSources={addSources}
             hasSources={shell.state !== "empty"}
             changed={shell.state === "changed"}
           />

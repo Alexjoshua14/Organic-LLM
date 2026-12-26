@@ -2,9 +2,14 @@
 
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 import type { SearchHit } from "@/lib/strata/client-imports";
+import type { RefObject } from "react";
+import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
 import { useEffect, useRef, useState } from "react";
-import { ClipboardPaste, ExternalLink, FileUp, Plus, Search } from "lucide-react";
+import { ChevronDown, ClipboardPaste, FileUp, Plus, Search } from "lucide-react";
+
+import { StrataLinkPreview } from "./StrataLinkPreview";
+import { StrataWebGlance, useEscapeToClose } from "./StrataWebGlance";
 
 import { Button } from "@/components/third-party/ui/button";
 import { Input } from "@/components/third-party/ui/input";
@@ -13,12 +18,13 @@ import {
   STRATA_CLIPBOARD_PASTE_MAX_CHARS,
   STRATA_TEXT_SOURCE_BODY_MAX,
 } from "@/lib/schemas/strata";
-import { importUrl, searchSources } from "@/lib/strata/client-imports";
+import { extractPage, searchSources } from "@/lib/strata/client-imports";
 import { newSource } from "@/lib/strata/editor-sources";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
 import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
+import { sourceUrlLine } from "@/lib/strata/text-sources";
+import { cn } from "@/lib/utils";
 
-export type StrataIngestMode = "web" | "url" | "files" | "paste";
 const EXTENSIONS = ".txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml";
 
 async function readFiles(files: File[], remaining: number) {
@@ -53,36 +59,56 @@ export function StrataSourceIngestPanels({
   pageId,
   mode,
   remaining,
+  importDraft,
   onAppendNodes,
   onPaste,
 }: {
   pageId: string;
   mode: StrataIngestMode;
   remaining: number;
+  /** Read on mount and written as you type, so switching views keeps an unfinished import. */
+  importDraft: RefObject<StrataImportDraft | null>;
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   onPaste: (text: string) => void;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValueState] = useState(() =>
+    importDraft.current?.mode === mode ? importDraft.current.value : ""
+  );
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [preview, setPreview] = useState<StrataTextSourceNode | null>(null);
+  const [link, setLink] = useState<{ href: string; truncated: boolean } | null>(null);
+  const [glance, setGlance] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pastedText = useRef<HTMLTextAreaElement>(null);
+  const glanceTitle = useRef<HTMLButtonElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const query = value.trim();
   const isUrl = mode === "url";
   const pasteTooLong = value.length > STRATA_CLIPBOARD_PASTE_MAX_CHARS;
 
   useEffect(() => () => request.current?.abort(), []);
+  useEscapeToClose(results, glance !== null, closeGlance);
+  function setValue(next: string) {
+    importDraft.current = next.trim() ? { mode, value: next } : null;
+    setValueState(next);
+  }
   function reset(value: string) {
     request.current?.abort();
     request.current = null;
     setBusy(false);
     setPreview(null);
     setHits(null);
+    setLink(null);
+    setGlance(null);
     setError("");
     setValue(value);
+  }
+  function closeGlance() {
+    glanceTitle.current?.focus();
+    setGlance(null);
   }
   async function perform(task: (signal: AbortSignal) => Promise<void>) {
     if (request.current) return;
@@ -109,9 +135,12 @@ export function StrataSourceIngestPanels({
 
       if (!safe.ok) throw new Error(safe.reason);
       // The endpoint returns an unsaved node. Approval reuses the preview.
-      const node = await importUrl(pageId, safe.href, signal);
+      setLink({ href: safe.href, truncated: false });
+      const { node, truncated } = await extractPage(pageId, safe.href, signal);
 
-      if (!signal.aborted) setPreview(node);
+      if (signal.aborted) return;
+      setLink({ href: safe.href, truncated });
+      setPreview(node);
     } else {
       const results = await searchSources(pageId, query, signal);
 
@@ -120,7 +149,9 @@ export function StrataSourceIngestPanels({
   }
 
   return (
-    <div className="min-h-0 flex-1 space-y-stack-lg overflow-y-auto overscroll-y-contain p-inset-md">
+    // Scrolling clips at this box's edge. Reach into the card's padding (at least `inset-sm`) so the
+    // glow around a result title is not cut off.
+    <div className="-mx-inset-sm min-h-0 flex-1 space-y-stack-lg overflow-y-auto overscroll-y-contain px-inset-xl py-inset-md">
       {mode === "files" ? (
         <div className="flex flex-col items-start gap-stack-md">
           <h2 className="text-lg font-medium">Import text files</h2>
@@ -251,26 +282,19 @@ export function StrataSourceIngestPanels({
               </Button>
             </div>
           </form>
-          {preview && (
-            <div className="space-y-stack-md">
-              <Input
-                aria-label="Source title"
-                maxLength={512}
-                value={preview.title}
-                onChange={(event) => setPreview({ ...preview, title: event.target.value })}
-                className="min-h-11"
-              />
-              <Button className="min-h-11 rounded-full" onClick={() => onAppendNodes([preview])}>
-                <Plus aria-hidden />
-                Add to sources
-              </Button>
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
-                {preview.body}
-              </p>
-            </div>
+          {link && (
+            <StrataLinkPreview
+              key={link.href}
+              url={link.href}
+              node={preview}
+              truncated={link.truncated}
+              error={error}
+              onTitleChange={(title) => preview && setPreview({ ...preview, title })}
+              onAdd={() => preview && onAppendNodes([preview])}
+            />
           )}
           {hits && (
-            <div className="space-y-stack-lg">
+            <div ref={results} className="space-y-stack-lg">
               {!hits.length && (
                 <p className="text-sm text-muted-foreground" role="status">
                   No results. Try a different search.
@@ -278,15 +302,21 @@ export function StrataSourceIngestPanels({
               )}
               {hits.map((hit, index) => (
                 <div key={index} className="space-y-stack-xs border-t border-border/50 pt-inset-sm">
-                  <a
-                    className="organic-focus inline-flex min-h-11 items-center gap-inline-sm break-words rounded-lg font-medium"
-                    href={hit.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    ref={glance === index ? glanceTitle : undefined}
+                    // Focus glows. `organic-focus` would draw a hard line under the title.
+                    className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden -mx-inset-sm inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg px-inset-sm py-inset-sm text-left font-medium"
+                    aria-expanded={glance === index}
+                    aria-controls={glance === index ? `strata-glance-${index}` : undefined}
+                    onClick={() => setGlance(glance === index ? null : index)}
                   >
-                    {hit.title || hit.url}
-                    <ExternalLink className="size-4 shrink-0" aria-hidden />
-                  </a>
+                    <span className="min-w-0 break-words">{hit.title || hit.url}</span>
+                    <ChevronDown
+                      className={cn("size-4 shrink-0", glance === index && "rotate-180")}
+                      aria-hidden
+                    />
+                  </button>
                   <p className="line-clamp-4 break-words text-sm leading-relaxed text-muted-foreground">
                     {hit.snippet}
                   </p>
@@ -294,8 +324,9 @@ export function StrataSourceIngestPanels({
                     variant="outline"
                     className="min-h-11 rounded-full"
                     onClick={() => {
+                      // Saved as it is; the page's text is then extracted into it.
                       const body = sanitizeRawUserInput(
-                        [hit.snippet, `Source URL: ${hit.url}`].filter(Boolean).join("\n\n")
+                        [hit.snippet, sourceUrlLine(hit.url)].filter(Boolean).join("\n\n")
                       );
 
                       onAppendNodes([
@@ -307,15 +338,23 @@ export function StrataSourceIngestPanels({
                     }}
                   >
                     <Plus aria-hidden />
-                    {hit.snippet ? "Add excerpt" : "Add reference"}
+                    Add to sources
                   </Button>
+                  {glance === index && (
+                    <StrataWebGlance
+                      id={`strata-glance-${index}`}
+                      url={hit.url}
+                      title={hit.title || hit.url}
+                      onClose={closeGlance}
+                    />
+                  )}
                 </div>
               ))}
             </div>
           )}
         </>
       )}
-      {error && (
+      {error && !link && (
         <p className="break-words text-sm text-destructive" role="alert">
           {error}
         </p>

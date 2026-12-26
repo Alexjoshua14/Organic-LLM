@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { memo, useMemo } from "react";
-import { BookOpenText, Copy, Download } from "lucide-react";
+import { BookOpenText, Copy, Download, FilePlus2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -47,12 +47,14 @@ export const StrataReader = memo(function StrataReader({
   label,
   markdown,
   empty,
+  onAddSources,
   action,
   children,
 }: {
   label: string;
   markdown: string;
   empty: ReactNode;
+  onAddSources?: () => void;
   action?: ReactNode;
   children?: ReactNode;
 }) {
@@ -85,6 +87,18 @@ export const StrataReader = memo(function StrataReader({
         </h2>
         {count > 0 && (
           <div className="flex items-center gap-inline-sm">
+            {onAddSources && (
+              <Button
+                variant="ghost"
+                className="min-h-11 rounded-full"
+                aria-label="Add sources"
+                title="Add sources"
+                onClick={onAddSources}
+              >
+                <FilePlus2 aria-hidden />
+                <span className="hidden @2xl/reader:inline">Add sources</span>
+              </Button>
+            )}
             {action}
             <Button
               variant="ghost"
@@ -118,7 +132,13 @@ export const StrataReader = memo(function StrataReader({
         ) : (
           <div className="mx-auto flex min-h-full max-w-sm flex-col items-center justify-center gap-stack-lg py-inset-lg text-center text-sm leading-relaxed text-muted-foreground">
             <BookOpenText className="size-7" aria-hidden />
-            {empty}
+            <p>{empty}</p>
+            {onAddSources && (
+              <Button variant="outline" className="min-h-11 rounded-full" onClick={onAddSources}>
+                <FilePlus2 aria-hidden />
+                Add sources
+              </Button>
+            )}
           </div>
         )}
       </div>
