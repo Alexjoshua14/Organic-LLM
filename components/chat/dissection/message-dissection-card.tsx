@@ -91,7 +91,7 @@ function Disclosure({
 }) {
   return (
     <details className="group/disclosure">
-      <summary className="organic-focus flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
+      <summary className="organic-focus -mx-inset-sm rounded-md px-inset-sm flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
         <span className="min-w-0 truncate">{summary}</span>
         <span className="shrink-0 text-xs text-muted-foreground">
           {meta ? <>{meta} · </> : null}
@@ -430,7 +430,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
                   ))}
                 </ul>
                 <details className="group/armed">
-                  <summary className="organic-focus cursor-pointer select-none text-xs text-muted-foreground">
+                  <summary className="organic-focus -mx-inset-sm rounded-md px-inset-sm cursor-pointer select-none text-xs text-muted-foreground">
                     <span className="group-open/armed:hidden">Show all {tools.armed.length}</span>
                     <span className="hidden group-open/armed:inline">Hide tools</span>
                   </summary>

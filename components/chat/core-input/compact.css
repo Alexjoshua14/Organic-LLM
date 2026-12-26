@@ -227,7 +227,7 @@
 .core-input-tab button:not(:disabled):hover,
 .core-input-tab button:not(:disabled):focus-visible {
   color: var(--foreground);
-  background: transparent;
+  background-color: transparent;
 }
 .core-input-tab button::after {
   content: "";

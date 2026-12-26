@@ -37,7 +37,7 @@
   border: 0;
 }
 
-/* The scroll region. Keyboard focus is a Lumen wash plus a lower-edge cue (organic-focus). */
+/* The scroll region. Keyboard focus is the shared fill and Lumen glow (organic-focus). */
 .scroll {
   max-width: 100%;
   overflow-x: auto;

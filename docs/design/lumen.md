@@ -87,8 +87,8 @@ Every Lumen surface is one of these. Use one before inventing another; add a new
 
 ## Not covered here
 
-- **Keyboard focus** is an ink and a wash, not a rim: see [Focus feedback](./focus-feedback.md).
-  Its light appearance keeps a deeper Lumen-family ink.
+- **Keyboard focus** is a soft fill inside this glow or shadow, not a rim: see
+  [Focus feedback](./focus-feedback.md).
 - **The auto-model pill** carries its own light handling.
 - **Admin index cards** still use a warm Lumen-tinted shadow in light mode. It predates this
   rule and should move to the shadow tokens.
