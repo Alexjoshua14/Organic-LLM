@@ -4,6 +4,8 @@ import type { SpeakScreenSurface } from "@/lib/schemas/speak-screen-context";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 
+import { waitForElement } from "../helpers/wait";
+
 import {
   useVoiceSession,
   VoiceSessionProvider,
@@ -273,7 +275,7 @@ describe("VoiceSessionProvider resume", () => {
 
     expect(harness.transports[0]!.closed).toBe(true);
 
-    fireEvent.click(await ui.findByRole("button", { name: "Resume voice session" }));
+    fireEvent.click(await waitForElement(() => ui.queryByRole("button", { name: "Resume voice session" })));
 
     // Asserted on the durable record rather than `connected`, which the short window may already
     // have paused again.

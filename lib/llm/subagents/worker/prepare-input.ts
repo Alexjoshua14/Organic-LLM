@@ -19,6 +19,7 @@ import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
 import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
+import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
 
@@ -228,10 +229,15 @@ export async function prepareWorkerTools(args: {
 }
 
 export async function workerModelMessages(history: UIMessage[], assignment: UIMessage) {
-  return convertToModelMessages(foldSystemNoticesForModel([...history, assignment]), {
-    ignoreIncompleteToolCalls: true,
-    tools: { read_context_item: createReadContextItemTool(async () => []) },
-  });
+  const messages = await convertToModelMessages(
+    foldSystemNoticesForModel([...history, assignment]),
+    {
+      ignoreIncompleteToolCalls: true,
+      tools: { read_context_item: createReadContextItemTool(async () => []) },
+    }
+  );
+
+  return withoutSignedThinking(messages);
 }
 
 export async function inspectWorkerInput(
