@@ -3,6 +3,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { createFakeMP3, uint8ArrayToRecord } from "../helpers/mock-tts";
+import { waitUntil } from "../helpers/wait";
 
 // Merged over the real hook and restored after this file: a bare stub dropped
 // `useSubmitOnEnter` and `evaluateSubmitOnEnter` for every file loaded after it.
@@ -149,7 +150,7 @@ describe("AudioSnippet ElevenLabs playback", () => {
       meta: { tone: "reflective, calm, deliberate" },
     };
 
-    const { getByRole, queryByText, getByTestId, getByLabelText } = render(
+    const { getByRole, queryByRole, queryByText, getByTestId, getByLabelText } = render(
       <GenUIRenderer data={{ block }} messageId="audio-1" />
     );
 
@@ -161,9 +162,7 @@ describe("AudioSnippet ElevenLabs playback", () => {
     // Click Play -> synthesizes via /api/ai/tts and transitions to playing
     fireEvent.click(playButton);
 
-    await waitFor(() => {
-      expect(getByRole("button", { name: /pause audio/i })).toBeTruthy();
-    });
+    await waitUntil(() => queryByRole("button", { name: /pause audio/i }) !== null);
 
     expect(fetchCalls).toHaveLength(1);
     expect(fetchCalls[0]?.url).toBe("/api/ai/tts");
@@ -185,16 +184,12 @@ describe("AudioSnippet ElevenLabs playback", () => {
     const pauseButton = getByRole("button", { name: /pause audio/i });
     fireEvent.click(pauseButton);
 
-    await waitFor(() => {
-      expect(getByRole("button", { name: /play audio/i })).toBeTruthy();
-    });
+    await waitUntil(() => queryByRole("button", { name: /play audio/i }) !== null);
 
     // Click Play again -> plays from cached audio without a second fetch call
     fireEvent.click(getByRole("button", { name: /play audio/i }));
 
-    await waitFor(() => {
-      expect(getByRole("button", { name: /pause audio/i })).toBeTruthy();
-    });
+    await waitUntil(() => queryByRole("button", { name: /pause audio/i }) !== null);
     expect(fetchCalls).toHaveLength(1);
   });
 
@@ -216,15 +211,17 @@ describe("AudioSnippet ElevenLabs playback", () => {
       script: "Unique script for error test.",
     };
 
-    const { getByRole } = render(<GenUIRenderer data={{ block }} messageId="audio-err" />);
+    const { getByRole, queryByRole } = render(
+      <GenUIRenderer data={{ block }} messageId="audio-err" />
+    );
 
     const playButton = getByRole("button", { name: /play audio/i });
     fireEvent.click(playButton);
 
-    await waitFor(() => {
-      const alert = getByRole("alert");
-      expect(alert.textContent).toContain("ELEVENLABS_API_KEY is not configured");
-    });
+    await waitUntil(
+      () =>
+        queryByRole("alert")?.textContent?.includes("ELEVENLABS_API_KEY is not configured") === true
+    );
 
     // Button remains enabled so the user can retry after configuring their key
     expect((getByRole("button", { name: /play audio/i }) as HTMLButtonElement).disabled).toBe(

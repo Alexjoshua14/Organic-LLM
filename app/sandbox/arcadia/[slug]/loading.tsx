@@ -1,5 +1,5 @@
-import { ChatPageLoading } from "@/components/chat/chat-page-loading";
+import { ArcadiaPageLoading } from "../_components/arcadia-page-loading";
 
-export default function ChatLoading() {
-  return <ChatPageLoading framed={false} />;
+export default function ArcadiaLoading() {
+  return <ArcadiaPageLoading />;
 }
