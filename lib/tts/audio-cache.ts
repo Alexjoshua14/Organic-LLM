@@ -5,6 +5,9 @@
  * Designed so the same API can later persist to Supabase/blob by swapping the implementation.
  */
 
+import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
+import { ELEVENLABS_V3_SPEECH_MODEL_ID } from "@/lib/tts/elevenlabs-v3-speech";
+
 const DB_NAME = "organic-llm-tts-cache";
 const DB_VERSION = 1;
 const STORE_NAME = "audio";
@@ -13,14 +16,19 @@ export type TTSCacheKeyInput = {
   text: string;
   model?: string;
   skipTransform?: boolean;
+  /** Synthesis speed used when generating the audio (not client playbackRate). */
+  speed?: number;
+  voiceId?: string;
 };
 
 /** Compute a deterministic cache key (SHA-256 hex) so the same input never hits the network twice. */
 export async function getTTSCacheKey(input: TTSCacheKeyInput): Promise<string> {
   const payload = JSON.stringify({
     text: input.text,
-    model: input.model ?? "eleven_multilingual_v2",
+    model: input.model ?? ELEVENLABS_V3_SPEECH_MODEL_ID,
     skipTransform: input.skipTransform ?? false,
+    speed: input.speed ?? ELEVENLABS_SYNTHESIS_SPEED,
+    voiceId: input.voiceId?.trim() || "default",
   });
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
 

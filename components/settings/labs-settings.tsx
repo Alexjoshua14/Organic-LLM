@@ -32,6 +32,11 @@ export const LABS_TOGGLES: readonly LabsToggle[] = [
     caption: "Renders Markdown as you draft in Arcadia.",
   },
   {
+    key: "classicArcadiaComposer",
+    label: "Classic Arcadia composer",
+    caption: "Brings back the previous Arcadia composer in place of CoreInput Next.",
+  },
+  {
     key: "experimentalContextEffort",
     label: "Context effort",
     caption: "Adds a slider in Arcadia for how much memory is compiled before each answer.",

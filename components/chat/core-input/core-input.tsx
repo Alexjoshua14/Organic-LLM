@@ -128,6 +128,8 @@ import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
 
+import type { Editor } from "@tiptap/core";
+
 type CoreInputProps = {
   /** Validated display seed for this scope, supplied by the request page. */
   initialSettings?: CoreInputInitialSettings | null;
@@ -189,6 +191,15 @@ type CoreInputProps = {
    * are the default composer's, so Stage and Arcadia show the same thing.
    */
   variant?: "default" | "compact" | "stage-beta";
+  /**
+   * `next` is CoreInput Next (promoted from the CoreInput lab, COA-934): the compact row at every
+   * width, settings that leave the focused draft in place, and a Lumen
+   * rim that answers focus and hover. Behaviour is the same composer. Arcadia uses it by default
+   * (Settings → Labs → Classic Arcadia composer switches it back); other surfaces stay `classic`.
+   */
+  presentation?: "classic" | "next";
+  /** A synthetic lab story has no thread, thread references, saved preferences or draft routing. */
+  labPreview?: boolean;
   /** Optional realtime start/stop control. It takes the dictation mic's place. */
   voiceControl?: ReactNode;
   /**
@@ -319,7 +330,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   status,
   disabled,
   className,
-  chatId,
+  chatId: threadId,
   isBlankChat,
   enableMarkdownInputPreview = false,
   initialDraft,
@@ -340,6 +351,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   secondarySubmitDisabled = false,
   secondarySubmitPending = false,
   variant = "default",
+  presentation = "classic",
+  labPreview = false,
   voiceControl,
   featureHints = false,
   showContextBudget = true,
@@ -351,7 +364,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   queueSendMode = false,
   queueTargetAgentId,
   personaEnabled = false,
-  snapshotScope,
+  snapshotScope: settingsScope,
   initialSettings,
   contextEffortRef,
   slashCommands,
@@ -361,6 +374,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   lessons,
   threadTuning,
 }) => {
+  const chatId = labPreview ? undefined : threadId;
+  const snapshotScope = labPreview ? undefined : settingsScope;
   const { refreshSidebarChats } = useSharedChatContext();
   // What this composer just did, for its lessons. Free when nothing listens.
   const [lessonSignals] = useState(createComposerSignals);
@@ -390,7 +405,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [pendingSend, setPendingSend] = useState<typeof pendingSendRef.current>(null);
   const hydrated = useHydrated();
   const seed =
-    initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
+    !labPreview && initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
       ? initialSettings
       : null;
   // Client navigation starts from the last displayed frame; hydration must use the server seed.
@@ -445,8 +460,11 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [contextEffort, setContextEffort] = useState<ContextEffortLevel>(
     initialFrame.contextEffort
   );
-  const showContextEffort = experience === "arcadia" && useMemories && experimentalContextEffort;
+  // A story shows the fullest panel whatever this browser's beta setting says.
+  const contextEffortEnabled = labPreview || experimentalContextEffort;
+  const showContextEffort = experience === "arcadia" && useMemories && contextEffortEnabled;
   const [inputMarkdownMode, setInputMarkdownMode] = useState<InputMarkdownMode>("edit");
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const morphRootRef = useRef<HTMLDivElement | null>(null);
   const morphRef = useRef<MorphTimeline | null>(null);
@@ -623,7 +641,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       const settled = { ...next, modelId: nextModel.id };
 
       settingsRef.current = settled;
-      if (variant !== "stage-beta") lastDisplayedSettings = settled;
+      if (!labPreview && variant !== "stage-beta") lastDisplayedSettings = settled;
       setModel((current) => (current.id === nextModel.id ? current : nextModel));
       setEffort(settled.effort);
       setContextEffort(settled.contextEffort);
@@ -643,6 +661,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffortRef,
       defaultModel,
       effortRef,
+      labPreview,
       modelRef,
       useMemoriesRef,
       useSpeechFriendlyRef,
@@ -653,6 +672,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   const persistUserSettings = useCallback(
     (next: CoreInputSettings, previous: CoreInputSettings) => {
+      if (labPreview) return;
       const scope = snapshotScopeRef.current;
 
       // A side thread's changes end with it: no cache, no sync, no legacy prefs.
@@ -673,7 +693,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         setSettings({ contextEffortLevel: next.contextEffort });
       }
     },
-    [legacyPrefKeys, variant]
+    [labPreview, legacyPrefKeys, variant]
   );
 
   /** The only path that persists: settings the user chose, never settings they were shown. */
@@ -775,6 +795,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Resolve settings on mount and on every scope change, morphing from what was on screen.
   useLayoutEffect(() => {
     const scope = snapshotScopeRef.current;
+
+    if (labPreview) {
+      hasHydratedRef.current = true;
+      // Stories remount for each preset. Keep edits if a caller passes a new control ref.
+      applySettings(settingsRef.current);
+
+      return;
+    }
+
     const defaults: CoreInputSettings = {
       modelId: defaultModel.id,
       effort: defaultEffort,
@@ -810,6 +839,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       writeLegacyComposerPrefs(localStorage, legacyPrefKeys, target);
     morphTo(target, from);
   }, [
+    applySettings,
+    labPreview,
     scopeKey,
     initialFrame,
     legacyPrefKeys,
@@ -838,10 +869,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   // Unscoped composers follow the global context-effort setting (e.g. changed in Settings).
   useEffect(() => {
-    if (scopeKey || !hasHydratedRef.current) return;
+    if (labPreview || scopeKey || !hasHydratedRef.current) return;
     if (savedContextEffort === settingsRef.current.contextEffort) return;
     applySettings({ ...settingsRef.current, contextEffort: savedContextEffort });
-  }, [savedContextEffort, scopeKey, applySettings]);
+  }, [labPreview, savedContextEffort, scopeKey, applySettings]);
 
   // Snap effort when the selected model doesn't support the current level. A correction,
   // not a choice, so it is applied without persisting.
@@ -1044,6 +1075,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   );
 
   const routedAutoPreview = useAutoModelPreview({
+    enableNetworkPreview: !labPreview,
     selectedModelId: model.id,
     text,
     experience,
@@ -1187,11 +1219,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           const id = parseThreadPointer(event.clipboardData.getData("text/plain"));
 
           if (!id || threadReferences.length >= (variant === "stage-beta" ? 3 : 8)) return;
+          // A story has no threads to look up; the pointer stays plain text.
+          if (labPreview) return;
           event.preventDefault();
           event.stopPropagation();
           addThreadReference(id);
         }}
         onEditor={setComposerEditor}
+        onMenuOpenChange={setSlashMenuOpen}
         onSelect={autoModelPreview.notifySelectionOrCursorMove}
       />
     );
@@ -1199,7 +1234,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     return editBody;
   };
 
-  const useCondensedLayout = variant === "compact" || isCondensed;
+  const next = presentation === "next";
+  const useCondensedLayout = next || variant === "compact" || isCondensed;
   // Which footer controls render, and where. The rules live in footer/footer-placement.ts.
   const footerPlacement = resolveFooterPlacement({
     condensed: useCondensedLayout,
@@ -1212,6 +1248,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     hasSteer: Boolean(onSecondarySubmit),
     showContextEffort,
     hasAttachments: variant !== "stage-beta",
+    hasThreadReferences: !labPreview,
   }); // Compact: one line until the draft needs more room, then stacked (see the reflow design doc).
   const stacked = useComposerReflow(toolsRef, composerEditor, {
     enabled: useCondensedLayout,
@@ -1434,6 +1471,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {useCondensedLayout ? (
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
+              presentation={presentation}
+              slashMenuOpen={slashMenuOpen}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}
@@ -1517,8 +1556,13 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Compact steer: a tab in the strip above the shell, beside the live voice bar's drawer.
   const tabSteer = useCondensedLayout && footerPlacement.steer === "tab" ? steer : null;
 
+  // Memory on: the rim breathes (classic and Next). Memory off: classic shows no rim; Next lights
+  // it on focus, and on hover in dark (editor-focus-lumen, composer-editor.css).
   const shell = (
-    <HomeComposerLumenShell className="core-input-memory-lumen" enabled={useMemories}>
+    <HomeComposerLumenShell
+      className={next && !useMemories ? "editor-focus-lumen" : "core-input-memory-lumen"}
+      enabled={next || useMemories}
+    >
       {composer}
     </HomeComposerLumenShell>
   );
@@ -1531,6 +1575,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         ref={morphRootRef}
         className="relative z-40 w-full min-w-0"
         data-core-input-morph={morphing ? "running" : undefined}
+        data-core-input-presentation={presentation}
         data-core-input-root=""
         style={{ "--core-input-morph-pulse-ms": `${CORE_INPUT_MORPH_PULSE_MS}ms` } as CSSProperties}
         onKeyDownCapture={fastForwardMorph}
