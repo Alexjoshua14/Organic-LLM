@@ -119,7 +119,10 @@ describe("platform explorer catalog", () => {
       tierToGatewayModelId("reflex", true),
       tierToGatewayModelId("reasoning", true),
     ]);
-    expect(tierToGatewayModelId("reasoning", false)).toBe(tierToGatewayModelId("reasoning", true));
+    expect(route("auto-delphi-standard")).toEqual([
+      tierToGatewayModelId("reflex", false),
+      tierToGatewayModelId("reasoning", false),
+    ]);
     expect(route("auto-picker")).toEqual([AUTO_PICKER_GATEWAY_MODEL_ID]);
     expect(route("auto-gate")).toEqual([JEV_GATEWAY_MODEL_ID]);
     expect(route("default-pick")).toEqual([DEFAULT_CHAT_MODEL.id]);

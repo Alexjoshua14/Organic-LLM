@@ -632,9 +632,9 @@ export const PLATFORM_MODEL_ROUTES: readonly PlatformModelRoute[] = [
   {
     id: "auto-architecture",
     label: "Auto · architecture",
-    modelIds: [m.anthropic.sonnet.id, m.anthropic.opus.id],
+    modelIds: [m.anthropic.sonnet.id, m.anthropic.opus_5_5.id],
   },
-  { id: "auto-math", label: "Auto · math", modelIds: [m.anthropic.opus.id] },
+  { id: "auto-math", label: "Auto · math", modelIds: [m.anthropic.opus_5_5.id] },
   { id: "auto-research", label: "Auto · research", modelIds: [m.google.pro.id] },
   {
     id: "auto-creative",
@@ -643,7 +643,12 @@ export const PLATFORM_MODEL_ROUTES: readonly PlatformModelRoute[] = [
   },
   {
     id: "auto-delphi",
-    label: "Delphi Auto",
+    label: "Delphi Auto · ZDR",
+    modelIds: [m.google.flashLite.id, m.anthropic.opus_5_5.id],
+  },
+  {
+    id: "auto-delphi-standard",
+    label: "Delphi Auto · ZDR off",
     modelIds: [m.google.flashLite.id, m.anthropic.opus.id],
   },
   { id: "auto-picker", label: "Auto picker", modelIds: [m.google.flashLite.id] },
@@ -656,13 +661,13 @@ export const PLATFORM_MODEL_ROUTES: readonly PlatformModelRoute[] = [
       m.google.flashLite.id,
       m.anthropic.haiku.id,
       m.anthropic.sonnet.id,
-      m.anthropic.opus.id,
+      m.anthropic.opus_5_5.id,
     ],
   },
   {
     id: "thread-titles",
     label: "Thread titles",
-    modelIds: [m.google.flashLite_3_1.id, m.anthropic.opus.id],
+    modelIds: [m.google.flashLite_3_1.id, m.anthropic.opus_5_5.id],
   },
   { id: "tab-titles", label: "Tab titles", modelIds: [m.google.flashLite_3_1.id] },
   { id: "chat-state", label: "Chat state updates", modelIds: [m.google.flash.id] },
@@ -678,7 +683,7 @@ export const PLATFORM_MODEL_ROUTES: readonly PlatformModelRoute[] = [
   {
     id: "github-distillers",
     label: "GitHub distillers",
-    modelIds: [m.openai.luna.id, m.openai.terra.id, m.anthropic.haiku.id, m.moonshotai.kimiCode.id],
+    modelIds: [m.openai.luna.id, m.openai.terra.id, m.anthropic.haiku.id, m.moonshotai.kimi_2_6.id],
   },
   { id: "aion-presence", label: "Aion presence", modelIds: [m.openai.oss20b.id] },
   { id: "speech-replies", label: "Speech replies", modelIds: [m.openai.gpt4oMini.id] },
