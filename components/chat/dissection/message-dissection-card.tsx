@@ -216,8 +216,7 @@ export type MessageDissectionCardProps = {
  */
 export function MessageDissectionCard({ dissection, title, onClose }: MessageDissectionCardProps) {
   const reduceMotion = useReducedMotion();
-  // Admin-only diagnostics. Never an authorization check.
-  const isAdmin = useIsAdmin() === true;
+  const isAdmin = useIsAdmin();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const { cost, context, tools, memories, model, usage, toolOutputs, runtime } = dissection;
   const composition = dissection.budget ? getContextComposition(dissection.budget) : null;
@@ -227,7 +226,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
   const armedCategories = getActiveToolCategories(tools.armed);
   const delegates = tools.called.filter((call) => call.delegate);
   const otherCalls = tools.called.filter((call) => !call.delegate);
-  const showRuntime = isAdmin && runtime != null;
+  const showRuntime = isAdmin === true && runtime != null;
 
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -485,7 +484,8 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
           </div>
         </Section>
 
-        {isAdmin && dissection.dispatchCalls.length > 0 ? (
+        {/* Admin-only diagnostics. Never an authorization check. */}
+        {isAdmin === true && dissection.dispatchCalls.length > 0 ? (
           <Section index={4} title="Subagent calls">
             <Disclosure
               meta={`${dissection.dispatchCalls.length}`}
