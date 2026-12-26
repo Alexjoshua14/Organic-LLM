@@ -16,12 +16,12 @@ import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 import { replyPlainText } from "./title";
 import { toolOutputBreakdown, type ToolOutputBreakdown } from "./tool-breakdown";
 
+import { getModelCost } from "@/lib/rate-limit/llm-cost";
+import { chatModelById } from "@/lib/schemas/chat";
 import {
   parseAssembledCall,
   type AssembledCallView,
 } from "@/lib/llm/subagents/orchestrator/assembled-call";
-import { getModelCost } from "@/lib/rate-limit/llm-cost";
-import { chatModelById } from "@/lib/schemas/chat";
 
 export type DissectionCostLine = { tokens: number | null; usd: number | null };
 
