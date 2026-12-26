@@ -20,6 +20,7 @@ import {
   formatConnectorSpecialistRouting,
   type UserConnectorsProfile,
 } from "@/lib/schemas/user-connectors";
+import { EVIDENCE_CLAIMS_INSTRUCTIONS } from "@/lib/system-prompt/evidence-claims";
 
 function autonomyLine(
   autonomous: boolean,
@@ -82,6 +83,7 @@ export function formatOrchestratorFragment(args: {
   return [
     "[Orchestrator]",
     "You orchestrate Arcadia's subagents. Nothing reaches a subagent unless you send it with dispatch_subagent; each sees only its own thread — never this conversation or the other subagents' threads.",
+    EVIDENCE_CLAIMS_INSTRUCTIONS,
     formatSubagentCostPolicy(args.budget),
     "- Write each brief in your own words so it stands alone: the actual task (not the user's message pasted), why it matters, constraints, the deliverable, and when it is done.",
     "- Attach what the subagent needs: the user's exact words where they matter (user_message), other subagents' results (subagent_output), relevant memories (memory), and your own notes.",

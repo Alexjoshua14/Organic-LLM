@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
 import { render } from "../helpers/render";
+import { waitForElement } from "../helpers/wait";
 
 import { GenUIToolResult } from "@/components/chat/gen-ui/GenUIToolResult";
 import { ChoiceProvider } from "@/components/chat/gen-ui/choice-context";
@@ -426,7 +427,7 @@ describe("choice submit and hydrate", () => {
     fireEvent.click(view.getByRole("radio", { name: "Keep the draft" }));
     fireEvent.click(view.getByRole("button", { name: "Submit choice" }));
 
-    expect((await view.findByRole("status")).textContent).toBe(
+    expect((await waitForElement(() => view.queryByRole("status"))).textContent).toBe(
       `${FIXTURE_CHOICE.question} You chose Keep the draft`
     );
     expect(view.queryAllByRole("radio")).toHaveLength(0);
