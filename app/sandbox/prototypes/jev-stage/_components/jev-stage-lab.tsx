@@ -5,7 +5,7 @@ import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLumenActivity, useLumenPress } from "@coalescence-labs/design/lumen";
-import { ArrowLeft, ListTree } from "lucide-react";
+import { ArrowLeft, Bell, ListTree } from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { JevStageInterruptionNotice } from "./jev-stage-interruption";
@@ -196,17 +196,28 @@ export function JevStageLab() {
             agentState={agentState}
             conversationRail={conversationRail}
             pageNavigation={
-              <Link
-                aria-label="Back to prototypes"
-                className="organic-focus flex min-h-11 min-w-11 shrink-0 items-center text-sm text-muted-foreground @sm:pe-inset-sm"
-                data-dim-background
-                href="/sandbox/prototypes"
-              >
-                <span className="grid size-11 place-items-center md:size-9">
-                  <ArrowLeft aria-hidden className="size-4" />
-                </span>
-                <span className="hidden @sm:inline">Prototypes</span>
-              </Link>
+              <>
+                <Link
+                  aria-label="Back to prototypes"
+                  className="organic-focus flex min-h-11 min-w-11 shrink-0 items-center text-sm text-muted-foreground @sm:pe-inset-sm"
+                  data-dim-background
+                  href="/sandbox/prototypes"
+                >
+                  <span className="grid size-11 place-items-center md:size-9">
+                    <ArrowLeft aria-hidden className="size-4" />
+                  </span>
+                  <span className="hidden @sm:inline">Prototypes</span>
+                </Link>
+                <Link
+                  href="/sandbox/prototypes/jev-stage/ergon"
+                  className="organic-focus organic-lumen-interactive flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-inline-sm rounded-md text-sm text-muted-foreground @md:px-inset-sm"
+                  aria-label="Ergon watch"
+                  data-dim-background
+                >
+                  <Bell aria-hidden className="size-4" />
+                  <span className="hidden @md:inline">Ergon watch</span>
+                </Link>
+              </>
             }
             composerPlaceholder={
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"

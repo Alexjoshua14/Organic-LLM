@@ -24,9 +24,9 @@ import { stageNavigation, stageViews } from "@/lib/stage/views";
  */
 const ACTION_CRITERIA: Record<JevStageActionKind, string> = {
   respond:
-    "Answer a question or prepare new explanatory content for Stage. For a requested guide or example, gather the facts, then give the Designer a brief with the substance.",
+    "Answer a question, look up tickets in the connected Ergon workspace, or prepare new explanatory content for Stage. For a requested guide or example, gather the facts, then give the Designer a brief with the substance.",
   orchestrate:
-    "Hand the request to the agent orchestrator for multi-step work that needs specialists, research then writing, or several parallel goals",
+    "Hand the request to the agent orchestrator for multi-step work that needs specialists, research then writing, several parallel goals, or explicitly delegating an Ergon assignment to Mira",
   memory_search: "Search the owner's saved memories for something they told Organic before",
   web_search: "Run a standalone public lookup when the user primarily wants search results. Use Respond or Orchestrate for a guide that needs sources synthesized.",
   view_switch:

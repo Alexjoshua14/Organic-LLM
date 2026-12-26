@@ -3,6 +3,7 @@ import "server-only";
 import { generateText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
 
 import { createJevAppTools } from "./app-tools";
+import { createStageErgonReadTools } from "./ergon-read";
 import { maxOutputTokensForBudget } from "./budget";
 import { jevStageKeys, mutateJevStage, readJevStage } from "./store";
 
@@ -115,6 +116,7 @@ export async function resolveJevApproval(args: {
   // Build allowed tools before claiming so a transient connector lookup can be retried.
   const available: ToolSet = {
     ...createStageTurnTools(ownerId, { memory: true, webSearch: true }),
+    ...(await createStageErgonReadTools(ownerId)),
     ...(await createJevAppTools(ownerId, (await readJevStage(ownerId)).stage)),
   };
   const pending = await claimApproval(ownerId, decision.id);
