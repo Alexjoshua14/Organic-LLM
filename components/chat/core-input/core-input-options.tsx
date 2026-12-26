@@ -54,6 +54,7 @@ export function CoreInputOptions({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
   const [align, setAlign] = useState<"start" | "center">("start");
   const [allowFlip, setAllowFlip] = useState(false);
   const [shell, setShell] = useState<HTMLElement | null>(null);
@@ -74,6 +75,10 @@ export function CoreInputOptions({
   const draftFocused = () =>
     presentation === "next" &&
     shell?.querySelector('[contenteditable="true"]:focus, textarea:focus');
+
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useLayoutEffect(() => {
     const trigger = triggerRef.current;
@@ -197,7 +202,8 @@ export function CoreInputOptions({
           onCloseAutoFocus={(event) => {
             // Escape while typing leaves the caret alone. Keyboard users entering the panel
             // still get the popover's normal focus return to the trigger.
-            if (draftFocused()) event.preventDefault();
+            // Radix returns focus on a timer; by then the panel may be open again and own it.
+            if (draftFocused() || openRef.current) event.preventDefault();
           }}
           tabIndex={-1}
         >

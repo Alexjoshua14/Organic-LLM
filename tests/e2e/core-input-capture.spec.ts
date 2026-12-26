@@ -182,6 +182,31 @@ for (const phone of [true, false]) {
   });
 }
 
+test("reopening settings before the last close settles keeps focus in the panel", async ({
+  page,
+}) => {
+  await openComposer(page, false, "presentation=next&surface=lab&view=editor");
+  const trigger = page.getByRole("button", { name: "Composer options" });
+  const panel = page.getByRole("dialog", { name: "Composer settings" });
+
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  // One task, so the first close hands focus back only after the panel is open again.
+  await trigger.evaluate((node: HTMLElement) => {
+    node.click();
+
+    return new Promise<void>((resolve) => {
+      queueMicrotask(() => {
+        node.focus();
+        node.click();
+        setTimeout(resolve, 50);
+      });
+    });
+  });
+  await expect(panel).toBeFocused();
+});
+
 test("typing a slash command swaps settings for the command menu", async ({ page }) => {
   await openComposer(page, true, "surface=arcadia&presentation=next");
   const editor = page.locator('[data-reflow="area"] [role="textbox"]');
