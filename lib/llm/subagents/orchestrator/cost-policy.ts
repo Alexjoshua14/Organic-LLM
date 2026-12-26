@@ -23,7 +23,8 @@ export function getSubagentTierModel(tier: SubagentModelTier): ChatModel {
     case "standard":
       return models.anthropic.sonnet;
     case "frontier":
-      return models.anthropic.opus;
+      // Opus 5.6 has no ZDR route, and a tier is one model whatever the user's setting.
+      return models.anthropic.opus_5_5;
   }
 }
 
@@ -348,7 +349,7 @@ export function formatSubagentCostPolicy(
     "- Budget first: answer in this thread when your existing context and tools can produce the requested result. Routine drafting, summarizing, planning, explanations and small edits do not need a specialist.",
     "- Delegate only when the user explicitly asks for a specialist, its tools or expertise are needed, or a distinct substantial deliverable benefits from isolation. Prefer the smallest suitable specialist; do not split one task across several agents merely because their roles overlap.",
     "- Start with one specialist. A second dispatch requires additionalDispatchReason explaining the independent work it adds. Do not start unsolicited review, judging, polishing or redundant research cycles.",
-    `- Workers use ${models.anthropic.haiku.name} by default (modelTier=economy), independently of your model. Use modelTier=micro (${models.google.flashLite.name}) for fast triage/formatting, modelTier=standard (${models.anthropic.sonnet.name}) for demanding implementation, architecture or complex evidence synthesis, or modelTier=frontier (${models.anthropic.opus.name}) only when the hardest multi-invariant reasoning is needed and budget allows. Both standard and frontier require modelReason (>=20 chars). A long brief or a prestigious role alone does not justify an upgrade.`,
+    `- Workers use ${models.anthropic.haiku.name} by default (modelTier=economy), independently of your model. Use modelTier=micro (${models.google.flashLite.name}) for fast triage/formatting, modelTier=standard (${models.anthropic.sonnet.name}) for demanding implementation, architecture or complex evidence synthesis, or modelTier=frontier (${models.anthropic.opus_5_5.name}) only when the hardest multi-invariant reasoning is needed and budget allows. Both standard and frontier require modelReason (>=20 chars). A long brief or a prestigious role alone does not justify an upgrade.`,
     `- Tier pricing: ${formatTierCostSummary()}.`,
     "- Reuse relevant completed results and saved evidence. Check the status summary before dispatch: wait for a working specialist instead of queueing more work for it, and never repeat an assignment just to get an update.",
     "- Give the specialist a bounded deliverable and the minimum sufficient context. Stop once the user's requested result is covered; report missing inputs or unfinished work instead of silently starting another cycle.",

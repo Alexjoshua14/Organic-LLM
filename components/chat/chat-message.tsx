@@ -800,6 +800,7 @@ const KNOWN_TOOL_IN_FLIGHT_LABELS: Record<string, string> = {
   github_repo_overview: "Reading repository…",
   github_recent_commits: "Reading commits…",
   github_pull_requests: "Reading pull requests…",
+  github_pr_status: "Checking pull requests…",
   github_read_file: "Reading file…",
   make_mermaid_diagram: "Creating diagram...",
   search_memories: "Searching memories...",
@@ -1013,6 +1014,7 @@ function toolActionDisplayText(message: string | undefined): string {
       github_repo_overview: "Reading repository…",
       github_recent_commits: "Reading commits…",
       github_pull_requests: "Reading pull requests…",
+      github_pr_status: "Checking pull requests…",
       github_read_file: "Reading file…",
     };
 
