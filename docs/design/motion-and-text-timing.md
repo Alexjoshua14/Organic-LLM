@@ -204,6 +204,19 @@ a visible color-burn wave across the label. No accent pulse on entry.
 
 Opt out of sustain with `sustainShimmer={false}`.
 
+### Text ripple
+
+Jev Stage renders new progress lines and streamed reply text with the timing in
+[`ripple-text-timing.ts`](../../components/design-system/ripple-text-timing.ts). Status uses a
+10ms grapheme stagger and streaming uses 5ms. The stagger compresses for long batches so the last
+grapheme starts within 500ms. Each grapheme reveals over 50ms and then settles to the line’s ink
+over 150ms. A new reply laid out as Markdown can enter as one surface in 180ms while keeping its
+links, code, and diagrams usable.
+
+Streaming keeps earlier graphemes steady, including when a new chunk follows a pause. Previously
+displayed lines stay steady on reopening or hydration. Reduced motion and forced colors show the
+words immediately.
+
 ### Accessibility
 
 - Respect `prefers-reduced-motion`: show final text without per-char animation (already

@@ -110,6 +110,7 @@ import {
 import { useSharedChatContext } from "@/lib/context/chat-context";
 import { useComposerDraft } from "@/hooks/use-composer-draft";
 import { useAutoModelPreview } from "@/hooks/use-auto-model-preview";
+import { formatCompactModelLabel, isAutoModelSelectorId } from "@/lib/llm/auto-model-router";
 import { useDiagramNodeLinksOptional } from "@/lib/mermaid/diagram-node-links-context";
 import { useMessageSendQueue } from "@/hooks/use-message-send-queue";
 import { MessageSendQueueStrip } from "@/components/chat/message-send-queue-strip";
@@ -166,7 +167,8 @@ type CoreInputProps = {
   /** Initial web search toggle when no stored preference exists. */
   defaultWebSearch?: boolean;
   /** When `id` changes, replaces composer text (e.g. assist reply injection). */
-  composerInject?: { id: number; text: string } | null;
+  /** `onlyIfEmpty`: restore text (e.g. a rejected side input) without overwriting a new draft. */
+  composerInject?: { id: number; text: string; onlyIfEmpty?: boolean } | null;
   /** Cmd/Ctrl+Enter runs this instead of sending chat; primary submit unchanged. */
   onSecondarySubmit?: (text: string) => void | Promise<void>;
   secondarySubmitLabel?: string;
@@ -228,6 +230,16 @@ type CoreInputProps = {
    */
   sideThreadKey?: string | null;
   placeholder?: string;
+  /**
+   * Thread tuning (experimental, Arcadia): shows the edit control beside Auto, and while an
+   * intent is pinned the Auto pill and context budget show the pinned model.
+   */
+  threadTuning?: {
+    enabled: boolean;
+    panelOpen: boolean;
+    pinned: { label: string; modelId: string; modelName: string } | null;
+    onEdit: () => void;
+  };
 };
 
 /** Settings currently on screen in any CoreInput: the starting frame for the next morph. */
@@ -326,6 +338,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   slashCommands,
   sideThreadKey = null,
   placeholder,
+  threadTuning,
 }) => {
   const { refreshSidebarChats } = useSharedChatContext();
   const persona = usePersonaSessionOptional();
@@ -522,6 +535,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     if (!composerInject) return;
     if (appliedComposerInjectId.current === composerInject.id) return;
     appliedComposerInjectId.current = composerInject.id;
+    if (composerInject.onlyIfEmpty && (textareaRef.current?.value ?? "").trim()) return;
     setText(composerInject.text);
     onComposerTextChange?.(composerInject.text);
     const el = textareaRef.current;
@@ -986,13 +1000,32 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     [commitUserChange]
   );
 
-  const autoModelPreview = useAutoModelPreview({
+  const routedAutoPreview = useAutoModelPreview({
     selectedModelId: model.id,
     text,
     experience,
     webSearch: useWebSearch,
     memory: useMemories,
   });
+  // A pinned thread intent replaces Auto's per-draft guess: the server will use this model.
+  const pinnedAutoModel =
+    threadTuning?.enabled && isAutoModelSelectorId(model.id) ? threadTuning.pinned : null;
+  const autoModelPreview = useMemo(
+    () =>
+      pinnedAutoModel
+        ? {
+            ...routedAutoPreview,
+            decision: {
+              ...routedAutoPreview.decision,
+              routedModelId: pinnedAutoModel.modelId,
+              routedModelLabel: formatCompactModelLabel(pinnedAutoModel.modelName),
+              routedModelFullTitle: pinnedAutoModel.modelName,
+              reason: `Pinned for "${pinnedAutoModel.label}"`,
+            },
+          }
+        : routedAutoPreview,
+    [routedAutoPreview, pinnedAutoModel]
+  );
 
   const handleInputChange: ChangeEventHandler<HTMLTextAreaElement> = useCallback(
     (e) => {
@@ -1161,6 +1194,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffort,
       onContextEffortChange: handleContextEffortChange,
       autoModelPreview,
+      threadTuning: threadTuning?.enabled
+        ? {
+            show: isAutoModelSelectorId(model.id),
+            active: threadTuning.panelOpen,
+            pinnedLabel: threadTuning.pinned?.label,
+            onEdit: threadTuning.onEdit,
+          }
+        : undefined,
     }),
     [
       showLabels,
@@ -1181,6 +1222,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffort,
       handleContextEffortChange,
       autoModelPreview,
+      threadTuning,
     ]
   );
 
@@ -1193,7 +1235,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         experience={experience}
         memoryEnabled={useMemories}
         messageSearchEnabled
-        modelId={model.id}
+        modelId={pinnedAutoModel?.modelId ?? model.id}
         refreshKey={contextBudgetRefreshKey}
         speechFriendly={useSpeechFriendly}
         streamBudget={streamContextBudget}

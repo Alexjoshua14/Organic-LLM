@@ -42,7 +42,7 @@ export async function ensureJevArcadiaOrchestratorThread(
     // forceOrchestrator still works even if the flag write failed
   }
 
-  await mutateJevStage(
+  const saved = await mutateJevStage(
     ownerId,
     (bundle) =>
       bundle.arcadiaThreadId
@@ -59,5 +59,6 @@ export async function ensureJevArcadiaOrchestratorThread(
     AbortSignal.timeout(JEV_STAGE_TURN_DEADLINE_MS)
   );
 
-  return threadId;
+  // A concurrent first dispatch may have installed its parent while we were creating ours.
+  return saved?.arcadiaThreadId ?? null;
 }

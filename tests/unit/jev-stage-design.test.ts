@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { rankJevDesignerBlocks } from "@/lib/jev-stage/designer-block-rank";
 import { runJevStageDesign } from "@/lib/jev-stage/design";
 import { withCallSummary } from "@/lib/jev-stage/trace";
-import { traceForInsight, buildJevTraceView } from "@/lib/jev-stage/trace-view";
+import { traceForInsight, buildJevTraceView, jevTraceTiming } from "@/lib/jev-stage/trace-view";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { DESIGN_PLAN } from "@/lib/stage/design-schema";
 
@@ -108,7 +108,11 @@ describe("Jev Stage designer", () => {
     const insight = fixture.bundle.insights[0]!;
 
     expect(insight.totals.cachedInputTokens).toBe(42);
-    const context = buildJevTraceView(traceForInsight(insight)).contexts.at(-1)?.manifest;
+    const trace = buildJevTraceView(traceForInsight(insight));
+    const context = trace.contexts.at(-1)?.manifest;
+
+    expect(trace.done?.replyReadyMs).toBe(4);
+    expect(jevTraceTiming(trace).stageBuildMs).toBeGreaterThanOrEqual(0);
 
     expect(context?.segments[0]).toMatchObject({
       label: "Design brief",

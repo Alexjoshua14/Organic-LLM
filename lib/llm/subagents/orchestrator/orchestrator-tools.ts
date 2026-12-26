@@ -109,6 +109,8 @@ export type OrchestratorToolsInput = {
   zeroDataRetention: boolean;
   /** True on heartbeat-triggered turns, which dispatch under a tighter cap. */
   autonomous: boolean;
+  /** The parent handles Ergon writes through its own approval flow. */
+  ergonReadOnly?: true;
   /**
    * Automatic dispatches left before the user speaks again, from prepare. Enforced here when the
    * worktable (which otherwise holds the counter) is unavailable.
@@ -882,6 +884,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       modelId: selection.modelId,
       modelTier: selection.tier,
       modelReason: args.modelReason?.trim(),
+      ergonReadOnly: input.ergonReadOnly,
       context,
       bundles: bundles.map((bundle) => ({ id: bundle.id, name: bundle.name })),
       subagentContext: { version: 1, items: rendered.items, history: selectedHistory.selection },

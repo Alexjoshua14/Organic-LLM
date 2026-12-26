@@ -13,11 +13,13 @@ afterAll(restoreMedia);
 import { clearAudioSnippetMemoryCache } from "@/components/chat/gen-ui/blocks/AudioSnippet";
 import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
 import { GenUISkeleton } from "@/components/chat/gen-ui/GenUISkeleton";
+import { GenUIChatActionsContext } from "@/components/chat/gen-ui/chat-actions";
 import { render } from "../helpers/render";
 import {
   FIXTURE_ANSWER_CARD,
   FIXTURE_AUDIO_SNIPPET,
   FIXTURE_INVALID_BLOCK,
+  FIXTURE_PROMPT_FIELD,
 } from "@/lib/schemas/gen-ui/fixtures";
 import type { AudioSnippetBlock } from "@/lib/schemas/gen-ui/audio-snippet";
 import type { RestaurantCardBlock } from "@/lib/schemas/gen-ui/restaurant-card";
@@ -37,6 +39,28 @@ afterEach(() => {
 });
 
 describe("GenUIRenderer", () => {
+  test("a prompt field in a chat sends its draft as the next message", async () => {
+    const sent: string[] = [];
+    const { getByRole } = render(
+      <GenUIChatActionsContext.Provider value={{ send: async (text) => void sent.push(text) }}>
+        <GenUIRenderer data={{ block: FIXTURE_PROMPT_FIELD }} messageId="t-pf" />
+      </GenUIChatActionsContext.Provider>
+    );
+
+    const draft = FIXTURE_PROMPT_FIELD.type === "prompt-field" ? FIXTURE_PROMPT_FIELD.default : "";
+
+    fireEvent.click(getByRole("button", { name: "Send prompt" }));
+    await waitFor(() => expect(sent).toEqual([draft]));
+  });
+
+  test("a prompt field outside a chat has no send button", () => {
+    const { queryByRole } = render(
+      <GenUIRenderer data={{ block: FIXTURE_PROMPT_FIELD }} messageId="t-pf-preview" />
+    );
+
+    expect(queryByRole("button", { name: "Send prompt" })).toBeNull();
+  });
+
   test("renders answer card for valid tool output", () => {
     const { getByText } = render(
       <GenUIRenderer data={{ block: FIXTURE_ANSWER_CARD }} messageId="t1" />

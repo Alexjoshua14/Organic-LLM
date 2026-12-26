@@ -19,6 +19,7 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
   return {
     namespace: "jev-stage",
     route: "/api/prototypes/jev-stage",
+    ergonReadOnly: true,
     read: async (id) => ({ state: (await readJevStage(id)).stage }),
     async mutate(id, _cause, update) {
       let changed = false;
@@ -58,6 +59,7 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
           if (!current.insights.some((entry) => entry.specialistIds?.includes(job.id)))
             return current;
           return {
+            ...current,
             stage: { ...current.stage, revision: current.stage.revision + 1 },
             insights: current.insights.map((entry) => {
               if (!entry.specialistIds?.includes(job.id)) return entry;

@@ -286,6 +286,16 @@ export const ChatRequestSchema = z.object({
    * Only honored while the saved Multiagent flag is on; omitted then means orchestrator.
    */
   multitaskSendTarget: ArcadiaMultitaskSendTargetSchema.optional(),
+  /**
+   * Thread tuning (experimental, Arcadia): server-signed intent and persona tokens for this
+   * thread. The server verifies both; unsigned or foreign tokens are ignored.
+   */
+  threadTuning: z
+    .object({
+      intentToken: z.string().max(4096).optional(),
+      personaToken: z.string().max(4096).optional(),
+    })
+    .optional(),
 });
 
 export const ThreadSummarySchema = z.object({

@@ -1,4 +1,5 @@
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
+import type { RabbitHoleReadProjection } from "@/data/supabase/rabbitholes";
 import type { RabbitHoleToolsetDeps } from "./deps";
 
 import { estimateTokens, RABBIT_HOLE_TOOL_RESPONSE_TOKEN_CAP } from "./shape";
@@ -15,16 +16,23 @@ export type OwnedSessionResult =
  * security already scopes the user's client; the explicit owner check is the second lock.
  */
 export async function loadOwnedSession(
-  deps: Pick<RabbitHoleToolsetDeps, "getSession" | "getSessionOwnerId">,
+  deps: Pick<RabbitHoleToolsetDeps, "getSession" | "getSessionOwnerId" | "getReadSession">,
   sbUserId: string,
-  sessionId: string
+  sessionId: string,
+  projection?: RabbitHoleReadProjection
 ): Promise<OwnedSessionResult> {
   const ownerId = await deps.getSessionOwnerId(sessionId);
 
   if (!ownerId || ownerId !== sbUserId) return { ok: false, error: RABBIT_HOLE_NOT_FOUND };
 
-  const res = await deps.getSession(sessionId);
+  const res =
+    projection && deps.getReadSession
+      ? await deps.getReadSession(sessionId, projection)
+      : await deps.getSession(sessionId);
 
+  if (projection && res.error) {
+    return { ok: false, error: "Could not read this rabbit hole right now." };
+  }
   if (res.error || !res.data) return { ok: false, error: RABBIT_HOLE_NOT_FOUND };
 
   return { ok: true, session: res.data };

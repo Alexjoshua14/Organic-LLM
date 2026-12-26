@@ -80,6 +80,8 @@ export type SpeakToolCompileOptions = {
   /** Set by the server from the user's existing Ergon connector. */
   ergonEnabled?: boolean;
   stage?: boolean;
+  /** Jev Stage: `stage_turn` alone, described by the result fields Jev's voice narrates from. */
+  jevStage?: boolean;
 };
 
 /**
@@ -90,6 +92,16 @@ export function compileSpeakRealtimeTools(
   modalities: SpeakModalities,
   options: SpeakToolCompileOptions = {}
 ): SpeakRealtimeFunctionTool[] {
+  if (options.stage && options.jevStage)
+    return [
+      {
+        type: "function",
+        name: "stage_turn",
+        description:
+          "Send the user's request to the shared Jev agent behind the Stage. Takes a few seconds. Returns reply (the short line under Organic), answer (Jev's full answer, when longer), stageDetail (the facts Jev sent to the Stage designer), designStatus for this request, specialists it asked, and approvalPending.",
+        parameters: toParameters(StageVoiceTurnSchema),
+      },
+    ];
   if (options.stage)
     return [
       {

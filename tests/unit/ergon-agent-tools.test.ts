@@ -19,24 +19,64 @@ beforeEach(async () => {
 afterEach(uninstallConnectedErgon);
 
 describe("Mira's Ergon tools", () => {
-  test("need the user's own connection with the agents scope", async () => {
+  test("combine all ticket and specialist tools on a fully scoped connection", async () => {
     expect(await createErgonAgentTools(ERGON_TEST_STRANGER)).toEqual({});
 
-    await installConnectedErgon({ scopes: ["read", "write"] });
-    expect(await createErgonAgentTools(ERGON_TEST_OWNER)).toEqual({});
-
-    await installConnectedErgon({ token: TOKEN });
     expect(Object.keys(await createErgonAgentTools(ERGON_TEST_OWNER)).sort()).toEqual([
       "ergon_get_agent_run",
       "ergon_get_clause",
       "ergon_get_document",
+      "ergon_get_issue",
       "ergon_get_issue_brief",
       "ergon_list_agent_runs",
       "ergon_list_documents",
       "ergon_list_hooks",
+      "ergon_list_issue_labels",
+      "ergon_list_issue_statuses",
+      "ergon_list_issues",
       "ergon_list_open_questions",
+      "ergon_list_projects",
+      "ergon_save_comment",
+      "ergon_save_issue",
       "ergon_start_agent_run",
     ]);
+  });
+
+  test("read scope enables ticket discovery without ticket writes or specialist tools", async () => {
+    await installConnectedErgon({ scopes: ["read"], token: TOKEN });
+    const { callTool, calls } = recordingErgonCalls(() => ({}));
+    const tools = await createErgonAgentTools(ERGON_TEST_OWNER, { callTool });
+
+    expect(tools.ergon_save_issue).toBeUndefined();
+    expect(tools.ergon_save_comment).toBeUndefined();
+    expect(tools.ergon_list_documents).toBeUndefined();
+
+    await tools.ergon_list_projects!.execute!({}, options);
+    await tools.ergon_list_issues!.execute!({ project: "Organic LLM", query: "voice" }, options);
+
+    expect(calls).toMatchObject([
+      { name: "list_projects", token: TOKEN, input: {} },
+      {
+        name: "list_issues",
+        token: TOKEN,
+        input: { project: "Organic LLM", query: "voice", limit: 25 },
+      },
+    ]);
+  });
+
+  test("ticket writes require write scope when executed even if the turn had it", async () => {
+    const { callTool, calls } = recordingErgonCalls(() => ({ id: "COA-1" }));
+    const tools = await createErgonAgentTools(ERGON_TEST_OWNER, { callTool });
+    const update = { id: "COA-1", state: "In Review" };
+
+    await expect(tools.ergon_save_issue!.execute!(update, options)).resolves.toEqual({
+      id: "COA-1",
+    });
+    await installConnectedErgon({ scopes: ["read", "agents"] });
+    await expect(tools.ergon_save_issue!.execute!(update, options)).resolves.toHaveProperty(
+      "error"
+    );
+    expect(calls).toHaveLength(1);
   });
 
   test("read docs through Ergon with the user's token and bound their size", async () => {

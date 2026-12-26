@@ -1,7 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { createHeartbeatTelemetryHandler } from "@/lib/api/heartbeat-telemetry-handler";
-import { HeartbeatDashboardSchema } from "@/lib/admin/heartbeat-telemetry";
+import {
+  HEARTBEAT_ALL_TIME,
+  HEARTBEAT_WINDOW_HOURS,
+  HEARTBEAT_WINDOW_OPTIONS,
+  HeartbeatDashboardSchema,
+} from "@/lib/admin/heartbeat-telemetry";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 
 const now = Date.parse("2026-10-25T12:00:00Z");
@@ -60,6 +65,7 @@ describe("admin heartbeat telemetry", () => {
     for (const query of [
       "?hours=720",
       "?hours=0",
+      "?hours=10",
       "?offset=-1",
       "?offset=10001",
       "?offset=0.5",
@@ -79,6 +85,26 @@ describe("admin heartbeat telemetry", () => {
       offset: 50,
       until: new Date(now).toISOString(),
     });
+  });
+
+  test("All time includes hourly history and keeps prior filters", async () => {
+    expect(HEARTBEAT_WINDOW_HOURS).toEqual([1, 24, 168, HEARTBEAT_ALL_TIME]);
+    expect(HEARTBEAT_WINDOW_OPTIONS.at(-1)).toMatchObject({
+      hours: HEARTBEAT_ALL_TIME,
+      label: "All time",
+    });
+    const { handler, read } = fixture();
+    const response = await handler(request(`?hours=${HEARTBEAT_ALL_TIME}&status=quiet&offset=100`));
+    expect(response.status).toBe(200);
+    expect(read).toHaveBeenCalledWith({
+      hours: HEARTBEAT_ALL_TIME,
+      status: "quiet",
+      offset: 100,
+      until: new Date(now).toISOString(),
+    });
+    const body = await response.json();
+    expect(body.hours).toBe(HEARTBEAT_ALL_TIME);
+    expect(body.status).toBe("quiet");
   });
 
   test("strips identifiers, content, and unexpected provider fields at the response boundary", async () => {

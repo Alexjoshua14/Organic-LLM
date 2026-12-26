@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -33,18 +34,20 @@ import { useStage } from "./use-stage";
 import { StagePieces } from "./stage-pieces";
 import { StageInspector } from "./stage-inspector";
 import { StageAgent } from "./stage-agent";
-import { StageResponse } from "./stage-response";
+import { StageResponse, stageReplyTurn, type StageLiveReply } from "./stage-response";
 import { StageSubagents } from "./stage-subagents";
 import { StageHistory } from "./stage-history";
 import { useStageMeasurements } from "./use-stage-frame";
 
 import { placeStageWidget } from "@/lib/stage/placements";
 import { ContextPicker } from "@/components/continuity/context-picker";
+import { PageNavRow } from "@/components/layout/page-top-bar";
 import { resolveStageView } from "@/lib/stage/views";
 import {
   ORGANIC_STAGE_VIEW,
   STAGE_VIEW_EVENT,
   StageViewCommandSchema,
+  stagePresentation,
   type StageView,
 } from "@/lib/stage/view-schema";
 import { stageAgentReservations } from "@/lib/stage/layout";
@@ -99,30 +102,62 @@ export function Stage() {
 export function StageView({
   stage,
   scripted = false,
+  jevStage = false,
+  approval,
+  approvalBusy = false,
   agentMessage,
+  liveReply,
   agentState,
   renderAgentStatus,
   conversationRail,
+  pageNavigation,
   defaultWebSearch = false,
   extraTools,
+  workspaceView,
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
+  composerNotice,
+  noticeClassName,
+  pieceClassName,
+  agentButtonProps,
 }: {
   stage: StageController;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
   scripted?: boolean;
+  jevStage?: boolean;
+  approvalBusy?: boolean;
+  approval?: {
+    render: (decide: (approved: boolean) => void) => ReactNode;
+    decide: (approved: boolean, note: string) => Promise<boolean>;
+  };
   agentMessage?: ReactNode;
+  /** Organic's reply as it streams in (null between turns), for a surface that streams replies. */
+  liveReply?: StageLiveReply | null;
   agentState?: AgentDotState;
   renderAgentStatus?: (status: string) => ReactNode;
   conversationRail?: HTMLElement | null;
+  /** Return navigation to place beside the Stage wordmark in the shared page row. */
+  pageNavigation?: ReactNode;
   defaultWebSearch?: boolean;
   extraTools?: ReactNode;
+  /** Replace only the measured work area, preserving the composer, tools and widget state. */
+  workspaceView?: ReactNode;
   stackPiecesOnMobile?: boolean;
   composerPlaceholder?: string;
+  composerNotice?: ReactNode;
+  /** Extra classes for the error notices above the composer, such as an attention treatment. */
+  noticeClassName?: string;
+  /** Extra classes for each piece, such as a lab's Lumen surface. */
+  pieceClassName?: string;
+  /** Extra attributes for Organic's button, such as a lab's Lumen activity. */
+  agentButtonProps?: ComponentProps<typeof StageAgent>["buttonProps"];
 }) {
   const liveVoice = useVoiceSessionOptional();
-  const voice = scripted ? null : liveVoice;
-  const voiceActive = !!voice && (voice.connected || voice.connecting || voice.paused);
+  const voice = scripted && !jevStage ? null : liveVoice;
+  const voiceActive =
+    !!voice &&
+    (voice.connecting ||
+      ((voice.jevStage === true) === jevStage && (voice.connected || voice.paused)));
   const {
     state,
     error,
@@ -159,7 +194,7 @@ export function StageView({
     webSearch: searchRef.current,
     memory: memoryRef.current,
     speechFriendly: speechRef.current,
-    presentation: { view, ...size, reading: frame.reading },
+    presentation: stagePresentation(view, size, frame.reading),
   });
 
   const [showGrid, setShowGrid] = useState(false);
@@ -181,12 +216,30 @@ export function StageView({
     return () => document.removeEventListener("keydown", onKey);
   }, [toolsOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { root, composer, wordmark, size } = useStageMeasurements();
+  const { root, composer, wordmark, header, size } = useStageMeasurements();
+  const Header = pageNavigation ? PageNavRow : "header";
   const [view, setView] = useState<StageView>(ORGANIC_STAGE_VIEW);
   const author = view.kind === "author" ? view.id! : "organic";
   const pieceId = view.kind === "piece" ? view.id : null;
   const appliedCommands = useRef(new Set<string>());
   const [reading, setReading] = useState(false);
+  const [overviewReplyTurn, setOverviewReplyTurn] = useState<string>();
+  const streamingInOverview = view.kind === "overview" && !!liveReply?.text;
+
+  if (streamingInOverview && overviewReplyTurn !== liveReply.turnId) {
+    setOverviewReplyTurn(liveReply.turnId);
+  }
+  const latestOrganicReply = overviewReplyTurn
+    ? state?.messages.findLast((message) => message.role === "assistant" && !message.author)
+    : undefined;
+  const showOverviewReply =
+    streamingInOverview ||
+    Boolean(
+      state && latestOrganicReply && stageReplyTurn(state, latestOrganicReply) === overviewReplyTurn
+    );
+  const latestReply = state?.messages.findLast((message) => message.role === "assistant");
+  const hasReply = Boolean(latestReply || (liveReply?.text && author === "organic"));
+  const showHomeReply = !composerNotice || hasReply;
 
   const [preview, setPreview] = useState<{ id: string; rect: StageRect } | null>(null);
   const arrangePiece = useCallback((id: string) => {
@@ -223,12 +276,15 @@ export function StageView({
       home: view.kind === "organic",
       author,
       reading,
+      showHomeReply,
+      showOverviewReply,
       pieceId,
     });
-  }, [state, size, view, author, reading, pieceId, preview]);
+  }, [state, size, view, author, reading, showHomeReply, showOverviewReply, pieceId, preview]);
 
   const selectView = useCallback((next: StageView) => {
     setView(next);
+    setOverviewReplyTurn(undefined);
     setReading(false);
     setSelectedId(null);
     setPreview(null);
@@ -268,11 +324,12 @@ export function StageView({
     return () => window.removeEventListener(STAGE_VIEW_EVENT, receiveView);
   }, [state, selectView, refresh]);
   useVoiceScreenContext(
-    state && !scripted
+    state && (!scripted || (jevStage && voice?.jevStage))
       ? {
           kind: "stage",
+          jevStage: jevStage ? true : undefined,
           revision: String(state.revision),
-          presentation: { view, ...size, reading: frame.reading },
+          presentation: stagePresentation(view, size, frame.reading),
         }
       : null
   );
@@ -283,7 +340,6 @@ export function StageView({
   const selected = state?.widgets.find((widget) => widget.id === selectedId);
   const working = state?.design?.status === "working";
   const failed = state?.design?.status === "failed";
-  const latestReply = state?.messages.findLast((message) => message.role === "assistant");
   const empty = !state?.widgets.length;
   const activeSubagents = state ? stageAgentReservations(state).length - 1 : 0;
   const status = loading
@@ -319,11 +375,30 @@ export function StageView({
     return () => window.removeEventListener("keydown", keydown);
   }, []);
 
-  function toggleVoice() {
+  async function toggleVoice() {
     if (!voice) return;
-    if (voice.connected || voice.connecting) voice.disconnect();
-    else if (voice.paused && voice.stage) voice.resume();
-    else voice.connect({ stage: true, stageSettings: { ...settings(), continuity: undefined } });
+    if (voiceActive && (voice.connected || voice.connecting)) voice.disconnect();
+    else if (voiceActive && voice.paused && voice.stage) voice.resume();
+    else {
+      if (voice.connected) await voice.disconnect(true);
+      voice.connect({
+        stage: true,
+        stageSettings: {
+          ...settings(),
+          continuity: undefined,
+          jevStage: jevStage ? true : undefined,
+        },
+      });
+    }
+  }
+
+  async function decideApproval(approved: boolean) {
+    const textarea = composer.current?.querySelector("textarea");
+    const note = textarea?.value.trim() ?? "";
+
+    if (!(await approval?.decide(approved, note))) return;
+    if (textarea?.value.trim() === note) setComposerInject({ id: Date.now(), text: "" });
+    textarea?.focus();
   }
 
   function togglePanel(next: "conversation" | "activity") {
@@ -333,6 +408,7 @@ export function StageView({
   }
 
   const hasMobilePieces = stackPiecesOnMobile && frame.pieces.length > 0;
+  const showHero = frame.hero && !composerNotice;
   const pieces = (
     <StagePieces
       widgets={state?.widgets ?? []}
@@ -340,6 +416,7 @@ export function StageView({
       selectedId={selectedId}
       onArrange={arrangePiece}
       onChange={mutate}
+      pieceClassName={pieceClassName}
     />
   );
 
@@ -347,6 +424,7 @@ export function StageView({
     <div
       ref={root}
       className="organic-stage"
+      data-stage-page-nav={pageNavigation ? "" : undefined}
       style={
         {
           gridTemplateRows: frame.gridTemplateRows,
@@ -356,17 +434,24 @@ export function StageView({
       data-grid={showGrid || !!selected}
       data-empty={empty}
       data-docked={!frame.centered}
-      data-hero={frame.hero}
+      data-hero={showHero}
       data-compact={frame.compact}
       data-tiny={frame.tiny}
       data-short-children={frame.shortChildren}
     >
       <div aria-hidden className="stage-grid-guide" />
-      <header className="stage-topbar" style={stageCellStyle(frame.header)}>
-        <div ref={wordmark} className="stage-wordmark">
-          <span>organic</span>
-          <span className="stage-wordmark-slash">/</span>
-          <span>stage</span>
+      <Header
+        ref={pageNavigation ? header : undefined}
+        className={pageNavigation ? "stage-page-nav" : "stage-topbar"}
+        style={stageCellStyle(frame.header)}
+      >
+        <div className={pageNavigation ? "flex min-w-0 items-center gap-inline-sm" : "contents"}>
+          {pageNavigation}
+          <div ref={wordmark} className="stage-wordmark">
+            <span>organic</span>
+            <span className="stage-wordmark-slash">/</span>
+            <span>stage</span>
+          </div>
         </div>
         <nav
           aria-label="Stage controls"
@@ -485,11 +570,30 @@ export function StageView({
           </button>
           {extraTools}
         </nav>
-      </header>
+      </Header>
 
-      <section aria-label="Your 32 by 32 stage" className="stage-surface">
+      {workspaceView && (
+        <div
+          data-dim-background
+          className="relative min-h-0 min-w-0"
+          style={stageCellStyle({
+            x: 0,
+            y: frame.body.y,
+            w: frame.header.w,
+            h: frame.composer.y - frame.body.y - 1,
+          })}
+        >
+          {workspaceView}
+        </div>
+      )}
+      <section
+        aria-label="Your 32 by 32 stage"
+        className={workspaceView ? "hidden" : "stage-surface"}
+        inert={!!workspaceView}
+      >
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
+            buttonProps={agentButtonProps}
             message={agentMessage}
             renderStatus={renderAgentStatus}
             status={
@@ -502,7 +606,7 @@ export function StageView({
                 : status
             }
             rect={frame.parent}
-            hero={frame.hero}
+            hero={showHero}
             state={
               agentState ??
               (sending ? "working" : loading || activeSubagents > 0 ? "waiting" : "idle")
@@ -539,6 +643,14 @@ export function StageView({
         ) : (
           pieces
         )}
+        {approval ? (
+          <div
+            className="pointer-events-none z-20 flex min-h-0 items-center justify-center p-inset-md"
+            style={stageCellStyle({ ...frame.body, x: 0, w: frame.header.w })}
+          >
+            {approval.render((approved) => void decideApproval(approved))}
+          </div>
+        ) : null}
       </section>
 
       {selected && (
@@ -565,15 +677,16 @@ export function StageView({
         ))}
 
       <footer className="stage-footer">
-        {/* Organic's words belong to the home view (and to reading). With pieces showing, the
-            pieces are the reply; the full exchange stays one tap away in Conversation. */}
-        {frame.showReply && (
+        {/* Overview can keep a live reply beside the pieces, including when it finishes saving. */}
+        {frame.showReply && !workspaceView && (
           <div className="stage-reply" style={stageCellStyle(frame.reply)}>
-            {latestReply ? (
+            {hasReply ? (
               <StageResponse
                 state={state!}
                 selectedAuthor={author}
                 expanded={frame.reading}
+                ripple={jevStage}
+                live={liveReply}
                 onToggleExpanded={() => setReading((v) => !v)}
               />
             ) : (
@@ -600,8 +713,13 @@ export function StageView({
         <div className="stage-composer-slot" style={stageCellStyle(frame.composer)}>
           {/* Notices sit inside the measured block, so the grid makes room only while one shows. */}
           <div ref={composer} className="stage-composer-measure">
+            {approvalBusy ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Recording your decision…
+              </p>
+            ) : null}
             {error || voice?.error ? (
-              <div className="stage-error">
+              <div className={noticeClassName ? `stage-error ${noticeClassName}` : "stage-error"}>
                 <p role="alert">{error || voice?.error}</p>
                 {!state && (
                   <button
@@ -616,7 +734,13 @@ export function StageView({
               </div>
             ) : null}
             {failed ? (
-              <div className="stage-error stage-design-error">
+              <div
+                className={
+                  noticeClassName
+                    ? `stage-error stage-design-error ${noticeClassName}`
+                    : "stage-error stage-design-error"
+                }
+              >
                 <p role="status">
                   {state?.design?.error ?? "The designer couldn’t finish this arrangement."}
                 </p>
@@ -629,6 +753,7 @@ export function StageView({
                 </button>
               </div>
             ) : null}
+            {composerNotice}
             <div className="stage-core-input" data-voice-active={voiceActive}>
               <CoreInput
                 variant="stage-beta"
@@ -648,12 +773,23 @@ export function StageView({
                 showContextBudget={false}
                 featureHints={false}
                 composerInject={composerInject}
-                placeholder={loading ? "Opening your space…" : composerPlaceholder}
+                placeholder={
+                  loading
+                    ? "Opening your space…"
+                    : approval
+                      ? "Add an optional decision note…"
+                      : composerPlaceholder
+                }
                 sendMessage={async (message) => {
                   const text =
                     "text" in (message ?? {}) ? String((message as { text: string }).text) : "";
 
                   setComposerError(null);
+                  if (approval || approvalBusy) {
+                    setComposerInject({ id: Date.now(), text });
+
+                    return;
+                  }
                   if (!(await send(text, settings()))) {
                     const failure = new Error("Your message couldn’t be sent. Please try again.");
 
@@ -665,9 +801,9 @@ export function StageView({
                   voice ? (
                     <ComposerActionButton
                       aria-label={
-                        voice.connected || voice.connecting
+                        voiceActive && (voice.connected || voice.connecting)
                           ? "End voice session"
-                          : voice.paused && voice.stage
+                          : voiceActive && voice.paused && voice.stage
                             ? "Resume voice session"
                             : "Start voice session"
                       }
@@ -675,7 +811,7 @@ export function StageView({
                       engaged={voiceActive}
                       disabled={!state || (sending && !voiceActive)}
                       title={
-                        voice.connected || voice.connecting
+                        voiceActive && (voice.connected || voice.connecting)
                           ? "End voice session"
                           : "Talk with Organic"
                       }

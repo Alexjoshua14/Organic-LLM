@@ -1,6 +1,7 @@
 import type { KanbanCommand } from "@/lib/schemas/kanban";
 import type { IntrospectionGuidedState } from "@/lib/schemas/introspection";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
+import type { ChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import type { ActivityTrailMetadata } from "@/lib/chat/activity-trail";
 import type { PersonaReceipt } from "@/lib/personas/unified/session";
 
@@ -35,8 +36,12 @@ export type ChatUIMessage = UIMessage<
     kanban?: KanbanCommand;
     /** Introspection guided shell: stable overview + navigation state. */
     "introspection-view"?: IntrospectionGuidedState;
+    /** Why a reply ended early, retained for recovery in the same thread. */
+    "turn-stop"?: ChatTurnStopReason;
     /** Server-measured context budget for the assembled turn. */
     "context-budget"?: ContextBudgetEstimate;
+    /** Message dissection: the reply's one-line title, written when the reply finishes. */
+    dissection?: { title: string; source: "verbatim" | "model" };
     /** Unified persona: the respond-or-hold receipt for the user's message. */
     "persona-receipt"?: PersonaReceipt;
     /**

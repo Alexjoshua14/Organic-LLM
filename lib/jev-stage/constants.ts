@@ -24,9 +24,15 @@ export const JEV_GATEWAY_TRACE_MODEL = "typesafe-ai/jev";
 export const JEV_STAGE_REPLY_CHAR_CAP = 8000;
 
 /**
- * AI SDK tool-loop steps for Respond (`stopWhen: stepCountIs`). Stage's central model uses 4
- * steps and returns view/captures/recall/specialists as structured output; Respond makes those
- * tool calls, so it gets room for lookups, a couple of Stage effects, and the closing reply.
+ * Unclipped answer a voice turn keeps for the spoken interface to narrate from. About 400 words:
+ * more than eight spoken sentences, so the voice chooses what to say, and small enough to sit in
+ * the Realtime history and on each stored insight.
+ */
+export const JEV_VOICE_ANSWER_CHAR_CAP = 2_400;
+
+/**
+ * AI SDK tool-loop limit for Respond and Orchestrate. The last step can still perform a
+ * Stage action or specialist handoff when that completes the request.
  */
 export const JEV_STAGE_MODEL_MAX_STEPS = 8;
 
@@ -47,3 +53,5 @@ export const JEV_STAGE_HEARTBEAT_MS = 10_000;
 export const JEV_STAGE_CLIENT_TIMEOUT_MS = 45_000;
 export const JEV_STAGE_DESIGN_POLL_MS = 3_000;
 export const JEV_STAGE_TURN_DEADLINE_MS = 260_000;
+/** How often an interrupted turn's elapsed time updates while the client checks for it. */
+export const JEV_STAGE_ELAPSED_TICK_MS = 1_000;

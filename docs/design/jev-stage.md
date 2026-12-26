@@ -33,16 +33,19 @@ After Jev routes, execution is a bounded step loop (`JEV_STAGE_TURN_MAX_STEPS`):
    (and skips the matching lookup tools when the digest has substance) so the turn does not
    end on a status caption or re-spend a full retrieval. Pure surface actions (view, clear,
    captures, designer queue, specialists) still finish on their own note when they write one.
-3. If any other direct tool (or empty Orchestrate) leaves no Conversation line for this
-   request, fall through to **Respond**.
-4. Respond / Orchestrate allow up to eight AI SDK steps so lookups and Stage tools have
-   room before the closing reply. Respond still applies its existing input and output budgets.
+3. If a direct action leaves no result, or Orchestrate produces neither a reply nor a completed
+   action, fall through to **Respond**. A queued design or confirmed specialist dispatch can
+   complete the turn on its own.
+4. Respond and Orchestrate allow up to eight AI SDK steps and receive runtime notices with three
+   and one steps left. On the last step they can still call a tool that delivers the requested
+   result. When a Stage action completes the request, the turn can finish without an assistant
+   message. Respond still applies its input and output budgets.
    When a reply stays long without a design brief, the turn promotes that substance into a
    designer brief and keeps only a short spoken line under Organic so the board — not a rigid
    reply box — carries the answer.
-5. A final safety reply is written if the turn would otherwise complete with nothing visible.
-6. The server sends heartbeats while the turn runs. When the stream loses contact,
-   the client checks for the saved turn by request ID without sending the message again.
+5. A turn with neither a reply nor a completed action shows a message explaining what happened.
+6. The server sends heartbeats while the turn runs. A dropped connection shows the message,
+   **Send again** and **Dismiss** above CoreInput. See [Dropped turns](#dropped-turns).
 7. Designer jobs reuse Stage's generator and layout reconciler against the prototype store.
    Stage polls for queued and working jobs, shows progress, and opens Overview when new
    pieces land from the Organic view. Failed jobs offer a retry. Jev ranks the authorable
@@ -132,11 +135,100 @@ leave it running to completion. Reduced motion and forced colors skip the ripple
 fallback, model, and tool updates come from the turn stream. Once the reply is saved, the full
 message is available in Conversation. A failed turn leaves the echo visible until retry or reset.
 
-## Insight panel
+The reply reads in the response pane as it streams (COA-869). In Overview, a follow-up opens
+that pane alongside the pieces. The saved reply takes over in the same reading region, so it
+keeps its scroll position and enters only once. A dropped stream returns to the last saved
+reply on the Organic view. The top bar announces streamed text to screen readers. Stage
+surfaces opt in through `liveReply`.
+
+## Dropped turns
+
+The client records whether the route answered before the connection dropped
+([`lib/jev-stage/interruption.ts`](../../lib/jev-stage/interruption.ts)).
+
+| State | When | Notice | Composer placeholder |
+|---|---|---|---|
+| Didn’t reach Jev | No response opened, or Stage was full or busy and said why | Attention Lumen; Send again is primary | Or type a new message |
+| Reply is still coming · checking | The stream opened, then dropped. The client polls for the saved turn and shows the elapsed time | Quiet; Send again and Dismiss stay available | Send a new message |
+| Jev is still working on this · checking | Send again found the turn still running | As above | As above |
+| No reply came through | Checking reached the turn deadline without a saved turn | Attention Lumen; Send again is primary | Or type a new message |
+
+Send again reuses the request ID. The server returns the saved turn, reports
+`turn_running` (the turn is still going, so the client goes back to checking) or runs the
+turn for the first time. A full or busy Stage reports `stage_busy` before the turn starts,
+so the notice keeps Send again. Dismiss clears the notice. A turn that is still being checked
+keeps polling, and its reply lands as usual.
+
+The interrupted turn, error notices above the composer and the approval card share one
+**attention** Lumen ([Lumen variants](./lumen.md#variants)), so whatever is waiting on the
+person reads the same way.
+
+The interrupted message lives with its recovery actions in the measured composer area. The
+text and actions share a row when space permits. On a phone, the actions wrap below the text
+with their full touch targets. Organic takes the regular mark size while the notice is visible.
+
+## Hover and press
+
+The lab is an `organic-lumen-scope`, so Lumen stands in for hover fills. Pieces are
+`organic-lumen-surface` and lift softly on hover; tools, buttons and links lift more, a press
+pulses the light, and Send again breathes while the resend is pending. Organic's button carries
+the Lumen for typed and voice turns and approval decisions, because the control that started
+them may be gone. It breathes while one runs. When the work took longer than 2 seconds, it pulses
+once on success, or twice on an error, a dropped send or a failed turn. StageView takes
+`noticeClassName`, `pieceClassName` and `agentButtonProps` for this, and the hover fills step
+aside in the lab's CSS module, so `/stage` is unchanged.
+
+The pointer keeps the arrow over static content and takes the text cursor only over fields. Enabled
+controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.
+Text stays selectable.
+
+Jev’s hover reaches its glow or shadow in 100ms and releases in 140ms with the shared ease-out.
+Those timings apply to hover alone. Press and pending feedback keep their own rhythm.
+
+## Text ripple
+
+The [text ripple timings](./motion-and-text-timing.md#text-ripple) apply to new progress lines,
+approval titles, and recent Insight events. A reply enters once, as formatted Markdown, when its
+first words stream in, then grows in place. Saved replies and existing rows are ready to read as
+soon as their pane opens.
+
+## Expedition map (agent orchestration)
+
+Jev Stage’s differentiator is **visible agent orchestration** on an isometric expedition
+map (`_components/orchestration-map/`). The map shows only real Organic / specialist /
+Designer marks and pending approval decisions — never a fake party, looping demo, or
+invented meters. Live task, message, AI, handoff and decision lines come from Stage
+subagents, the design job, approvals, and Jev trace events. Focusing an agent reveals its
+current assignment and result without opening Conversation.
+
+Truthful phases: **empty**, **resting**, **active**, **paused** (interrupted turn needing
+action), **failed**, and **awaiting** (approval). Approvals, voice, steering, CoreInput and
+keyboard behaviour stay on StageView. The Map control sits in `extraTools` (no page-nav
+changes). The map fits between the measured header and composer. Opening it keeps the
+workspace mounted but removes it from focus and view. Review on Stage returns to the
+original approval controls. The agent buttons and handoffs use the same projection as
+the terrain, so they are visible even before the optional Three.js canvas loads. Reduced
+motion, data saving, limited hardware and graphics loss keep the SVG terrain. A roster
+keeps overflow agents available without overlapping their controls.
+
+## Page navigation and Insight
+
+Jev uses the shared two-row workspace chrome. The desktop sidebar trigger centers on the
+settings cluster’s existing `h-14` band. Mobile keeps its safe-area corner controls. Back,
+the Stage wordmark, Tools, Conversation, Map and the mobile Insight control sit in the page row
+below, using the corner controls’ insets and the `min-h-11` touch target. The row spans the
+page when Conversation is open and Stage measures its height in the grid.
 
 On desktop, Conversation opens in a recessed right column and Stage adjusts its width. The
 fixed-height Insight note can move within the Stage area by dragging its grip or using the
 arrow keys on the focused grip. Home returns it to its initial position. On mobile, the Insight sheet opens from the Stage toolbar. Pieces stack in a full-width reading column.
+
+The button beside the grip minimizes Insight to a small **Insight** tab at its top-right corner,
+as the Rabbit Holes debug panel collapses. The note closes into that corner in 160ms and opens
+back out in 220ms (the brief disclosure band; reduced motion is instant), and focus moves to
+whichever control remains. The tab keeps the note's position and uses the shared control Lumen
+on hover and the shared keyboard focus treatment. Lines that arrived while it was
+minimized show still when it reopens. Minimized is per visit, like the position.
 
 Insight follows the latest interaction by default, including the in-flight turn. Paging back
 pauses following. The Follow latest toggle or paging to the newest turn resumes it.
@@ -149,6 +241,11 @@ pauses following. The Follow latest toggle or paging to the newest turn resumes 
   are attributed to the model call because providers report totals at that level.
 - The footer shows the turn's totals and evaluation controls. Context is kept with the
   lab’s authenticated, encrypted turn record.
+
+Glance shows **turn ready** at foreground completion. **Stage build** measures the additional
+time until the background designer finishes, including time in the queue. Older combined traces
+use the last foreground hop as an estimate. The copied log includes time to first streamed text
+when captured, plus both completion measurements.
 
 ## Confidence floor
 
@@ -201,3 +298,29 @@ compact worker results. Test both paths on the same correction, independent-requ
 multi-worker examples. Compare admission latency, quality, total billed spend, cache reads and
 whether the handler needs to ask for missing context. Model IDs, result handoff shape and
 escalation thresholds remain open.
+
+## Speak and tool decisions
+
+Live voice in the Jev lab uses Speak Realtime for audio. The voice prompt is Speak's shared
+contract ([`speak-voice-shared.ts`](../../lib/system-prompt/speak-voice-shared.ts): product
+intent, the adaptive conversation style, screen awareness) plus a Jev addendum in
+[`jev-voice.ts`](../../lib/system-prompt/jev-voice.ts). The addendum keeps `stage_turn` as the
+only tool. Voice says a few words before the call, in the same response, then always speaks the
+result: a sentence or two for a quick ask, and a spoken explanation for "walk me through",
+"explain" or "tell me about", narrated alongside the pieces as they appear. Speak's prompt shares
+that length rule and is pinned by `tests/unit/speak-realtime-pin.test.ts`; see
+[Adaptive spoken length](../speak/decisions/20261209-adaptive-spoken-length.md).
+
+Requests call the same Jev turn runner as CoreInput, marked as a voice turn. A voice turn asks
+Respond for the explanation itself. The line under Organic is still clipped to its lead once
+substance goes to Stage, so the unclipped answer and the model's own design brief are kept on the
+turn's insight (`voiceSource`). `stage_turn` returns them as `answer` and `stageDetail`, together
+with this request's design status and the names of any specialists it asked. An available speech
+transcript provides the user's wording for write authorization. A typed reply or approval result
+joins the same stage conversation; while Speak is connected, voice speaks a short gist of it.
+
+Respond exposes the app's existing Ergon connector, rabbit-hole, Strata, personal task, Remy, memory and web tools, with wine-list extraction and pairing guidance. Tool outputs enter subsequent AI SDK steps as data. Recent settled tool results and the live canvas go at the end of the prompt to preserve a reusable prefix of instructions, tool definitions and settled conversation.
+
+The turn's preflight accumulates estimated token cost for reads. A projected total above $0.50, or a consequential write, returns an AI SDK approval request. The Stage card shows the exact proposal. Use CoreInput for an optional note, then choose Approve or Decline. The server claims each decision once and resumes the captured SDK call with its original arguments. To revise those arguments, decline and send a new request. The card leaves the grid as the decision is submitted.
+
+The lab uses AdaptiveLiquidChrome under one flat Organic Frost pane. The pane shares the homepage’s static grain. Reading and input areas dim the field, and a pending decision holds that dim state. Reduced motion uses the static chrome fallback, and reduced transparency removes the grain.

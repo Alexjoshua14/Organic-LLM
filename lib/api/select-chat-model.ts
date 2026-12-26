@@ -4,6 +4,7 @@ import type { ChatModel } from "@/lib/schemas/chat";
 
 import { isAdminUser } from "@/data/supabase/profiles";
 import { resolveChatModel } from "@/lib/api/resolve-chat-model";
+import { isPinnableModel } from "@/lib/thread-tuning/server";
 import { getChatModel } from "@/lib/llm/helpers";
 import { AUTO_CHAT_MODEL_ID, ChatModels, DEFAULT_CHAT_MODEL } from "@/lib/schemas/chat";
 
@@ -15,6 +16,7 @@ export async function selectChatModel({
   zeroDataRetention,
   clerkUserId,
   logger,
+  pinnedModelId,
 }: {
   requestedModel?: ChatModel;
   draftText: string;
@@ -22,11 +24,23 @@ export async function selectChatModel({
   zeroDataRetention: boolean;
   clerkUserId: string;
   logger: Logger;
+  /** Thread tuning: the core model a verified intent pinned. Applies only to Auto. */
+  pinnedModelId?: string;
 }) {
   let selectedModel = requestedModel ? getChatModel(requestedModel) : DEFAULT_CHAT_MODEL;
   const requestedModelId = selectedModel.id;
+  let pinned = false;
 
-  if (selectedModel.id === AUTO_CHAT_MODEL_ID) {
+  if (
+    selectedModel.id === AUTO_CHAT_MODEL_ID &&
+    pinnedModelId &&
+    isPinnableModel(pinnedModelId) &&
+    ChatModels.some((m) => m.id === pinnedModelId)
+  ) {
+    selectedModel = ChatModels.find((m) => m.id === pinnedModelId)!;
+    pinned = true;
+    logger.log("POST", `Model selection branch: auto_pinned -> ${selectedModel.id}`);
+  } else if (selectedModel.id === AUTO_CHAT_MODEL_ID) {
     selectedModel = resolveChatModel({
       modelId: selectedModel.id,
       draftText,
@@ -58,5 +72,5 @@ export async function selectChatModel({
     `Model selection - Requested: ${JSON.stringify(requestedModel) ?? "none"}, Using: ${JSON.stringify(selectedModel)}`
   );
 
-  return { selectedModel, requestedModelId };
+  return { selectedModel, requestedModelId, pinned };
 }

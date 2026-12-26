@@ -31,7 +31,8 @@ server-side (never returned on GET). When present, main chat gets write ticket t
 runs (`agents` scope). There is no second hard-set Ergon agent.
 
 Missing configuration or a missing connection disables the tools. Credentials remain server-only, redirects are rejected, and ambiguous writes are never retried
-automatically. Mira skips the write ticket set on her turns.
+automatically. Mira shares the same ticket toolset and uses the connection’s `write` scope for
+ticket changes.
 
 `ergon_save_issue` exposes optional values plus a `clearFields` list. The adapter converts
 only those named fields to REST/MCP `null` values; omitted fields stay unchanged, and setting

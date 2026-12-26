@@ -6,6 +6,7 @@ import { ContinuityError } from "@/lib/continuity/store";
 import { scheduleStageSubagents, recoverStaleStageSubagents } from "@/lib/stage/subagents";
 import { runStageTurn, scheduleStageDesign, StageTurnError } from "@/lib/stage/turn";
 import { getSupabaseUserIdCached } from "@/data/supabase/profile-id-cache";
+import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { designIsStale } from "@/lib/stage/design";
 import { applyStageOperations, stageReservedRects, StageLayoutError } from "@/lib/stage/layout";
@@ -184,7 +185,8 @@ export async function POST(req: Request) {
     const parsed = StageTurnSchema.safeParse(raw);
 
     if (reset.success) return json({ state: await resetStage(id.ownerId, reset.data.requestId) });
-    if (!retry.success && !parsed.success) return json({ error: "Invalid message" }, 400);
+    if (!retry.success && !parsed.success)
+      return json(invalidRequestBody("Invalid message", parsed.error), 400);
     if (parsed.success) {
       const state = await runStageTurn(
         id,

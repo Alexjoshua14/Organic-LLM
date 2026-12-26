@@ -54,6 +54,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 - [Sidebar session signals](./design/sidebar-session-signals.md) — experience glyphs, working / new signals, gaze hierarchy
   - [Code blocks](./design/code-blocks.md) — default fenced-code block, palettes, highlighting
   - [Lumen](./design/lumen.md) — natural light in dark mode, shadow in light mode; tokens and rules
+  - [Gen UI choice buttons](./design/gen-ui-choice.md) — fixed-option questions and confirmation motion
   - [Focus feedback](./design/focus-feedback.md) — Lumen-based keyboard focus and shared control defaults
   - [⌘K launcher](./design/launcher.md) — idea switcher: homepage input, recent-idea cards, in-memory cues
   - [Onboarding](./design/onboarding.md) — welcome card, the Guide, feature tips: pacing, dismissal, accessibility
@@ -62,6 +63,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
   - [Context usage](./design/context-usage.md) — composer charts, source colors, percentage ramp, hover labels
   - [Conversation scrolling](./design/conversation-scrolling.md) — native reading, reduced-motion following, and browser regression checks
   - [Reasoning display](./design/reasoning-display.md) — secondary summary typography, stable disclosure, and streaming verification
+  - [Connector activity](./design/connector-activity.md) — live connector actions and grouped receipts
   - [Rabbit-hole tool presence](./design/rabbit-hole-tool-presence.md) — data-shaped rabbit-hole cards (article trees, matched articles), dev-only tool details
   - [Subagent identity mark](./design/subagent-identity-mark.md) — SVG dot states, glass diffusion, local layering
   - [Jev Stage](./design/jev-stage.md) — Stage fork with Jev switch, insight panel, promote seams

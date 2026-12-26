@@ -1,3 +1,5 @@
+import type { JevApprovalCard } from "./approval-schema";
+import { JEV_VOICE_ANSWER_CHAR_CAP } from "./constants";
 import { z } from "zod";
 
 import { StageTurnSettingsSchema, emptyStageState, type StageState } from "@/lib/stage/schema";
@@ -217,6 +219,8 @@ export const JevStageTraceEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("done"),
     t: z.number().nonnegative(),
+    /** The original turn completion when this trace also includes a background Stage build. */
+    replyReadyMs: z.number().nonnegative().optional(),
     outcome: z.enum(["ok", "limit_error", "error"]),
     totals: z.object({
       inputTokens: z.number().int().nonnegative(),
@@ -262,6 +266,17 @@ export const JevStageTurnInsightSchema = z.object({
   eval: JevStageTurnEvalSchema.default({ signal: null, note: null }),
   /** Pipeline trace; absent on records from before COA-755 (the view synthesizes one). */
   trace: z.array(JevStageTraceEventSchema).optional(),
+  /**
+   * Voice turns only: what the spoken interface narrates from. The line under Organic is clipped
+   * once substance goes to the designer, so this keeps the unclipped answer and the model's own
+   * design brief. Stored so a repeated `stage_turn` for the same utterance gets it too.
+   */
+  voiceSource: z
+    .object({
+      answer: z.string().max(JEV_VOICE_ANSWER_CHAR_CAP).nullable(),
+      stageBrief: z.string().max(2000).nullable(),
+    })
+    .optional(),
 });
 
 export type JevStageTurnInsight = z.infer<typeof JevStageTurnInsightSchema>;
@@ -306,6 +321,14 @@ export const JevStageAdmissionPhaseSchema = z.enum(["queued", "reserved", "accep
 
 export type JevStageAdmissionPhase = z.infer<typeof JevStageAdmissionPhaseSchema>;
 
+/**
+ * `turn_running`: this request ID is already running, so a resend should keep checking.
+ * `stage_busy`: the turn didn't start because Stage was full or busy; sending again is safe.
+ */
+export const JevStageTurnErrorCodeSchema = z.enum(["turn_running", "stage_busy"]);
+
+export type JevStageTurnErrorCode = z.infer<typeof JevStageTurnErrorCodeSchema>;
+
 /** Stream / NDJSON event envelope for the prototype client. */
 export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("heartbeat") }),
@@ -347,10 +370,13 @@ export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("error"),
     message: z.string(),
+    /** Set when the client can act on the failure without parsing `message`. */
+    code: JevStageTurnErrorCodeSchema.optional(),
   }),
   z.object({
     type: z.literal("done"),
     insight: JevStageTurnInsightSchema,
+    approvals: z.custom<JevApprovalCard[]>().optional(),
     stage: z.custom<StageState>((value) => !!value && typeof value === "object"),
   }),
 ]);

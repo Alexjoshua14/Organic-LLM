@@ -2,6 +2,7 @@ import "server-only";
 
 import type { JevSteering } from "./steering";
 import { ensureJevArcadiaOrchestratorThread } from "./arcadia-host";
+import { prepareJevStageStep } from "./step-completion";
 
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
@@ -68,7 +69,7 @@ Examples:
 - "What's for dinner?" → answer yourself or one short web_search; do not spawn a kitchen staff
 
 Rules:
-- Prefer one economy specialist first; explain briefly what you delegated.
+- Prefer one economy specialist first. A confirmed dispatch can finish a requested handoff. If an explanation helps the user, keep it brief.
 - For a clear Ergon assignment the user asks to delegate, prefer Mira when available.
 - Specialists are durable Arcadia child threads: reuse the same agent when continuing related work so their prior input can stay cached.
 - Never invent Stage widget IDs. Use update_summary / set_design_brief for durable Stage state. Preserve content groups such as procedures, code examples, and references in the design brief.
@@ -236,6 +237,7 @@ export async function streamJevOrchestrate(args: {
         modelId: model,
         zeroDataRetention: true,
         autonomous: false,
+        ergonReadOnly: true,
         currentUserMessage: { id: crypto.randomUUID(), text: args.message },
         alwaysIncludeReadSubagentThread: true,
       }
@@ -277,6 +279,7 @@ export async function streamJevOrchestrate(args: {
   const deadline = AbortSignal.timeout(120_000);
   const result = streamText({
     ...budget,
+    prepareStep: (step) => prepareJevStageStep(step, budget),
     experimental_steering: args.steering?.sdk,
     onStepFinish: async (step) => {
       const stepNow = performance.now();

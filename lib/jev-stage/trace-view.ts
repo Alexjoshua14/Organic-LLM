@@ -164,6 +164,30 @@ export function buildJevTraceView(events: ReadonlyArray<JevStageTraceEvent>): Je
   return events.reduce(foldJevTrace, emptyJevTraceView());
 }
 
+export function jevTraceTiming(view: JevTraceView) {
+  const designer = view.hops.find((hop) => hop.operation === "design");
+  const firstTextMs = view.hops.find((hop) => hop.firstTokenT != null)?.firstTokenT ?? null;
+
+  if (!view.done) return { firstTextMs, replyMs: null, stageBuildMs: null, estimated: false };
+
+  const estimated = Boolean(designer && view.done.replyReadyMs == null);
+  // Older traces replaced the original completion. The last foreground hop is the closest
+  // measurement they kept. Synthesized traces can use the start of the Designer hop.
+  const replyMs =
+    view.done.replyReadyMs ??
+    (designer
+      ? (view.hops.findLast((hop) => hop.operation !== "design" && hop.endT != null)?.endT ??
+        designer.startT)
+      : view.done.t);
+
+  return {
+    firstTextMs,
+    replyMs,
+    stageBuildMs: designer ? Math.max(0, view.done.t - replyMs) : null,
+    estimated,
+  };
+}
+
 /**
  * The trace for a stored insight. Records from before COA-755 have none, so one is synthesized
  * from the candidates and model calls they do carry.
@@ -266,7 +290,15 @@ export function jevTracePath(view: JevTraceView): JevTraceNode[] {
     },
   ];
 
+  const reply: JevTraceNode = {
+    id: "reply",
+    label: "Reply",
+    detail: view.done ? view.done.outcome : "",
+    status: view.done ? (view.done.outcome === "ok" ? "done" : "failed") : "pending",
+  };
+
   for (const hop of view.hops) {
+    if (hop.operation === "design" && !nodes.includes(reply)) nodes.push(reply);
     nodes.push({
       id: hop.hopId,
       label: hop.operation === "direct" ? hop.action : shortModel(hop.model) || hop.operation,
@@ -288,12 +320,7 @@ export function jevTracePath(view: JevTraceView): JevTraceNode[] {
       });
     }
   }
-  nodes.push({
-    id: "reply",
-    label: "Reply",
-    detail: view.done ? view.done.outcome : "",
-    status: view.done ? (view.done.outcome === "ok" ? "done" : "failed") : "pending",
-  });
+  if (!nodes.includes(reply)) nodes.push(reply);
 
   return nodes;
 }
@@ -471,9 +498,19 @@ export function formatJevInsightDebugLog(args: {
       `selected: ${insight.selected.kind} (${insight.selected.confidence.toFixed(2)}) — ${insight.selected.reason}`,
       `fellBack: ${insight.fellBack}${insight.fallbackReason ? ` — ${insight.fallbackReason}` : ""}`,
       `outcome: ${insight.outcome}${insight.outcomeDetail ? ` — ${insight.outcomeDetail}` : ""}`,
-      `totals: $${insight.totals.costUsd.toFixed(6)} · ${insight.totals.latencyMs}ms · in ${insight.totals.inputTokens} · out ${insight.totals.outputTokens} · cached ${insight.totals.cachedInputTokens}`,
+      `totals: $${insight.totals.costUsd.toFixed(6)} · ${insight.totals.latencyMs}ms in model calls · in ${insight.totals.inputTokens} · out ${insight.totals.outputTokens} · cached ${insight.totals.cachedInputTokens}`,
       `eval: ${insight.eval.signal ?? "none"}${insight.eval.note ? ` — ${insight.eval.note}` : ""}`
     );
+  }
+  const { firstTextMs, replyMs, stageBuildMs, estimated } = jevTraceTiming(trace);
+
+  if (firstTextMs != null || replyMs != null) {
+    const approx = estimated ? "~" : "";
+
+    lines.push("", "## Turn timing");
+    if (firstTextMs != null) lines.push(`first text: ${firstTextMs}ms`);
+    if (replyMs != null) lines.push(`reply ready: ${approx}${replyMs}ms`);
+    if (stageBuildMs != null) lines.push(`Stage build after reply: ${approx}${stageBuildMs}ms`);
   }
   lines.push("", "## Timeline");
   for (const row of rows) {

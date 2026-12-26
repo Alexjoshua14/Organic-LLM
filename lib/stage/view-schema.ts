@@ -25,3 +25,22 @@ export const StagePresentationSchema = z
   })
   .strict();
 export type StagePresentation = z.infer<typeof StagePresentationSchema>;
+
+/**
+ * The presentation a client sends, picked field by field. A measured size also carries
+ * layout-only values (such as the header's height) that the strict schema rejects, so never
+ * spread one into a request.
+ */
+export function stagePresentation(
+  view: StageView,
+  size: Pick<StagePresentation, "width" | "height" | "composerHeight">,
+  reading?: boolean
+): StagePresentation {
+  return {
+    view,
+    width: size.width,
+    height: size.height,
+    composerHeight: size.composerHeight,
+    reading,
+  };
+}

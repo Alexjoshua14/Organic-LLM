@@ -25,6 +25,7 @@ import { VoiceSessionProvider } from "@/components/voice/voice-session-provider"
 import { glass } from "@/components/design-system/primitives";
 import { GatewayVisibilityProvider } from "@/hooks/use-gateway-visibility";
 import { resolveInitialGatewayVisibility } from "@/lib/admin/initial-gateway-visibility";
+import { workspaceChromeHeight, workspaceChromeTop } from "@/lib/layout/nav-chrome";
 
 /** Session-aware app tree stays in the root layout, preserving voice across navigation. */
 export async function SessionShell({ children }: { children: React.ReactNode }) {
@@ -57,12 +58,12 @@ export async function SessionShell({ children }: { children: React.ReactNode }) 
                           <main className="app-shell grow w-full overflow-hidden bg-transparent sm:bg-transparent-secondary h-full min-h-dvh">
                             <AppOnlyChrome signedIn={Boolean(userId)}>
                               <div
-                                className={`${glass()} absolute top-[env(safe-area-inset-top,0px)] left-0 z-30 flex h-14 w-20 items-center rounded-br-lg pl-4 md:top-0 md:hidden`}
+                                className={`${glass()} ${workspaceChromeHeight} ${workspaceChromeTop} absolute left-0 z-30 flex w-20 items-center rounded-br-lg pl-4 md:hidden`}
                                 data-mobile-nav-chrome="sidebar-trigger"
                               >
                                 <SidebarTrigger />
                               </div>
-                              <div className={`hidden md:flex absolute top-4 left-0 pl-4 z-30`}>
+                              <div className="desktop-sidebar-trigger absolute top-4 left-0 z-30 hidden items-center pl-4 md:flex">
                                 <SidebarTrigger />
                               </div>
                             </AppOnlyChrome>

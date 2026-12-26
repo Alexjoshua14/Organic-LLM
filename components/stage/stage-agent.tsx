@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
 import type { StageRect } from "@/lib/stage/schema";
 
@@ -16,6 +16,7 @@ export function StageAgent({
   hero,
   message,
   renderStatus,
+  buttonProps,
 }: {
   status: string;
   state: AgentDotState;
@@ -25,10 +26,13 @@ export function StageAgent({
   hero?: boolean;
   message?: ReactNode;
   renderStatus?: (status: string) => ReactNode;
+  /** Extra attributes for Organic's button, such as a lab's Lumen activity. */
+  buttonProps?: Omit<ComponentPropsWithoutRef<"button">, "className" | "onClick" | "type">;
 }) {
   return (
     <div className="stage-agent" data-agent-id="organic" style={stageCellStyle(rect)}>
       <button
+        {...buttonProps}
         aria-label="Talk to Organic"
         className="stage-agent-button"
         type="button"

@@ -13,6 +13,7 @@ import { mapSearchResponseToExaSources } from "../exa/utils";
 
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { models } from "@/lib/schemas/chat-models";
+import { MERMAID_DIAGRAM_TOOL_DESCRIPTION } from "@/lib/system-prompt/gen-ui";
 import { getMessages, getMessagesSince, getMessageCount, getNMessages } from "@/data/supabase/chat";
 import { checkExternalFetchLimit } from "@/lib/rate-limit/external-fetch";
 import { wrapWebSearchResultsForModel } from "@/lib/security/external-content";
@@ -752,8 +753,7 @@ export function createMermaidDiagramTool(options?: {
   void verifyMermaidValidationWorks();
 
   return tool({
-    description:
-      "Generate a Mermaid diagram (overview + detailed) for the user's request. Use when a visual diagram would clarify the answer.",
+    description: MERMAID_DIAGRAM_TOOL_DESCRIPTION,
     inputSchema: MermaidDiagramToolSchema,
     execute: async ({ prompt, diagramType }) => {
       const generatorSystem = MERMAID_DIAGRAM_GENERATOR_SYSTEM_PROMPT;

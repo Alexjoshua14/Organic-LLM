@@ -1,14 +1,16 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 
 import { FC, memo, ReactNode, useCallback, useState } from "react";
-import { getToolOrDynamicToolName, isToolUIPart, UIMessage } from "ai";
+import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
 
 import { glass } from "../design-system/primitives";
 
 import { AssistantMessageActions } from "./assistant-message-actions";
+import { useMessageDissection } from "./dissection/dissection-context";
 import { ChatMessageMarkdown } from "./chat-message-markdown";
 import { ArcadiaHelpMessage } from "./arcadia-help-message";
 import { ChatActivityTrail, ChatReasoningProse } from "./chat-activity-trail";
+import { ConnectorActivityCard } from "./connector-activity-card";
 import { ChatReasoning, ChatThinking, ChatSearching } from "./chat-loading";
 import {
   FullChatHistoryToolResultCard,
@@ -25,6 +27,8 @@ import {
 } from "./memory-search-tool-result";
 import { tryParseWebSearchToolOutput, WebSearchToolResultCard } from "./web-search-tool-result";
 import { OrganicToolCallPresence } from "./organic-tool-call-presence";
+import { ChatTurnRecovery } from "./chat-turn-recovery";
+import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
@@ -41,6 +45,9 @@ import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
 import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
+import { readChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
+import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
+import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
 import {
   type ActivityTrail,
   groupActivityTrails,
@@ -67,6 +74,9 @@ type ChatMessageProps = {
   /** Owning thread id; required for stateful gen-UI like the Ergon kanban board. */
   chatId?: string;
   isLastMessage?: boolean;
+  /** Authoritative reply status when rendered inside a live thread. */
+  isStreaming?: boolean;
+  canRecover?: boolean;
   showModelBadge?: boolean;
   /**
    * When true, omits the outer standalone bubble chrome/padding because the caller
@@ -104,9 +114,11 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
       return (
         <AIMessage
           aiActionPayload={aiActionPayload}
+          canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
           isLatestArcadiaHelp={isLatestArcadiaHelp}
+          isStreaming={props.isStreaming}
           message={message}
           showActions={showActions}
           showModelBadge={showModelBadge}
@@ -126,13 +138,16 @@ const AIMessage: FC<ChatMessageProps> = ({
   message,
   chatId,
   aiActionPayload,
+  canRecover = false,
   isLatestArcadiaHelp,
+  isStreaming,
   showModelBadge,
   embedded = false,
   showActions = true,
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
   const [openTrails, setOpenTrails] = useState<Record<number, boolean>>({});
+  const dissection = useMessageDissection();
 
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
     setPinnedToolIds((prev) => ({ ...prev, [toolInvocationId]: !prev[toolInvocationId] }));
@@ -145,11 +160,22 @@ const AIMessage: FC<ChatMessageProps> = ({
     isArcadiaHelp && (isLatestArcadiaHelp === undefined || isLatestArcadiaHelp);
 
   const isActivelyStreaming =
-    Boolean(aiActionPayload) || messagePartsIndicateStreaming(message.parts);
+    isStreaming ?? (Boolean(aiActionPayload) || messagePartsIndicateStreaming(message.parts));
   const modelLabel = showModelBadge ? getModelDisplayName(getMessageModelId(message)) : null;
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
   const trails = groupActivityTrails(message.parts);
+  const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
+  const stopPart = message.parts
+    .filter(isDataUIPart)
+    .find((part) => part.type === "data-turn-stop");
+  const hasUnconfirmedAction =
+    canRecover &&
+    [...connectors.groupsByStartIndex.values()].some((group) =>
+      group.some(({ status }) => status === "unconfirmed")
+    );
+  const stopReason =
+    readChatTurnStopReason(stopPart?.data) ?? (hasUnconfirmedAction ? "interrupted" : undefined);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
       trailStartIndices: new Set(trails.trailsByStartIndex.keys()),
@@ -317,6 +343,7 @@ const AIMessage: FC<ChatMessageProps> = ({
                   messageId={message.id}
                   output={part.output}
                   partIndex={i}
+                  toolCallId={part.toolCallId}
                 />
               );
             }
@@ -573,6 +600,7 @@ const AIMessage: FC<ChatMessageProps> = ({
   return (
     <div
       className={cn("group/ai-message flex flex-col gap-2 rounded-lg", embedded ? "p-0" : "p-4")}
+      data-dissect-origin={message.id}
     >
       {modelLabel ? (
         <div className="not-prose mb-1 flex justify-start">
@@ -587,6 +615,35 @@ const AIMessage: FC<ChatMessageProps> = ({
 
           if (trail) return renderTrail(trail);
           if (trails.foldedIndices.has(i)) return null;
+
+          const connectorGroup = connectors.groupsByStartIndex.get(i);
+
+          if (connectorGroup) {
+            const { callId } = connectorGroup[0];
+            const isPinned = pinnedToolIds[callId] === true;
+            const canPin = connectorGroup.some(
+              ({ status }) => status === "done" || status === "failed"
+            );
+
+            return (
+              <ToolResultInlineRow
+                key={callId}
+                isPinned={isPinned}
+                pin={
+                  canPin ? (
+                    <ToolResultPinButton
+                      isPinned={isPinned}
+                      quiet
+                      onTogglePin={() => toggleToolPinned(callId)}
+                    />
+                  ) : null
+                }
+              >
+                <ConnectorActivityCard entries={connectorGroup} />
+              </ToolResultInlineRow>
+            );
+          }
+          if (connectors.foldedIndices.has(i)) return null;
 
           const carousel = restaurantPlan.carouselsByStartIndex.get(i);
 
@@ -603,40 +660,28 @@ const AIMessage: FC<ChatMessageProps> = ({
           return renderPart(part, i);
         })}
 
+        {stopReason && <ChatTurnRecovery reason={stopReason} canRecover={canRecover} />}
+
         {aiActionPayload &&
+          !stopReason &&
           !liveTrailOwnsStatus &&
           shouldShowTailAiAction(aiActionPayload, message.parts) && (
             <ChatAIAction aiActionPayload={aiActionPayload} />
           )}
       </div>
       {showActions && !isActivelyStreaming && (
-        <AssistantMessageActions showPinAndCopy={!showCustomArcadiaHelp} text={text} />
+        <AssistantMessageActions
+          showPinAndCopy={!showCustomArcadiaHelp}
+          text={text}
+          onDissect={dissection && !embedded ? () => dissection.open(message.id) : undefined}
+          onDissectIntent={dissection ? () => dissection.prefetch(message) : undefined}
+        />
       )}
     </div>
   );
 };
 
 type MessageParts = UIMessage["parts"];
-
-type ToolInvocationPartLike = {
-  type: "tool-invocation";
-  toolInvocationId: string;
-  toolName: string;
-  state: "partial-call" | "call" | "result" | "output-error";
-  args?: unknown;
-  result?: unknown;
-  errorText?: string;
-};
-
-/** Runtime parts may include legacy tool-invocation entries not in the UIMessage union. */
-type MessagePartLike = MessageParts[number] | ToolInvocationPartLike;
-
-function getLegacyToolInvocationPart(part: MessagePartLike): ToolInvocationPartLike | null {
-  if (part.type !== "tool-invocation") return null;
-  if (!("toolInvocationId" in part) || typeof part.toolInvocationId !== "string") return null;
-
-  return part;
-}
 
 function toolPartCallId(part: MessageParts[number]): string | null {
   if (isToolUIPart(part)) return part.toolCallId;
