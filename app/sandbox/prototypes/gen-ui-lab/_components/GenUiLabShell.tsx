@@ -59,6 +59,11 @@ const LAB_CONTROL =
 
 type GenUiLabShellProps = {
   initialBlocks: Record<GenUIBlockType, GenUIBlock>;
+  /**
+   * Mounts only these gallery pages. The archetype list and the dots still name every page. For
+   * tests that exercise one page: mounting all of them costs about a second in jsdom on the Pi.
+   */
+  pages?: readonly GenUiLabArchetype[];
 };
 
 /**
@@ -74,7 +79,7 @@ function isBlockType(archetype: GenUiLabArchetype): archetype is GenUIBlockType 
   return archetype !== LAB_DIAGRAM_ARCHETYPE && archetype !== LAB_COMPOSITION_ARCHETYPE;
 }
 
-export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
+export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
   const [blocks, setBlocks] = useState(initialBlocks);
   const [selectedType, setSelectedType] = useState<GenUiLabArchetype>("restaurant-card");
   // A rendering state (partial, invalid, streaming) takes the stage from the gallery until an
@@ -437,6 +442,8 @@ export function GenUiLabShell({ initialBlocks }: GenUiLabShellProps) {
           >
             {galleryActive ? (
               archetypeList.map(({ type }) => {
+                if (pages && !pages.includes(type)) return null;
+
                 const active = selectedType === type;
 
                 // Choice and the arrangement demos have dedicated controls.
