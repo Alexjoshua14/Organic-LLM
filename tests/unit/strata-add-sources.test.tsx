@@ -38,12 +38,15 @@ afterEach(() => {
   save.mockRestore();
 });
 
-function open(nodes: StrataTextSourceNode[], { refined = "", synthesis = "", local = false } = {}) {
+function open(
+  nodes: StrataTextSourceNode[],
+  { refined = "", synthesis = "", local = false, legacy = "" } = {}
+) {
   const sections = buildDefaultStrataSections();
 
   sections.raw_text = {
     ...sections.raw_text,
-    content: buildCorpusFromTextSources(nodes),
+    content: legacy || buildCorpusFromTextSources(nodes),
     contentJson: nodes.length ? { textSources: nodes } : null,
   };
   sections.refined_text = { ...sections.refined_text, content: refined };
@@ -241,6 +244,21 @@ describe("Add sources opens the Sources view in place", () => {
     await nav("Sources");
     expect(view.queryByRole("group", { name: "Source type" })).toBeNull();
     expect((await noteEditor(view)).getText()).toBe("Sheltered pool, 14 degrees.");
+  }, 20_000);
+
+  test("a page from before sources had ids shows its text again after another view", async () => {
+    const { view, nav, add, landed } = open([], { legacy: "Kelp on the north rocks." });
+    const [card] = view.getAllByRole("button", { name: /Kelp on the north rocks/ });
+
+    fireEvent.click(card!);
+    await nav("Synthesis");
+    await nav("Sources");
+    expect((await noteEditor(view)).getText()).toBe("Kelp on the north rocks.");
+
+    // Adding a source there still opens an empty one.
+    await nav("Synthesis");
+    await add();
+    await landed();
   }, 20_000);
 
   test("Compare already shows the sources, so it has no second way in", async () => {
