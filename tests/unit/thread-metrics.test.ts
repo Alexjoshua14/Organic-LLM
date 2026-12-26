@@ -8,9 +8,11 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { createThreadMetricsHandler } from "@/lib/api/admin-thread-metrics-handler";
-import { explainCache } from "@/lib/thread-metrics/cache-reason";
+import { explainCache, laterCallMiss } from "@/lib/thread-metrics/cache-reason";
 import { buildThreadMetrics, type ThreadMetricsRow } from "@/lib/thread-metrics/export";
 import { fingerprintPrompt, withTurnTrace } from "@/lib/thread-metrics/record-turn";
+import { withoutTurnTrace } from "@/lib/thread-metrics/trace";
+import { appendCurrentDate } from "@/lib/system-prompt/current-date";
 
 const THREAD = "00000000-0000-4000-8000-000000000001";
 const T0 = Date.parse("2026-12-26T10:00:00.000Z");
@@ -102,6 +104,71 @@ describe("why the cache missed", () => {
 
     expect(both.alsoChanged.map((r) => r.code)).toEqual(["gap_too_long"]);
     expect(explainCache(before, await turn({ ...next, cacheRead: 9_500 })).status).toBe("hit");
+  });
+
+  test("a long gap outranks the hour stamp it also moved", async () => {
+    const system = (hour: number) =>
+      `${appendCurrentDate("s".repeat(2_500), new Date(Date.UTC(2026, 11, 26, hour)))}\nRuntime: sha=a time=${hour}`;
+    const before = await turn({ prompt: await print({ system: system(10) }) });
+    const later = { prompt: await print({ system: system(14) }) };
+    const cold = explainCache(before, await turn({ ...later, startedAtMs: T0 + 4 * 3_600_000 }));
+
+    expect(cold.reason?.code).toBe("gap_too_long");
+    expect(cold.alsoChanged.map((r) => r.code)).toEqual(["hour_changed"]);
+
+    const soon = explainCache(before, await turn({ ...next, ...later, cacheRead: 3_000 }));
+
+    expect(soon.reason?.code).toBe("hour_changed");
+    expect(soon.alsoChanged).toEqual([]);
+  });
+
+  test("a change at the start of the prompt outranks the gap", async () => {
+    const result = explainCache(
+      await turn(),
+      await turn({ startedAtMs: T0 + 3_600_000, prompt: await print({ tools: {} }) })
+    );
+
+    expect(result.reason?.code).toBe("tools_changed");
+    expect(result.alsoChanged.map((r) => r.code)).toEqual(["gap_too_long"]);
+  });
+
+  test("doesn't call a reply the first when an earlier one recorded nothing", async () => {
+    const now = await turn();
+
+    expect(explainCache(null, now, { endedAtMs: T0 - 1_000 }).reason?.code).toBe(
+      "previous_not_recorded"
+    );
+    expect(explainCache(null, { ...now, cacheRead: 6_000 }).reason?.text).toContain(
+      "cached by another conversation"
+    );
+  });
+
+  test("measures the gap from the last reply, recorded or not", async () => {
+    const result = explainCache(await turn(), await turn({ startedAtMs: T0 + 21 * 60_000 }), {
+      endedAtMs: T0 + 20 * 60_000,
+    });
+
+    expect(result.reason?.code).toBe("unexplained");
+  });
+
+  test("names the later call that lost the cache", () => {
+    const step = (input: number, read: number, provider = "anthropic"): TurnTraceStep => ({
+      inputTokens: input,
+      cacheReadTokens: read,
+      provider,
+      tools: [],
+    });
+
+    expect(laterCallMiss([step(10_000, 9_000), step(60_000, 10_000)])).toBeNull();
+    expect(laterCallMiss([step(10_000, 9_000), step(60_000, 0)])).toMatchObject({
+      code: "later_call_missed",
+      basis: "inferred",
+      text: expect.stringContaining("Model call 2 of 2 reused 0 of the 10,000 tokens"),
+    });
+    expect(laterCallMiss([step(10_000, 9_000), step(60_000, 0, "bedrock")])).toMatchObject({
+      basis: "measured",
+      text: expect.stringContaining("moved from anthropic to bedrock"),
+    });
   });
 
   test("tells a cold cache from one that lost only the last reply's tool steps", async () => {
@@ -253,6 +320,9 @@ describe("buildThreadMetrics", () => {
       unknown
     >[];
 
+    const { toolDefinitions } = first.context as { toolDefinitions: number };
+
+    expect(toolDefinitions).toBeGreaterThan(10);
     expect(JSON.stringify(metrics)).not.toContain("private words");
     expect(metrics.messages.map((m) => m.n)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(user).toMatchObject({ role: "user", sentAt: at(0), sinceLastReplyMs: null });
@@ -262,7 +332,13 @@ describe("buildThreadMetrics", () => {
       provider: "anthropic",
       effort: "high",
       tokens: { input: 22_000, inputCached: 8_000, inputUncached: 14_000, output: 100 },
-      context: { userMessage: 12, systemPrompt: 4_000, memories: 300, unaccounted: 1_000 },
+      context: {
+        userMessage: 12,
+        systemPrompt: 4_000,
+        memories: 300,
+        unaccounted: 1_000 - toolDefinitions,
+        toolDefinitions,
+      },
       cache: { hitPercent: 36.4, status: "miss", reason: "first_reply" },
       timing: { totalMs: 3_500, source: "measured", firstOutputMs: 400, toolsMs: 900 },
     });
@@ -282,6 +358,58 @@ describe("buildThreadMetrics", () => {
       context: null,
       cache: { status: "not_reported" },
     });
+  });
+
+  test("a stopped reply says so and keeps what its finished calls cost", async () => {
+    const rows = await thread();
+    const data = (rows[1].message!.parts.at(-1) as unknown as { data: ContextBudgetEstimate }).data;
+
+    data.lastTurn!.usage = { modelCalls: 3, complete: false };
+    const metrics = buildThreadMetrics({ threadId: THREAD, exportedAt: at(60), rows });
+
+    expect(metrics.messages[1]).toMatchObject({
+      complete: false,
+      finishReason: "interrupted",
+      tokens: { input: 22_000, inputCached: 8_000, output: 100 },
+      costUsd: 0.03,
+      costSource: "gateway",
+      timing: { source: "saved_times", beforeModelMs: 3_000 },
+    });
+    expect(metrics.summary.repliesIncomplete).toBe(1);
+  });
+
+  test("keeps billed and estimated cost apart, and cache writes out of fresh input", async () => {
+    const rows = await thread();
+    const data = (rows[4 - 1].message!.parts.at(-1) as unknown as { data: ContextBudgetEstimate })
+      .data;
+
+    data.lastTurn!.usage = {
+      inputTokens: 20_000,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 18_000,
+      costUsd: 0.5,
+      costSource: "estimate",
+      modelCalls: 1,
+      complete: true,
+    };
+    const metrics = buildThreadMetrics({ threadId: THREAD, exportedAt: at(60), rows });
+
+    expect(metrics.messages[3]).toMatchObject({
+      tokens: { inputCacheWrite: 18_000, inputUncached: 2_000 },
+    });
+    expect(metrics.summary).toMatchObject({
+      billedCostUsd: 0.03,
+      estimatedCostUsd: 0.5,
+      repliesWithoutCost: 1,
+    });
+  });
+
+  test("a message with only a file has an unknown size, not zero", () => {
+    const rows = [row("u", "user", 0, [{ type: "file", mediaType: "image/png", url: "data:," }])];
+
+    expect(
+      buildThreadMetrics({ threadId: THREAD, exportedAt: at(1), rows }).messages[0]
+    ).toMatchObject({ inputTokens: null, attachments: 1 });
   });
 
   test("rolls up tools, causes and unused tools", async () => {
@@ -314,6 +442,14 @@ describe("buildThreadMetrics", () => {
 });
 
 describe("withTurnTrace", () => {
+  test("loading a thread leaves the record behind", async () => {
+    const reply = (await thread())[1].message!;
+
+    expect(JSON.stringify(reply)).toContain('"trace"');
+    expect(JSON.stringify(withoutTurnTrace(reply))).not.toContain('"trace"');
+    expect(JSON.stringify(withoutTurnTrace(reply))).toContain('"costUsd":0.03');
+  });
+
   test("a prompt that can't be fingerprinted still saves its calls", async () => {
     const circular: Record<string, unknown> = {};
 

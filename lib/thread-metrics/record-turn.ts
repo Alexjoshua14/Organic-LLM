@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 
 import { asSchema } from "ai";
 
+import { approximateTokenCount } from "@/lib/chat/approximate-token-count";
+import { CURRENT_DATE_MARKER } from "@/lib/system-prompt/current-date";
 import {
   FINGERPRINT_LENGTH,
   HISTORY_FINGERPRINT_CAP,
@@ -59,10 +61,15 @@ export async function fingerprintPrompt(args: {
       .digest("base64url")
       .slice(0, FINGERPRINT_LENGTH);
   let blocks = "";
+  const marker = args.system.lastIndexOf(CURRENT_DATE_MARKER);
+  const body = marker === -1 ? args.system : args.system.slice(0, marker);
+  const [hour, ...tail] =
+    marker === -1 ? [] : args.system.slice(marker + CURRENT_DATE_MARKER.length).split("\n");
 
-  for (let i = 0; i < args.system.length; i += SYSTEM_BLOCK_CHARS) {
-    blocks += hash(args.system.slice(i, i + SYSTEM_BLOCK_CHARS));
+  for (let i = 0; i < body.length; i += SYSTEM_BLOCK_CHARS) {
+    blocks += hash(body.slice(i, i + SYSTEM_BLOCK_CHARS));
   }
+  let toolTokens = 0;
 
   const tools = await Promise.all(
     Object.entries(args.tools).map(async ([name, definition]) => {
@@ -72,16 +79,27 @@ export async function fingerprintPrompt(args: {
       };
       const schema = inputSchema ? await asSchema(inputSchema).jsonSchema : null;
 
-      return hash(
-        JSON.stringify([name, typeof description === "string" ? description : null, schema])
-      );
+      const sent = JSON.stringify([
+        name,
+        typeof description === "string" ? description : null,
+        schema,
+      ]);
+
+      toolTokens += approximateTokenCount(sent);
+
+      return hash(sent);
     })
   );
   const history = args.messages.slice(0, HISTORY_FINGERPRINT_CAP);
 
   return {
-    system: { chars: args.system.length, blocks },
-    tools: { names: Object.keys(args.tools), hashes: tools.join("") },
+    system: {
+      chars: body.length,
+      blocks,
+      hour,
+      tail: tail.length > 0 ? hash(tail.join("\n").replace(/ time=\S+/, "")) : undefined,
+    },
+    tools: { names: Object.keys(args.tools), hashes: tools.join(""), tokens: toolTokens },
     history: {
       count: args.messages.length,
       hashes: history.map((message) => hash(JSON.stringify(message))).join(""),

@@ -4,6 +4,8 @@
  * one-way fingerprints only; never prompt, memory or tool text. Client-safe: types and readers.
  */
 
+import type { UIMessage } from "ai";
+
 /** Length of one fingerprint. Each list of fingerprints is stored as one joined string. */
 export const FINGERPRINT_LENGTH = 8;
 
@@ -14,9 +16,10 @@ export const SYSTEM_BLOCK_CHARS = 1_000;
 export const HISTORY_FINGERPRINT_CAP = 400;
 
 export type PromptFingerprint = {
-  system: { chars: number; blocks: string };
-  /** Names (app constants or connector tool names) and definitions, in the order sent. */
-  tools: { names: string[]; hashes: string };
+  /** `blocks` covers the prompt up to its tail: the hour stamp, then one hash for what follows it. */
+  system: { chars: number; blocks: string; hour?: string; tail?: string };
+  /** Names (app constants or connector tool names) and definitions, in the order sent, with their estimated size. */
+  tools: { names: string[]; hashes: string; tokens?: number };
   /** The conversation as sent, without the per-turn runtime state that follows it. */
   history: { count: number; hashes: string };
 };
@@ -45,6 +48,22 @@ export type TurnTrace = {
   /** Absent when the prompt could not be fingerprinted; the export then infers causes. */
   prompt?: PromptFingerprint;
 };
+
+/** The message without its per-call record, which only the export reads. Threads load on every visit. */
+export function withoutTurnTrace<T extends UIMessage>(message: T): T {
+  if (!message.parts.some((part) => part.type === "data-context-budget")) return message;
+
+  return {
+    ...message,
+    parts: message.parts.map((part) => {
+      const data = "data" in part ? (part.data as { lastTurn?: { trace?: unknown } } | null) : null;
+
+      if (part.type !== "data-context-budget" || !data?.lastTurn?.trace) return part;
+
+      return { ...part, data: { ...data, lastTurn: { ...data.lastTurn, trace: undefined } } };
+    }),
+  };
+}
 
 export function splitFingerprints(joined: string): string[] {
   const out: string[] = [];

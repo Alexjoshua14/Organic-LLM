@@ -5,6 +5,7 @@
  */
 
 import type { PromptFingerprint } from "@/lib/thread-metrics/trace";
+import type { TurnTraceStep } from "@/lib/thread-metrics/trace";
 
 import { SYSTEM_BLOCK_CHARS, splitFingerprints } from "@/lib/thread-metrics/trace";
 
@@ -27,11 +28,15 @@ export type CacheReasonCode =
   | "provider_switched"
   | "tools_changed"
   | "system_changed"
+  | "hour_changed"
+  | "runtime_status_changed"
   | "effort_changed"
   | "history_trimmed"
   | "history_changed"
   | "gap_too_long"
   | "last_reply_reread"
+  | "previous_not_recorded"
+  | "later_call_missed"
   | "unexplained"
   | "not_recorded";
 
@@ -49,6 +54,7 @@ export type CacheTurn = {
   /** First message id in the packed window. */
   windowStartId?: string;
   systemTokens?: number;
+  memoryTokens?: number;
   startedAtMs: number | null;
   endedAtMs: number | null;
   prompt?: PromptFingerprint;
@@ -112,6 +118,32 @@ function toolChange(
   };
 }
 
+/** Recalled memories sit inside the system prompt, so they are the usual reason it changes. */
+function memoryNote(before: CacheTurn, now: CacheTurn): string {
+  return before.memoryTokens != null &&
+    now.memoryTokens != null &&
+    before.memoryTokens !== now.memoryTokens
+    ? ` Recalled memories changed size (about ${before.memoryTokens.toLocaleString("en-US")} to ${now.memoryTokens.toLocaleString("en-US")} tokens), which is a likely cause.`
+    : "";
+}
+
+/** Whether a known change left nothing before it to reuse. */
+function breaksFromTheStart(
+  before: CacheTurn,
+  now: CacheTurn,
+  reasons: readonly CacheReason[]
+): boolean {
+  if (
+    reasons.some((r) => ["model_switched", "provider_switched", "tools_changed"].includes(r.code))
+  ) {
+    return true;
+  }
+  const past = splitFingerprints(before.prompt?.system.blocks ?? "");
+  const current = splitFingerprints(now.prompt?.system.blocks ?? "");
+
+  return past.length > 0 && past[0] !== current[0];
+}
+
 function historyChange(before: PromptFingerprint, now: PromptFingerprint): CacheReason | null {
   const past = splitFingerprints(before.history.hashes);
   const current = splitFingerprints(now.history.hashes);
@@ -135,8 +167,15 @@ function historyChange(before: PromptFingerprint, now: PromptFingerprint): Cache
   };
 }
 
-/** Every cause that would stop `now` from reusing `before`'s prompt, most useful first. */
-export function cacheBreakers(before: CacheTurn, now: CacheTurn): CacheReason[] {
+/**
+ * Every cause that would stop `now` from reusing `before`'s prompt, most useful first. `idleMs` is
+ * the time since the last reply of any kind, which can be later than `before`.
+ */
+export function cacheBreakers(
+  before: CacheTurn,
+  now: CacheTurn,
+  idleMs: number | null
+): CacheReason[] {
   const reasons: CacheReason[] = [];
   const add = (code: CacheReasonCode, text: string, basis: CacheReason["basis"]) =>
     reasons.push({ code, text, basis });
@@ -170,7 +209,21 @@ export function cacheBreakers(before: CacheTurn, now: CacheTurn): CacheReason[] 
 
       add(
         "system_changed",
-        `The system prompt changed between characters ${from.toLocaleString("en-US")} and ${(from + SYSTEM_BLOCK_CHARS).toLocaleString("en-US")} of ${now.prompt.system.chars.toLocaleString("en-US")}, so everything after that was read again.`,
+        `The system prompt changed between characters ${from.toLocaleString("en-US")} and ${(from + SYSTEM_BLOCK_CHARS).toLocaleString("en-US")} of ${now.prompt.system.chars.toLocaleString("en-US")}, so everything after that was read again.${memoryNote(before, now)}`,
+        "measured"
+      );
+    }
+    if (before.prompt.system.hour !== now.prompt.system.hour) {
+      add(
+        "hour_changed",
+        `The hour stamp at the end of the system prompt moved from ${before.prompt.system.hour ?? "none"} to ${now.prompt.system.hour ?? "none"}, so the conversation after it was read again.`,
+        "measured"
+      );
+    }
+    if (before.prompt.system.tail !== now.prompt.system.tail) {
+      add(
+        "runtime_status_changed",
+        "The runtime status line at the end of the system prompt changed, so the conversation after it was read again.",
         "measured"
       );
     }
@@ -196,15 +249,17 @@ export function cacheBreakers(before: CacheTurn, now: CacheTurn): CacheReason[] 
     if (history) reasons.push(history);
   }
 
-  const gap =
-    before.endedAtMs != null && now.startedAtMs != null ? now.startedAtMs - before.endedAtMs : null;
+  if (idleMs != null && idleMs > ASSUMED_CACHE_LIFETIME_MS) {
+    const gap: CacheReason = {
+      code: "gap_too_long",
+      text: `${formatGap(idleMs)} passed since the last reply; the cache is assumed to last about ${formatGap(ASSUMED_CACHE_LIFETIME_MS)}.`,
+      basis: "inferred",
+    };
 
-  if (gap != null && gap > ASSUMED_CACHE_LIFETIME_MS) {
-    add(
-      "gap_too_long",
-      `${formatGap(gap)} passed since the last reply; the cache is assumed to last about ${formatGap(ASSUMED_CACHE_LIFETIME_MS)}.`,
-      "inferred"
-    );
+    // A change late in the prompt leaves the part before it reusable. When nothing at all was
+    // reused, an expired cache explains more than the late change does.
+    if (now.cacheRead === 0 && !breaksFromTheStart(before, now, reasons)) reasons.unshift(gap);
+    else reasons.push(gap);
   }
 
   // Replies saved before fingerprints: these are hints, so they rank below the clock.
@@ -232,9 +287,39 @@ export function cacheBreakers(before: CacheTurn, now: CacheTurn): CacheReason[] 
   return reasons;
 }
 
+/** The first model call after the opening one that lost what the call before it had just sent. */
+export function laterCallMiss(steps: readonly TurnTraceStep[]): CacheReason | null {
+  for (let i = 1; i < steps.length; i += 1) {
+    const sent = steps[i - 1].inputTokens;
+    const read = steps[i].cacheReadTokens;
+
+    if (sent == null || read == null || sent < MIN_CACHEABLE_TOKENS) continue;
+    if (read >= CACHE_HIT_SHARE * sent) continue;
+    const from = steps[i - 1].provider;
+    const to = steps[i].provider;
+    const toolMs = Math.max(0, ...steps[i - 1].tools.map((tool) => tool.ms ?? 0));
+    const cause =
+      from && to && from !== to
+        ? `the Gateway moved from ${from} to ${to} between them`
+        : toolMs > ASSUMED_CACHE_LIFETIME_MS
+          ? `the tools in between took ${formatGap(toolMs)}, longer than the cache is assumed to last`
+          : "nothing recorded explains it";
+
+    return {
+      code: "later_call_missed",
+      text: `Model call ${i + 1} of ${steps.length} reused ${read.toLocaleString("en-US")} of the ${sent.toLocaleString("en-US")} tokens call ${i} had just sent; ${cause}.`,
+      basis: from && to && from !== to ? "measured" : "inferred",
+    };
+  }
+
+  return null;
+}
+
 export function explainCache(
   before: CacheTurn | null,
-  now: CacheTurn
+  now: CacheTurn,
+  /** The last reply of any kind. It may have recorded nothing, and so differ from `before`. */
+  lastReply: { endedAtMs: number | null } | null = before
 ): { status: CacheStatus; reason: CacheReason | null; alsoChanged: CacheReason[] } {
   if (now.cacheRead == null || !now.cacheInput) {
     return {
@@ -259,11 +344,20 @@ export function explainCache(
   if (!before) {
     return {
       status,
-      reason: {
-        code: "first_reply",
-        text: "First reply in the thread, so there was no earlier prompt to reuse.",
-        basis: "measured",
-      },
+      reason: lastReply
+        ? {
+            code: "previous_not_recorded",
+            text: "No earlier reply saved its usage, so there is nothing to compare this one with.",
+            basis: "measured",
+          }
+        : {
+            code: "first_reply",
+            text:
+              status === "miss"
+                ? "First reply in the thread, so there was no earlier prompt to reuse."
+                : "First reply in the thread; the part that was reused had been cached by another conversation.",
+            basis: status === "miss" ? "measured" : "inferred",
+          },
       alsoChanged: [],
     };
   }
@@ -278,7 +372,11 @@ export function explainCache(
       alsoChanged: [],
     };
   }
-  const breakers = cacheBreakers(before, now);
+  const idleMs =
+    lastReply?.endedAtMs != null && now.startedAtMs != null
+      ? now.startedAtMs - lastReply.endedAtMs
+      : null;
+  const breakers = cacheBreakers(before, now, idleMs);
 
   // The whole prompt behind the last question came from cache, so it was neither cold nor changed.
   // Only that reply's own tool steps were read fresh.
@@ -305,14 +403,18 @@ export function explainCache(
 
   if (first) return { status, reason: first, alsoChanged: rest };
   const proven = Boolean(before.prompt && now.prompt);
+  const effort =
+    before.effort && now.effort && before.effort !== now.effort
+      ? ` Effort did change, from ${before.effort} to ${now.effort}, which isn't known to matter for this model.`
+      : "";
 
   return {
     status,
     reason: proven
       ? {
           code: "unexplained",
-          text: "Nothing we send changed and the last reply was recent, so the provider simply didn't reuse the cache.",
-          basis: "measured",
+          text: `Nothing we compared changed (tools, system prompt, conversation)${idleMs == null ? "" : ` and the last reply was ${formatGap(Math.max(0, idleMs))} earlier`}, so the provider probably didn't keep or find the cache.${effort}`,
+          basis: "inferred",
         }
       : {
           code: "unexplained",

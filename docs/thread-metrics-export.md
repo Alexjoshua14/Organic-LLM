@@ -11,12 +11,16 @@ the whole thread, message by message, and holds numbers and reasons only, never 
   what filled the context (system prompt, memories, tool instructions, history), cache hit
   percentage with one line on why it missed, timing, each tool's calls, and each model call.
 
+Billed and estimated cost are never added together. A stopped or failed reply has
+`complete: false`, because its last model call is missing from its totals. Models called inside a
+tool are not counted.
+
 `null` means the value was not recorded. It never means zero.
 
 ## What is recorded, and since when
 
 Per-call detail (`lastTurn.trace` in the saved context budget) is written once with the finished
-reply and is not streamed. Replies saved before this shipped have no trace, so their call timing,
+reply. It is not streamed, and `loadChat` drops it when a thread opens. Replies saved before this shipped have no trace, so their call timing,
 tool sizes and cache reasons are partly `null`. No migration was needed.
 
 Cache reasons come from comparing a reply with the one before it (`lib/thread-metrics/cache-reason.ts`).

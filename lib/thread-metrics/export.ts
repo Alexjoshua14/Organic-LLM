@@ -11,7 +11,11 @@ import type { TurnTrace } from "@/lib/thread-metrics/trace";
 
 import { approximateTokenCount } from "@/lib/chat/approximate-token-count";
 import { contextBudgetOf, toolCallsOf } from "@/lib/dissection/model";
-import { ASSUMED_CACHE_LIFETIME_MS, explainCache } from "@/lib/thread-metrics/cache-reason";
+import {
+  ASSUMED_CACHE_LIFETIME_MS,
+  explainCache,
+  laterCallMiss,
+} from "@/lib/thread-metrics/cache-reason";
 
 export type ThreadMetricsRow = {
   id: string;
@@ -40,7 +44,9 @@ type UserMetrics = {
   role: "user";
   sentAt: string | null;
   sinceLastReplyMs: number | null;
-  inputTokens: number;
+  /** The typed text, estimated. Null when the message holds only files, whose size isn't known. */
+  inputTokens: number | null;
+  attachments: number;
 };
 
 type ReplyMetrics = {
@@ -54,21 +60,30 @@ type ReplyMetrics = {
   provider: string | null;
   effort: string | null;
   finishReason: string | null;
-  /** Billed by the provider, across every model call in the reply. */
+  /** False when the reply was stopped or failed: its last model call is missing from every total. */
+  complete: boolean | null;
+  /** Reported by the provider, across every finished model call in the reply. */
   tokens: {
     input: number | null;
     inputCached: number | null;
+    /** Stored in the cache by this reply; some providers charge extra for it. */
+    inputCacheWrite: number | null;
+    /** Neither read from the cache nor written to it. */
     inputUncached: number | null;
     output: number | null;
     reasoning: number | null;
   };
   costUsd: number | null;
+  /** `gateway` was billed. `estimate` is list price, without cache-write charges. */
   costSource: "gateway" | "estimate" | null;
   /** What we assembled for the first model call, estimated. */
   context: {
     userMessage: number;
     systemPrompt: number;
-    toolDefinitions: number;
+    /** Our written guidance on using the tools. */
+    toolInstructions: number;
+    /** Tool names, descriptions and schemas. Null for replies saved before these were measured. */
+    toolDefinitions: number | null;
     memories: number;
     memoriesInjected: number;
     summary: number;
@@ -77,7 +92,7 @@ type ReplyMetrics = {
     total: number;
     toolsOffered: number;
     messagesSent: number | null;
-    /** First call as billed, minus `total`. Large values mean the estimate is missing something. */
+    /** First call as billed, minus `total` and the tool definitions. */
     unaccounted: number | null;
   } | null;
   cache: {
@@ -91,8 +106,10 @@ type ReplyMetrics = {
     sinceLastReplyMs: number | null;
   };
   timing: {
+    /** From the question being saved to the first model call: memory, search and assembly. */
+    beforeModelMs: number | null;
     totalMs: number | null;
-    /** `measured`, or `saved_times`: from the question's to the reply's saved time. */
+    /** `measured`, or `saved_times`: up to the reply's saved time, from its start or the question. */
     source: "measured" | "saved_times" | null;
     firstOutputMs: number | null;
     toolsMs: number | null;
@@ -228,7 +245,8 @@ function replyMetrics(
   n: number,
   row: ThreadMetricsRow & { message: UIMessage },
   question: { row: ThreadMetricsRow; tokens: number } | null,
-  previous: CacheTurn | null
+  previous: CacheTurn | null,
+  lastReply: { endedAtMs: number | null } | null
 ): { metrics: ReplyMetrics; turn: CacheTurn } {
   const budget = contextBudgetOf(row.message);
   const lastTurn = budget?.lastTurn;
@@ -246,9 +264,14 @@ function replyMetrics(
   const startedAt = trace?.startedAt ?? null;
   const savedAtMs = time(row.createdAt);
   const startedAtMs = time(startedAt) ?? time(question?.row.createdAt);
-  const input = usage?.inputTokens ?? null;
-  const cached = usage?.cachedInputTokens ?? null;
-  const output = usage?.outputTokens ?? null;
+  // A failed last call leaves the saved totals empty; the finished calls are still known.
+  const input = usage?.inputTokens ?? sum(steps?.map((s) => s.inputTokens) ?? []);
+  const cached = usage?.cachedInputTokens ?? sum(steps?.map((s) => s.cacheReadTokens) ?? []);
+  const written = usage?.cacheWriteTokens ?? sum(steps?.map((s) => s.cacheWriteTokens) ?? []);
+  const output = usage?.outputTokens ?? sum(steps?.map((s) => s.outputTokens) ?? []);
+  const billedSteps = sum(steps?.map((s) => s.costUsd) ?? []);
+  const cost = usage?.costUsd ?? billedSteps;
+  const complete = usage?.complete ?? null;
   const singleCall = !steps && usage?.modelCalls === 1;
   const firstCallInput = steps?.[0]?.inputTokens ?? (singleCall ? input : null) ?? undefined;
   const turn: CacheTurn = {
@@ -258,6 +281,7 @@ function replyMetrics(
     toolNames: budget?.activeToolNames,
     windowStartId: lastTurn?.contextMessageIds?.[0],
     systemTokens: budget ? segment("system") : undefined,
+    memoryTokens: budget ? segment("memory") : undefined,
     startedAtMs,
     endedAtMs: savedAtMs,
     prompt: trace?.prompt,
@@ -267,11 +291,19 @@ function replyMetrics(
     cacheInput: (steps ? steps[0].inputTokens : input) ?? undefined,
   };
   // The first call of this reply is compared with the provider the last reply ended on.
-  const cache = explainCache(previous, { ...turn, provider: steps?.[0]?.provider });
+  const opening = explainCache(previous, { ...turn, provider: steps?.[0]?.provider }, lastReply);
+  const later = steps ? laterCallMiss(steps) : null;
+  const cache =
+    later && opening.status === "hit"
+      ? { status: "partial" as const, reason: later, alsoChanged: [] }
+      : { ...opening, alsoChanged: later ? [...opening.alsoChanged, later] : opening.alsoChanged };
   const tools = toolMetrics(row.message, trace);
-  const measuredMs = sumAll(steps?.map((step) => step.stepMs) ?? [undefined]);
-  const totalMs =
-    measuredMs ?? (question ? between(time(question.row.createdAt), savedAtMs) : null);
+  // The interrupted call of an unfinished reply has no timing of its own.
+  const measuredMs =
+    complete === false ? null : sumAll(steps?.map((step) => step.stepMs) ?? [undefined]);
+  const askedAtMs = time(question?.row.createdAt);
+  const totalMs = measuredMs ?? between(startedAtMs, savedAtMs);
+  const toolDefinitions = trace?.prompt?.tools.tokens ?? null;
 
   return {
     turn,
@@ -285,21 +317,27 @@ function replyMetrics(
       chosenByAuto: Boolean(budget?.resolvedModelId && budget.resolvedModelId !== budget.modelId),
       provider: turn.provider ?? null,
       effort: trace?.effort ?? null,
-      finishReason: steps?.at(-1)?.finishReason ?? null,
+      finishReason: complete === false ? "interrupted" : (steps?.at(-1)?.finishReason ?? null),
+      complete,
       tokens: {
         input,
         inputCached: cached,
-        inputUncached: input != null && cached != null ? Math.max(0, input - cached) : null,
+        inputCacheWrite: written,
+        inputUncached:
+          usage?.uncachedInputTokens ??
+          (input != null && cached != null ? Math.max(0, input - cached - (written ?? 0)) : null),
         output,
         reasoning: sum(steps?.map((step) => step.reasoningTokens) ?? []),
       },
-      costUsd: usd(usage?.costUsd ?? null),
-      costSource: usage?.costSource ?? null,
+      costUsd: usd(cost),
+      costSource:
+        usage?.costUsd != null ? (usage.costSource ?? null) : cost != null ? "gateway" : null,
       context: budget
         ? {
             userMessage: segment("draft") || (question?.tokens ?? 0),
             systemPrompt: segment("system"),
-            toolDefinitions: segment("tools"),
+            toolInstructions: segment("tools"),
+            toolDefinitions,
             memories: segment("memory"),
             memoriesInjected: lastTurn?.memoriesInjected ?? budget.memoriesInjected ?? 0,
             summary: segment("summary"),
@@ -308,7 +346,10 @@ function replyMetrics(
             total: budget.nextSubmitTokens,
             toolsOffered: budget.activeToolNames?.length ?? 0,
             messagesSent: lastTurn?.contextMessageIds?.length ?? budget.packedMessageCount ?? null,
-            unaccounted: firstCallInput != null ? firstCallInput - budget.nextSubmitTokens : null,
+            unaccounted:
+              firstCallInput != null
+                ? firstCallInput - budget.nextSubmitTokens - (toolDefinitions ?? 0)
+                : null,
           }
         : null,
       cache: {
@@ -318,9 +359,10 @@ function replyMetrics(
         reason: cache.reason?.code ?? null,
         basis: cache.reason?.basis ?? null,
         alsoChanged: cache.alsoChanged.map((reason) => reason.text),
-        sinceLastReplyMs: between(previous?.endedAtMs ?? null, startedAtMs),
+        sinceLastReplyMs: between(lastReply?.endedAtMs ?? null, startedAtMs),
       },
       timing: {
+        beforeModelMs: between(askedAtMs, time(startedAt)),
         totalMs,
         source: totalMs == null ? null : measuredMs != null ? "measured" : "saved_times",
         firstOutputMs: steps?.[0]?.firstOutputMs ?? null,
@@ -381,6 +423,23 @@ function rollupTools(replies: readonly ReplyMetrics[]): ToolRollup[] {
   return [...rows.values()].sort((a, b) => b.outputTokens - a.outputTokens);
 }
 
+const notFromCache = (reply: ReplyMetrics) =>
+  reply.tokens.input != null && reply.tokens.inputCached != null
+    ? Math.max(0, reply.tokens.input - reply.tokens.inputCached)
+    : null;
+
+/** Billed and estimated money never share a total. */
+function costs(replies: readonly ReplyMetrics[]) {
+  const from = (source: ReplyMetrics["costSource"]) =>
+    usd(sum(replies.filter((r) => r.costSource === source).map((r) => r.costUsd)));
+
+  return {
+    billedCostUsd: from("gateway"),
+    estimatedCostUsd: from("estimate"),
+    repliesWithoutCost: replies.filter((r) => r.costUsd == null).length,
+  };
+}
+
 function rollupBy<T extends string>(
   replies: readonly ReplyMetrics[],
   key: (reply: ReplyMetrics) => T | null
@@ -397,9 +456,9 @@ function rollupBy<T extends string>(
     name,
     replies: group.length,
     inputTokens: sum(group.map((r) => r.tokens.input)),
-    uncachedInputTokens: sum(group.map((r) => r.tokens.inputUncached)),
+    inputTokensNotFromCache: sum(group.map(notFromCache)),
     outputTokens: sum(group.map((r) => r.tokens.output)),
-    costUsd: usd(sum(group.map((r) => r.costUsd))),
+    ...costs(group),
     messages: group.map((r) => r.n),
   }));
 }
@@ -417,11 +476,11 @@ function highlights(replies: readonly ReplyMetrics[], tools: readonly ToolRollup
   const causes = rollupBy(
     replies.filter((r) => r.cache.status === "miss" || r.cache.status === "partial"),
     (r) => r.cache.reason
-  ).sort((a, b) => (b.uncachedInputTokens ?? 0) - (a.uncachedInputTokens ?? 0));
+  ).sort((a, b) => (b.inputTokensNotFromCache ?? 0) - (a.inputTokensNotFromCache ?? 0));
 
   for (const cause of causes.slice(0, 3)) {
     lines.push(
-      `${cause.name}: ${cause.replies} ${cause.replies === 1 ? "reply" : "replies"} read ${tokens(cause.uncachedInputTokens ?? 0)} tokens uncached (messages ${cause.messages.slice(0, 8).join(", ")}${cause.messages.length > 8 ? ", …" : ""}).`
+      `${cause.name}: ${cause.replies} ${cause.replies === 1 ? "reply" : "replies"} read ${tokens(cause.inputTokensNotFromCache ?? 0)} tokens uncached (messages ${cause.messages.slice(0, 8).join(", ")}${cause.messages.length > 8 ? ", …" : ""}).`
     );
   }
   for (const tool of tools.filter((t) => t.largestOutputTokens >= 2_000).slice(0, 3)) {
@@ -430,11 +489,14 @@ function highlights(replies: readonly ReplyMetrics[], tools: readonly ToolRollup
     );
   }
   const offered = Math.max(0, ...replies.map((r) => r.context?.toolsOffered ?? 0));
-  const definitions = Math.max(0, ...replies.map((r) => r.context?.toolDefinitions ?? 0));
+  const definitions = Math.max(
+    0,
+    ...replies.map((r) => (r.context?.toolDefinitions ?? 0) + (r.context?.toolInstructions ?? 0))
+  );
 
   if (offered > 0) {
     lines.push(
-      `Up to ${offered} tools were offered per reply (about ${tokens(definitions)} tokens of definitions); ${tools.length} were ever used.`
+      `Up to ${offered} tools were offered per reply (about ${tokens(definitions)} tokens of definitions and guidance); ${tools.length} were ever used.`
     );
   }
 
@@ -449,11 +511,15 @@ export function buildThreadMetrics(params: {
   const messages: MessageMetrics[] = [];
   let question: { row: ThreadMetricsRow; tokens: number } | null = null;
   let previous: CacheTurn | null = null;
+  let lastReply: { endedAtMs: number | null } | null = null;
 
   params.rows.forEach((row, index) => {
     const n = index + 1;
 
     if (!row.message) {
+      // An older question must not be timed against a later reply.
+      if (row.role === "user") question = null;
+      if (row.role === "assistant") lastReply = { endedAtMs: time(row.createdAt) };
       messages.push({
         n,
         id: row.id,
@@ -465,14 +531,17 @@ export function buildThreadMetrics(params: {
       return;
     }
     if (row.role === "user") {
+      const attachments = row.message.parts.filter((part) => part.type === "file").length;
+
       question = { row, tokens: textTokens(row.message) };
       messages.push({
         n,
         id: row.id,
         role: "user",
         sentAt: row.createdAt,
-        sinceLastReplyMs: between(previous?.endedAtMs ?? null, time(row.createdAt)),
-        inputTokens: question.tokens,
+        sinceLastReplyMs: between(lastReply?.endedAtMs ?? null, time(row.createdAt)),
+        inputTokens: attachments > 0 && question.tokens === 0 ? null : question.tokens,
+        attachments,
       });
 
       return;
@@ -482,9 +551,16 @@ export function buildThreadMetrics(params: {
 
       return;
     }
-    const { metrics, turn } = replyMetrics(n, { ...row, message: row.message }, question, previous);
+    const { metrics, turn } = replyMetrics(
+      n,
+      { ...row, message: row.message },
+      question,
+      previous,
+      lastReply
+    );
 
     messages.push(metrics);
+    lastReply = { endedAtMs: turn.endedAtMs };
     // A reply that recorded nothing can't be compared with; keep the last one that did.
     if (turn.cacheInput != null) previous = turn;
   });
@@ -507,8 +583,11 @@ export function buildThreadMetrics(params: {
     threadId: params.threadId,
     notes: [
       "No message, memory, summary or tool text is included. Null means not recorded.",
-      "tokens, costUsd and cache come from the provider. context and tool tokens are our estimates.",
-      `cache.status compares the first model call with the prompt the last reply could have left in cache. The cache is assumed to last ${ASSUMED_CACHE_LIFETIME_MS / 60_000} minutes.`,
+      "tokens and cache figures come from the provider. context and tool tokens are our estimates.",
+      "Billed cost comes from the Gateway. Estimated cost is list price without cache-write charges, and is never added to billed cost.",
+      "Models called inside a tool (a delegate, a diagram writer, a GitHub reader) are not in tokens or cost.",
+      "complete: false means the reply was stopped or failed, so its last model call is missing from its totals.",
+      `cache.status compares the first model call with the prompt the last reply could have left in cache, and is partial when a later call lost it. The cache is assumed to last ${ASSUMED_CACHE_LIFETIME_MS / 60_000} minutes.`,
       "cache.basis: measured means the prompts were compared piece by piece; inferred means it follows from the model, the clock or saved sizes. Replies saved before this export existed can only be inferred.",
       "Separate threads started from this one, titles, summaries and memory writes are not counted.",
     ],
@@ -517,13 +596,15 @@ export function buildThreadMetrics(params: {
       userMessages: messages.filter((m) => m.role === "user").length,
       replies: replies.length,
       repliesWithoutUsage: replies.filter((r) => r.tokens.input == null).length,
+      repliesIncomplete: replies.filter((r) => r.complete === false).length,
       repliesWithPerCallRecords: replies.filter((r) => r.modelCalls.calls).length,
       firstMessageAt: params.rows.at(0)?.createdAt ?? null,
       lastMessageAt: params.rows.at(-1)?.createdAt ?? null,
       inputTokens: input,
       cachedInputTokens: sum(replies.map((r) => r.tokens.inputCached)),
+      cacheWriteTokens: sum(replies.map((r) => r.tokens.inputCacheWrite)),
       outputTokens: sum(replies.map((r) => r.tokens.output)),
-      costUsd: usd(sum(replies.map((r) => r.costUsd))),
+      ...costs(replies),
       cacheHitPercent: percent(
         sum(reported.map((r) => r.tokens.inputCached)),
         sum(reported.map((r) => r.tokens.input))
