@@ -3,6 +3,7 @@ import type { Logger } from "@/lib/logger";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { Result } from "@/types";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
+import type { TurnTraceStep } from "@/lib/thread-metrics/trace";
 
 import { isToolUIPart, smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
@@ -39,6 +40,7 @@ import {
   summarizeContextBudgetUsage,
   type ContextBudgetUsageStep,
 } from "@/lib/chat/context-budget-usage";
+import { traceStep, withTurnTrace } from "@/lib/thread-metrics/record-turn";
 
 export type RunLLMChatStreamParams = {
   writer: UIMessageStreamWriter<ChatUIMessage>;
@@ -100,6 +102,9 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
   const toolNames = Object.keys(tools);
   let contextBudget = params.contextBudget;
   const usageSteps: ContextBudgetUsageStep[] = [];
+  const traceSteps: TurnTraceStep[] = [];
+  const sentMessages = messages;
+  const turnStartedAt = new Date().toISOString();
   let finalStepHadText = false;
   let awaitingChoice = false;
   const publishContextBudget = (complete = false) => {
@@ -199,6 +204,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     async onStepEnd(step) {
       await budgetHooks.onStepFinish(step);
       usageSteps.push({ usage: step.usage, providerMetadata: step.providerMetadata });
+      traceSteps.push(traceStep(step));
       finalStepHadText = Boolean(step.text?.trim());
 
       if (contextBudget) {
@@ -427,6 +433,15 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         );
 
         try {
+          const savedContextBudget = await withTurnTrace(contextBudget, {
+            chatId,
+            startedAt: turnStartedAt,
+            effort,
+            steps: traceSteps,
+            system: systemPromptWithLength,
+            tools,
+            messages: sentMessages,
+          });
           // Saved after the stream ends, so any part still `streaming` was cut off.
           const messagesWithModel = messages.map((message) => {
             const finalized =
@@ -440,7 +455,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
               ? {
                   ...savedMessage,
                   model: selectedModel.id,
-                  ...(savedMessage.id === assistantMessageId && contextBudget
+                  ...(savedMessage.id === assistantMessageId && savedContextBudget
                     ? {
                         parts: [
                           ...savedMessage.parts.filter(
@@ -449,7 +464,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
                           {
                             type: "data-context-budget" as const,
                             id: "context-budget",
-                            data: contextBudget,
+                            data: savedContextBudget,
                           },
                         ],
                       }

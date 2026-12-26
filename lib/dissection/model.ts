@@ -145,7 +145,7 @@ export function costBreakdown(
   };
 }
 
-function toolCallsOf(message: UIMessage): DissectionToolCall[] {
+export function toolCallsOf(message: UIMessage): DissectionToolCall[] {
   const calls: DissectionToolCall[] = [];
 
   for (const part of message.parts) {

@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextEffortLevel } from "@/lib/memory/context-effort";
 import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
+import type { TurnTrace } from "@/lib/thread-metrics/trace";
 
 import { resolveChatModelId } from "@/lib/api/resolve-chat-model";
 import { CHAT_RESPONSE_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
@@ -160,6 +161,8 @@ export type ContextBudgetLastTurn = {
    * message (capped). Message dissection lists them; opaque ids only, never text.
    */
   contextMessageIds?: string[];
+  /** Per-call record for the admin thread export. Saved with the reply, never streamed. */
+  trace?: TurnTrace;
 };
 
 export type ContextBudgetUsage = {
