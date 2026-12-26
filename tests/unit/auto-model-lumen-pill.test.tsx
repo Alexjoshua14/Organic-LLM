@@ -168,7 +168,7 @@ describe("AutoModelLumenPill", () => {
       </CoreInputControlsProvider>
     );
 
-    const trigger = screen.getByRole("combobox", { name: "Model" });
+    const trigger = screen.getByRole("button", { name: /^Model: / });
     expect(trigger.getAttribute("data-model-id")).toBe("auto");
     expect(trigger.className).toContain("max-w-56");
 

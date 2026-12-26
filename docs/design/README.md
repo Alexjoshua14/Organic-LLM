@@ -26,6 +26,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Welcome scene](./welcome-scene.md) | Photographic pane projection, camera motion, and themed floor continuity |
 | [Glass distortion](./glass-distortion.md) | Opt-in refraction of owned backgrounds, Safari compatibility |
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
+| [CoreInput Next](./core-input-next.md) | Arcadia's default composer, anchored settings, focus Lumen, non-modal model/effort pickers and classic fallback |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
 | [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |

@@ -5,19 +5,21 @@ import type { FocusControlId } from "./focus-stage";
 
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 
-import { LAB_COMPOSER_PREF_KEYS, useCoreInputLabState } from "../_lib/lab-state";
+import { LAB_COMPOSER_PREF_KEYS, parseProductStory, useCoreInputLabState } from "../_lib/lab-state";
 import { useSimulatedChat } from "../_lib/use-simulated-chat";
 
 import { FocusPanel } from "./focus-panel";
 import { FOCUS_CONTROLS, FocusStage, parseFocusControl } from "./focus-stage";
 import { ProductPanel } from "./product-panel";
 import { ProductStage } from "./product-stage";
+import { ProductStoryPicker } from "./product-story-picker";
 
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
 import Page from "@/components/layout/page";
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
+import { PrototypeAboutPanel } from "@/components/sandbox/PrototypeAboutPanel";
 import { useContextEffortSettings } from "@/hooks/use-context-effort-settings";
 import { setSettings } from "@/lib/user-settings";
 import { cn } from "@/lib/utils";
@@ -26,8 +28,7 @@ const EditorStage = dynamic(() => import("./editor-prototype/editor-stage"));
 
 /** Intro line per view; the product view has none. */
 const VIEW_COPY: Partial<Record<LabView, string>> = {
-  editor:
-    "Formatted editing, Markdown source, and slash commands. An independent prototype alongside the shipped composer.",
+  editor: "Formatted editing, Markdown source, and slash commands — lab only.",
   focus:
     "Footer controls in isolation, driven by lab state instead of CoreInput. Pinned cells hold a state so you can compare without clicking.",
 };
@@ -51,23 +52,34 @@ export function CoreInputLab() {
   const view: LabView =
     requestedView === "editor" || requestedView === "focus" ? requestedView : "product";
   const control = parseFocusControl(searchParams.get("control"));
+  const story = view === "product" ? parseProductStory(searchParams.get("story")) : null;
 
-  const { state, hydrated, patchProduct, patchFocus, reset } = useCoreInputLabState();
+  const { state, hydrated, patchProduct, patchFocus, reset } = useCoreInputLabState(story);
   const chat = useSimulatedChat({ outcome: state.product.sendOutcome });
   const contextEffortSettings = useContextEffortSettings();
   const [remountKey, setRemountKey] = useState(0);
 
+  // A pending simulated send or its readout belongs to the previous setup.
+  useLayoutEffect(chat.reset, [chat.reset, story]);
+
   const setParams = useCallback(
-    (next: { view?: LabView; control?: FocusControlId | "all" }) => {
+    (next: { view?: LabView; control?: FocusControlId | "all"; story?: string }) => {
       const params = new URLSearchParams(searchParams.toString());
 
       if (next.view !== undefined) {
         if (next.view === "product") params.delete("view");
-        else params.set("view", next.view);
+        else {
+          params.set("view", next.view);
+          params.delete("story");
+        }
       }
       if (next.control !== undefined) {
         if (next.control === "all") params.delete("control");
         else params.set("control", next.control);
+      }
+      if (next.story !== undefined) {
+        if (next.story) params.set("story", next.story);
+        else params.delete("story");
       }
 
       const query = params.toString();
@@ -86,7 +98,7 @@ export function CoreInputLab() {
 
   const resetLab = useCallback(() => {
     reset();
-    chat.setStatus("ready");
+    chat.reset();
     remount();
   }, [chat, remount, reset]);
 
@@ -110,10 +122,25 @@ export function CoreInputLab() {
             ← Prototypes
           </PageNavBack>
 
-          <header className={LAB_INTRO_SECTION_GAP_CLASS}>
-            <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
-              CoreInput lab
-            </h1>
+          <header
+            className={cn(
+              LAB_INTRO_SECTION_GAP_CLASS,
+              view === "product" && "flex flex-wrap items-center justify-between gap-inline-sm"
+            )}
+          >
+            <div className="flex items-center gap-inline-sm">
+              <h1 className="font-commissioner text-2xl font-light tracking-tight text-foreground sm:text-3xl">
+                CoreInput lab
+              </h1>
+              <PrototypeAboutPanel slug="core-input" />
+            </div>
+            {view === "product" ? (
+              <ProductStoryPicker
+                story={story}
+                onChange={(id) => setParams({ view: "product", story: id })}
+                onReset={resetLab}
+              />
+            ) : null}
             {VIEW_COPY[view] ? (
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
                 {VIEW_COPY[view]}
@@ -140,6 +167,7 @@ export function CoreInputLab() {
                 ) : view === "product" ? (
                   <ProductStage
                     chat={chat}
+                    labPreview={Boolean(story)}
                     remountKey={remountKey}
                     state={state.product}
                     onVoiceBarChange={(voiceBar) => patchProduct({ voiceBar })}
@@ -160,6 +188,7 @@ export function CoreInputLab() {
                   <ProductPanel
                     chat={chat}
                     contextEffortBeta={contextEffortSettings.enabled}
+                    labPreview={Boolean(story)}
                     patch={patchProduct}
                     state={state.product}
                     onContextEffortBetaChange={(enabled) =>
@@ -190,7 +219,7 @@ function ViewSwitch({ value, onChange }: { value: LabView; onChange: (view: LabV
   const views: Array<{ id: LabView; label: string }> = [
     { id: "product", label: "Product" },
     { id: "focus", label: "Focus" },
-    { id: "editor", label: "Editor" },
+    { id: "editor", label: "Next" },
   ];
 
   return (
@@ -207,7 +236,7 @@ function ViewSwitch({ value, onChange }: { value: LabView; onChange: (view: LabV
             key={entry.id}
             aria-selected={active}
             className={cn(
-              "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+              "organic-focus organic-lumen-interactive min-h-11 cursor-pointer rounded-full px-3 py-1 text-xs font-medium",
               active
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"

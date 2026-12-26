@@ -335,6 +335,11 @@ export const Chat: React.FC<ChatProps> = ({
         ? getSettings().experimentalArcadiaMarkdownPreview
         : (initialComposerSettings?.experimentalArcadiaMarkdownPreview ?? false)
   );
+  const [classicArcadiaComposer, setClassicArcadiaComposer] = useState(() =>
+    hydrated
+      ? getSettings().classicArcadiaComposer
+      : (initialComposerSettings?.classicArcadiaComposer ?? false)
+  );
   const [arcadiaStarterKey, setArcadiaStarterKey] = useState<string | null>(
     () => chatData?.thread.arcadia_starter_key ?? null
   );
@@ -353,8 +358,10 @@ export const Chat: React.FC<ChatProps> = ({
   const pendingSendRef = useRef<{ threadId: string } | null>(null);
 
   useEffect(() => {
-    const sync = () =>
+    const sync = () => {
       setExperimentalArcadiaMarkdownPreview(getSettings().experimentalArcadiaMarkdownPreview);
+      setClassicArcadiaComposer(getSettings().classicArcadiaComposer);
+    };
 
     sync();
     window.addEventListener("organic-llm-settings", sync);
@@ -1205,6 +1212,10 @@ export const Chat: React.FC<ChatProps> = ({
                 {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                 <CoreInput
+                  // CoreInput Next is Arcadia's composer (COA-934); Settings can switch it back.
+                  presentation={
+                    experience === "arcadia" && !classicArcadiaComposer ? "next" : "classic"
+                  }
                   initialSettings={initialComposerSettings}
                   chatId={chatData?.thread.id}
                   clearError={

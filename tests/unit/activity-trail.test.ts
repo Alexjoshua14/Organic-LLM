@@ -6,6 +6,7 @@ import {
   createActivityTrailTimer,
   formatThoughtDuration,
   groupActivityTrails,
+  messageActivity,
   reasoningHeadline,
 } from "@/lib/chat/activity-trail";
 import { trailLiveHeadline, trailSummaryLabel } from "@/lib/chat/activity-trail-summary";
@@ -67,6 +68,86 @@ describe("groupActivityTrails", () => {
     ]);
     expect(trailsByStartIndex.get(4)?.hasStreamingMember).toBe(true);
     expect(lastSegmentIsTrail).toBe(true);
+  });
+});
+
+describe("messageActivity", () => {
+  const ergon = {
+    type: "tool-ergon_list_issues",
+    toolCallId: "ergon-1",
+    input: {},
+    state: "output-available",
+    output: { issues: [] },
+  } as const;
+  const message: UIMessage = {
+    id: "reply",
+    role: "assistant",
+    parts: [
+      { type: "reasoning", text: "**Plan**" },
+      { type: "reasoning", text: "Read the issue." },
+      ergon,
+      { type: "step-start" },
+      { type: "reasoning", text: "Report the result." },
+    ],
+  };
+
+  test("counts each measured segment once, excluding the Ergon call between them", () => {
+    let clock = 0;
+    const observe = createActivityTrailTimer(() => clock);
+
+    observe({ type: "start-step" });
+    observe({ type: "reasoning-start" });
+    observe({ type: "reasoning-start" });
+    clock = 8_000;
+    const first = observe({ type: "tool-input-start", toolName: "ergon_list_issues" });
+    clock += 30_000;
+    observe({ type: "start-step" });
+    observe({ type: "reasoning-start" });
+    clock += 12_000;
+    const last = observe({ type: "finish" });
+    const metadata = {
+      activityDurationsMs: { ...first?.activityDurationsMs, ...last?.activityDurationsMs },
+    };
+    const { disclosures, foldedIndices } = messageActivity({ ...message, metadata }, false);
+
+    expect([...disclosures.keys()]).toEqual([0]);
+    expect([...foldedIndices]).toEqual([1, 4]);
+    expect(disclosures.get(0)?.durationMs).toBe(20_000);
+    expect(disclosures.get(0)?.steps).toEqual([
+      { kind: "reasoning", text: "**Plan**\n\nRead the issue.", isStreaming: false, partIndex: 0 },
+      { kind: "reasoning", text: "Report the result.", isStreaming: false, partIndex: 4 },
+    ]);
+  });
+
+  test("keeps tool-only sections in place and sums only the matching ordinals before rounding", () => {
+    const { disclosures, foldedIndices } = messageActivity(
+      {
+        ...message,
+        parts: [
+          ...message.parts.slice(0, 3),
+          webSearch("lookup", ["https://example.com"]),
+          { type: "text", text: "An update." },
+          ...message.parts.slice(3),
+        ],
+        metadata: { activityDurationsMs: { 0: 8_490, 1: 65_000, 2: 12_490, 3: 90_000 } },
+      },
+      false
+    );
+
+    expect([...disclosures.keys()]).toEqual([0, 3]);
+    expect(disclosures.get(3)?.hasReasoning).toBe(false);
+    expect(disclosures.get(0)?.durationMs).toBe(20_980);
+    expect([...foldedIndices]).toEqual([1, 6]);
+  });
+
+  test("does not report a partial or invalid duration as a complete total", () => {
+    for (const value of [undefined, NaN, Infinity, -1, "12"]) {
+      const metadata = { activityDurationsMs: { 0: 8_000, 1: value } };
+      const { disclosures } = messageActivity({ ...message, metadata }, false);
+
+      expect(disclosures.get(0)?.durationMs).toBeNull();
+      expect(disclosures.get(0)?.isLive).toBe(false);
+    }
   });
 });
 

@@ -245,7 +245,7 @@ describe("CoreInput lab", () => {
 
     expect(getByRole("heading", { name: "CoreInput lab" })).toBeTruthy();
     expect(container.querySelector("textarea[name='message']")).toBeTruthy();
-    expect(container.querySelector("[aria-label='Model']")).toBeTruthy();
+    expect(container.querySelector("[aria-label^='Model: ']")).toBeTruthy();
     expect(getByRole("button", { name: /^web search (on|off)$/i })).toBeTruthy();
     expect(getByRole("button", { name: /^memory (on|off)$/i })).toBeTruthy();
     expect(getByRole("button", { name: "Submit" })).toBeTruthy();
@@ -504,7 +504,8 @@ describe("CoreInput snapshot scopes", () => {
    */
   const SLOW_UI_TEST_MS = 30_000;
   const settled = (view: ReturnType<typeof render>) =>
-    waitFor(() => expect(view.container.querySelector("[data-core-input-morph]")).toBeNull(), {
+    // Only report the count. Formatting a transient editor node here can stall the animation.
+    waitFor(() => expect(view.container.querySelectorAll("[data-core-input-morph]").length).toBe(0), {
       timeout: 8_000,
     });
 
@@ -597,6 +598,90 @@ describe("CoreInput snapshot scopes", () => {
     await act(async () => fireEvent.submit(textarea.form!));
     expect(sendMessage).not.toHaveBeenCalled();
     expect(textarea.value).toBe("/unknown thing");
+  });
+});
+
+describe("CoreInput Next presentation (Arcadia default, COA-934)", () => {
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    localStorage.clear();
+  });
+
+  const renderNext = (memories: boolean) =>
+    render(
+      <Providers>
+        <CoreInput
+          presentation="next"
+          experience="arcadia"
+          modelRef={{ current: DEFAULT_COMPOSER_MODEL }}
+          useWebSearchRef={{ current: false }}
+          useMemoriesRef={{ current: memories }}
+          useSpeechFriendlyRef={{ current: false }}
+          defaultWebSearch={false}
+          defaultMemories={memories}
+          sendMessage={async () => {}}
+          stop={async () => {}}
+          status="ready"
+          featureHints={false}
+          showContextBudget={false}
+        />
+      </Providers>
+    );
+
+  test("uses the compact row at any width and floats settings outside the shell", async () => {
+    // No width mock: Next is compact on a wide screen too, where classic shows the full footer.
+    const app = renderNext(true);
+    const user = userEvent.setup();
+    const root = app.container.querySelector("[data-core-input-root]")!;
+
+    expect(root.getAttribute("data-core-input-presentation")).toBe("next");
+    expect(app.container.querySelector(".core-input-compact-row")).toBeTruthy();
+    expect(app.queryByRole("button", { name: /^Model: / })).toBeNull();
+    const options = app.getByRole("button", { name: "Composer options" });
+
+    await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
+    options.focus();
+    await user.keyboard("{Enter}");
+    const panel = await app.findByRole("dialog", { name: "Composer settings" });
+    const shell = root.querySelector("[data-prompt-input-shell]")!;
+    const model = within(panel).getByRole("button", { name: /^Model: / });
+
+    expect(root.querySelector("[data-core-input-panel-slot]")?.contains(panel)).toBe(true);
+    expect(shell.contains(panel)).toBe(false);
+    expect(panel.hasAttribute("data-core-input-options-panel")).toBe(true);
+    expect(panel.closest("[data-radix-popper-content-wrapper]")).toBeTruthy();
+    expect(document.activeElement === panel).toBe(true);
+    await user.tab();
+    expect(document.activeElement === model).toBe(true);
+    await user.keyboard("{Enter}");
+    await app.findByRole("menu");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(app.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement === model).toBe(true));
+    expect(options.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(app.queryByRole("dialog", { name: "Composer settings" })).toBeNull());
+    await waitFor(() => expect(document.activeElement === options).toBe(true));
+  });
+
+  test("keeps the memory Lumen when memory is on, and the focus Lumen when it is off", async () => {
+    const app = renderNext(true);
+    const options = app.getByRole("button", { name: "Composer options" });
+
+    await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(options);
+    const panel = await app.findByRole("dialog", { name: "Composer settings" });
+    const memory = within(panel).getByRole("button", { name: /^memory (on|off)$/i });
+
+    if (memory.getAttribute("aria-label")?.toLowerCase() === "memory off") fireEvent.click(memory);
+    await waitFor(() => expect(app.container.querySelector(".core-input-memory-lumen")).toBeTruthy());
+    fireEvent.click(within(panel).getByRole("button", { name: /^memory on$/i }));
+    await waitFor(() =>
+      expect(within(panel).getByRole("button", { name: /^memory off$/i })).toBeTruthy()
+    );
+    await waitFor(() => expect(app.container.querySelector(".core-input-memory-lumen")).toBeNull());
+    expect(app.container.querySelector(".editor-focus-lumen")).toBeTruthy();
   });
 });
 
@@ -695,7 +780,7 @@ describe("CoreInput first paint", () => {
     expect(settingsCluster(host)?.classList.contains("visible")).toBe(true);
     expect(host.querySelector('[aria-label="Web search off"]')).toBeTruthy();
     expect(host.querySelector('[data-core-input-field="context-effort"]')).toBeTruthy();
-    expect(host.querySelector('[aria-label="Model"]')?.getAttribute("data-model-id")).toBe(
+    expect(host.querySelector('[aria-label^="Model: "]')?.getAttribute("data-model-id")).toBe(
       initial.settings.modelId
     );
     const recoveries: unknown[] = [];
@@ -787,13 +872,13 @@ describe("CoreInput shared compact layout", () => {
             .querySelector("[data-prompt-input-shell]")
             ?.classList.contains("organic-glass-smoke")
         ).toBe(true);
-        expect(app.queryByRole("combobox", { name: "Model" })).toBeNull();
+        expect(app.queryByRole("button", { name: /^Model: / })).toBeNull();
         const options = app.getByRole("button", { name: "Composer options" });
         await waitFor(() => expect(options.hasAttribute("disabled")).toBe(false));
         fireEvent.click(options);
         const panel = await app.findByRole("dialog", { name: "Composer settings" });
         expect(panel.classList.contains("organic-glass-smoke")).toBe(true);
-        expect(within(panel).getByRole("combobox", { name: "Model" })).toBeTruthy();
+        expect(within(panel).getByRole("button", { name: /^Model: / })).toBeTruthy();
         // Photos & files live in the compact row beside the mic and send, not in the panel.
         expect(within(panel).queryByRole("button", { name: "Add files" })).toBeNull();
         expect(

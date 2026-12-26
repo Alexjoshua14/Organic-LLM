@@ -43,16 +43,14 @@ import { KanbanInFlight } from "@/components/chat/kanban/KanbanInFlight";
 import { KanbanToolResult } from "@/components/chat/kanban/KanbanToolResult";
 import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
 import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
+import { useMessageActivity } from "@/hooks/use-message-activity";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
+import { inlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
 import { readChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
 import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
-import {
-  type ActivityTrail,
-  groupActivityTrails,
-  readTrailDuration,
-} from "@/lib/chat/activity-trail";
+import { type ActivityDisclosure } from "@/lib/chat/activity-trail";
 import { trailLiveHeadline, trailSummaryLabel } from "@/lib/chat/activity-trail-summary";
 import {
   collectWebSearchSnapshotsFromParts,
@@ -78,6 +76,8 @@ type ChatMessageProps = {
   isStreaming?: boolean;
   canRecover?: boolean;
   showModelBadge?: boolean;
+  /** The orchestrator shows accepted dispatches in their own rows. */
+  hideInlineDispatches?: boolean;
   /**
    * When true, omits the outer standalone bubble chrome/padding because the caller
    * (e.g. Rabbit Hole controller turn pair) already wraps the message.
@@ -113,10 +113,12 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
     case "assistant":
       return (
         <AIMessage
+          key={message.id}
           aiActionPayload={aiActionPayload}
           canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
+          hideInlineDispatches={props.hideInlineDispatches}
           isLatestArcadiaHelp={isLatestArcadiaHelp}
           isStreaming={props.isStreaming}
           message={message}
@@ -142,11 +144,12 @@ const AIMessage: FC<ChatMessageProps> = ({
   isLatestArcadiaHelp,
   isStreaming,
   showModelBadge,
+  hideInlineDispatches,
   embedded = false,
   showActions = true,
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
-  const [openTrails, setOpenTrails] = useState<Record<number, boolean>>({});
+  const [openTrails, setOpenTrails] = useState<Record<string, boolean>>({});
   const dissection = useMessageDissection();
 
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
@@ -164,7 +167,10 @@ const AIMessage: FC<ChatMessageProps> = ({
   const modelLabel = showModelBadge ? getModelDisplayName(getMessageModelId(message)) : null;
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
-  const trails = groupActivityTrails(message.parts);
+  const { disclosures, foldedIndices, liveTrailOwnsStatus } = useMessageActivity(
+    message,
+    isActivelyStreaming
+  );
   const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
   const stopPart = message.parts
     .filter(isDataUIPart)
@@ -178,19 +184,9 @@ const AIMessage: FC<ChatMessageProps> = ({
     readChatTurnStopReason(stopPart?.data) ?? (hasUnconfirmedAction ? "interrupted" : undefined);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
-      trailStartIndices: new Set(trails.trailsByStartIndex.keys()),
-      foldedIndices: trails.foldedIndices,
+      trailStartIndices: new Set(disclosures.keys()),
+      foldedIndices,
     })
-  );
-  const lastTrail = [...trails.trailsByStartIndex.values()].at(-1);
-
-  const isTrailLive = (trail: ActivityTrail): boolean =>
-    readTrailDuration(message, trail.ordinal) === null &&
-    (trail.hasStreamingMember ||
-      (trail === lastTrail && trails.lastSegmentIsTrail && isActivelyStreaming));
-  // A live trail at the end already shows what is happening; skip the duplicate tail status.
-  const liveTrailOwnsStatus = Boolean(
-    lastTrail && trails.lastSegmentIsTrail && isTrailLive(lastTrail)
   );
 
   let arcadiaHelpRendered = false;
@@ -224,6 +220,7 @@ const AIMessage: FC<ChatMessageProps> = ({
           // A dry run is the orchestrator sizing a brief, not an event; showing it read as a
           // second dispatch beside the real assignment row.
           if (isDryRunDispatch(toolName, part)) return null;
+          if (hideInlineDispatches && inlineSubagentDispatch(part)) return null;
 
           if (toolName.startsWith("research_")) {
             if (part.state === "input-streaming" || part.state === "input-available") {
@@ -549,24 +546,26 @@ const AIMessage: FC<ChatMessageProps> = ({
     }
   };
 
-  const renderTrail = (trail: ActivityTrail): ReactNode => {
+  const renderTrail = (trail: ActivityDisclosure): ReactNode => {
+    const id = trail.hasReasoning
+      ? `${message.id}-thought`
+      : `${message.id}-trail-${trail.startIndex}`;
     const memberToolIds = trail.memberIndices
       .map((index) => toolPartCallId(message.parts[index]))
       .filter((id): id is string => id !== null);
     // A pinned result keeps its trail open; collapsing the trail releases those pins.
-    const open =
-      openTrails[trail.startIndex] === true || memberToolIds.some((id) => pinnedToolIds[id]);
+    const open = openTrails[id] === true || memberToolIds.some((id) => pinnedToolIds[id]);
     const hasContent = trail.steps.some((step) => step.kind === "tool" || step.text);
 
     return (
       <ChatActivityTrail
-        key={`${message.id}-trail-${trail.startIndex}`}
+        key={id}
         hasContent={hasContent}
         headline={trailLiveHeadline(trail, toolInvocationInFlightLabel)}
-        id={`${message.id}-${trail.startIndex}`}
-        isLive={isTrailLive(trail)}
+        id={id}
+        isLive={trail.isLive}
         open={open}
-        summary={trailSummaryLabel(message.parts, trail, readTrailDuration(message, trail.ordinal))}
+        summary={trailSummaryLabel(message.parts, trail, trail.durationMs)}
         onOpenChange={(next) => {
           if (!next) {
             setPinnedToolIds((prev) => {
@@ -577,7 +576,7 @@ const AIMessage: FC<ChatMessageProps> = ({
               return released;
             });
           }
-          setOpenTrails((prev) => ({ ...prev, [trail.startIndex]: next }));
+          setOpenTrails((prev) => ({ ...prev, [id]: next }));
         }}
       >
         {trail.steps.map((step) =>
@@ -611,10 +610,10 @@ const AIMessage: FC<ChatMessageProps> = ({
       ) : null}
       <div className="ai-message space-y-2 text-foreground max-w-full prose dark:prose-invert">
         {message.parts.map((part, i) => {
-          const trail = trails.trailsByStartIndex.get(i);
+          const trail = disclosures.get(i);
 
           if (trail) return renderTrail(trail);
-          if (trails.foldedIndices.has(i)) return null;
+          if (foldedIndices.has(i)) return null;
 
           const connectorGroup = connectors.groupsByStartIndex.get(i);
 
@@ -684,9 +683,10 @@ const AIMessage: FC<ChatMessageProps> = ({
 type MessageParts = UIMessage["parts"];
 
 function toolPartCallId(part: MessageParts[number]): string | null {
-  if (isToolUIPart(part)) return part.toolCallId;
-
-  return getLegacyToolInvocationPart(part)?.toolInvocationId ?? null;
+  return (
+    getLegacyToolInvocationPart(part)?.toolInvocationId ??
+    (isToolUIPart(part) ? part.toolCallId : null)
+  );
 }
 
 function messagePartsIndicateStreaming(parts: MessageParts): boolean {

@@ -27,6 +27,7 @@ const flags = {
   experimentalContextEffort: true,
   experimentalArcadiaMarkdownPreview: true,
   experimentalThreadTuning: true,
+  classicArcadiaComposer: true,
 };
 const row = (key: string, value = settings): [number, number] => [
   hashScopeKey(key),
@@ -79,7 +80,7 @@ describe("CoreInput settings cookie", () => {
       "",
       "x".repeat(513),
       valid.replace(/^1/, "2"),
-      "1_8",
+      "1_32",
       "1_0_1.1!",
       "1_0_1.0",
       "1_0_zzzzzzzzzzz.1",
@@ -97,17 +98,33 @@ describe("CoreInput settings cookie", () => {
       "experimentalContextEffort",
       "experimentalArcadiaMarkdownPreview",
       "experimentalThreadTuning",
+      "classicArcadiaComposer",
     ] as const) {
       const cookie = {
         experimentalContextEffort: false,
         experimentalArcadiaMarkdownPreview: false,
         experimentalThreadTuning: false,
+        classicArcadiaComposer: false,
         [only]: true,
         entries,
       };
 
       expect(decodeSettingsCookie(encodeSettingsCookie(cookie))).toEqual(cookie);
     }
+  });
+
+  test("classic Arcadia composer uses bit 4, leaving bit 3 to the multiagent default", () => {
+    const cookie = {
+      experimentalContextEffort: false,
+      experimentalArcadiaMarkdownPreview: false,
+      experimentalThreadTuning: false,
+      classicArcadiaComposer: true,
+      entries: [],
+    };
+
+    expect(encodeSettingsCookie(cookie)).toBe("1_16");
+    expect(decodeSettingsCookie("1_8")?.classicArcadiaComposer).toBe(false);
+    expect(decodeSettingsCookie("1_24")?.classicArcadiaComposer).toBe(true);
   });
 
   test("store mirrors visits and changes immediately, excludes ephemeral edits", () => {

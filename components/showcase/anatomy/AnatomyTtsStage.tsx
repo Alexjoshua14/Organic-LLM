@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 import { useAnatomyMotion } from "./anatomy-motion";
 
 import { glass } from "@/components/design-system/primitives";
-import { TTSDockLayout, ttsDockAudioSurfaceClass } from "@/components/tts/tts-dock-layout";
+import { TTSDockLayout, ttsDockNativeAudioSurfaceClass } from "@/components/tts/tts-dock-layout";
 import { cn } from "@/lib/utils";
 
 export function AnatomyTtsStage({ stage }: { stage: TtsStage }) {
@@ -53,7 +53,7 @@ export function AnatomyTtsStage({ stage }: { stage: TtsStage }) {
               controlsList="nomute"
               preload="metadata"
               src={t.audioUrl}
-              className={ttsDockAudioSurfaceClass(true)}
+              className={ttsDockNativeAudioSurfaceClass(true)}
             />
           }
         />

@@ -8,13 +8,37 @@ and keep it in a tab beside the file you are editing.
 
 | View | URL | What renders |
 |------|-----|--------------|
-| Product | `?view=product` (default) | The shipped `CoreInput`, unchanged, on a width-controlled stage with every public prop as a knob. |
+| Product | `?view=product` (default) | The shipped `CoreInput`, with a saved setup and linkable stories for Arcadia Next and Classic. |
+| Next | `?view=editor` | The CoreInput Next design bench (local only). It shares its layout, anchored settings and Lumen with `CoreInput presentation="next"`, Arcadia's default since COA-934. See [`core-input-next.md`](../../../../docs/design/core-input-next.md). |
 | Focus | `?view=focus&control=<id>` | Each footer control on its own, driven by lab state through `CoreInputControlsProvider`. Pinned cells hold a state for side-by-side comparison. |
 
 Focus ids: `toolbar`, `tool-toggles`, `speech-chip`, `preview-chip`, `model-effort`,
 `context-effort`, `context-budget`, `submit`, `settings-menu`, `attachments`, `lumen-shell`.
 The list lives in `_components/focus-stage.tsx` (`FOCUS_CONTROLS`); add a card there and a
 case in `FocusCardBody` to cover a new control.
+
+## Product stories
+
+The **Story** picker loads the production composer with a sample thread. Each preset caps the
+shell width. The browser viewport still controls media queries and available space. **Shell**
+reports the measured width, which can be smaller than the preset.
+
+| Query | Presentation | Shell limit |
+|-------|--------------|-------------|
+| `?story=next-phone` | Arcadia Next | 375px |
+| `?story=next-tablet` | Arcadia Next | 768px |
+| `?story=next-desktop` | Arcadia Next | 960px |
+| `?story=classic-compact` | Classic with the compact variant | 375px |
+| `?story=classic-desktop` | Classic with the default variant | 960px |
+
+Open **Composer options** in a Next story to inspect the settings panel. Toggle **Next
+presentation** to compare Classic at the same width. Next and the compact variant stay
+condensed at every width.
+
+**Copy link** shares the original preset. **Reset**, a reload or switching stories clears
+drafts, simulated sends and knob changes. Named stories use `CoreInput`'s `labPreview` mode
+to keep composer preferences local and skip network model previews. The mic toggles the
+simulated voice bar. Add presets to `PRODUCT_STORIES` in `_lib/lab-state.ts`.
 
 ## What is real and what is fixture
 
@@ -31,14 +55,11 @@ case in `FocusCardBody` to cover a new control.
 
 ## Persistence
 
-- Knobs persist under `organic-llm-lab-core-input-v1` so a full reload lands on the same setup.
-  View and focused control live in the URL.
-- The product view passes lab-only `localStorage` keys for model, effort, and memory
-  (`LAB_COMPOSER_PREF_KEYS`), so experiments never rewrite the real chat's preferences. Web search
-  and speech-friendly have no key override in `CoreInput` and stay shared.
-- The "Context effort slider" switch writes the real `experimentalContextEffort` user setting —
-  the same switch as Settings → Advanced — because that is the only way the shipped composer
-  shows the slider.
+- **Saved setup** and Focus knobs persist under `organic-llm-lab-core-input-v1`. View, story
+  and focused control live in the URL. Named stories leave the saved setup untouched.
+- **Saved setup** passes lab-only `localStorage` keys for model, effort and memory
+  (`LAB_COMPOSER_PREF_KEYS`). Web search and speech-friendly stay shared with chat.
+  Its **Context effort slider** switch writes the same user setting as Settings → Advanced.
 
 ## Production touch points
 

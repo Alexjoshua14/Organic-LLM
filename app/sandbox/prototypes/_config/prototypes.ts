@@ -4,6 +4,8 @@
  * When thoughts are missing, `adminQuestion` surfaces a prompt visible only to admins.
  */
 export type PrototypeAbout = {
+  /** The lab includes the About trigger in its toolbar to keep floating controls off the stage. */
+  inHeader?: boolean;
   /** What this prototype is, in plain language. */
   what: string;
   /** Author's design intent — only when sourced from their notes/docs. */
@@ -261,6 +263,7 @@ export const prototypes: PrototypeEntry[] = [
     description:
       "Developer bench for the chat composer — the shipped CoreInput under width and prop controls, plus every footer control isolated with pinned states.",
     about: {
+      inHeader: true,
       what: "A working bench for CoreInput: the production composer on a resizable stage with simulated sends, and a focus view that renders each footer control (tool toggles, model + effort, context effort, context badge, send button, overflow, attachments, lumen shell) on the real shell with lab-driven state.",
       howToUse:
         "Product view: type and press Enter to run the simulated send cycle; use the panel to hit each width breakpoint and prop. Focus view: pick a control, compare its pinned states, and deep-link it with ?view=focus&control=<id> while you edit its file.",

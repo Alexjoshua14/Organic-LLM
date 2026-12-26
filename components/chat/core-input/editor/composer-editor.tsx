@@ -134,6 +134,8 @@ type ComposerEditorProps = {
   onEditor?: (editor: Editor | null) => void;
   /** Commands the surface runs on send (`/btw`), offered in the slash menu above Markdown. */
   commands?: readonly AppCommand[];
+  /** The slash menu opened or closed. */
+  onMenuOpenChange?: (open: boolean) => void;
   children?: ReactNode;
 };
 
@@ -152,6 +154,7 @@ export function ComposerEditor({
   onSelect,
   onEditor,
   commands: appCommands = NO_COMMANDS,
+  onMenuOpenChange,
 }: ComposerEditorProps) {
   const menuId = useId();
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
@@ -473,6 +476,10 @@ export function ComposerEditor({
 
   const commands = slash ? matchingEditorCommands(slash.query, appCommands, slash) : [];
   const menuOpen = Boolean(slash && commands.length);
+
+  useEffect(() => {
+    onMenuOpenChange?.(menuOpen);
+  }, [menuOpen, onMenuOpenChange]);
 
   // The ghost completion follows the menu's active command; redraw it when that changes.
   useEffect(() => {

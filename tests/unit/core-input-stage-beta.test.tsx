@@ -78,7 +78,7 @@ test("Stage sends a multiline draft through the default CoreInput layout, with i
   // The same full layout as Arcadia: settings on the toolbar, not behind the compact options.
   expect(app.container.querySelector(".core-input-condensed")).toBeNull();
   expect(app.queryByRole("button", { name: "Composer options" })).toBeNull();
-  expect(app.getByRole("combobox", { name: "Model" })).toBeTruthy();
+  expect(app.getByRole("button", { name: /^Model: / })).toBeTruthy();
   // Stage has no files, and its voice session takes the dictation mic's place.
   expect(app.queryByRole("button", { name: "Add files" })).toBeNull();
   expect(app.getByRole("button", { name: "Start voice session" })).toBeTruthy();
@@ -106,7 +106,7 @@ test("default CoreInput keeps its layout, and a passed voice control takes the m
   const app = render(<Composer variant="default" />);
   expect(app.container.querySelector(".core-input-condensed")).toBeNull();
   expect(app.queryByRole("button", { name: "Composer options" })).toBeNull();
-  expect(app.getByRole("combobox", { name: "Model" })).toBeTruthy();
+  expect(app.getByRole("button", { name: /^Model: / })).toBeTruthy();
   expect(app.getByRole("button", { name: "Start voice session" })).toBeTruthy();
   expect(app.queryByRole("button", { name: "Dictate message" })).toBeNull();
 });

@@ -63,6 +63,8 @@ export type FooterSurface = {
   showContextEffort: boolean;
   /** Stage sends text and references only; other surfaces accept files. Defaults to true. */
   hasAttachments?: boolean;
+  /** The surface can attach saved threads. Defaults to true; a lab story has none. */
+  hasThreadReferences?: boolean;
 };
 
 /**
@@ -80,6 +82,7 @@ export function resolveFooterPlacement(surface: FooterSurface): FooterPlacementM
     hasSteer,
     showContextEffort,
     hasAttachments = true,
+    hasThreadReferences = true,
   } = surface;
 
   // The condensed layout keeps the tools a user reaches for on most turns on the toolbar and
@@ -93,15 +96,16 @@ export function resolveFooterPlacement(surface: FooterSurface): FooterPlacementM
     // Compact layouts expose these same controls in the shared options panel.
     toolToggles: !hideWebMemorySpeechToggles ? "inline" : "hidden",
 
-    // Read-aloud style is off the condensed layout for now (not used lately); the setting and
-    // the desktop chip are unchanged.
-    speech: hasSpeechFriendly && !condensed && !hideWebMemorySpeechToggles ? "inline" : "hidden",
+    // Read-aloud style: a chip on the desktop footer, and in the options panel when condensed.
+    // CoreInput Next is condensed at every width (COA-934), so hiding it there would leave a
+    // saved "on" with no way to see or change it.
+    speech: hasSpeechFriendly && !hideWebMemorySpeechToggles ? "inline" : "hidden",
 
     preview: secondary(hasMarkdownPreview),
     modelEffort: "inline",
     contextEffort: showContextEffort ? "inline" : "hidden",
     addFiles: hasAttachments ? "inline" : "hidden",
-    threadClipboard: "inline",
+    threadClipboard: hasThreadReferences ? "inline" : "hidden",
     // Dictation writes into the textarea, which is swapped out while previewing markdown.
     mic: hasMarkdownPreview && previewingMarkdown ? "hidden" : "inline",
     // Steer sits beside send on the desktop footer; a condensed composer has no room for it
