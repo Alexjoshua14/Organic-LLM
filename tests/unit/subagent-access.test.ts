@@ -103,6 +103,7 @@ describe("tools a dispatch hands over", () => {
 /** Ergon's MCP server at the network edge; any other address fails the run. */
 function ergonServer() {
   const calls: string[] = [];
+  const issue = { identifier: "COA-1", title: "Synthetic" };
   const previous = globalThis.fetch;
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -121,11 +122,10 @@ function ergonServer() {
       });
     if (method !== "tools/call") return new Response(null, { status: 202 });
     calls.push(params.name);
+    if (params.name === "save_issue") issue.title = params.arguments.title;
 
     return reply({
-      content: [
-        { type: "text", text: JSON.stringify({ identifier: "COA-1", title: "Synthetic" }) },
-      ],
+      content: [{ type: "text", text: JSON.stringify(issue) }],
     });
   }) as typeof fetch;
 
@@ -172,7 +172,11 @@ describe("a Planner run that tries to change a ticket", () => {
 
   test("with write access the same run makes the change", async () => {
     expect((await run("write")).states).toEqual(["working", "done"]);
-    expect(ergon.calls).toEqual(["get_issue", "save_issue"]);
+    // Write receipts can read the saved issue back once. A second write is never allowed.
+    expect([
+      ["get_issue", "save_issue"],
+      ["get_issue", "save_issue", "get_issue"],
+    ]).toContainEqual(ergon.calls);
     expect(offered()[0]).toContain("ergon_save_issue");
   });
 });
