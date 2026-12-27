@@ -16,6 +16,11 @@ import {
   SUBAGENT_THREAD_CONTEXT_MESSAGES,
   subagentToolsCallable,
 } from "./cost-limits";
+import {
+  assignmentAccess,
+  isWorkerReadTool,
+  READ_ONLY_ASSIGNMENT_INSTRUCTIONS,
+} from "./tool-access";
 
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
@@ -67,7 +72,10 @@ function filterWorkerToolInstructions(
     );
   }
   if ("chronos_git" in tools) lines.push(CHRONOS_TOOL_INSTRUCTIONS);
-  if ("ergon_start_agent_run" in tools) lines.push(ERGON_AGENT_INSTRUCTIONS);
+  // Any Ergon tool brings in untrusted ticket and doc text, not only the one that starts runs.
+  if (Object.keys(tools).some((name) => name.startsWith("ergon_"))) {
+    lines.push(ERGON_AGENT_INSTRUCTIONS);
+  }
 
   return lines.join("\n");
 }
@@ -91,7 +99,7 @@ export type WorkerInputInspection = {
 };
 
 export type WorkerToolInventory = {
-  /** What this subagent's tool policy allows, before any per-dispatch allowlist. */
+  /** What this subagent's tool policy allows, before the dispatch's access and allowlist. */
   available: string[];
   /** What the run is given. */
   effective: string[];
@@ -171,6 +179,7 @@ export async function prepareWorkerTools(args: {
   messages: ModelMessage[];
   initialMessageCount: number;
   toolPolicy?: HardSetSubagent["tools"];
+  /** Carries the dispatch's access. Without one the run is read-only. */
   assignment?: UIMessage;
   /** Narrows the policy's tools for one assignment. Names outside the policy have no effect. */
   toolAllowlist?: ReadonlyArray<string>;
@@ -205,6 +214,13 @@ export async function prepareWorkerTools(args: {
   }
 
   const availableToolNames = Object.keys(tools).sort();
+  const readOnly = assignmentAccess(args.assignment) === "read";
+
+  if (readOnly) {
+    for (const name of availableToolNames) {
+      if (!isWorkerReadTool(name)) delete tools[name];
+    }
+  }
 
   if (args.toolAllowlist) {
     for (const name of availableToolNames) {
@@ -221,6 +237,7 @@ export async function prepareWorkerTools(args: {
     args.system,
     filterWorkerToolInstructions(compiled.toolInstructions, research, tools),
     args.assignment ? CONTEXT_DATA_INSTRUCTIONS : "",
+    readOnly ? READ_ONLY_ASSIGNMENT_INSTRUCTIONS : "",
     args.toolAllowlist
       ? `For this assignment you have only these tools: ${Object.keys(tools).sort().join(", ") || "none"}.`
       : "",
