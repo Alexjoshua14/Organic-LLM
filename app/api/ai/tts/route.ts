@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { requireTtsActor } from "@/lib/api/tts-gate";
 import { createLogger } from "@/lib/logger";
+import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
 import { isElevenLabsV3SpeechModelId } from "@/lib/tts/elevenlabs-v3-speech";
 import { stripSpeechTags } from "@/lib/tts/speech-tags";
 
@@ -114,7 +115,10 @@ export async function POST(req: NextRequest) {
     const { audio } = await generateSpeech({
       model: speechModel,
       text: textForTTS,
-      voice: speechModel.provider === "elevenlabs.speech" ? resolvedElevenLabsVoice : "marin",
+      // AI SDK ElevenLabs provider maps `speed` → voice_settings.speed (range 0.7–1.2).
+      ...(speechModel.provider === "elevenlabs.speech"
+        ? { voice: resolvedElevenLabsVoice, speed: ELEVENLABS_SYNTHESIS_SPEED }
+        : { voice: "marin" }),
       ...(binary ? { abortSignal: req.signal, maxRetries: 1 } : {}),
     });
 
