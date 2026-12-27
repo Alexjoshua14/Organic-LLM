@@ -31,6 +31,7 @@ import { UserMessageSurface } from "./user-message-surface";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
+import { GrowToggle } from "@/components/chat/gen-ui/GrowToggle";
 import { ResearchToolResult } from "@/components/chat/gen-ui/ResearchToolResult";
 import { GenUIToolResult } from "@/components/chat/gen-ui/GenUIToolResult";
 import { RestaurantCarousel } from "@/components/chat/gen-ui/blocks/restaurant-card/RestaurantCarousel";
@@ -935,7 +936,7 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
 
   const innerContent = (
     <>
-      <div className={cn(long && !expanded && "line-clamp-6")}>
+      <div className={cn(long && !expanded && "user-message-faded line-clamp-6")}>
         {message.parts.map((part, i) => {
           switch (part.type) {
             case "text":
@@ -950,13 +951,13 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
         })}
       </div>
       {long && (
-        <button
-          className="mt-2 text-sm text-muted-foreground hover:text-foreground underline underline-offset-2"
-          type="button"
-          onClick={() => setExpanded((e) => !e)}
-        >
-          {expanded ? "Show less" : "Show more"}
-        </button>
+        <GrowToggle
+          className="user-message-more hover:text-foreground"
+          expanded={expanded}
+          label="Show more"
+          rolling
+          onToggle={() => setExpanded((e) => !e)}
+        />
       )}
     </>
   );
