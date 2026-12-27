@@ -2,6 +2,8 @@ import type { UIMessage } from "ai";
 
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 
+import { getLegacyToolInvocationPart } from "./legacy-tool-part";
+
 type MessageParts = UIMessage["parts"];
 
 /**
@@ -46,26 +48,16 @@ export type ActivityTrailMetadata = {
   activityDurationsMs?: Record<string, number>;
 };
 
-type LegacyToolInvocationPart = { type: "tool-invocation"; toolName: string; state: string };
-
-function legacyToolPart(part: MessageParts[number]): LegacyToolInvocationPart | null {
-  const p = part as unknown as Partial<LegacyToolInvocationPart>;
-
-  return p.type === "tool-invocation" && typeof p.toolName === "string"
-    ? (p as LegacyToolInvocationPart)
-    : null;
-}
-
 export function classifyMessagePart(part: MessageParts[number]): TrailRole {
   if (part.type === "reasoning") return "member";
   if (part.type === "text") return part.text.trim() ? "breaker" : "neutral";
+  // The SDK's tool-* check also matches saved tool-invocation parts.
+  const legacy = getLegacyToolInvocationPart(part);
+
+  if (legacy) return isProcessToolName(legacy.toolName) ? "member" : "breaker";
   if (isToolUIPart(part)) {
     return isProcessToolName(getToolOrDynamicToolName(part)) ? "member" : "breaker";
   }
-
-  const legacy = legacyToolPart(part);
-
-  if (legacy) return isProcessToolName(legacy.toolName) ? "member" : "breaker";
 
   return "neutral";
 }
@@ -133,15 +125,18 @@ export type ActivityStep =
   | { kind: "reasoning"; text: string; isStreaming: boolean; partIndex: number }
   | { kind: "tool"; partIndex: number; toolName: string; isInFlight: boolean };
 
-export type ActivityTrail = {
-  /** Position among this message's trails; keys the server-measured duration. */
-  ordinal: number;
+export type ActivityContent = {
   startIndex: number;
   /** Indices of member parts (reasoning and process tools), in order. */
   memberIndices: number[];
   /** Consecutive reasoning parts merged; tools kept in place. */
   steps: ActivityStep[];
   hasReasoning: boolean;
+};
+
+export type ActivityTrail = ActivityContent & {
+  /** Position among this message's trails; keys the server-measured duration. */
+  ordinal: number;
   /** A reasoning part or process tool is still streaming. */
   hasStreamingMember: boolean;
 };
@@ -203,7 +198,7 @@ export function groupActivityTrails(parts: MessageParts): ActivityTrails {
       return;
     }
 
-    const legacy = legacyToolPart(part);
+    const legacy = getLegacyToolInvocationPart(part);
     const toolName = legacy ? legacy.toolName : getToolOrDynamicToolName(part as never);
     const state = legacy ? legacy.state : (part as { state: string }).state;
     const isInFlight = ["input-streaming", "input-available", "partial-call", "call"].includes(
@@ -225,7 +220,50 @@ export function readTrailDuration(message: UIMessage, ordinal: number): number |
   const durations = (message.metadata as ActivityTrailMetadata | undefined)?.activityDurationsMs;
   const value = durations?.[String(ordinal)];
 
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+export type ActivityDisclosure = ActivityContent & {
+  durationMs: number | null;
+  isLive: boolean;
+};
+
+/**
+ * Keep the server's disjoint timing segments intact until we know which are live.
+ * Only reasoning-bearing segments share a disclosure. Tool-only trails stay in place,
+ * and a missing measurement means we cannot give a total for the message.
+ */
+export function messageActivity(message: UIMessage, isStreaming: boolean) {
+  const { trailsByStartIndex, foldedIndices, lastSegmentIsTrail } = groupActivityTrails(
+    message.parts
+  );
+  const disclosures = new Map<number, ActivityDisclosure>();
+  let thought: ActivityDisclosure | undefined;
+  let liveTrailOwnsStatus = false;
+
+  for (const trail of trailsByStartIndex.values()) {
+    const durationMs = readTrailDuration(message, trail.ordinal);
+    const atTail = lastSegmentIsTrail && trail.ordinal === trailsByStartIndex.size - 1;
+    const isLive = durationMs === null && (trail.hasStreamingMember || (atTail && isStreaming));
+
+    if (atTail) liveTrailOwnsStatus = isLive;
+    if (trail.hasReasoning && thought) {
+      foldedIndices.add(trail.startIndex);
+      // Keep separate Markdown roots across breaks, even when both steps are prose.
+      thought.steps.push(...trail.steps);
+      thought.memberIndices.push(...trail.memberIndices);
+      thought.isLive ||= isLive;
+      thought.durationMs =
+        thought.durationMs === null || durationMs === null ? null : thought.durationMs + durationMs;
+    } else {
+      const disclosure = { ...trail, durationMs, isLive };
+
+      disclosures.set(trail.startIndex, disclosure);
+      if (trail.hasReasoning) thought = disclosure;
+    }
+  }
+
+  return { disclosures, foldedIndices, liveTrailOwnsStatus };
 }
 
 export function formatThoughtDuration(ms: number): string {

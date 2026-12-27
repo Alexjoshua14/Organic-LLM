@@ -49,10 +49,10 @@ export function ComposerContextEffortSlider() {
     <div
       data-core-input-field="context-effort"
       className={cn(
-        "flex h-8 shrink-0 select-none flex-col justify-center rounded-md bg-background ring-1 ring-inset ring-border/50",
+        "group/effort context-effort-frame flex h-8 shrink-0 select-none flex-col justify-center rounded-md bg-background ring-1 ring-inset ring-border/50",
         "motion-safe:transition-shadow motion-safe:duration-200 hover:ring-border",
-        "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-        "forced-colors:ring-0 forced-colors:outline-1 select-none",
+        "has-focus-visible:ring-border",
+        "forced-colors:ring-0 forced-colors:outline-1 forced-colors:has-focus-visible:outline-2",
         useCondensedLayout ? "w-28" : "w-24 sm:w-28"
       )}
     >
@@ -138,7 +138,7 @@ export function ComposerContextEffortSlider() {
       </div>
       <span
         aria-hidden
-        className="pointer-events-none block shrink-0 pb-0.5 text-center text-[9px] font-medium leading-[10px] text-muted-foreground select-none"
+        className="pointer-events-none block shrink-0 pb-0.5 text-center text-[9px] font-medium leading-[10px] text-muted-foreground select-none group-has-focus-visible/effort:text-foreground"
       >
         {current.name}
       </span>

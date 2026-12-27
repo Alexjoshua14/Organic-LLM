@@ -15,6 +15,7 @@ export type SpeakBudgetSnapshot = {
 export type SpeakToolClientEffect =
   | { type: "stage_view"; command: { id: string; target: StageView } }
   | { type: "display_text"; text: string }
+  | { type: "copyable_text"; instanceId: string; text: string; title?: string; language?: string }
   | { type: "gen_ui"; block: unknown; instanceId: string }
   | { type: "refresh_component"; instanceId: string }
   | {

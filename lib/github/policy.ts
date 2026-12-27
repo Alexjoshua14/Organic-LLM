@@ -24,6 +24,8 @@ export const GITHUB_LIST_CAPS = {
   pulls: 10,
   pullFiles: 20,
   directoryEntries: 180,
+  /** Pull requests whose checks and reviews are read in one status call. */
+  statusPulls: 5,
 } as const;
 
 /** Jev choice probabilities under this stay on the heuristic. */
