@@ -180,7 +180,9 @@ aside in the lab's CSS module, so `/stage` is unchanged.
 
 The pointer keeps the arrow over static content and takes the text cursor only over fields. Enabled
 controls take the pointer from `globals.css`, which also covers Tailwind v4's default button cursor.
-Text stays selectable.
+Text stays selectable. Ctrl or Cmd+A selects the visible pieces and reply after a click on blank
+Stage. Within a piece, the reply, an approval or desktop Insight, it selects that area. Editors,
+dialogs and focus outside the lab keep their native shortcuts.
 
 Jev’s hover reaches its glow or shadow in 100ms and releases in 140ms with the shared ease-out.
 Those timings apply to hover alone. Press and pending feedback keep their own rhythm.
@@ -192,30 +194,18 @@ approval titles, and recent Insight events. A reply enters once, as formatted Ma
 first words stream in, then grows in place. Saved replies and existing rows are ready to read as
 soon as their pane opens.
 
-## Expedition map (agent orchestration)
+## Specialist status
 
-Jev Stage’s differentiator is **visible agent orchestration** on an isometric expedition
-map (`_components/orchestration-map/`). The map shows only real Organic / specialist /
-Designer marks and pending approval decisions — never a fake party, looping demo, or
-invented meters. Live task, message, AI, handoff and decision lines come from Stage
-subagents, the design job, approvals, and Jev trace events. Focusing an agent reveals its
-current assignment and result without opening Conversation.
-
-Truthful phases: **empty**, **resting**, **active**, **paused** (interrupted turn needing
-action), **failed**, and **awaiting** (approval). Approvals, voice, steering, CoreInput and
-keyboard behaviour stay on StageView. The Map control sits in `extraTools` (no page-nav
-changes). The map fits between the measured header and composer. Opening it keeps the
-workspace mounted but removes it from focus and view. Review on Stage returns to the
-original approval controls. The agent buttons and handoffs use the same projection as
-the terrain, so they are visible even before the optional Three.js canvas loads. Reduced
-motion, data saving, limited hardware and graphics loss keep the SVG terrain. A roster
-keeps overflow agents available without overlapping their controls.
+Active specialists keep their marks on the grid. A queued specialist, or one whose mark is
+hidden by stacked pieces on a phone, shows its name and status above the composer. A failed
+specialist leaves a message in Conversation and a brief status for its turn. Approvals stay on
+the existing card. None of these updates opens a panel.
 
 ## Page navigation and Insight
 
 Jev uses the shared two-row workspace chrome. The desktop sidebar trigger centers on the
 settings cluster’s existing `h-14` band. Mobile keeps its safe-area corner controls. Back,
-the Stage wordmark, Tools, Conversation, Map and the mobile Insight control sit in the page row
+the Stage wordmark, Tools, Conversation and the mobile Insight control sit in the page row
 below, using the corner controls’ insets and the `min-h-11` touch target. The row spans the
 page when Conversation is open and Stage measures its height in the grid.
 
