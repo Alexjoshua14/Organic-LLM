@@ -7,13 +7,15 @@ import { sanitizeUntrustedText } from "@/lib/security/external-content/untrusted
 export const StageTicketSchema = TrackedErgonTicketSchema.extend({
   statusType: z.string().optional(),
   project: z.string().optional(),
-  labels: z.array(z.string()),
+  labels: z.array(z.string()).default([]),
   priority: z.string().optional(),
   assignee: z.string().optional(),
   dueDate: z.string().optional(),
   updatedAt: z.string().optional(),
   overview: z.string().optional(),
-  pulls: z.array(z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)),
+  pulls: z
+    .array(z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/))
+    .default([]),
 });
 export type StageTicket = z.infer<typeof StageTicketSchema>;
 
@@ -35,12 +37,13 @@ export function stageTicket(value: unknown, origin: string): StageTicket | null 
   if (!id.success || !title || !status) return null;
 
   const pulls = new Set<string>();
-  const description = field(issue.description, 1200);
-  const links = [issue.attachments, issue.links].flatMap((list) =>
+  const description = field(issue.description ?? issue.overview ?? issue.body, 1200);
+  const links = [issue.attachments, issue.links, issue.pullRequests].flatMap((list) =>
     Array.isArray(list) ? list : []
   );
-  for (const link of [description, ...links]) {
-    const url = typeof link === "string" ? link : field(link?.url, 2048);
+  for (const link of [field(issue.description, 120_000) ?? description, ...links]) {
+    const url =
+      typeof link === "string" ? link : field(link?.url ?? link?.href ?? link?.htmlUrl, 2048);
     for (const match of url?.matchAll(
       /\bhttps:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\b/g
     ) ?? []) {

@@ -136,6 +136,23 @@ test("one rolling query serves board and answer, admits new matches, and locally
   expect(bundle.stage.messages[1].text).toBe("Only DEMO-1 changed.");
 });
 
+test("an edit to a matching ticket replaces the old claims without changing history", () => {
+  const { bundle, sources, original } = fixture();
+  const updated = ticket(original.id, 0, "Review desserts");
+  const reading = {
+    at: Date.now(),
+    byId: new Map([[updated.id, updated]]),
+    windows: new Map([[JSON.stringify(query), [updated.id]]]),
+  };
+  const projected = projectTickets(bundle, sources, Date.now(), reading);
+
+  expect(projected.messages[1].text).toContain("Matching tickets");
+  expect(projected.widgets[0]).toMatchObject({ block: { items: [{ title: updated.title }] } });
+  expect(bundle.stage.messages[1].text).toBe("Only DEMO-1 changed.");
+  expect(visibleTicketSources(bundle, "").snapshots).toEqual([]);
+  expect(visibleTicketSources(bundle, "board").queries).toEqual([query]);
+});
+
 test("only the latest recorded reading controls the reply, never unsourced prose", () => {
   const { bundle } = fixture();
   const trace = bundle.insights[0].trace!;
@@ -169,15 +186,19 @@ test("focused and selected replies wait for release before expiring with no netw
   button.focus();
   await advance(5001);
   expect(button.textContent).toBe("Only DEMO-1 changed.");
+  button.blur();
   const range = document.createRange();
   range.selectNodeContents(button);
+  window.getSelection()?.removeAllRanges();
   window.getSelection()?.addRange(range);
-  button.blur();
+  expect(window.getSelection()?.toString()).toBe("Only DEMO-1 changed.");
   await advance(1);
   expect(button.textContent).toBe("Only DEMO-1 changed.");
   window.getSelection()?.removeAllRanges();
-  document.dispatchEvent(new Event("selectionchange"));
-  await advance(1);
+  act(() => {
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await advance(20);
   expect(button.textContent).toContain("none");
 });
 

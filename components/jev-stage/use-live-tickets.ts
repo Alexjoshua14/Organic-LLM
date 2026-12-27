@@ -16,7 +16,11 @@ function ticketContentInUse(root: HTMLElement) {
       element.querySelector('.stage-response-expand[aria-pressed="true"]')
     )
       return true;
-    if (selection && !selection.isCollapsed && selection.containsNode(element, true)) return true;
+    if (selection && !selection.isCollapsed) {
+      for (let i = 0; i < selection.rangeCount; i++) {
+        if (selection.getRangeAt(i).intersectsNode(element)) return true;
+      }
+    }
   }
   return false;
 }
@@ -46,8 +50,13 @@ export function useLiveTickets(
       if (Number.isFinite(expiry)) timer = window.setTimeout(refresh, Math.max(0, expiry - now));
     }
     // Only listen for the end of an interaction while an update is waiting.
-    function retry() {
+    function retry(event: Event) {
       if (!waiting) return;
+      if (event.type === "selectionchange") {
+        refresh();
+        return;
+      }
+      // Pointer and focus events can fire before the destination receives focus.
       window.clearTimeout(timer);
       timer = window.setTimeout(refresh, 0);
     }
