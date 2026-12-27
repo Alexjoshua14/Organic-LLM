@@ -54,13 +54,20 @@ export function useComposerDraft({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userIdRef = useRef(userId);
 
+  /** The thread whose composer has held text since it opened. */
+  const editedChatIdRef = useRef<string | undefined>(undefined);
+
   textRef.current = text;
   userIdRef.current = userId;
+  if (text.trim()) editedChatIdRef.current = chatId;
 
   const persistenceEnabled = isComposerDraftPersistenceEnabled();
 
   const flushSave = useCallback(async (targetChatId: string, value: string) => {
     if (!isComposerDraftPersistenceEnabled()) return;
+    // An untouched composer is empty because its draft has not been restored yet, or there is
+    // none. Saving that would delete the stored draft; only an emptied one may.
+    if (!value.trim() && editedChatIdRef.current !== targetChatId) return;
 
     await saveDraft(targetChatId, value, userIdRef.current);
   }, []);

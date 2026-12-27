@@ -19,6 +19,7 @@ import {
 import { TIP_TIMING, type TipTiming } from "@/lib/onboarding/tip-timing";
 
 import { render } from "../helpers/render";
+import { waitForElement } from "../helpers/wait";
 
 /** Production rules with the clocks shortened so tests do not sleep for seconds. */
 const FAST: TipTiming = {
@@ -123,7 +124,7 @@ describe("FeatureTipLayer", () => {
   test("shows the tip next to its anchor, announces it and never takes focus", async () => {
     const app = renderLayer();
 
-    const dialog = await app.findByRole("dialog", { name: /what informs each reply/i });
+    const dialog = await waitForElement(() => app.queryByRole("dialog", { name: /what informs each reply/i }));
 
     expect(dialog.getAttribute("data-feature-tip")).toBe("composer-search-memory");
     expect(app.getByRole("status").textContent).toContain("Tip: What informs each reply");
@@ -139,7 +140,7 @@ describe("FeatureTipLayer", () => {
   test("Got it dismisses for good", async () => {
     const app = renderLayer();
 
-    fireEvent.click(await app.findByRole("button", { name: "Got it" }));
+    fireEvent.click(await waitForElement(() => app.queryByRole("button", { name: "Got it" })));
 
     await waitFor(() => expect(isTipOpen()).toBe(false));
     expect(tipRecord("composer-search-memory")?.outcome).toBe("dismissed");
@@ -210,7 +211,7 @@ describe("FeatureTipLayer", () => {
   test("Turn off tips switches every tip off", async () => {
     const app = renderLayer();
 
-    fireEvent.click(await app.findByRole("button", { name: "Turn off tips" }));
+    fireEvent.click(await waitForElement(() => app.queryByRole("button", { name: "Turn off tips" })));
 
     await waitFor(() => expect(isTipOpen()).toBe(false));
     expect(getOnboardingSnapshot().state.tipsEnabled).toBe(false);
@@ -260,7 +261,7 @@ describe("FeatureTipLayer", () => {
     expect(isTipOpen()).toBe(false);
     app.container.querySelector("form")?.removeAttribute("data-onboarding-composer-busy");
 
-    await app.findByRole("dialog", { name: "Choose who gets your message" });
+    await waitForElement(() => app.queryByRole("dialog", { name: "Choose who gets your message" }));
     const recipient = app.getByRole("button", { name: "Researcher" });
 
     expect(recipient.hasAttribute("aria-describedby")).toBe(true);
@@ -301,7 +302,7 @@ describe("FeatureTipLayer", () => {
     expect(isTipOpen()).toBe(false);
 
     app.rerender(view("/chat/second"));
-    await app.findByRole("dialog", { name: "What informs each reply" });
+    await waitForElement(() => app.queryByRole("dialog", { name: "What informs each reply" }));
   });
 
   test("shows at most one tip per route visit", async () => {
@@ -323,7 +324,7 @@ describe("FeatureTipLayer", () => {
       ),
     });
 
-    fireEvent.click(await app.findByRole("button", { name: "Got it" }));
+    fireEvent.click(await waitForElement(() => app.queryByRole("button", { name: "Got it" })));
     await waitFor(() => expect(isTipOpen()).toBe(false));
 
     await new Promise((resolve) => setTimeout(resolve, 60));

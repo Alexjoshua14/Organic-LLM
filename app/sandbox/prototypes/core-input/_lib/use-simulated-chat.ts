@@ -31,6 +31,7 @@ export type SimulatedChat = {
   lastSend: LabSendRecord | null;
   /** Pin a status directly; cancels any timeline in flight. */
   setStatus: (status: ChatStatus) => void;
+  reset: () => void;
   sendMessage: (message?: LabSendMessage) => Promise<void>;
   stop: () => Promise<void>;
   clearError: () => void;
@@ -65,6 +66,11 @@ export function useSimulatedChat({ outcome }: { outcome: LabSendOutcome }): Simu
     },
     [clearTimers]
   );
+
+  const reset = useCallback(() => {
+    setStatus("ready");
+    setLastSend(null);
+  }, [setStatus]);
 
   const sendMessage = useCallback(
     async (message?: LabSendMessage) => {
@@ -113,5 +119,5 @@ export function useSimulatedChat({ outcome }: { outcome: LabSendOutcome }): Simu
     setLastSend({ kind: "steer", text, fileCount: 0, at: Date.now() });
   }, []);
 
-  return { status, error, lastSend, setStatus, sendMessage, stop, clearError, recordSteer };
+  return { status, error, lastSend, setStatus, reset, sendMessage, stop, clearError, recordSteer };
 }

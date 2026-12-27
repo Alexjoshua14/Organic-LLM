@@ -88,7 +88,14 @@ import {
 import { getStrataAssistantPersona } from "@/lib/personas/strata-assistant";
 import { ChatAIActionEnum } from "@/types/ai";
 import { getChatErrorMessage } from "@/lib/chat/error-messages";
+import {
+  STREAM_INTERRUPTED,
+  STREAM_STATE_HEADER,
+  visibleTurnNotice,
+  type ChatTurnNotice,
+} from "@/lib/chat/turn-notice";
 import { getChatStyle } from "@/lib/chat/chat-style-store";
+import { browserTimeZone } from "@/lib/chat/browser-time-zone";
 import { applyKanbanCommand } from "@/lib/kanban/store";
 import { safeParseKanbanCommand } from "@/lib/schemas/kanban";
 import { applyMiseCommand } from "@/lib/mise/store";
@@ -132,21 +139,44 @@ const logger = createLogger("components/chat/chat");
 
 function createChatTransport({
   onResumeCheck,
-  ...options
+  ...init
 }: HttpChatTransportInitOptions<UIMessage> & {
-  onResumeCheck: (threadId: string) => () => void;
+  onResumeCheck: (threadId: string) => (notice?: ChatTurnNotice) => void;
 }): ChatTransport<UIMessage> {
-  const transport = new DefaultChatTransport<UIMessage>(options);
+  const transport = new DefaultChatTransport<UIMessage>(init);
 
   return {
     sendMessages: (options) => transport.sendMessages(options),
     reconnectToStream: async (options) => {
       const finishCheck = onResumeCheck(options.chatId);
+      let notice: ChatTurnNotice | undefined;
+      const reconnect = new DefaultChatTransport<UIMessage>({
+        ...init,
+        fetch: (async (...args: Parameters<typeof fetch>) => {
+          const response = await fetch(...args);
+
+          // Endpoints without a resume route have nothing to reconnect to.
+          if (response.status === 404) return new Response(null, { status: 204 });
+          if (response.headers.get(STREAM_STATE_HEADER) === STREAM_INTERRUPTED)
+            notice = "interrupted";
+
+          return response;
+        }) as typeof fetch,
+      });
 
       try {
-        return await transport.reconnectToStream(options);
+        return await reconnect.reconnectToStream(options);
+      } catch (error) {
+        if (options.abortSignal?.aborted) throw error;
+        // A failed check is not a failed turn. Reporting it as one left the thread on
+        // "Thinking..." with a dead composer, because useChat never finishes a resume it
+        // could not start.
+        notice = "unreachable";
+        logger.warn("chat", "Could not check for a reply in progress");
+
+        return null;
       } finally {
-        finishCheck();
+        finishCheck(notice);
       }
     },
   };
@@ -349,6 +379,11 @@ export const Chat: React.FC<ChatProps> = ({
         ? getSettings().experimentalArcadiaMarkdownPreview
         : (initialComposerSettings?.experimentalArcadiaMarkdownPreview ?? false)
   );
+  const [classicArcadiaComposer, setClassicArcadiaComposer] = useState(() =>
+    hydrated
+      ? getSettings().classicArcadiaComposer
+      : (initialComposerSettings?.classicArcadiaComposer ?? false)
+  );
   const [arcadiaStarterKey, setArcadiaStarterKey] = useState<string | null>(
     () => chatData?.thread.arcadia_starter_key ?? null
   );
@@ -365,10 +400,16 @@ export const Chat: React.FC<ChatProps> = ({
     pending: true,
   });
   const pendingSendRef = useRef<{ threadId: string } | null>(null);
+  const [turnNotice, setTurnNotice] = useState<{
+    threadId: string;
+    notice: ChatTurnNotice;
+  } | null>(null);
 
   useEffect(() => {
-    const sync = () =>
+    const sync = () => {
       setExperimentalArcadiaMarkdownPreview(getSettings().experimentalArcadiaMarkdownPreview);
+      setClassicArcadiaComposer(getSettings().classicArcadiaComposer);
+    };
 
     sync();
     window.addEventListener("organic-llm-settings", sync);
@@ -383,10 +424,7 @@ export const Chat: React.FC<ChatProps> = ({
     ).getDefaultModel();
   }, [assistantSession, experience]);
 
-  // Temporary
-  const stop = () => logger.log("chat", "stop called but functionality is currently disabled");
-
-  const { messages, sendMessage, id, status, setMessages, addToolOutput, error, clearError } =
+  const { messages, sendMessage, id, status, setMessages, addToolOutput, error, clearError, stop } =
     useChat({
       id: chatData?.thread.id ?? "",
       messages: chatData?.messages ?? [],
@@ -478,6 +516,7 @@ export const Chat: React.FC<ChatProps> = ({
                 ? { personaSessionId: unifiedPersonaRef.current.session.id }
                 : {}),
               experience: requestedExperience,
+              timeZone: browserTimeZone(),
               ...(experience === "arcadia" ? { chatStyle: getChatStyle(id) } : {}),
               ...(strataPageId ? { strataPageId } : {}),
               zeroDataRetention: settings.zeroDataRetention,
@@ -510,10 +549,12 @@ export const Chat: React.FC<ChatProps> = ({
 
           setResumeCheck(check);
 
-          return () =>
+          return (notice) => {
             setResumeCheck((current) =>
               current === check ? { threadId, pending: false } : current
             );
+            if (notice) setTurnNotice({ threadId, notice });
+          };
         },
       }),
       onData: (data) => {
@@ -802,6 +843,7 @@ export const Chat: React.FC<ChatProps> = ({
       const submission = { threadId: current.id };
 
       pendingSendRef.current = submission;
+      setTurnNotice(null);
       // An accepted send completes the matching first steps in the Guide.
       if (onboardingSurface) onboardingActions.completeStep("first-message");
       if (onboardingSurface === "arcadia") onboardingActions.completeStep("try-arcadia");
@@ -993,39 +1035,15 @@ export const Chat: React.FC<ChatProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [experience, id]);
 
+  /**
+   * Stops following the reply here and frees the composer. The server keeps generating, as it
+   * does after navigation, so the notice says so rather than claiming it was cancelled.
+   */
   const handleStop = useCallback(async () => {
-    // Remove the latest user message and partially completed AI message from messages
-    // Remove the latest user message and any partially completed AI response
-    stop();
-
-    /** The following commented out section would revert messages, fully aborting current generation */
-    // setMessages((prevMessages) => {
-    //   // Find the last user message
-    //   const lastUserIndex = [...prevMessages]
-    //     .reverse()
-    //     .findIndex((msg) => msg.role === "user");
-    //   if (lastUserIndex === -1) {
-    //     return prevMessages;
-    //   }
-    //   // Calculate the index in the original array
-    //   const lastUserMsgIdx = prevMessages.length - 1 - lastUserIndex;
-
-    //   // Remove the last user message and any AI message immediately after it (if exists)
-    //   let newMessages = prevMessages.slice(0, lastUserMsgIdx);
-    //   // Check if there's an AI message after the last user
-    //   if (
-    //     prevMessages[lastUserMsgIdx + 1] &&
-    //     prevMessages[lastUserMsgIdx + 1].role === "assistant"
-    //   ) {
-    //     // Remove the AI message as well
-    //     newMessages = prevMessages.slice(0, lastUserMsgIdx);
-    //   } else {
-    //     // If not, just slice off including the user message
-    //     newMessages = prevMessages.slice(0, lastUserMsgIdx);
-    //   }
-    //   return newMessages;
-    // });
-  }, [messages]);
+    setTurnNotice({ threadId: id, notice: "detached" });
+    setAiAction(undefined);
+    await stop();
+  }, [id, stop]);
 
   return (
     <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
@@ -1087,6 +1105,11 @@ export const Chat: React.FC<ChatProps> = ({
                       aiActionPayload={aiAction}
                       chatId={id}
                       status={status}
+                      turnNotice={visibleTurnNotice({
+                        notice: turnNotice?.threadId === id ? turnNotice.notice : null,
+                        status,
+                        lastMessageRole: messages.at(-1)?.role,
+                      })}
                       contentClassName={
                         overlayComposer
                           ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
@@ -1132,6 +1155,7 @@ export const Chat: React.FC<ChatProps> = ({
                 <MessageDissectionLayer
                   messageId={dissection.messageId}
                   messages={messages}
+                  overlayComposer={overlayComposer}
                   phase={dissection.phase}
                   stageRef={conversationStageRef}
                   threadId={id}
@@ -1219,6 +1243,10 @@ export const Chat: React.FC<ChatProps> = ({
                 {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                 <CoreInput
+                  // CoreInput Next is Arcadia's composer (COA-934); Settings can switch it back.
+                  presentation={
+                    experience === "arcadia" && !classicArcadiaComposer ? "next" : "classic"
+                  }
                   initialSettings={initialComposerSettings}
                   chatId={chatData?.thread.id}
                   clearError={
