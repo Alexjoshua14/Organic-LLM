@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import type { ActivityTrail } from "@/lib/chat/activity-trail";
+import type { ActivityContent } from "@/lib/chat/activity-trail";
 
 import { formatThoughtDuration, reasoningHeadline } from "@/lib/chat/activity-trail";
 import { tryParseWebSearchToolOutput } from "@/lib/chat/web-search-tool-output";
@@ -16,7 +16,7 @@ function toolOutput(part: MessageParts[number]): unknown {
 }
 
 /** Unique source URLs found by web and research searches in this trail. */
-export function countTrailSources(parts: MessageParts, trail: ActivityTrail): number {
+export function countTrailSources(parts: MessageParts, trail: ActivityContent): number {
   const urls = new Set<string>();
   let unnamed = 0;
 
@@ -74,7 +74,7 @@ function pastTense(toolName: string): string {
  */
 export function trailSummaryLabel(
   parts: MessageParts,
-  trail: ActivityTrail,
+  trail: ActivityContent,
   durationMs: number | null
 ): string | null {
   const labels: string[] = [];
@@ -96,7 +96,7 @@ export function trailSummaryLabel(
 
 /** What the trail is doing right now, from its latest step. */
 export function trailLiveHeadline(
-  trail: ActivityTrail,
+  trail: ActivityContent,
   inFlightLabel: (toolName: string) => string
 ): string {
   const last = trail.steps[trail.steps.length - 1];

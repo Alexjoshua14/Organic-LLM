@@ -102,7 +102,8 @@
    * working. Keep this one below the shell wrapper's z-index in `core-input.tsx`.
    */
   z-index: 9;
-  width: min(340px, calc(100vw - 32px));
+  /* Never wider than the composer it opens from (the popover's anchor is the shell). */
+  width: min(340px, var(--radix-popover-trigger-width));
   max-height: min(70dvh, var(--radix-popover-content-available-height));
   overflow: auto;
   overscroll-behavior: contain;
@@ -110,9 +111,34 @@
   flex-direction: column;
   /* Between rows: stack-md (12px), one step up from the former 8px. */
   gap: var(--spacing-stack-md);
-  padding: var(--spacing-inset-lg);
+  /* The shell covers the last few pixels (PANEL_OVERLAP_PX), so the bottom gets them back and the
+     inset looks the same on every side. */
+  padding: var(--spacing-inset-lg) var(--spacing-inset-lg)
+    calc(var(--spacing-inset-lg) + var(--spacing-stack-xs));
   border-radius: var(--core-input-shell-radius);
   color: var(--popover-foreground);
+}
+/* On a phone the panel centres over the composer (`panelAlign`): step in from the shell's rounded
+   corners. */
+:is(.core-input-options-panel, .core-input-slash-menu)[data-align="center"] {
+  width: min(340px, calc(var(--radix-popover-trigger-width) - 2 * var(--spacing-inset-md)));
+}
+/* With flipping off, Radix also stops shifting sideways. Fit the space at the anchor,
+   including a narrow composer against the right edge of a larger viewport. */
+.core-input-options-panel {
+  max-width: var(--radix-popover-content-available-width);
+  scroll-padding-block: var(--spacing-inset-sm);
+}
+.core-input-options-panel > * {
+  flex-shrink: 0;
+}
+/* A disabled-looking control is particularly hard to discover on a touch screen. */
+.core-input-options-panel
+  .composer-tool-chip:not(:disabled, :hover, :focus-visible, .composer-tool-chip-active) {
+  color: var(--muted-foreground);
+}
+:root:not(.dark) .core-input-options-panel:not(:focus-visible) {
+  box-shadow: var(--cl-lumen-shadow-rest);
 }
 /*
  * The slash menu is the settings panel's sibling: the same place, width, material and corners,
@@ -120,7 +146,8 @@
  */
 .core-input-slash-menu {
   gap: 0;
-  padding: var(--spacing-inset-sm);
+  padding: var(--spacing-inset-sm) var(--spacing-inset-sm)
+    calc(var(--spacing-inset-sm) + var(--spacing-stack-xs));
 }
 /*
  * The panel takes focus when it opens so the keyboard can move through it. It never shows a
@@ -133,6 +160,17 @@
 }
 .dark .core-input-options-panel:focus-visible {
   box-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+}
+/*
+ * The context-effort slider's focus: the frame lights like the panel does, its hairline firms up
+ * and its label turns full strength (in the markup). Set through Tailwind's shadow slot so the
+ * hairline ring stays.
+ */
+.context-effort-frame:has(:focus-visible) {
+  --tw-shadow: var(--cl-lumen-shadow-hover);
+}
+.dark .context-effort-frame:has(:focus-visible) {
+  --tw-shadow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
 }
 /* The model & effort selector on the left, context usage in line with it on the right. */
 .core-input-options-model-row {
@@ -269,7 +307,8 @@
    * axes here; the minimums above alone stretched them taller than wide (a squashed Send).
    */
   .core-input-compact-row .composer-tool-chip:not(.core-input-compact-submit),
-  .core-input-compact-row .core-input-compact-submit {
+  .core-input-compact-row .core-input-compact-submit,
+  .core-input-options-toggles .composer-tool-chip {
     width: calc(var(--spacing) * 11);
     height: calc(var(--spacing) * 11);
     min-width: calc(var(--spacing) * 11);

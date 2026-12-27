@@ -447,7 +447,8 @@ body.font-theme-commissioner {
 
 /* Organic Glass preview + smoke fallback: solid readable fill when blur is unavailable. */
 /* Active chip — glass panel only (dark). Lumen entity sits in .lumen-rim-backlight behind. */
-.dark .composer-tool-chip-active {
+.dark .composer-tool-chip-active,
+.dark .user-message-surface {
   background: color-mix(in oklch, var(--background) 22%, transparent) !important;
   border-color: color-mix(in oklch, white 8%, transparent) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05) !important;
@@ -498,6 +499,24 @@ body.font-theme-commissioner {
 
 .gen-ui-gallery-section {
   scroll-snap-stop: always;
+}
+
+/* User message — the engaged chip's Lumen at its default size, whatever the message's height. */
+.user-message-lumen {
+  --cl-lumen-chip-radius: var(--radius-lg);
+}
+
+.user-message-surface {
+  /* The rim is placed against the outer box, so the bubble has to fill it. */
+  margin: 0;
+}
+
+:root:not(.dark) .user-message-lumen > .lumen-rim-backlight {
+  display: none;
+}
+
+:root:not(.dark) .user-message-surface {
+  box-shadow: var(--cl-lumen-shadow-rest);
 }
 
 .dmz-lume-host .lumen-rim-backlight {

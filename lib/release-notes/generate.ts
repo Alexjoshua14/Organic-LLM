@@ -18,7 +18,7 @@ const logger = createLogger("lib/release-notes/generate.ts");
 export const RELEASE_NOTES_MODEL = models.openai.luna.id;
 
 /** Stable prompt-cache key so the system instructions stay a shared prefix. */
-export const RELEASE_NOTES_PROMPT_CACHE_KEY = "organic-llm-release-notes-v1";
+export const RELEASE_NOTES_PROMPT_CACHE_KEY = "organic-llm-release-notes-v2";
 
 export type GenerateReleaseNotesInput = {
   fromSha: string;
@@ -52,7 +52,7 @@ export const generateReleaseNotesWithLlm: ReleaseNotesGenerator = async (input) 
       instructions: RELEASE_NOTES_SYSTEM_PROMPT,
       prompt,
       schema: ReleaseNotesSchema,
-      maxOutputTokens: 1_200,
+      maxOutputTokens: 2_800,
       temperature: 0.2,
       providerOptions: {
         ...KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,

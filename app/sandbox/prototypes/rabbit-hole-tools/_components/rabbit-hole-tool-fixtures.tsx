@@ -14,9 +14,11 @@ const SESSION = "00000000-0000-4000-8000-000000000001";
 const UPDATED = "2026-11-02T10:00:00.000Z";
 
 /** Stubbed data only: the lab renders the real chat component, never a copy of it. */
-const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
+const FIXTURES: Array<{ id: string; tool: string; state: string; fixture: Fixture }> = [
   {
     id: "starting",
+    tool: "Create",
+    state: "Starting",
     fixture: {
       toolName: "create_rabbit_hole",
       state: "in-flight",
@@ -25,6 +27,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "created",
+    tool: "Create",
+    state: "Created",
     fixture: {
       toolName: "create_rabbit_hole",
       state: "complete",
@@ -40,6 +44,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "branch",
+    tool: "Branch",
+    state: "Created",
     fixture: {
       toolName: "create_rabbit_hole_node",
       state: "complete",
@@ -57,6 +63,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "search",
+    tool: "Search",
+    state: "Results",
     fixture: {
       toolName: "search_rabbit_holes",
       state: "complete",
@@ -113,6 +121,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "session",
+    tool: "Open rabbit hole",
+    state: "Map",
     fixture: {
       toolName: "get_rabbit_hole",
       state: "complete",
@@ -137,6 +147,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "article",
+    tool: "Open article",
+    state: "Key points",
     fixture: {
       toolName: "get_rabbit_hole_node",
       state: "complete",
@@ -163,6 +175,8 @@ const FIXTURES: Array<{ id: string; fixture: Fixture }> = [
   },
   {
     id: "failed",
+    tool: "Create",
+    state: "Failed",
     fixture: {
       toolName: "create_rabbit_hole",
       state: "complete",
@@ -212,19 +226,25 @@ function useSimulatedFeed(sessionId: string | null): RabbitHoleGenerationFeed {
 
 const stubStatus = async () => ({ state: "ready" as const, keyPoints: KEY_POINTS });
 
-/** Every rabbit-hole tool shape, stacked as it would appear down a thread. */
+/** Every rabbit-hole tool shape, one labelled specimen per tool and state. */
 export function RabbitHoleToolFixtures() {
   return (
-    <div className="grid gap-stack-lg">
-      {FIXTURES.map(({ id, fixture }) => (
-        <RabbitHoleToolPresence
-          key={id}
-          {...fixture}
-          loadNodeStatus={stubStatus}
-          useGenerationFeed={useSimulatedFeed}
-          showToolDetails={false}
-          onOpenNode={() => {}}
-        />
+    <div className="grid gap-stack-4xl">
+      {FIXTURES.map(({ id, tool, state, fixture }) => (
+        <section key={id} aria-labelledby={`specimen-${id}`} className="grid gap-stack-md">
+          <h2 className="text-sm text-foreground" id={`specimen-${id}`}>
+            {tool} <span className="text-muted-foreground">· {state}</span>
+          </h2>
+          <div className="rounded-2xl bg-muted/30 p-inset-lg sm:p-inset-xl">
+            <RabbitHoleToolPresence
+              {...fixture}
+              loadNodeStatus={stubStatus}
+              useGenerationFeed={useSimulatedFeed}
+              showToolDetails={false}
+              onOpenNode={() => {}}
+            />
+          </div>
+        </section>
       ))}
     </div>
   );
