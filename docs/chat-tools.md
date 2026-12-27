@@ -75,15 +75,27 @@ Requires `useGetMoreMessages` and a `chatId`. See also [Context building](./arch
 
 *Arcadia is the sandbox where chat goes beyond prose — the model can publish diagrams, structured UI blocks, and live boards so replies are easier to scan, compare, and act on in-thread.* See [Arcadia](./arcadia.md).
 
-Registered when `experience` is **arcadia** or **topic explore**. GitHub read tools are **arcadia** only.
+Registered when `experience` is **arcadia** or **topic explore**. GitHub read tools are **arcadia**, plus main chat for the [gated case below](#who-gets-the-github-tools).
 
-### `github_repo_overview`, `github_recent_commits`, `github_pull_requests`, `github_read_file`
+### `github_repo_overview`, `github_recent_commits`, `github_pull_requests`, `github_pr_status`, `github_read_file`
 
 Read-only GitHub access for an allowlisted repository. The user-selected chat model calls the tool. When the payload is larger than a short passthrough, a smaller zero-data-retention gateway model (Luna, the Terra alias, Haiku, or Kimi K2.7 Code) distills it. [Jev](https://vercel.com/ai-gateway/models/jev) (`typesafe-ai/jev`) picks fidelity — summary, excerpts, or a capped raw slice — when the caller leaves fidelity on `auto`. A deterministic heuristic runs when Jev is unavailable.
 
 `raw` still caps the slice returned to the main model. Repository text is treated as untrusted data. The deployment token cannot read a repository that is absent from `GITHUB_READ_ALLOWLIST`.
 
-- Implementation: [`createGithubReadTools`](../lib/llm/github-tools.ts) · decision: [`20261002-arcadia-github-read`](./architecture/decisions/20261002-arcadia-github-read.md)
+Results carry `fetchedAt`, and pull requests carry `headSha`, so a claim can cite what it was read from.
+
+#### `github_pr_status`
+
+Checks (check runs and commit statuses), reviews and mergeability for one pull request, or for up to five open ones (`mine: true` filters to the connected GitHub username). `checks.verdict` is `passing` only when both check sources were read in full and at least one check exists; otherwise it is `failing`, `pending`, `none` or `unknown`. A token without access to checks yields `unknown`, never green. `reviews.summary` is not GitHub's branch-protection decision. Each extra pull request counts against the same external-fetch rate limit.
+
+#### Who gets the GitHub tools
+
+- **Arcadia** (including its orchestrator and queued turns): as before, any Arcadia turn.
+- **Main chat**: only when the deployment has GitHub read configured, **and** the user is an admin, **and** they saved a GitHub username under Settings → Connectors. The token is the deployment's and can reach private repositories, so the self-declared username is an opt-in, not the permission boundary.
+- **Subagent workers**: never.
+
+- Implementation: [`createGithubReadTools`](../lib/llm/github-tools.ts) · gate: [`lib/github/access.ts`](../lib/github/access.ts) · decision: [`20261002-arcadia-github-read`](./architecture/decisions/20261002-arcadia-github-read.md)
 
 ### `make_mermaid_diagram`
 
@@ -286,7 +298,27 @@ agent never mounts these tools itself
 
 Main chat and Mira can create or update tickets and add comments with Organic `write` scope.
 With a read-only connection, Mira can list projects, search tickets, read full ticket details,
-and look up statuses and labels.
+look up statuses and labels, list reminders and resume from a checkpoint.
+
+#### Reminders
+
+`ergon_set_reminder`, `ergon_list_reminders` and `ergon_cancel_reminder` wrap Ergon's ticket
+reminders. A ticket is required. The model passes the user's local wall time (or `inMinutes`); the
+server converts it with the browser's time zone, rejects past and nonexistent times, and reports
+the reminder id and absolute time Ergon returned. When the zone is unknown the model has to ask.
+
+A due reminder becomes an Ergon inbox item (and email if Ergon is set up for it). **It does not wake
+a chat thread**: Organic receives no callback from Ergon. A later turn sees it through
+`ergon_list_reminders` or `ergon_resume_checkpoint`. An Ergon workspace without reminder tools
+returns `unsupported`.
+
+#### Checkpoints
+
+`ergon_save_checkpoint` writes a comment in a fixed shape (goal, done, in progress, next, blockers,
+links), at most 2,000 characters, and refuses text that looks like a credential.
+`ergon_resume_checkpoint` returns the latest one, the comments added after it and the ticket's
+reminders, so another model can continue without redoing finished steps. The ticket is the only
+store. Messages sent while a thread is out of budget are not copied to the ticket.
 
 - Implementation: [`createErgonTicketTools`](../lib/llm/ergon-ticket-tools.ts) ·
   [`ergonConfigForUser`](../lib/llm/ergon-config.ts)
@@ -332,7 +364,7 @@ Export is a **user/UI** feature, not part of `compileChatTools`, but it pairs we
 
 | Experience | Typical tools |
 |------------|----------------|
-| **Main chat** | Memory, web, history (per settings); Arcadia-style tools when configured |
+| **Main chat** | Memory, web, history (per settings); Ergon tickets, reminders and checkpoints when connected; GitHub read when [gated in](#who-gets-the-github-tools) |
 | **Arcadia** | + Mermaid, Gen UI, GitHub read, rabbit hole toolset; + kanban when Ergon style; + meal planning when Remy style |
 | **Rabbit hole drawer** | Session graph tools (`navigate_rabbit_hole_node`, `generate_rabbit_hole_node`, `search_rabbit_hole_context`), the rabbit hole toolset, read-only memory, subagent mesh |
 | **Remy** (`/api/ai/remy`) | Culinary persona + Mem0; `mise_plan` + `prep_plan` + `fetch_recipe` always on |

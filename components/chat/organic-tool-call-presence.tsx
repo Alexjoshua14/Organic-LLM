@@ -136,6 +136,7 @@ export function resolveOrganicToolVisualIdentity(
     github_repo_overview: { inFlight: "Reading repository…", completed: "Repository overview" },
     github_recent_commits: { inFlight: "Reading commits…", completed: "Recent commits" },
     github_pull_requests: { inFlight: "Reading pull requests…", completed: "Pull requests" },
+    github_pr_status: { inFlight: "Checking pull requests…", completed: "Pull request status" },
     github_read_file: { inFlight: "Reading file…", completed: "Repository file" },
   };
   const githubTitle = githubTitles[key];
@@ -385,15 +386,16 @@ export const OrganicToolCallPresence = memo(function OrganicToolCallPresence({
       data-organic-tool-presence={toolName}
       data-tool-state={state}
       className={cn(
-        "not-prose group/tool-presence inline-flex max-w-full flex-col rounded-xl border transition-colors",
+        "not-prose group/tool-presence inline-flex max-w-full flex-col rounded-xl border border-border/40 transition-colors",
         glass(),
+        // State lives in the surface and the mark, never in a coloured outline.
         isError
-          ? "border-destructive/40 bg-destructive/5"
+          ? "bg-destructive/5"
           : isInFlight
-            ? "border-accent/35 bg-accent/5"
+            ? "bg-accent/5"
             : cn(
-                "border-border/40 bg-background-secondary/25",
-                hasDetailPayload && "hover:border-border/65 hover:bg-background-secondary/40"
+                "bg-background-secondary/25",
+                hasDetailPayload && "hover:bg-background-secondary/40"
               ),
         className
       )}
