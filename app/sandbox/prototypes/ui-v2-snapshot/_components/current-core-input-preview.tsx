@@ -11,12 +11,17 @@ import { DEFAULT_CHAT_MODEL, type ChatModel } from "@/lib/schemas/chat";
 
 type CoreInputProps = ComponentProps<typeof CoreInput>;
 
-/** Same `glassPreview` material as Organic Glass Stable 2.0, scoped onto CoreInput’s shell. */
+/** Floating glass material scoped onto CoreInput’s shell — lab Next only. */
 const V2_CORE_INPUT_GLASS_SCOPED = glassPreview({ depth: "floating", interactive: true })
   .split(/\s+/)
   .filter(Boolean)
   .map((c) => `[&_form>div]:${c}`);
 
+/**
+ * Lab comparison preview only (COA-906).
+ * `current` = shipped composer as-is.
+ * `v2` / Next = elevated glass + organic-glass submit — production CoreInput is not redesigned here.
+ */
 export function CurrentCoreInputPreview({ variant = "current" }: { variant?: "current" | "v2" }) {
   const modelRef = useRef<ChatModel>(DEFAULT_CHAT_MODEL);
   const useWebSearchRef = useRef(false);
@@ -32,12 +37,14 @@ export function CurrentCoreInputPreview({ variant = "current" }: { variant?: "cu
     []
   );
 
-  return (
+  const input = (
     <CoreInput
       className={cn(
         "relative z-0 w-full min-w-0 [&_form]:w-full",
         variant === "v2" && [
           "[&_form>div]:rounded-2xl",
+          "[&_form>div]:shadow-lg",
+          "[&_form>div]:ring-1 [&_form>div]:ring-foreground/15",
           ...V2_CORE_INPUT_GLASS_SCOPED,
           "[&_[data-slot=input-group-addon]]:gap-0.5 [&_[data-slot=input-group-addon]>div]:gap-0.5 [&_[data-slot=input-group-addon]_button]:px-1.5 [&_[data-slot=input-group-addon]_button]:sm:px-2",
         ]
@@ -57,5 +64,22 @@ export function CurrentCoreInputPreview({ variant = "current" }: { variant?: "cu
       useSpeechFriendlyRef={useSpeechFriendlyRef}
       useWebSearchRef={useWebSearchRef}
     />
+  );
+
+  if (variant !== "v2") {
+    return input;
+  }
+
+  return (
+    <div
+      className={cn(
+        glassPreview({ depth: "raised", border: "all" }),
+        "w-full overflow-visible rounded-2xl p-inset-sm"
+      )}
+      data-core-input-lab-next=""
+      data-testid="core-input-lab-next"
+    >
+      {input}
+    </div>
   );
 }

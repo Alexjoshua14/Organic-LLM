@@ -7,7 +7,11 @@ import type { InputMarkdownMode } from "@/components/chat/core-input/core-input-
 
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
-import { CORE_INPUT_LAYOUT } from "@/components/chat/core-input/layout-breakpoints";
+import {
+  CORE_INPUT_LAYOUT,
+  isInCoreInputHysteresisBand,
+  resolveCoreInputLayoutMode,
+} from "@/components/chat/core-input/layout-breakpoints";
 import { DEFAULT_CONTEXT_EFFORT } from "@/lib/memory/context-effort";
 import { DEFAULT_CHAT_EFFORT } from "@/lib/schemas/chat-effort";
 import { AUTO_CHAT_MODEL_ID } from "@/lib/schemas/chat-model-ids";
@@ -28,6 +32,8 @@ export type ProductLabState = {
   backdrop: LabBackdrop;
   sendOutcome: LabSendOutcome;
   voiceBar: LabVoiceBarMode;
+  /** Saved setups predate the presentation switch and use CoreInput's Classic default. */
+  presentation?: "classic" | "next";
   variant: "default" | "compact" | "stage-beta";
   submitVariant: "default" | "organic-glass";
   experience: LabExperience;
@@ -81,23 +87,24 @@ export const LAB_COMPOSER_PREF_KEYS = {
 } as const;
 
 export const STAGE_WIDTH_RANGE = { min: 320, max: 1024, step: 4 } as const;
+const SHELL_WIDTH = { phone: 375, tablet: 768, desktop: 960 } as const;
 
 /** Presets straddle the composer's own breakpoints so each layout mode is one click away. */
 export const STAGE_WIDTH_PRESETS = [
-  { label: "Phone", widthPx: 375 },
+  { label: "Phone", widthPx: SHELL_WIDTH.phone },
   { label: "Condensed", widthPx: CORE_INPUT_LAYOUT.condensedAtPx - 24 },
   {
     label: "Band",
     widthPx: Math.round((CORE_INPUT_LAYOUT.hideLabelsAtPx + CORE_INPUT_LAYOUT.showLabelsAtPx) / 2),
   },
   { label: "Labels", widthPx: CORE_INPUT_LAYOUT.showLabelsAtPx + 24 },
-  { label: "Chat", widthPx: 768 },
-  { label: "Wide", widthPx: 960 },
+  { label: "Chat", widthPx: SHELL_WIDTH.tablet },
+  { label: "Wide", widthPx: SHELL_WIDTH.desktop },
 ] as const;
 
-/** Matches what `components/chat/chat.tsx` passes for an Arcadia thread, minus the feature tip. */
+/** Original Classic setup, also the starting point for the Arcadia stories below. */
 export const DEFAULT_PRODUCT_STATE: ProductLabState = {
-  stageWidthPx: 768,
+  stageWidthPx: SHELL_WIDTH.tablet,
   showStageBounds: true,
   showThread: true,
   backdrop: "chat",
@@ -116,6 +123,50 @@ export const DEFAULT_PRODUCT_STATE: ProductLabState = {
   disabled: false,
   featureHints: false,
 };
+
+/** Stories describe reproducible inputs only. Drafts and live control edits stay off the URL. */
+export const PRODUCT_STORIES = [
+  {
+    id: "next-phone",
+    label: "Next · Phone",
+    props: { presentation: "next", stageWidthPx: SHELL_WIDTH.phone },
+  },
+  {
+    id: "next-tablet",
+    label: "Next · Tablet",
+    props: { presentation: "next", stageWidthPx: SHELL_WIDTH.tablet },
+  },
+  {
+    id: "next-desktop",
+    label: "Next · Desktop",
+    props: { presentation: "next", stageWidthPx: SHELL_WIDTH.desktop },
+  },
+  {
+    id: "classic-compact",
+    label: "Classic · Compact",
+    props: { presentation: "classic", stageWidthPx: SHELL_WIDTH.phone, variant: "compact" },
+  },
+  {
+    id: "classic-desktop",
+    label: "Classic · Desktop",
+    props: { presentation: "classic", stageWidthPx: SHELL_WIDTH.desktop },
+  },
+] as const;
+
+export type ProductStory = (typeof PRODUCT_STORIES)[number];
+
+export function parseProductStory(id: string | null): ProductStory | null {
+  return PRODUCT_STORIES.find((story) => story.id === id) ?? null;
+}
+
+export function productLayout(state: ProductLabState, shellWidthPx: number) {
+  const compact = state.presentation === "next" || state.variant === "compact";
+
+  return {
+    mode: resolveCoreInputLayoutMode(shellWidthPx, compact ? "compact" : "default"),
+    inBand: !compact && isInCoreInputHysteresisBand(shellWidthPx),
+  };
+}
 
 export const DEFAULT_FOCUS_STATE: FocusLabState = {
   showLabels: true,
@@ -138,6 +189,12 @@ const DEFAULT_STATE: CoreInputLabState = {
   product: DEFAULT_PRODUCT_STATE,
   focus: DEFAULT_FOCUS_STATE,
 };
+
+function initialState(story: ProductStory | null): CoreInputLabState {
+  if (!story) return DEFAULT_STATE;
+
+  return { ...DEFAULT_STATE, product: { ...DEFAULT_PRODUCT_STATE, ...story.props } };
+}
 
 export type LabPatch<T> = Partial<T> | ((prev: T) => Partial<T>);
 
@@ -165,26 +222,28 @@ function readStoredState(): CoreInputLabState {
 
 /**
  * Lab knobs, persisted to localStorage so a full reload during `bun run dev` lands back on
- * the same configuration. View and focused control live in the URL instead (bookmarkable).
+ * the same configuration. A named story starts from its fixture and never reads or writes the
+ * saved setup. Hold the previous composer out of the tree while switching between the two.
  */
-export function useCoreInputLabState() {
+export function useCoreInputLabState(story: ProductStory | null = null) {
   const [state, setState] = useState<CoreInputLabState>(DEFAULT_STATE);
-  const [hydrated, setHydrated] = useState(false);
+  const [loadedStory, setLoadedStory] = useState<ProductStory | null>();
+  const hydrated = loadedStory === story;
 
   useLayoutEffect(() => {
-    setState(readStoredState());
-    setHydrated(true);
-  }, []);
+    setState(story ? initialState(story) : readStoredState());
+    setLoadedStory(story);
+  }, [story]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || story) return;
 
     try {
       localStorage.setItem(LAB_STORAGE_KEY, JSON.stringify(state));
     } catch {
       /* storage full or unavailable — the lab still works for this session */
     }
-  }, [hydrated, state]);
+  }, [hydrated, state, story]);
 
   const patchProduct = useCallback((patch: LabPatch<ProductLabState>) => {
     setState((prev) => ({ ...prev, product: applyPatch(prev.product, patch) }));
@@ -194,7 +253,7 @@ export function useCoreInputLabState() {
     setState((prev) => ({ ...prev, focus: applyPatch(prev.focus, patch) }));
   }, []);
 
-  const reset = useCallback(() => setState(DEFAULT_STATE), []);
+  const reset = useCallback(() => setState(initialState(story)), [story]);
 
   return { state, hydrated, patchProduct, patchFocus, reset };
 }

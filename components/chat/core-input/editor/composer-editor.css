@@ -276,19 +276,27 @@
   }
 }
 
-/* Reuse the composer's rim behind the entire glass shell, visible only while focused. */
-.organic-composer .editor-focus-lumen:not(:focus-within) .home-composer-lumen-rim {
+/* The editable surface remains active while its empty Send button is disabled.
+ * Light uses the shared focus shadow. CoreInput Next opts into this dark rim when memory is off
+ * (memory on keeps the breathing memory rim); so does the lab's Next stage. */
+/* Anchored on the host class so these outrank the shared `.dark .home-composer-lumen-rim` rules. */
+.home-composer-lumen-host.editor-focus-lumen .home-composer-lumen-rim {
+  animation: none;
   opacity: 0;
 }
 
-.organic-composer .editor-focus-lumen .home-composer-lumen-rim {
-  animation: none;
+.dark .home-composer-lumen-host.editor-focus-lumen:focus-within .home-composer-lumen-rim {
+  opacity: 1;
 }
 
-/* Light mode has a shadow instead of a rim; it follows the same rule: only while focused. */
+@media (hover: hover) {
+  .dark .home-composer-lumen-host.editor-focus-lumen:hover .home-composer-lumen-rim {
+    opacity: 1;
+  }
+}
+
 :root:not(.dark)
-  .organic-composer
-  .editor-focus-lumen:not(:focus-within)
+  .home-composer-lumen-host.editor-focus-lumen:not(:focus-within)
   .home-composer-lumen-stage:has(> .home-composer-lumen-rim) {
   box-shadow: none;
 }
@@ -391,4 +399,43 @@
   padding: var(--spacing-stack-xs) var(--spacing-inset-md);
   font-size: inherit;
   outline: none;
+}
+
+/*
+ * In short landscape windows, leave room for the action strip, a settings row and their
+ * insets before the draft itself starts to scroll. This cap is the same with the panel open
+ * or closed, so opening it never moves the caret. A draft always keeps two lines.
+ */
+.core-input-compact-row .organic-composer.composer-editor .editor-surface,
+.organic-composer .editor-row .editor-surface {
+  max-height: min(
+    var(--composer-draft-max),
+    max(calc(var(--spacing) * 14), calc(100dvh - var(--spacing) * 48))
+  );
+}
+/* Stop on a whole line, so a scrolling draft never shows half a line of text at rest. Browsers
+   without `round()` or `lh` keep the cap above. */
+@supports (max-height: round(down, 1px, 1lh)) {
+  .core-input-compact-row .organic-composer.composer-editor .editor-surface {
+    max-height: calc(
+      round(
+          down,
+          min(
+              var(--composer-draft-max),
+              max(calc(var(--spacing) * 14), calc(100dvh - var(--spacing) * 48))
+            ) -
+            2 * var(--spacing-stack-xs),
+          1lh
+        ) +
+        2 * var(--spacing-stack-xs)
+    );
+  }
+}
+/* The lab's row takes the same 44px touch targets as the shipped compact row. */
+@media (pointer: coarse) {
+  .organic-composer .editor-row :is(.composer-tool-chip, .editor-send button) {
+    width: calc(var(--spacing) * 11);
+    height: calc(var(--spacing) * 11);
+    min-width: calc(var(--spacing) * 11);
+  }
 }

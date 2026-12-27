@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 
-const { existsSync } = require("node:fs");
+const { createHash } = require("node:crypto");
+const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 
 const profileOverridesPath = existsSync(path.join(__dirname, ".local-profile-overrides.ts"))
@@ -18,13 +19,24 @@ try {
 
 const { version: appVersion } = require("./package.json");
 
+// Only the fingerprint belongs in browser code. Both API routes read the server file.
+const snapshot = path.join(__dirname, ".release-notes.json");
+const releaseId = existsSync(snapshot)
+  ? createHash("sha256").update(readFileSync(snapshot)).digest("hex")
+  : "";
+
 const nextConfig = {
+  outputFileTracingIncludes: {
+    "/api/release-notes": ["./.release-notes.json"],
+    "/api/admin/release": ["./.release-notes.json"],
+  },
   // Server Function arguments may contain user/session identifiers or private content.
   logging: {
     serverFunctions: false,
   },
   env: {
     NEXT_PUBLIC_APP_VERSION: appVersion,
+    NEXT_PUBLIC_RELEASE_ID: releaseId,
   },
   allowedDevOrigins: ["aetherion.local", "192.168.4.31", ...(localConfig?.allowedDevOrigins ?? [])],
   transpilePackages: ["@organic-llm/morph-physics"],

@@ -27,7 +27,9 @@
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-.ma-page :is(button, a, input, summary):focus-visible {
+/* Shared controls bring their own focus glow (styles/FocusFeedback.css). */
+.ma-page
+  :is(button, a, input, summary):focus-visible:not(:where(.organic-focus, .organic-focus-scope *)) {
   outline: 2px solid var(--ma-accent);
   outline-offset: 5px;
 }

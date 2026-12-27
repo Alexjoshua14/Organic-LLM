@@ -20,6 +20,7 @@ import * as redis from "redis";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { createResumableRedisFixture } from "../helpers/resumable-redis";
 
+import * as activeStreams from "@/data/supabase/active-streams";
 import * as chatStore from "@/lib/chat/chat-store";
 import * as threadStreamState from "@/lib/chat/thread-stream-state";
 import * as chatData from "@/data/supabase/chat";
@@ -43,7 +44,10 @@ import {
 import { summarizeContextMemories, type ContextMemoryReference } from "@/lib/chat/context-memory";
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { createLogger } from "@/lib/logger";
-import { readActivatedMemories, type ActivatedMemory } from "@/lib/memory/activated-thread-memories";
+import {
+  readActivatedMemories,
+  type ActivatedMemory,
+} from "@/lib/memory/activated-thread-memories";
 
 const THREAD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const logger = createLogger("tests/integration/chat-stream-resume-server.test");
@@ -71,8 +75,8 @@ const saveChatMock = mock(async (args: Parameters<typeof chatStore.saveChat>[0])
 
   return { ok: true, error: null };
 });
-const updateChatMessageMock = mock(async (_args: Parameters<typeof chatStore.updateChatMessage>[0]) =>
-  ({ ok: true, error: null })
+const updateChatMessageMock = mock(
+  async (_args: Parameters<typeof chatStore.updateChatMessage>[0]) => ({ ok: true, error: null })
 );
 
 beforeEach(() => {
@@ -286,10 +290,12 @@ describe("server-backed chat stream resumption", () => {
     });
     installPostFixture({ model, activatedMemories: [{ id: "meeting-time", text: fact }] });
     const send = async (message: UIMessage) => {
-      const response = await POST(new Request("http://test/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ id: THREAD_ID, message, memory: false }),
-      }));
+      const response = await POST(
+        new Request("http://test/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ id: THREAD_ID, message, memory: false }),
+        })
+      );
       await response.text();
       await Promise.all(lifetimePromises);
     };
@@ -301,7 +307,11 @@ describe("server-backed chat stream resumption", () => {
     expect(persisted.parts.filter((part) => part.type === "text")).toEqual(user.parts);
 
     installPostFixture({ model, history: [persisted], activatedMemories: [] });
-    await send({ id: "follow-up", role: "user", parts: [{ type: "text", text: "What time suits me?" }] });
+    await send({
+      id: "follow-up",
+      role: "user",
+      parts: [{ type: "text", text: "What time suits me?" }],
+    });
 
     expect(model.doStreamCalls).toHaveLength(2);
     expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain(fact);
@@ -451,7 +461,9 @@ describe("server-backed chat stream resumption", () => {
     ]);
     expect(streamed.lastTurn?.usage).toEqual({
       inputTokens: 250,
+      uncachedInputTokens: 90,
       cachedInputTokens: 160,
+      cacheWriteTokens: 0,
       outputTokens: 40,
       costUsd: 0.003,
       costSource: "gateway",
@@ -671,5 +683,71 @@ describe("server-backed chat stream resumption", () => {
     expect((await resumeRequest()).status).toBe(204);
     expect(fixture.clients).toHaveLength(4);
     expect(fixture.clients.slice(2).every((client) => client.isOpen)).toBe(true);
+  });
+
+  // A server killed mid-stream leaves its Redis key saying "live", with nobody to answer.
+  describe("when the producer is gone", () => {
+    let leased: boolean;
+    const clear = mock(async (_threadId: string, streamId: string) => {
+      if (activeStreamId !== streamId) return false;
+      activeStreamId = null;
+
+      return true;
+    });
+
+    beforeEach(() => {
+      leased = false;
+      clear.mockClear();
+      activeStreamId = "killed-test";
+      fixture.values.set("resumable-stream:rs:sentinel:killed-test", "1");
+      restore.push(
+        mockModulePreservingReal("@/lib/chat/stream-admission", streamAdmission, {
+          hasLiveStreamLease: async () => leased,
+        }),
+        mockModulePreservingReal("@/data/supabase/active-streams", activeStreams, {
+          clearActiveStreamIfUnchanged: clear,
+        })
+      );
+    });
+
+    test("reports the reply as interrupted, once its turn lease is gone, and heals the thread", async () => {
+      const first = await resumeRequest();
+
+      expect(first.status).toBe(204);
+      expect(first.headers.get("x-chat-stream-state")).toBe("interrupted");
+      expect(first.headers.get("cache-control")).toBe("no-store");
+      expect(activeStreamId).toBeNull();
+
+      const reload = await resumeRequest();
+
+      expect(reload.status).toBe(204);
+      expect(reload.headers.get("x-chat-stream-state")).toBeNull();
+    });
+
+    test("does not clear or claim anything while the turn's lease is current", async () => {
+      leased = true;
+      const response = await resumeRequest();
+
+      expect(response.status).toBe(503);
+      expect(clear).not.toHaveBeenCalled();
+      expect(activeStreamId).toBe("killed-test");
+    });
+
+    test("leaves a newer turn's marker alone", async () => {
+      clear.mockImplementationOnce(async () => {
+        activeStreamId = "newer-test";
+
+        return false;
+      });
+      expect((await resumeRequest()).status).toBe(503);
+      expect(activeStreamId).toBe("newer-test");
+    });
+
+    test("an unreachable Redis is reported as unknown, never as interrupted", async () => {
+      fixture.failConnections(new Error("Connection unavailable"));
+      expect((await resumeRequest()).status).toBe(503);
+      expect(clear).not.toHaveBeenCalled();
+      expect(activeStreamId).toBe("killed-test");
+    });
   });
 });

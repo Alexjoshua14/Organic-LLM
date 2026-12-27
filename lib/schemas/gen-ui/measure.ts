@@ -16,8 +16,8 @@ export const MeasureRowSchema = z
     label: z.string().min(1),
     /** Point value or bar end on the shared domain. */
     value: z.number().optional(),
-    /** Uncertainty / estimate band `[low, high]`. */
-    range: z.tuple([z.number(), z.number()]).optional(),
+    /** Uncertainty band `[low, high]`. A fixed-length array keeps `items` Gemini-compatible. */
+    range: z.array(z.number()).length(2).optional(),
     tone: MeasureToneSchema.default("accent"),
     note: optionalStringCatch(),
   })
