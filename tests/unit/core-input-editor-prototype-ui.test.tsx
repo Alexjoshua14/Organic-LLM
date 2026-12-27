@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
+import { waitForElement, waitUntil } from "../helpers/wait";
+
 import { RichComposer } from "@/app/sandbox/prototypes/core-input/_components/editor-prototype/rich-composer";
 
 import { installBrowserMedia } from "../helpers/browser-media";
@@ -28,11 +30,9 @@ describe("CoreInput prototype mode switching", () => {
       />
     );
 
-    await ui.findByRole("textbox", { name: "Prototype message" });
-    await waitFor(() =>
-      expect(
-        ui.getByRole("button", { name: "Edit Markdown source" }).hasAttribute("disabled")
-      ).toBe(false)
+    await waitForElement(() => ui.queryByRole("textbox", { name: "Prototype message" }));
+    await waitUntil(
+      () => ui.queryByRole("button", { name: "Edit Markdown source" })?.hasAttribute("disabled") === false
     );
     fireEvent.click(ui.getByRole("button", { name: "Edit Markdown source" }));
     const original = "**Keep**  this spacing\n\n<!-- retain this comment -->";
@@ -65,7 +65,7 @@ describe("CoreInput prototype mode switching", () => {
     };
     const ui = render(<RichComposer {...props} voice={false} />);
 
-    const textbox = await ui.findByRole("textbox", { name: "Prototype message" });
+    const textbox = await waitForElement(() => ui.queryByRole("textbox", { name: "Prototype message" }));
 
     ui.rerender(<RichComposer {...props} voice />);
     expect(ui.getByText("Listening · simulated")).toBeTruthy();
@@ -86,7 +86,7 @@ test("multiline code uses shared code chrome and serializes only the edited code
       onStop={() => {}}
     />
   );
-  const language = await ui.findByRole("combobox", { name: "Code block language" });
+  const language = await waitForElement(() => ui.queryByRole("combobox", { name: "Code block language" }));
 
   fireEvent.change(language, { target: { value: "python" } });
   fireEvent.click(ui.getByRole("button", { name: "Send prototype message" }));
@@ -106,7 +106,7 @@ test("Shift+Enter inserts repeated newlines inside code instead of exiting or se
       onStop={() => {}}
     />
   );
-  const textbox = await ui.findByRole("textbox", { name: "Prototype message" });
+  const textbox = await waitForElement(() => ui.queryByRole("textbox", { name: "Prototype message" }));
 
   for (let index = 0; index < 3; index += 1) {
     fireEvent.keyDown(textbox, { key: "Enter", code: "Enter", shiftKey: true });
@@ -130,7 +130,7 @@ test("the composer is one line until the text needs structure, then stacks", asy
       onStop={() => {}}
     />
   );
-  await ui.findByRole("textbox", { name: "Prototype message" });
+  await waitForElement(() => ui.queryByRole("textbox", { name: "Prototype message" }));
   const row = ui.container.querySelector(".editor-row");
 
   expect(row?.getAttribute("data-expanded")).toBe("false");

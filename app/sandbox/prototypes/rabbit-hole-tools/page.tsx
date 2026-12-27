@@ -12,7 +12,8 @@ export const metadata: Metadata = {
 export default function RabbitHoleToolsPrototypePage() {
   return (
     <main className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-xl px-4 py-stack-3xl">
+      <div className="mx-auto grid w-full max-w-xl gap-stack-3xl px-inset-lg py-stack-3xl">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Rabbit-hole tools</h1>
         <RabbitHoleToolFixtures />
       </div>
     </main>

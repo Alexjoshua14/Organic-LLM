@@ -127,10 +127,7 @@ describe("inline subagent assignments", () => {
   test("the strip reveals and focuses the row, then removes completed work without losing its result", () => {
     // jsdom has no scrollIntoView. Restore the own property exactly (or delete it): writing back
     // `undefined` would shadow the Element.prototype stub other suites install.
-    const originalScroll = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "scrollIntoView"
-    );
+    const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
     HTMLElement.prototype.scrollIntoView = () => {};
     try {
       function Fixture({ current }: { current: ArcadiaSubagent }) {
@@ -215,13 +212,26 @@ describe("subagents inside the conversation", () => {
               <Conversation>
                 <ChatThread
                   chatId={chatId}
-                  messages={[{ id: "dispatch-message", role: "assistant", parts: [part] }]}
+                  messages={[
+                    {
+                      id: "dispatch-message",
+                      role: "assistant",
+                      metadata: { activityDurationsMs: { 0: 8_000, 1: 12_000 } },
+                      parts: [
+                        { type: "reasoning", text: "Prepare the assignment." },
+                        part,
+                        { type: "reasoning", text: "Check the assignment." },
+                      ],
+                    },
+                  ]}
                   showActions={false}
                 />
               </Conversation>
             </ArcadiaMultitaskProvider>
           );
         });
+        // Replacing the dispatch chip with its own row must preserve the timing boundary.
+        expect(app.getByRole("button", { name: "Thought for 20s" })).toBeTruthy();
         if (chatId === "parent") {
           const strip = app.getByRole("navigation", { name: "Active subagents" });
           expect(strip.closest(".conversation-scroll")).toBeNull();

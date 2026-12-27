@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
  * height, share a glass material and are tucked the same depth behind the composer, so a call
  * starting just slides the bar in beside the tab.
  *
- * The row's height is fixed by the bar's, so the bar appearing never moves the page.
+ * Reserve the live bar height at rest. A taller read-aloud transport can grow the strip.
  */
 export function CoreInputStrip({
   children,
@@ -30,7 +30,7 @@ export function CoreInputStrip({
   return (
     <div
       className="core-input-strip"
-      style={{ height: VOICE_BAR_HEIGHT_PX, marginBottom: -VOICE_BAR_TUCK_PX }}
+      style={{ minHeight: VOICE_BAR_HEIGHT_PX, marginBottom: -VOICE_BAR_TUCK_PX }}
     >
       <CoreInputVoiceDrawerSlot inline includePending={includePending} />
       {children}
@@ -64,6 +64,7 @@ export function CoreInputTab({
         "core-input-tab",
         className
       )}
+      style={{ height: VOICE_BAR_HEIGHT_PX, alignSelf: "flex-end" }}
       data-core-input-tab
     >
       {children}
