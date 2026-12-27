@@ -38,6 +38,7 @@ export function strataResultPreview(
 
   if (result?.toolName === "search_strata_pages") {
     const data = matches.safeParse(result.output).data;
+
     if (!data) return "";
     if (!data.results.length) return "No matching Strata pages.";
 
@@ -48,6 +49,7 @@ export function strataResultPreview(
   }
   if (result?.toolName === "create_strata_page" || result?.toolName === "rename_strata_page") {
     const data = saved.safeParse(result.output).data;
+
     if (!data) return "";
     const action = result.toolName === "create_strata_page" ? "Created" : "Renamed";
 
@@ -60,6 +62,7 @@ export function strataResultPreview(
   }
   if (result?.toolName !== "read_strata_page") return "";
   const data = document.safeParse(result.output).data;
+
   if (!data) return "";
 
   const sections = data.sections.flatMap(({ key, content }) => {
