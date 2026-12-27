@@ -196,6 +196,8 @@ export function AgentRow({
         <div
           role="region"
           aria-label={`${activity.name} activity trace`}
+          // Keyboard users need focus here to scroll the capped trace.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
           className={cn(
             styles.trace,
