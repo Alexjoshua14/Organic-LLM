@@ -5,24 +5,18 @@
  * the *why*. Rationale for these values is in `docs/speak/decisions/` (live bar ADR).
  */
 
-/** Bar height. `h-8` in Tailwind terms; kept numeric because the SVG needs it. */
+/**
+ * Height of the ribbon, the strip above the composer at rest, and the steer tab. The live bar
+ * itself is taller: `MediaBarShell` gives it full touch targets, and the ribbon sits centred in it.
+ * Slide timing is shared with read-aloud, in `components/media-bar/media-bar-timing.ts`.
+ */
 export const VOICE_BAR_HEIGHT_PX = 32;
 
 /**
- * How far the composer covers the bar's lower edge. `CoreInputVoiceDrawerSlot` tucks the bar by
- * this much (`bottom-[calc(100%-0.5rem)]`), and CoreInput's strip reuses it so the steer tab
- * sits at the same depth.
+ * How far the composer covers the strip's lower edge, so the steer tab and the media bar sit at
+ * the same depth. Matches `stack-sm`, which `MediaBarShell` and `CoreInputVoiceDrawerSlot` use.
  */
 export const VOICE_BAR_TUCK_PX = 8;
-
-/**
- * Reveal: the bar starts fully hidden behind the composer and translates up into view.
- * Entrance settles (principle 2), exit clears faster.
- */
-export const VOICE_BAR_ENTER_MS = 420;
-export const VOICE_BAR_EXIT_MS = 220;
-/** Organic LLM's standard settle curve, shared with the Speak stage transitions. */
-export const VOICE_BAR_EASE = [0.25, 0.46, 0.45, 0.94] as const;
 
 /**
  * FluidGlass fades in over the CSS fallback once its first frame is on screen, then the fallback
