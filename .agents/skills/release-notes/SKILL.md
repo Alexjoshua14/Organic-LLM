@@ -62,9 +62,9 @@ history was cut short, the page says the notes are unavailable or incomplete.
 
 | Tool | How it is triggered | Limit |
 |---|---|---|
-| Claude Code | `.claude/rules/release-notes.md` when it reads a shipped file, and this skill's description | None known |
-| Cursor | `.cursor/rules/release-notes.mdc` when a shipped file is in context | Skipped if rules are turned off for that chat |
-| Codex | `AGENTS.md`, read at the start of a session | No matching by path, so it depends on the instruction being followed |
+| Claude Code | `.claude/rules/release-notes.md` when it reads a shipped file, and this skill's description | Tried December 2026: planned a note unprompted |
+| Cursor | `.cursor/rules/release-notes.mdc` when a shipped file is in context | Not tried yet. Skipped if rules are turned off for that chat |
+| Codex | `AGENTS.md`, read at the start of a session | Tried December 2026: planned a note unprompted. No matching by path, so it depends on the instruction being followed |
 | Antigravity and others | `AGENTS.md`, where the tool supports it | Not tested here |
 
 No tool can guarantee that a model follows its instructions. The CI check covers what they miss.
