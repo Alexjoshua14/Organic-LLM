@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ChatThinking } from "@/components/chat/chat-loading";
 import { Button } from "@/components/third-party/ui/button";
@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/third-party/ui/select";
+import { RELEASE_BUILD_ID } from "@/lib/app-version";
 import { cn } from "@/lib/utils";
 
 type VersionRow = { version: string; sha: string };
@@ -26,8 +27,6 @@ type NotesPayload = {
     summary: string;
     highlights: Array<{ title: string; detail: string }>;
   };
-  model: string;
-  generatedAt: string;
 };
 
 type ApiResult =
@@ -42,6 +41,8 @@ type ApiResult =
     };
 
 type CatalogResponse = {
+  buildId: string;
+  currentSha: string;
   versions: VersionRow[];
   currentVersion: string;
   previousVersion: string | null;
@@ -52,11 +53,27 @@ type CatalogResponse = {
 
 type Mode = "version" | "compare";
 
+const staleMessage = "Release notes are unavailable for this build. Reload to check for an update.";
+
+function matchesRange(catalog: CatalogResponse, params: URLSearchParams, payload: NotesPayload) {
+  const { versions } = catalog;
+  const version = params.get("version");
+  const target = versions.findIndex((v) => v.version === (version ?? params.get("to")));
+  const base = version ? target + 1 : versions.findIndex((v) => v.version === params.get("from"));
+  const from = versions[Math.max(base, target)];
+  const to = versions[Math.min(base, target)];
+
+  return from && to && from.sha === payload.fromSha && to.sha === payload.toSha &&
+    from.version === payload.fromVersion && to.version === payload.toVersion;
+}
+
 function versionLabel(v: string) {
   return v.startsWith("v") ? v : `v${v}`;
 }
 
 export function ReleaseNotesClient() {
+  const catalog = useRef<CatalogResponse | null>(null);
+  const active = useRef<AbortController | null>(null);
   const [versions, setVersions] = useState<VersionRow[]>([]);
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
   const [previousVersion, setPreviousVersion] = useState<string | null>(null);
@@ -70,15 +87,22 @@ export function ReleaseNotesClient() {
   const [error, setError] = useState<string | null>(null);
 
   const loadNotes = useCallback(async (params: URLSearchParams) => {
+    active.current?.abort();
+    const controller = new AbortController();
+
+    active.current = controller;
     setLoadingNotes(true);
+    setResult(null);
     setError(null);
 
     try {
       const res = await fetch(`/api/release-notes?${params.toString()}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       const data = (await res.json()) as CatalogResponse;
 
+      if (controller.signal.aborted) return;
       if (!res.ok && !data.result) {
         setError(data.message ?? data.error ?? "Could not load release notes.");
         setResult(null);
@@ -86,15 +110,20 @@ export function ReleaseNotesClient() {
         return;
       }
 
-      if (data.versions?.length) setVersions(data.versions);
-      if (data.currentVersion) setCurrentVersion(data.currentVersion);
-      if (data.previousVersion !== undefined) setPreviousVersion(data.previousVersion);
+      if (!catalog.current || data.buildId !== RELEASE_BUILD_ID ||
+          data.currentSha !== catalog.current.currentSha ||
+          (data.result?.status === "ok" && !matchesRange(catalog.current, params, data.result.payload))) {
+        setError(staleMessage);
+
+        return;
+      }
       setResult(data.result ?? null);
     } catch {
+      if (controller.signal.aborted) return;
       setError("Could not reach the release notes API.");
       setResult(null);
     } finally {
-      setLoadingNotes(false);
+      if (!controller.signal.aborted) setLoadingNotes(false);
     }
   }, []);
 
@@ -119,7 +148,15 @@ export function ReleaseNotesClient() {
           return;
         }
 
-        setVersions(data.versions ?? []);
+        if (data.buildId !== RELEASE_BUILD_ID || !data.currentSha ||
+            data.versions[0]?.sha !== data.currentSha || data.versions[0]?.version !== data.currentVersion) {
+          setError(staleMessage);
+          setLoadingCatalog(false);
+
+          return;
+        }
+        catalog.current = data;
+        setVersions(data.versions);
         setCurrentVersion(data.currentVersion);
         setPreviousVersion(data.previousVersion);
         setSelectedVersion(data.currentVersion);
@@ -140,6 +177,7 @@ export function ReleaseNotesClient() {
 
     return () => {
       cancelled = true;
+      active.current?.abort();
     };
   }, [loadNotes]);
 
@@ -167,12 +205,11 @@ export function ReleaseNotesClient() {
           Release notes
         </h1>
         <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          Plain-language summaries of what changed between Organic LLM versions, drawn from the
-          public git history.
+          See what changed in your build or compare two versions.
         </p>
         {currentVersion ? (
           <p className="text-xs text-muted-foreground">
-            You are on {versionLabel(currentVersion)}
+            You are on {versionLabel(currentVersion)} · {versions[0]?.sha.slice(0, 8)}
             {previousVersion
               ? ` · latest step from ${versionLabel(previousVersion)}`
               : " · no earlier version to compare"}
@@ -180,13 +217,16 @@ export function ReleaseNotesClient() {
         ) : null}
       </header>
 
+      {versions.length > 0 ? (
       <section className="space-y-4 rounded-xl border border-border/50 bg-background-tertiary/20 p-4">
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             type="button"
             variant={mode === "version" ? "default" : "ghost"}
-            onClick={() => setMode("version")}
+            onClick={() => {
+              if (mode !== "version") onSelectVersion(selectedVersion);
+            }}
           >
             By version
           </Button>
@@ -194,7 +234,14 @@ export function ReleaseNotesClient() {
             size="sm"
             type="button"
             variant={mode === "compare" ? "default" : "ghost"}
-            onClick={() => setMode("compare")}
+            onClick={() => {
+              if (mode === "compare") return;
+              active.current?.abort();
+              setLoadingNotes(false);
+              setResult(null);
+              setError(null);
+              setMode("compare");
+            }}
           >
             Compare
           </Button>
@@ -232,7 +279,7 @@ export function ReleaseNotesClient() {
               <Select
                 disabled={versions.length === 0 || loadingNotes}
                 value={compareFrom}
-                onValueChange={setCompareFrom}
+                onValueChange={(value) => { setResult(null); setCompareFrom(value); }}
               >
                 <SelectTrigger className="w-full sm:max-w-xs" id="rn-from" size="sm">
                   <SelectValue placeholder="Earlier version" />
@@ -253,7 +300,7 @@ export function ReleaseNotesClient() {
               <Select
                 disabled={versions.length === 0 || loadingNotes}
                 value={compareTo}
-                onValueChange={setCompareTo}
+                onValueChange={(value) => { setResult(null); setCompareTo(value); }}
               >
                 <SelectTrigger className="w-full sm:max-w-xs" id="rn-to" size="sm">
                   <SelectValue placeholder="Later version" />
@@ -279,6 +326,7 @@ export function ReleaseNotesClient() {
           </div>
         )}
       </section>
+      ) : null}
 
       {quietLoading ? (
         <div className="py-6">
