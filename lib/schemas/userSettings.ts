@@ -32,6 +32,11 @@ export const UserSettingsSchema = z.object({
   arcadiaMultiagentDefault: z.boolean().default(true),
   /** Experimental: Arcadia composer can show a markdown preview toggle. */
   experimentalArcadiaMarkdownPreview: z.boolean().default(false),
+  /**
+   * Fallback: Arcadia uses the classic CoreInput layout instead of CoreInput Next (its default
+   * since COA-934). Every other surface keeps the classic layout regardless.
+   */
+  classicArcadiaComposer: z.boolean().default(false),
   /** Beta: Arcadia composer shows a context-effort slider (Instant / Quick / Heavy). */
   experimentalContextEffort: z.boolean().default(false),
   /**
@@ -65,6 +70,7 @@ export const defaultUserSettings = (): UserSettings => ({
   coalescenceMode: false,
   arcadiaMultiagentDefault: true,
   experimentalArcadiaMarkdownPreview: false,
+  classicArcadiaComposer: false,
   experimentalContextEffort: false,
   experimentalThreadTuning: false,
   experimentalKnowledgeCapsuleTitles: false,

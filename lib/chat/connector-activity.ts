@@ -61,6 +61,30 @@ const ERGON_LISTS: Record<string, { field: string; singular: string; plural: str
   },
   ergon_list_hooks: { field: "hooks", singular: "automation", plural: "automations" },
   ergon_list_agent_runs: { field: "runs", singular: "agent run", plural: "agent runs" },
+  ergon_list_reminders: { field: "reminders", singular: "reminder", plural: "reminders" },
+};
+const ERGON_FOLLOW_UP_WRITES: Record<string, Action> = {
+  ergon_set_reminder: {
+    verb: "Writing",
+    past: "Set",
+    failure: "set",
+    subject: "a reminder",
+    write: true,
+  },
+  ergon_cancel_reminder: {
+    verb: "Updating",
+    past: "Canceled",
+    failure: "cancel",
+    subject: "a reminder",
+    write: true,
+  },
+  ergon_save_checkpoint: {
+    verb: "Writing",
+    past: "Saved",
+    failure: "save",
+    subject: "a checkpoint",
+    write: true,
+  },
 };
 const ERGON_READS: Record<string, string> = {
   ergon_get_issue: "issue",
@@ -68,6 +92,7 @@ const ERGON_READS: Record<string, string> = {
   ergon_get_document: "document",
   ergon_get_clause: "clause",
   ergon_get_agent_run: "agent run",
+  ergon_resume_checkpoint: "checkpoint",
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -170,6 +195,8 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     action = { verb: "Reading", past: "Read", failure: "read", subject: `the ${read}` };
     if (toolName === "ergon_get_issue" || toolName === "ergon_get_issue_brief") {
       ticket = readTicket(output, ticketId(input.id));
+    } else if (toolName === "ergon_resume_checkpoint") {
+      ticket = readTicket(output, ticketId(input.issue) ?? ticketId(output.issue));
     }
   } else if (toolName === "ergon_save_issue") {
     if (textValue(input.id)) {
@@ -230,6 +257,15 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
 
     if (status === "done" && !runId) status = "unconfirmed";
     if (runId && status === "done") details.push(`Run ${runId}`);
+  } else if (Object.hasOwn(ERGON_FOLLOW_UP_WRITES, toolName)) {
+    action = { ...ERGON_FOLLOW_UP_WRITES[toolName]! };
+    if (output.unconfirmed === true) status = "unconfirmed";
+    const issue = ticketId(input.issue);
+
+    if (issue) action.subject += ` on ${issue}`;
+    const when = textValue(output.remindAtLocal);
+
+    if (when && status === "done") details.push(when);
   } else {
     return null;
   }

@@ -86,6 +86,7 @@ export function setSettings(partial: Partial<UserSettings>): UserSettings {
     experimentalArcadiaMarkdownPreview: next.experimentalArcadiaMarkdownPreview,
     experimentalThreadTuning: next.experimentalThreadTuning,
     arcadiaMultiagentDefaultOff: !next.arcadiaMultiagentDefault,
+    classicArcadiaComposer: next.classicArcadiaComposer,
   });
 
   // Notify listeners in the same tab (storage event doesn't fire in the same document).

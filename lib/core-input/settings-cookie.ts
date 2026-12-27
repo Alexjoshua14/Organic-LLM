@@ -17,6 +17,8 @@ export type CoreInputCookieFlags = {
   experimentalContextEffort: boolean;
   experimentalArcadiaMarkdownPreview: boolean;
   experimentalThreadTuning: boolean;
+  /** Arcadia's classic-layout fallback, so the first paint picks the same layout as hydration. */
+  classicArcadiaComposer: boolean;
 };
 /**
  * Stored inverted, so a cookie written before the bit existed (or none at all) reads as the
@@ -43,7 +45,8 @@ export function encodeSettingsCookie(cookie: CoreInputCookie): string {
     Number(cookie.experimentalContextEffort) |
     (Number(cookie.experimentalArcadiaMarkdownPreview) << 1) |
     (Number(cookie.experimentalThreadTuning) << 2) |
-    (Number(cookie.arcadiaMultiagentDefaultOff) << 3);
+    (Number(cookie.arcadiaMultiagentDefaultOff) << 3) |
+    (Number(cookie.classicArcadiaComposer) << 4);
 
   return [
     "1",
@@ -59,7 +62,8 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   if (!raw || raw.length > MAX_COOKIE_LENGTH) return null;
   const [version, flags, ...rows] = raw.split("_");
 
-  if (version !== "1" || !/^(?:[0-9]|1[0-5])$/.test(flags ?? "") || rows.length > MAX_ENTRIES) return null;
+  if (version !== "1" || !/^(?:[0-9]|[12][0-9]|3[01])$/.test(flags ?? "") || rows.length > MAX_ENTRIES)
+    return null;
   const entries: Array<[number, number]> = [];
   const seen = new Set<number>();
 
@@ -80,6 +84,7 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
     experimentalArcadiaMarkdownPreview: (Number(flags) & 2) !== 0,
     experimentalThreadTuning: (Number(flags) & 4) !== 0,
     arcadiaMultiagentDefaultOff: (Number(flags) & 8) !== 0,
+    classicArcadiaComposer: (Number(flags) & 16) !== 0,
     entries,
   };
 }
@@ -102,6 +107,7 @@ export function resolveCookieSettings(
         experimentalContextEffort: cookie.experimentalContextEffort,
         experimentalArcadiaMarkdownPreview: cookie.experimentalArcadiaMarkdownPreview,
         experimentalThreadTuning: cookie.experimentalThreadTuning,
+        classicArcadiaComposer: cookie.classicArcadiaComposer,
         settings: {
           ...stored,
           modelId: stored.modelId,
@@ -132,6 +138,7 @@ export function writeSettingsCookie(update: Partial<CoreInputCookie>): void {
       experimentalArcadiaMarkdownPreview: false,
       experimentalThreadTuning: false,
       arcadiaMultiagentDefaultOff: false,
+      classicArcadiaComposer: false,
     };
     const value = encodeSettingsCookie({ ...previous, ...update });
     const secure = document.location.protocol === "https:" ? "; Secure" : "";
