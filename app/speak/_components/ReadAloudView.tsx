@@ -341,6 +341,7 @@ function TextSize({
       ) : null}
       <span aria-hidden> · </span>
       <span className={cn(near && "font-medium text-accent-warm")}>
+        {/* An estimate (about four characters a token), so it says so. */}~
         {validation.tokens.toLocaleString()} / {limit} tokens
       </span>
     </p>
