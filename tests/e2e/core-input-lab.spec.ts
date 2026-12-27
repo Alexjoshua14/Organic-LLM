@@ -97,6 +97,29 @@ test("a growing draft and the slash menu leave the composer in place", async ({ 
     .toBeLessThanOrEqual(1);
 });
 
+test("a resize seen first by a scroll event is not taken for the reader scrolling away", async ({
+  page,
+}) => {
+  await openPage(page, true, "view=editor");
+  await expect(editor(page)).toBeVisible();
+  const toEnd = () =>
+    messages(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+
+  await expect.poll(toEnd).toBeLessThanOrEqual(1);
+  // WebKit can deliver a queued scroll event after the region shrinks and before its observer runs.
+  const gap = await messages(page).evaluate((node) => {
+    node.style.maxHeight = `${node.clientHeight / 2}px`;
+    const left = node.scrollHeight - node.clientHeight - node.scrollTop;
+
+    node.dispatchEvent(new Event("scroll"));
+
+    return left;
+  });
+
+  expect(gap).toBeGreaterThan(4);
+  await expect.poll(toEnd).toBeLessThanOrEqual(1);
+});
+
 test("each stage preset lines the composer up with the messages", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPage(page, false, "view=editor");

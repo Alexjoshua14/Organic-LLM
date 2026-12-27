@@ -71,11 +71,23 @@ function StageWorkspace({
     if (!startAtEnd || !region || !content) return;
 
     let pinned = true;
+    let { clientHeight, scrollHeight } = region;
+    const measure = () => {
+      const resized = region.clientHeight !== clientHeight || region.scrollHeight !== scrollHeight;
+
+      ({ clientHeight, scrollHeight } = region);
+
+      return resized;
+    };
     const toEnd = () => {
+      measure();
       if (pinned) region.scrollTop = region.scrollHeight;
     };
     const onScroll = () => {
-      pinned = region.scrollHeight - region.clientHeight - region.scrollTop <= PINNED_SLACK_PX;
+      // A queued scroll event can arrive after a resize and before the observer. That distance from
+      // the end is the resize's, not the reader's, so leave it to the observer.
+      if (measure()) return;
+      pinned = scrollHeight - clientHeight - region.scrollTop <= PINNED_SLACK_PX;
     };
 
     toEnd();
