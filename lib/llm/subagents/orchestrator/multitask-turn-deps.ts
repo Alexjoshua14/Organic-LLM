@@ -20,6 +20,7 @@ import { sumLlmUsageCostUsd } from "@/data/supabase/llm-usage";
 import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
+import { createDefaultContextSources } from "@/lib/llm/subagents/orchestrator/context-source-deps";
 
 /**
  * Real persistence for {@link prepareArcadiaMultitaskTurn}: Supabase (admin, owner-scoped),
@@ -59,7 +60,8 @@ export function createMultitaskTurnDeps(args: {
     sumSpendSince: (since) => sumLlmUsageCostUsd({ ownerId, since, until: new Date() }),
     recordUsage: ({ modelId, usage, providerMetadata, operation }) =>
       recordGatewayCallUsage({ ownerId, modelId, usage, providerMetadata, operation, route }),
-    enqueueWorker: async ({ goal, threadId, modelId, zeroDataRetention }) => {
+    contextSources: createDefaultContextSources(ownerId),
+    enqueueWorker: async ({ goal, threadId, zeroDataRetention, ...settings }) => {
       const { goal: _text, ...reference } = goal;
       const queued = await insertQueuedMessage({
         id: goal.goalId,
@@ -69,7 +71,7 @@ export function createMultitaskTurnDeps(args: {
         payload: {
           experience: "arcadia",
           zeroDataRetention,
-          subagentRun: { ...reference, modelId },
+          subagentRun: { ...reference, ...settings },
         },
       });
 

@@ -1,0 +1,5 @@
+{
+  "title": "Ergon ticket previews are easier to read",
+  "detail": "Ticket previews in chat now open on a solid surface with readable text in light mode, and show the Ergon mark.",
+  "path": "components/chat/ergon-ticket-quick-view-dialog.tsx"
+}
