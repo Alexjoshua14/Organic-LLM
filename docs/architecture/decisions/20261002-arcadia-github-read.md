@@ -29,3 +29,10 @@ Arcadia registers four custom read-only tools — `github_repo_overview`, `githu
 - A missing allowlist returns `not_configured`. The model is instructed not to invent repository contents.
 - Repository text is sanitized and labeled untrusted, same stance as web search snippets.
 - Jev evaluation still uses the gateway HTTP API; moving it onto `experimental_evaluate` is a separate change.
+
+## Update 2026-12-13 (COA-915)
+
+- A fifth tool, `github_pr_status`, reads checks, reviews and mergeability through the same allowlist, token and rate limit. It is read-only.
+- The tools are no longer Arcadia-only: main chat registers them for an admin who has also saved a GitHub username under Settings → Connectors. The shared deployment token is why the admin requirement exists; see [Who gets the GitHub tools](../../chat-tools.md#who-gets-the-github-tools).
+- Arcadia's existing registration is unchanged, so any Arcadia turn still reads through the shared token. Narrowing that is a separate decision.
+
