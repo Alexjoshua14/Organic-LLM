@@ -1,10 +1,6 @@
 import "server-only";
 
-import {
-  PreviewManifestSchema,
-  PreviewRevisionSchema,
-  type PreviewManifest,
-} from "@/lib/schemas/preview-manifest";
+import { PreviewManifestSchema, type PreviewManifest } from "@/lib/schemas/preview-manifest";
 
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
@@ -96,10 +92,6 @@ export function publicPullRequestUrl(number: number): string {
   return `https://github.com/${ORGANIC_PREVIEW_GITHUB_REPO}/pull/${number}`;
 }
 
-export function isPreviewDeployment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.ORGANIC_PREVIEW_MANIFEST !== undefined || env.VERCEL_ENV === "preview";
-}
-
 export function parsePreviewManifest(raw: string | undefined | null): PreviewManifest | null {
   if (raw == null || raw === "") return null;
 
@@ -122,50 +114,4 @@ export function parsePreviewManifest(raw: string | undefined | null): PreviewMan
   } catch {
     return null;
   }
-}
-
-export type AdminReleasePr = {
-  number: number;
-  title: string;
-  sha: string;
-  description: string | null;
-  path: string | null;
-  prUrl: string;
-};
-
-export type AdminReleasePayload = {
-  version: string;
-  versionLabel: string;
-  sha: string | null;
-  isPreview: boolean;
-  manifestAvailable: boolean;
-  deployedAt: string | null;
-  prs: AdminReleasePr[];
-};
-
-/** Read only after requireAdmin(). Never ship this payload on a public route. */
-export function buildAdminReleasePayload(
-  version: string,
-  env: NodeJS.ProcessEnv = process.env
-): AdminReleasePayload {
-  const manifest = parsePreviewManifest(env.ORGANIC_PREVIEW_MANIFEST);
-  const fallbackSha = PreviewRevisionSchema.safeParse(env.VERCEL_GIT_COMMIT_SHA).data ?? null;
-
-  return {
-    version,
-    versionLabel: `v${version}`,
-    sha: manifest?.sha ?? fallbackSha,
-    isPreview: isPreviewDeployment(env),
-    manifestAvailable: manifest != null,
-    deployedAt: manifest?.deployedAt ?? null,
-    prs:
-      manifest?.prs.map((pr) => ({
-        number: pr.number,
-        title: pr.title,
-        sha: pr.sha,
-        description: pr.description ?? null,
-        path: pr.path ?? null,
-        prUrl: publicPullRequestUrl(pr.number),
-      })) ?? [],
-  };
 }
