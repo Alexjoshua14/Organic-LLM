@@ -35,9 +35,9 @@ const MAX_SECTION_MEMORY_RESULTS = 25;
 const MAX_SECTION_REWRITES = 3;
 const MAX_TREE_REVISION_PASSES = 1;
 const MAX_TREE_SECTION_REWRITES = 4;
-// Headroom, not a target. Spend is whatever the model actually writes. Sonnet 5.5 counts
+// Headroom, not a target. Spend is whatever the model actually writes. Sonnet counts
 // reasoning against the cap, and a live section call once stopped at exactly 1200 tokens with
-// the JSON cut mid-string. Thinking is off on these calls. A length stop keeps a usable
+// the JSON cut mid-string. Thinking runs at low effort here. A length stop keeps a usable
 // partial section, then retries once at twice the cap up to the ceiling.
 const OUTPUT_TOKEN_CEILING = 8_000;
 const PLANNER_MAX_OUTPUT_TOKENS = 4096;
@@ -438,13 +438,13 @@ async function getBaselineMemoryContext(userId: string): Promise<
   };
 }
 
-/** Sonnet 5.5 rejects `thinking: disabled`; `between_tools` is its off switch, and these calls use no tools. */
+/** Sonnet 5.6 can't turn thinking off (`disabled` and `between_tools` are 400s); low effort keeps it short. */
 function structuredProviderOptions(model: string) {
   if (!model.startsWith("anthropic/")) return PROVIDER_OPTIONS;
 
   return {
     ...PROVIDER_OPTIONS,
-    anthropic: { thinking: { type: "between_tools" } },
+    anthropic: { thinking: { type: "adaptive" }, effort: "low" },
   };
 }
 

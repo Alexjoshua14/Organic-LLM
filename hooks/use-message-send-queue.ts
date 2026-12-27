@@ -8,6 +8,8 @@ import type {
 
 import { useCallback, useEffect, useState } from "react";
 
+import { browserTimeZone } from "@/lib/chat/browser-time-zone";
+
 type QueueApiResponse = {
   items?: MessageSendQueueRow[];
   openQueue?: MessageSendQueueRow[];
@@ -89,7 +91,7 @@ export function useMessageSendQueue(args: {
             threadId,
             body,
             targetAgentId,
-            payload,
+            payload: { ...payload, timeZone: browserTimeZone() },
           }),
         });
         const data = (await res.json()) as QueueApiResponse;

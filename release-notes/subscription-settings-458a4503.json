@@ -1,0 +1,5 @@
+{
+  "title": "A settings page for ChatGPT subscription connections",
+  "detail": "Settings has a new page for connecting a ChatGPT subscription to your account. Connecting isn’t available in the hosted app yet, and your existing chats and billing don’t change.",
+  "path": "app/settings/subscriptions/page.tsx"
+}

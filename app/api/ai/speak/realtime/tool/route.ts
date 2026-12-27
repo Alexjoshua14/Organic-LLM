@@ -3,13 +3,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getSupabaseUserId } from "@/data/supabase/profiles";
-import { createLogger } from "@/lib/logger";
 import { executeSpeakRealtimeTool } from "@/lib/speak/execute-speak-tool";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
 export const maxDuration = 300;
-
-const logger = createLogger("app/api/ai/speak/realtime/tool/route.ts");
 
 const ToolBodySchema = z.object({
   sessionId: z.string().min(1),
@@ -73,14 +70,10 @@ export async function POST(req: Request) {
     );
   }
 
-  logger.log("POST", `Tool ${parsed.data.name}`, {
-    ok: result.ok,
-    effects: result.clientEffects.length,
-  });
-
   return NextResponse.json({
     ok: result.ok,
     error: result.error,
+    issues: result.issues,
     callId: parsed.data.callId ?? null,
     modelResult: result.modelResult,
     clientEffects: result.clientEffects,

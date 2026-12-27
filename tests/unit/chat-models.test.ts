@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { getModelContextWindowTokens } from "@/lib/chat/context-budget";
+import { REASONING_IDS_ZDR } from "@/lib/llm/auto-model-router";
+import {
+  SUBAGENT_MODEL_TIERS,
+  getSubagentTierModel,
+} from "@/lib/llm/subagents/orchestrator/cost-policy";
+import { TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
+import { getModelCost } from "@/lib/rate-limit/llm-cost";
+
 import {
   AUTO_CHAT_MODEL_ID,
   AUTO_RESOLVED_SONNET_MODEL_ID,
@@ -86,6 +95,35 @@ describe("ChatModel catalog aliases", () => {
       expect(pickerAliases.has(row.alias!)).toBe(false);
       expect(requireChatModel(row.id).id).toBe(row.id);
     }
+  });
+
+  test("Opus without a ZDR route stays out of paths that promise one", () => {
+    expect(models.anthropic.opus.supportsZeroDataRetention).toBe(false);
+    expect(models.anthropic.opus_5_5.supportsZeroDataRetention).toBe(true);
+
+    for (const id of REASONING_IDS_ZDR) {
+      expect(chatModelById(id)?.supportsZeroDataRetention).toBe(true);
+    }
+    for (const tier of SUBAGENT_MODEL_TIERS) {
+      expect(getSubagentTierModel(tier).supportsZeroDataRetention).toBe(true);
+    }
+    expect(chatModelById(String(TITLE_PIPELINE_SHORT_TITLE_MODEL))?.supportsZeroDataRetention).toBe(
+      true
+    );
+  });
+
+  test.each([
+    ["openai/gpt-6.3-astra", 8, 40, 0.4],
+    ["anthropic/claude-opus-5.6", 4, 20, 0.2],
+    ["anthropic/claude-sonnet-5.6", 2, 10, 0.1],
+  ])("%s has its Gateway price and window", (id, input, output, cached) => {
+    expect(chatModelById(id)).toBeDefined();
+    expect(getModelCost(id)).toMatchObject({
+      inputPerMillion: input,
+      outputPerMillion: output,
+      cachedInputPerMillion: cached,
+    });
+    expect(getModelContextWindowTokens(id)).toBeGreaterThanOrEqual(1_000_000);
   });
 
   test("DEFAULT_CHAT_MODEL and Auto-resolved Sonnet track models aliases", () => {
