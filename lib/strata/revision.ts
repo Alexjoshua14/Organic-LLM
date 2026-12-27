@@ -2,7 +2,7 @@ import type { StrataPage } from "@/lib/schemas/strata";
 
 const highest = new Map<string, number>();
 
-/** Shared by Stage and standalone. Store only a revision, never document contents. */
+/** Keep the session floor across editor visits. Store only the revision. */
 export function acceptStrataRevision(page: StrataPage, revision = page.revision) {
   if (revision === undefined || !Number.isSafeInteger(revision) || revision < 0) return false;
   const key = `strata:revision:${page.owner_id}:${page.id}`;
