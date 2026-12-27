@@ -87,7 +87,16 @@ function Harness({
   );
 }
 
+const realMatchMedia = window.matchMedia;
+
 beforeEach(() => {
+  // A desktop with a keyboard, so the Guide lists Arcadia's send key.
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
   connectOnboardingStore("user_guide", {
     local: memoryStorage(),
     session: memoryStorage(),
@@ -97,6 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.matchMedia = realMatchMedia;
   resetOnboardingStoreForTests();
 });
 

@@ -9,6 +9,7 @@ export default defineConfig({
     "composer-reflow.spec.ts",
     "core-input-selector-latency.spec.ts",
     "core-input-capture.spec.ts",
+    "submit-key-recorder.spec.ts",
   ],
   outputDir: join(tmpdir(), "organic-composer-reflow-results"),
   timeout: 120_000,

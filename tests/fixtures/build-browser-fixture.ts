@@ -89,7 +89,7 @@ const result = await Bun.build({
                 "export const useClerk = () => ({});\n" +
                 "export const ClerkProvider = ({ children }) => children;\n" +
                 "export const SignedIn = () => null;\nexport const SignedOut = ({ children }) => children;\n" +
-                "export const UserButton = () => null;",
+                "export const SignOutButton = ({ children }) => children;\nexport const UserButton = () => null;",
           loader: "js",
         }));
       },

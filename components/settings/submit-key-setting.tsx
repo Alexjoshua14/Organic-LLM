@@ -1,19 +1,16 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
-
 import { RotateCcw } from "lucide-react";
-import { Fragment, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ChoicePicker } from "@/components/design-system/choice-picker";
-import { KeyboardShortcutKbd } from "@/components/onboarding/keyboard-shortcut-kbd";
+import { SubmitKeycaps } from "@/components/onboarding/submit-keycaps";
 import { Button } from "@/components/third-party/ui/button";
 import { useSubmitOnEnter } from "@/hooks/use-mobile";
 import { useIsApplePlatform } from "@/hooks/use-onboarding";
 import { useSubmitBinding } from "@/hooks/use-submit-binding";
 import {
   chordFromEvent,
-  chordTokens,
   formatSubmitBinding,
   isImeComposing,
   KeyChordSchema,
@@ -22,7 +19,6 @@ import {
   validateSubmitSteps,
   type KeyChord,
   type SubmitPreset,
-  type SubmitStep,
 } from "@/lib/core-input/submit-binding";
 import { setSettings } from "@/lib/user-settings";
 
@@ -42,22 +38,6 @@ function isPreset(value: string): value is SubmitPreset {
   return (SUBMIT_PRESETS as readonly string[]).includes(value);
 }
 
-/** Recorded keys as keycaps: "Ctrl X then Ctrl S". */
-function Keys({ steps, apple }: { steps: readonly SubmitStep[]; apple: boolean }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-inline-xs">
-      {steps.map((step, index) => (
-        <Fragment key={index}>
-          {index > 0 ? <span className="text-xs text-muted-foreground">then</span> : null}
-          {chordTokens(step, apple).map((token) => (
-            <KeyboardShortcutKbd key={token}>{token}</KeyboardShortcutKbd>
-          ))}
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Settings → Chats: the key that sends a message in Arcadia. A preset, or a custom key recorded
  * from real presses (one combination, or two in a row). Recorded keys are validated before they
@@ -71,9 +51,60 @@ export function SubmitKeySetting() {
   // The custom keys being recorded; null when the recorder is closed.
   const [draft, setDraft] = useState<KeyChord[] | null>(null);
   const [recording, setRecording] = useState(false);
+  const recorderRef = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
   const helpId = useId();
   const statusId = useId();
+
+  // Safari doesn't focus a button when it's clicked, and Change keys starts from another button.
+  // Focus the recorder so Tab moves on from it and leaving it stops recording.
+  useEffect(() => {
+    if (recording) recorderRef.current?.focus();
+  }, [recording]);
+
+  // Listen on the window, ahead of the app's own shortcuts: a key pressed here is being
+  // recorded, so it must not also open something (⌘K) or close the page behind it (Esc).
+  useEffect(() => {
+    if (!recording) return;
+
+    function record(event: KeyboardEvent) {
+      // Tab still moves focus (never a keyboard trap); leaving the field stops recording.
+      if (isImeComposing(event) || event.key === "Tab") return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setRecording(false);
+
+        return;
+      }
+      const chord = chordFromEvent(event);
+
+      // A modifier on its own, or an unusable key: keep listening.
+      if (!chord) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      const parsed = KeyChordSchema.safeParse(chord);
+
+      if (!parsed.success) return;
+      const previous = draft ?? [];
+      const sequence = validateSubmitSteps([...previous, parsed.data], { apple });
+      // After a combination that can't be used at all, the next press is a fresh try.
+      const retry =
+        previous.length === 1 &&
+        !validateSubmitSteps(previous, { apple }).ok &&
+        !sequence.ok &&
+        sequence.step === 0;
+      const next = retry ? [parsed.data] : [...previous, parsed.data];
+
+      setDraft(next);
+      if (next.length === 2) setRecording(false);
+    }
+
+    window.addEventListener("keydown", record, true);
+
+    return () => window.removeEventListener("keydown", record, true);
+  }, [apple, draft, recording]);
 
   const validation = draft?.length ? validateSubmitSteps(draft, { apple }) : null;
   const draftLabel = draft?.length ? formatSubmitBinding({ steps: draft }, apple) : "";
@@ -84,7 +115,10 @@ export function SubmitKeySetting() {
       value: preset,
       label: presetLabel(preset, apple),
       labelContent: (
-        <Keys steps={resolveSubmitBinding({ kind: "preset", preset }).steps} apple={apple} />
+        <SubmitKeycaps
+          apple={apple}
+          steps={resolveSubmitBinding({ kind: "preset", preset }).steps}
+        />
       ),
       description: PRESET_DESCRIPTIONS[preset],
     })),
@@ -92,7 +126,7 @@ export function SubmitKeySetting() {
       value: CUSTOM,
       label: binding.id === "custom" ? `Custom: ${formatSubmitBinding(binding, apple)}` : "Custom",
       labelContent:
-        binding.id === "custom" ? <Keys steps={binding.steps} apple={apple} /> : undefined,
+        binding.id === "custom" ? <SubmitKeycaps apple={apple} steps={binding.steps} /> : undefined,
       description: "Record a shortcut or a two-step sequence.",
     },
   ];
@@ -131,32 +165,6 @@ export function SubmitKeySetting() {
   function reset() {
     setSettings({ submitBinding: undefined });
     closeRecorder();
-  }
-
-  function record(event: KeyboardEvent<HTMLButtonElement>) {
-    // Not listening: Enter and Space press the button as usual.
-    if (!recording || isImeComposing(event.nativeEvent)) return;
-    // Tab still moves focus (never a keyboard trap); leaving the field stops recording.
-    if (event.key === "Tab") return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setRecording(false);
-
-      return;
-    }
-    const chord = chordFromEvent(event.nativeEvent);
-
-    // A modifier on its own, or an unusable key: keep listening.
-    if (!chord) return;
-    event.preventDefault();
-    if (event.nativeEvent.repeat) return;
-    const parsed = KeyChordSchema.safeParse(chord);
-
-    if (!parsed.success) return;
-    const next = [...(draft ?? []), parsed.data].slice(0, 2);
-
-    setDraft(next);
-    if (next.length === 2) setRecording(false);
   }
 
   const status = (() => {
@@ -217,6 +225,7 @@ export function SubmitKeySetting() {
             recording.
           </p>
           <button
+            ref={recorderRef}
             aria-describedby={`${helpId} ${statusId}`}
             aria-label={recording ? "Recording: press your send keys" : "Record send keys"}
             aria-pressed={recording}
@@ -224,10 +233,9 @@ export function SubmitKeySetting() {
             type="button"
             onBlur={() => setRecording(false)}
             onClick={startRecording}
-            onKeyDown={record}
           >
             {draft.length ? (
-              <Keys apple={apple} steps={draft} />
+              <SubmitKeycaps apple={apple} steps={draft} />
             ) : (
               <span className="text-muted-foreground">
                 {recording ? "Press keys…" : "Record keys"}

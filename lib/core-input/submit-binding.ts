@@ -11,7 +11,7 @@
 
 import { z } from "zod";
 
-import { KEYBOARD_SHORTCUTS } from "@/lib/onboarding/keyboard-shortcuts";
+import { describeShortcut, KEYBOARD_SHORTCUTS } from "@/lib/onboarding/keyboard-shortcuts";
 
 export const SUBMIT_PRESETS = ["shift-enter", "enter", "mod-enter"] as const;
 
@@ -492,6 +492,27 @@ export function formatSubmitBinding(
   apple: boolean
 ): string {
   return binding.steps.map((step) => formatChord(step, apple)).join(" then ");
+}
+
+/** Spoken form for screen readers: "Command Enter", or "Control X then Control S". */
+export function describeSubmitBinding(
+  binding: { steps: readonly SubmitStep[] },
+  apple: boolean
+): string {
+  return binding.steps
+    .map((step) => {
+      const keys = [
+        step.mod && "mod",
+        step.ctrl && "ctrl",
+        step.alt && "alt",
+        step.shift && "shift",
+        step.meta && (apple ? "mod" : "Meta"),
+        keyLabel(step),
+      ].filter((key): key is string => Boolean(key));
+
+      return describeShortcut(keys, apple);
+    })
+    .join(" then ");
 }
 
 /**

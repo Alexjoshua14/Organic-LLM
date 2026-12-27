@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LAB_COMPOSER_PREF_KEYS } from "../../core-input/_lib/lab-state";
 import { useSimulatedChat } from "../../core-input/_lib/use-simulated-chat";
 
+import { SPEAK_HEADER_CLEARANCE } from "@/app/speak/_components/speak-chrome-clearance";
 import { CoreInput } from "@/components/chat/core-input";
 import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
@@ -104,7 +105,13 @@ export function ComposerOnboardingLab() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-inline-md px-inset-xl pt-inset-lg pb-inset-md">
+      {/* The app's sidebar toggle and top-right controls float over the page; clear them both. */}
+      <header
+        className={cn(
+          SPEAK_HEADER_CLEARANCE,
+          "flex shrink-0 flex-wrap items-center justify-between gap-inline-md pb-inset-md"
+        )}
+      >
         <h1 className="font-commissioner text-lg font-light tracking-wide">Composer lessons</h1>
         <div
           aria-label="Lab controls"
