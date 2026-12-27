@@ -26,6 +26,13 @@ type HarnessWindow = {
 };
 
 const TOUCH_TARGET_PX = 44;
+/** iOS Safari may only start audio from a tap, so the app loads the clip and waits for Play. */
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+
+// Fail well inside the CI step's cap, so a stuck action names itself.
+test.describe.configure({ timeout: 30_000 });
+
 let openPage: ReturnType<typeof buildComponentPage>;
 
 test.beforeAll(() => {
@@ -285,7 +292,7 @@ test("a closing player cannot be pressed again", async ({ page }) => {
 
 for (const width of [320, 375]) {
   test.describe(`phone ${width}`, () => {
-    test.use({ viewport: { width, height: 667 }, hasTouch: true });
+    test.use({ viewport: { width, height: 667 }, hasTouch: true, userAgent: IPHONE_UA });
 
     test("both bars fit beside the steer tab with full touch targets", async ({ page }) => {
       await openPage(page, false, "steer=1");
@@ -297,13 +304,24 @@ for (const width of [320, 375]) {
 
       expect(reading.x + reading.width).toBeLessThanOrEqual(tab.x);
       await expectTouchTargets(shells(page));
+
+      // Loaded, silent, and waiting for the tap that iOS requires.
+      const play = player(page).getByRole("button", { name: "Play", exact: true });
+
+      await expect(player(page).getByRole("slider", { name: "Seek" })).toBeEnabled();
+      expect((await calls(page)).clipPlays).toBe(0);
+      await play.tap();
       await player(page).getByRole("button", { name: "Pause" }).tap();
-      await expect(player(page).getByRole("button", { name: "Play", exact: true })).toBeVisible();
+      await expect(play).toBeVisible();
+      expect(await audioPaused(page)).toBe(true);
+      await play.tap();
+      expect(await audioPaused(page)).toBe(false);
 
       await setVoice(page, "live");
       await expect(live(page)).toBeVisible();
       await settled(shells(page));
       expect(await shells(page).boundingBox()).toEqual(reading);
+      expect(await audioPaused(page)).toBe(true);
       await expectTouchTargets(shells(page));
 
       await setVoice(page, "paused");
