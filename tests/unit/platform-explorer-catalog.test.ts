@@ -215,6 +215,8 @@ describe("platform explorer catalog", () => {
       "Introspection",
       "Rabbit Hole chat",
       "Prometheus",
+      "Remy temporary chat",
+      "Memory feedback drafts (on the server, before the model sees them)",
       expect.stringContaining(
         "Mem0 writes (separate server pass unless REDACT_PII_IN_MEMORY=false)"
       ),
@@ -229,6 +231,7 @@ describe("platform explorer catalog", () => {
       "components/introspection/IntrospectionChat.tsx",
       "hooks/use-rabbit-hole-session-chat.ts",
       "app/sandbox/prometheus/page.tsx",
+      "app/remy/tmp/page.tsx",
     ];
 
     for (const path of clientSurfaces) {

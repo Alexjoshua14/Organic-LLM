@@ -81,6 +81,7 @@ export function SandboxShell({
   const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
   const [runs, setRuns] = useState<Record<string, ScenarioRun>>({});
   const drafts = useRef<Record<string, string>>({});
+  const injectionId = useRef(0);
   const [articleDraft, setArticleDraft] = useState<{ id: number; text: string }>();
   // A late response belongs to the scenario and environment that started the call.
   const runKey = activeScenarioId + ":" + environment.type;
@@ -322,10 +323,10 @@ export function SandboxShell({
               className="organic-lumen-interactive organic-lumen-field min-h-11 rounded-xl px-inset-md text-sm font-medium focus-visible:outline-hidden"
               disabled={run?.pending}
               onClick={() =>
-                setArticleDraft((prev) => ({
-                  id: (prev?.id ?? 0) + 1,
+                setArticleDraft({
+                  id: ++injectionId.current,
                   text: hybridOptions.articles[selectedFixtureIndex].content,
-                }))
+                })
               }
             >
               Use article

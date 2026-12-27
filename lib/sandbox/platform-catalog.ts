@@ -515,6 +515,8 @@ export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
       "Introspection",
       "Rabbit Hole chat",
       "Prometheus",
+      "Remy temporary chat",
+      "Memory feedback drafts (on the server, before the model sees them)",
       "Mem0 writes (separate server pass unless REDACT_PII_IN_MEMORY=false)",
     ],
   },

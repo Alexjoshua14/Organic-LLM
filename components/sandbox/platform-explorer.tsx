@@ -172,21 +172,13 @@ function OpenActionButton({
 function FactList({
   fact,
   navigate,
-  direct,
 }: {
   fact: Fact;
   navigate: (next: ExplorerSelection) => void;
-  direct: boolean;
 }) {
   const { label, icon: Icon, items } = fact;
   if (!items.length) return null;
   const surfaces = label === "Applies to" || label === "Surfaces";
-  const heading = (
-    <>
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1">{label}</span>
-    </>
-  );
   const list = (
     <ul
       className={cn(
@@ -226,31 +218,14 @@ function FactList({
     </ul>
   );
 
-  if (direct || items.length < 3 || surfaces) {
-    return (
-      <section className="rounded-2xl bg-muted/50">
-        <h3 className="flex items-center gap-inline-md px-inset-lg pt-inset-lg pb-inset-sm text-sm font-medium">
-          {heading}
-        </h3>
-        {list}
-      </section>
-    );
-  }
-
   return (
-    <details className="group rounded-2xl bg-muted/50">
-      <summary
-        className={cn(
-          control,
-          "flex list-none items-center gap-inline-md rounded-2xl p-inset-lg text-sm font-medium [&::-webkit-details-marker]:hidden"
-        )}
-      >
-        {heading}
-        <span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>
-        <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
-      </summary>
+    <section className="rounded-2xl bg-muted/50">
+      <h3 className="flex items-center gap-inline-md px-inset-lg pt-inset-lg pb-inset-sm text-sm font-medium">
+        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">{label}</span>
+      </h3>
       {list}
-    </details>
+    </section>
   );
 }
 
@@ -293,10 +268,8 @@ function DetailShell({
   row: ListRow;
   navigate: (next: ExplorerSelection) => void;
 }) {
-  // Context and Safety are short references. Longer task/tool lists expand in
-  // separate columns so a change on one side never displaces its neighbour.
-  const direct = row.facts.length <= 3;
-  const columns = direct
+  // Every list here is a few short lines, so all of it is shown: nothing to open, nothing to move.
+  const columns = row.facts.length <= 3
     ? [row.facts]
     : [row.facts.filter((_, i) => i % 2 === 0), row.facts.filter((_, i) => i % 2 === 1)];
 
@@ -338,7 +311,7 @@ function DetailShell({
         {columns.map((facts, index) => (
           <div key={index} className="grid min-w-0 gap-stack-md">
             {facts.map((fact) => (
-              <FactList key={fact.label} direct={direct} fact={fact} navigate={navigate} />
+              <FactList key={fact.label} fact={fact} navigate={navigate} />
             ))}
           </div>
         ))}
@@ -945,6 +918,7 @@ export function PlatformExplorer() {
         ref={scrollRef}
         aria-label="Platform catalog"
         role="region"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Named scroll region needs keyboard focus for native scrolling.
         tabIndex={0}
         className={cn(
           "min-h-0 flex-1 scroll-py-6 overflow-y-auto focus-visible:bg-muted/50 focus-visible:outline-none",
@@ -1040,21 +1014,32 @@ export function PlatformExplorer() {
           {views.map((key) => (
             <Tabs.Content
               key={key}
+              forceMount={key === "lab" && view === "lab" ? true : undefined}
               className={cn(
-                "min-w-0 flex-1 data-[state=active]:flex flex-col",
-                key !== "lab" && "scroll-area-safe-bottom"
+                "hidden min-w-0 flex-1 flex-col data-[state=active]:flex",
+                (searching || key !== "lab") && "scroll-area-safe-bottom"
               )}
               tabIndex={-1}
               value={key}
             >
-              {searching ? (
+              {key === "lab" && view === "lab" && (
+                <div className={searching ? "hidden" : "flex min-w-0 flex-1 flex-col"}>
+                  <CatalogBrowser
+                    focus={focus}
+                    navigate={navigate}
+                    rows={catalog.lab}
+                    view="lab"
+                  />
+                </div>
+              )}
+              {searching && selectedView === key ? (
                 <SearchResults
                   hits={filteredHits}
                   scope={scope}
                   navigate={(hit) => navigate(hit, true)}
                   clear={clearSearch}
                 />
-              ) : view === "models" ? (
+              ) : searching || view === "lab" ? null : view === "models" ? (
                 <ModelTable rows={results.models} focus={focus} />
               ) : (
                 <CatalogBrowser
