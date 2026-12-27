@@ -170,6 +170,37 @@ describe("inline subagent assignments", () => {
     ).toBeUndefined();
   });
 
+  test("only the matching inline assignment discloses its recorded result", () => {
+    const current = {
+      ...agent,
+      calls: [
+        {
+          id: "a",
+          tool: "research_search",
+          sources: [{ url: "https://example.org/map", title: "Map" }],
+        },
+      ],
+    };
+    const old = { ...dispatch, goalId: "old" };
+    const app = render(
+      <>
+        <InlineSubagentActivity
+          id="old"
+          dispatch={old}
+          agent={liveAgentForDispatch(old, [current])}
+        />
+        <InlineSubagentActivity
+          id="current"
+          dispatch={dispatch}
+          agent={liveAgentForDispatch(dispatch, [current])}
+        />
+      </>
+    );
+    fireEvent.click(app.getByRole("button", { name: "1 source · Activity trace for Reed" }));
+    fireEvent.click(app.getByRole("button", { name: "Result for Map" }));
+    expect(app.getByRole("dialog").textContent).toContain("https://example.org/map");
+  });
+
   test("assignment identity survives persisted snapshots and board refreshes", () => {
     const row = { threadId: "child", agentId: agent.id, status: "done", statusAt: null };
     const goal = buildSubagentGoalMessage({ goal: agent.goal, goalId: "goal-1" });
@@ -224,7 +255,7 @@ describe("inline subagent assignments", () => {
       );
       expect(app.queryByRole("navigation", { name: "Active subagents" })).toBeNull();
       expect(details.open).toBe(true);
-      expect(app.getByText("Done")).toBeTruthy();
+      expect(app.getByText("Reported")).toBeTruthy();
       expect(app.getAllByText("All focus targets checked").length).toBeGreaterThan(0);
       expect(app.getByRole("link", { name: "Open conversation" }).getAttribute("href")).toBe(
         "/sandbox/arcadia/child"

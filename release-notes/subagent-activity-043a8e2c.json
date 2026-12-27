@@ -1,0 +1,5 @@
+{
+  "title": "Inspect subagent activity and sources",
+  "detail": "Expand an agent’s source count in chat or the multitask board to see recorded research calls, failures and matching results.",
+  "path": "components/agents/agent-row.tsx"
+}
