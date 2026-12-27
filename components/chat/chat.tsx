@@ -138,7 +138,7 @@ function createChatTransport({
       let notice: ChatTurnNotice | undefined;
       const reconnect = new DefaultChatTransport<UIMessage>({
         ...init,
-        fetch: async (...args) => {
+        fetch: (async (...args: Parameters<typeof fetch>) => {
           const response = await fetch(...args);
 
           // Endpoints without a resume route have nothing to reconnect to.
@@ -147,7 +147,7 @@ function createChatTransport({
             notice = "interrupted";
 
           return response;
-        },
+        }) as typeof fetch,
       });
 
       try {
