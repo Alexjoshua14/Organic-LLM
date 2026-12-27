@@ -2,9 +2,10 @@
 
 import { Layers3 } from "lucide-react";
 
-import { useArcadiaMultitask } from "./multitask-provider";
+import { useArcadiaMultitask } from "./multitask-context";
 
 import { glass } from "@/components/design-system/primitives";
+import { triggerInsetY } from "@/lib/layout/nav-chrome";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,14 +19,16 @@ export function ArcadiaMultitaskShell() {
   return (
     <div
       className={cn(
-        "fixed z-30 flex flex-col items-end gap-1",
-        "top-[max(4.5rem,env(safe-area-inset-top,0px))] right-3 md:right-5"
+        "pointer-events-none fixed top-2 right-3 z-30 flex flex-col items-end gap-1 md:right-5",
+        // Below the control cluster, which itself starts under a phone's notch.
+        triggerInsetY,
+        "md:pt-16"
       )}
     >
       <button
         className={cn(
           glass({ tone: "brown", opaque: true }),
-          "flex cursor-pointer items-center gap-2 rounded-full border border-border/60 px-3 py-2 text-xs font-medium shadow-lg",
+          "pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-border/60 px-3 py-2 text-xs font-medium shadow-lg",
           "organic-focus organic-lumen-interactive transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none"
         )}
         type="button"

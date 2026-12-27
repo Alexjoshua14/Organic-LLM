@@ -187,7 +187,7 @@ export function ThreadTuningPanel({
             <div className="flex items-baseline justify-between gap-inline-sm">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Working on</p>
               <button
-                className="organic-focus shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                className="organic-focus -mx-inset-sm rounded-md px-inset-sm shrink-0 text-xs text-muted-foreground hover:text-foreground"
                 type="button"
                 onClick={() => onClear("intent")}
               >
@@ -206,7 +206,9 @@ export function ThreadTuningPanel({
               </span>
             </p>
             <details className="text-xs text-muted-foreground">
-              <summary className="organic-focus cursor-pointer select-none">Why this model</summary>
+              <summary className="organic-focus -mx-inset-sm rounded-md px-inset-sm cursor-pointer select-none">
+                Why this model
+              </summary>
               <div className="space-y-stack-sm pt-2">
                 <p className="leading-relaxed">{intent.why}</p>
                 {profile ? (
@@ -233,7 +235,7 @@ export function ThreadTuningPanel({
                 Active persona
               </p>
               <button
-                className="organic-focus shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                className="organic-focus -mx-inset-sm rounded-md px-inset-sm shrink-0 text-xs text-muted-foreground hover:text-foreground"
                 type="button"
                 onClick={() => onClear("persona")}
               >

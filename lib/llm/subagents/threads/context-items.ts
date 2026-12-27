@@ -19,6 +19,8 @@ export type ContextItemSnapshot = {
   sourceMessageId: string | null;
   agentId: string | null;
   sourceOffset?: number;
+  /** Where the text came from, e.g. `memory:<id>` or `strata:<pageId>`. */
+  sourceRef?: string;
   bundleId?: string;
   bundleItemId?: string;
 };

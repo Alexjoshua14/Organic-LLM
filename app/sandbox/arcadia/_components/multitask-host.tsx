@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { createContext, useContext, useLayoutEffect, useState } from "react";
 
-import { ArcadiaMultitaskProvider, useArcadiaMultitask } from "./multitask-provider";
+import { useArcadiaMultitask } from "./multitask-context";
+import { ArcadiaMultitaskProvider } from "./multitask-provider";
 import { ArcadiaMultitaskShell } from "./multitask-shell";
 import { MultitaskDashboard } from "./multitask-dashboard";
 

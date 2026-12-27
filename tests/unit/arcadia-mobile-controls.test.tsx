@@ -146,10 +146,14 @@ describe("mobile multiagent controls", () => {
         const layout = draft.closest("section")!.parentElement!;
         // Idle roster slots stay off the board; chat stays full-width until one is chosen.
         expect(layout.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+        await waitFor(() => app.getByRole("button", { name: "Orchestrator", exact: true }));
         expect(app.queryByRole("button", { name: /^View / })).toBeNull();
         fireEvent.click(app.getByRole("button", { name: "Orchestrator", exact: true }));
         fireEvent.click(app.getByRole("button", { name: "Lyra", exact: true }));
-        const select = app.getByRole("button", { name: "View Lyra", exact: true });
+        // SubagentCard loads through next/dynamic once the board is enabled.
+        const select = await waitFor(() =>
+          app.getByRole("button", { name: "View Lyra", exact: true })
+        );
         expect(layout.style.gridTemplateColumns).toBe("minmax(0, 0.7fr) minmax(0, 0.3fr)");
         const columns = layout.style.gridTemplateColumns;
         fireEvent.pointerDown(select);
