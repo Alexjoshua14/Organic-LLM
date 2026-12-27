@@ -58,6 +58,8 @@ export type SpeakStageProps = {
   onPanelOpenChange: (open: boolean) => void;
   /** Supporting visuals (cards, web page). When present the panel gains a Visuals tab. */
   visuals?: ReactNode;
+  /** Changes when a new visual arrives; the panel then shows the Visuals tab. */
+  visualsKey?: string;
 
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
@@ -99,6 +101,7 @@ export function SpeakStage(props: SpeakStageProps) {
     panelOpen,
     onPanelOpenChange,
     visuals,
+    visualsKey,
     presence,
     statusExtra,
     personaChip,
@@ -221,6 +224,7 @@ export function SpeakStage(props: SpeakStageProps) {
           transcript={transcript}
           transcriptAvailable={transcriptAvailable}
           visuals={visuals}
+          visualsKey={visualsKey}
           onClose={() => onPanelOpenChange(false)}
         />
       </div>
@@ -396,6 +400,7 @@ function SidePanel({
   transcript,
   transcriptAvailable,
   visuals,
+  visualsKey,
   onClose,
 }: {
   open: boolean;
@@ -403,11 +408,19 @@ function SidePanel({
   transcript: RealtimeTranscriptEntry[];
   transcriptAvailable: boolean;
   visuals?: ReactNode;
+  visualsKey?: string;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<"transcript" | "visuals">(
     transcriptAvailable ? "transcript" : "visuals"
   );
+  const [seenVisualsKey, setSeenVisualsKey] = useState(visualsKey);
+
+  // A card that just arrived is what the user asked for: show it rather than the transcript.
+  if (visualsKey !== seenVisualsKey) {
+    setSeenVisualsKey(visualsKey);
+    if (visualsKey && visuals) setTab("visuals");
+  }
   const activeTab = !visuals ? "transcript" : !transcriptAvailable ? "visuals" : tab;
 
   return (
