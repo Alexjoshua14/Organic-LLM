@@ -17,6 +17,10 @@ priority is preserving the reader's place and allowing immediate interruption.
 - Jump-to-latest respects reduced motion and has the accessible name **Scroll to latest
   message**. Callers can override its accessible name through the button props.
 
+- Following stops one pixel above the library's own end position. Browsers round
+  `scrollHeight` and `clientHeight`, so at a fractional zoom the exact end can be unreachable
+  and the follower would write a scroll position on every frame while the thread is idle.
+
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
 

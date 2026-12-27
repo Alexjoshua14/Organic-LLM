@@ -379,6 +379,7 @@ export async function POST(req: Request) {
     continued: continuity !== null,
     contextChars: sessionContext?.length ?? 0,
     subagentContextChars: subagentContext?.length ?? 0,
+    tools: tools.map((tool) => tool.name),
   });
 
   return NextResponse.json({
@@ -393,6 +394,8 @@ export async function POST(req: Request) {
     threadTitle: thread.title,
     modalities,
     memoryEnabled,
+    /** Names only, for the transcript's "Tools:" line; see `lib/speak/tool-trace.ts`. */
+    toolNames: tools.map((tool) => tool.name),
     stage,
     stageSettings: stage ? stageSettings : undefined,
     voice,

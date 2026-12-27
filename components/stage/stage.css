@@ -53,9 +53,10 @@
   cursor: default;
   opacity: 0.4;
 }
+/* Shared controls bring their own focus glow (styles/FocusFeedback.css). */
 .organic-stage
   :is(button, a, input, textarea):focus-visible:not(
-    :where(.stage-core-input *, [data-stage-page-nav] .organic-focus, [data-stage-page-nav] .organic-focus-scope *)
+    :where(.stage-core-input *, .organic-focus, .organic-focus-scope *, .organic-lumen-field)
   ) {
   outline: 2px solid var(--stage-focus);
   outline-offset: 3px;

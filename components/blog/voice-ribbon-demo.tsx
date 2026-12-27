@@ -122,7 +122,10 @@ export function VoiceRibbonDemo() {
 
         <div className="grid grid-cols-1 gap-stack-lg @xl:grid-cols-3 @xl:gap-inline-lg">
           {VOICE_WAVE_DRIVERS.map((d) => (
-            <label key={d} className="block text-sm text-foreground">
+            <label
+              key={d}
+              className="organic-focus-scope -m-inset-sm block rounded-md p-inset-sm text-sm text-foreground"
+            >
               <span className="mb-stack-sm flex justify-between text-xs text-muted-foreground">
                 {DRIVER_LABEL[d]}
                 <span className="tabular-nums">{Math.round(levels[d] * 100)}%</span>

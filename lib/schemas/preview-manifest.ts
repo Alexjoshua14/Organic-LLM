@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-/** Git short or full SHA (hex). Normalized to 8 chars after parse. */
+/** Compare full revisions. Only shorten for display. */
 export const PreviewRevisionSchema = z
   .string()
-  .regex(/^(?:[a-f0-9]{7,40}|[a-f0-9]{64})$/i)
-  .transform((sha) => sha.slice(0, 8).toLowerCase());
+  .regex(/^[a-f0-9]{40}$/i)
+  .transform((sha) => sha.toLowerCase());
 
 const safePlainText = z
   .string()

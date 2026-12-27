@@ -1,0 +1,5 @@
+{
+  "title": "Follow Ergon tickets from Jev Stage",
+  "detail": "Ask Jev Stage to track an Ergon ticket and it tells you in the conversation when the status changes. You can also ask what it’s tracking or tell it to stop. Tracking lasts while the page is open.",
+  "path": "lib/jev-stage/ergon-tracking.ts"
+}
