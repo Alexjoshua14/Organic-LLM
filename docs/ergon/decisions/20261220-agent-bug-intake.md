@@ -28,5 +28,12 @@ The model sees a negative acknowledgement in that case and cannot poll for the t
 The two applications independently validate version 1 of the report. Add a new diagnostic
 code and reproduction recipe to Ergon before enabling it in Organic.
 
+## Display issues (COA-1006)
+
+Version 3 carries a problem the user saw while every tool succeeded. It is a separate
+type so a report never invents a tool failure, and its ticket names the user as the source.
+It uses the same opt-in, whose wording now covers it. Ergon must accept version 3 before
+Organic can deliver one. Until then the receiver refuses it and the user is told it was not sent.
+
 See [operations and rollback](../README.md#agent-bug-reports) and
 [tool behavior](../../chat-tools.md#report_organic_bug-opt-in-product-feedback).
