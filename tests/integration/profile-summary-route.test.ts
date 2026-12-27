@@ -368,7 +368,11 @@ describe("POST /api/profile/summary", () => {
     );
 
     expect(promptText(sectionCall?.[0])).toContain("Baseline memory evidence");
-    expect(sectionCall?.[0].providerOptions?.anthropic?.thinking?.type).toBe("between_tools");
+    // Claude 5.6 rejects every thinking-off setting.
+    expect(sectionCall?.[0].providerOptions?.anthropic).toEqual({
+      thinking: { type: "adaptive" },
+      effort: "low",
+    });
     expect(
       sectionCall?.[0].messages?.[0]?.content?.[0]?.providerOptions?.anthropic?.cacheControl
     ).toEqual({ type: "ephemeral" });

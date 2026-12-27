@@ -9,6 +9,8 @@ import { mockModulePreservingReal } from "../helpers/module-mock";
 import { render } from "../helpers/render";
 
 import { ChatMessage } from "@/components/chat/chat-message";
+import { RabbitHoleNodeCreationApproval } from "@/components/rabbit-holes/RabbitHoleNodeCreationApproval";
+import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
 import { FIXTURE_ANSWER_CARD, FIXTURE_RESTAURANT_CARD } from "@/lib/schemas/gen-ui/fixtures";
 import { ChatAIActionEnum } from "@/types/ai";
 
@@ -393,7 +395,7 @@ describe("ChatMessage activity trail", () => {
     expect(view.getByText("The answer.")).toBeTruthy();
   });
 
-  test("a presentational tool stays inline and splits the trail", () => {
+  test("a presentational tool stays inline while the summaries share a disclosure", () => {
     const message: UIMessage = {
       id: "msg-split",
       role: "assistant",
@@ -412,8 +414,157 @@ describe("ChatMessage activity trail", () => {
     };
     const view = render(<ChatMessage message={message} />);
 
-    expect(view.getAllByRole("button", { name: "Reasoning" })).toHaveLength(2);
-    expect(view.getByText(FIXTURE_ANSWER_CARD.tldr)).toBeTruthy();
+    const trigger = view.getByRole("button", { name: "Reasoning" });
+    const card = view.getByText(FIXTURE_ANSWER_CARD.tldr);
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(view.queryByText("Follow-up.")).toBeNull();
+    fireEvent.click(trigger);
+    expect(view.getByText("Plan.")).toBeTruthy();
+    expect(view.getByText("Follow-up.")).toBeTruthy();
+    expect(view.getByText(FIXTURE_ANSWER_CARD.tldr)).toBe(card);
+    expect(card.closest(".chat-reasoning")).toBeNull();
+  });
+
+  test("keeps the same open row through Ergon, a second live summary and completion", () => {
+    const first = {
+      type: "reasoning",
+      text: "**Plan**\n\nRead the issue.",
+      state: "done",
+    } as const;
+    const read = {
+      type: "tool-ergon_list_issues",
+      toolCallId: "read",
+      state: "output-available",
+      input: { project: "Atlas" },
+      output: { issues: [{ id: "ATLAS-4", title: "Star chart" }] },
+    } as const;
+    const second = {
+      type: "reasoning",
+      text: "## Results\n\n- One match",
+      state: "streaming",
+    } as const;
+    const reply = (parts: UIMessage["parts"], activityDurationsMs?: Record<number, number>) => (
+      <ChatMessage
+        message={{ id: "stream", role: "assistant", parts, metadata: { activityDurationsMs } }}
+        showActions={false}
+      />
+    );
+    const view = render(reply([{ ...first, state: "streaming" }]));
+    const trigger = view.getByRole("button", { name: "Reasoning in progress" });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
+    const firstHeading = view.getByText("Plan", { selector: "strong" });
+
+    view.rerender(reply([first, read], { 0: 8_000 }));
+    expect(view.getByRole("button", { name: "Thought for 8s" })).toBe(trigger);
+    const details = view.getByRole("button", { name: "Details" });
+    fireEvent.click(details);
+
+    const prefix: UIMessage["parts"] = [first, read, { type: "step-start" }];
+    view.rerender(reply([...prefix, second], { 0: 8_000 }));
+    expect(view.getByRole("button", { name: "Reasoning in progress" })).toBe(trigger);
+    expect(trigger.textContent).toContain("Results");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelector(".processing-text-burn")).toBeNull();
+    expect(view.getByText("Plan")).toBe(firstHeading);
+
+    view.rerender(
+      reply(
+        [
+          ...prefix,
+          { ...second, text: second.text + " found.", state: "done" },
+          { type: "text", text: "The answer.", state: "done" },
+        ],
+        { 0: 8_000, 1: 12_000 }
+      )
+    );
+    expect(view.getByRole("button", { name: "Thought for 20s" })).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByText("Plan")).toBe(firstHeading);
+    expect(firstHeading.tagName).toBe("STRONG");
+    expect(view.getByRole("heading", { name: "Results" }).tagName).toBe("H2");
+    expect(view.getByText("One match found.").tagName).toBe("LI");
+    expect(view.container.querySelectorAll(".chat-reasoning")).toHaveLength(1);
+    expect(view.getByRole("button", { name: "Details" })).toBe(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(details.closest(".chat-reasoning")).toBeNull();
+    expect(view.getByText("The answer.").closest(".chat-reasoning")).toBeNull();
+    fireEvent.click(trigger);
+    expect(view.queryByText("One match found.")).toBeNull();
+    expect(view.getByText(/Star chart/)).toBeTruthy();
+  });
+
+  test("historical summaries stay ordered and private across text, legacy tools and approval", () => {
+    const message: UIMessage = {
+      id: "history",
+      role: "assistant",
+      parts: [
+        { type: "reasoning", text: "First.", providerMetadata: { vendor: { hidden: "Private" } } },
+        { type: "text", text: "Update." },
+        {
+          type: "tool-invocation",
+          toolInvocationId: "old",
+          toolName: "ergon_list_issues",
+          state: "result",
+          args: {},
+          result: { issues: [] },
+        } as unknown as UIMessage["parts"][number],
+        { type: "reasoning", text: "Second." },
+        {
+          type: "tool-generate_rabbit_hole_node",
+          toolCallId: "approval",
+          state: "approval-requested",
+          approval: { id: "approval" },
+          input: { query: "Explore the stars" },
+        },
+        { type: "reasoning", text: "Third." },
+        { type: "text", text: "Answer." },
+      ],
+    };
+    const view = render(
+      <>
+        <ChatMessage message={message} showActions={false} />
+        <RabbitHoleNodeCreationApproval
+          addToolApprovalResponse={async () => {}}
+          messages={[message]}
+          session={null}
+        />
+      </>
+    );
+    const trigger = view.getByRole("button", { name: "Reasoning" });
+    const confirm = view.getByRole("button", { name: "Confirm" });
+
+    expect(view.queryByText("First.")).toBeNull();
+    expect(view.container.querySelector("[data-connector='ergon']")).toBeTruthy();
+    expect(messagePartsToCopyMarkdown(message.parts)).toBe("Update.\n\nAnswer.");
+    fireEvent.click(trigger);
+    expect(
+      [...view.container.querySelectorAll(".chat-reasoning__prose")].map((p) => p.textContent)
+    ).toEqual(["First.", "Second.", "Third."]);
+    expect(view.container.textContent).not.toContain("Private");
+    expect(view.getByRole("button", { name: "Confirm" })).toBe(confirm);
+    expect(view.container.textContent).toMatch(/Update\.[\s\S]*Ergon[\s\S]*Answer\./);
+  });
+
+  test("expansion belongs to one message and does not leak when a slot is reused", () => {
+    const first = assistantWithReasoning([{ text: "Earlier.", state: "done" }]);
+    const next = { ...assistantWithReasoning([{ text: "Later.", state: "done" }]), id: "later" };
+    const rows = (message: UIMessage) => (
+      <>
+        <ChatMessage message={message} showActions={false} />
+        <ChatMessage message={next} showActions={false} />
+      </>
+    );
+    const view = render(rows(first));
+    const [earlier, later] = view.getAllByRole("button", { name: "Reasoning" });
+    fireEvent.click(earlier);
+    expect(view.getByText("Earlier.")).toBeTruthy();
+    expect(later.getAttribute("aria-expanded")).toBe("false");
+    view.rerender(rows({ ...first, id: "replacement" }));
+    expect(view.queryByText("Earlier.")).toBeNull();
+    expect(view.getAllByRole("button", { name: "Reasoning", expanded: false })).toHaveLength(2);
   });
 
   test("a live trail owns the status; no duplicate tail shimmer", () => {

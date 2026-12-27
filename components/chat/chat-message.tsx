@@ -1,9 +1,7 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 
-import { FC, memo, ReactNode, useCallback, useState } from "react";
+import { FC, memo, ReactNode, useCallback, useRef, useState } from "react";
 import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
-
-import { glass } from "../design-system/primitives";
 
 import { AssistantMessageActions } from "./assistant-message-actions";
 import { useMessageDissection } from "./dissection/dissection-context";
@@ -29,6 +27,7 @@ import { tryParseWebSearchToolOutput, WebSearchToolResultCard } from "./web-sear
 import { OrganicToolCallPresence } from "./organic-tool-call-presence";
 import { ChatTurnRecovery } from "./chat-turn-recovery";
 import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
+import { UserMessageSurface } from "./user-message-surface";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
@@ -43,16 +42,14 @@ import { KanbanInFlight } from "@/components/chat/kanban/KanbanInFlight";
 import { KanbanToolResult } from "@/components/chat/kanban/KanbanToolResult";
 import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
 import { MiseToolResult } from "@/components/chat/mise/MiseToolResult";
+import { useMessageActivity } from "@/hooks/use-message-activity";
 import { ARCADIA_HELP_PREFIX } from "@/lib/arcadia/help-response";
+import { inlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
 import { messagePartsToCopyMarkdown } from "@/lib/chat/message-copy-markdown";
 import { readChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { groupConnectorActivity } from "@/lib/chat/connector-activity-groups";
 import { getLegacyToolInvocationPart } from "@/lib/chat/legacy-tool-part";
-import {
-  type ActivityTrail,
-  groupActivityTrails,
-  readTrailDuration,
-} from "@/lib/chat/activity-trail";
+import { type ActivityDisclosure } from "@/lib/chat/activity-trail";
 import { trailLiveHeadline, trailSummaryLabel } from "@/lib/chat/activity-trail-summary";
 import {
   collectWebSearchSnapshotsFromParts,
@@ -78,6 +75,8 @@ type ChatMessageProps = {
   isStreaming?: boolean;
   canRecover?: boolean;
   showModelBadge?: boolean;
+  /** The orchestrator shows accepted dispatches in their own rows. */
+  hideInlineDispatches?: boolean;
   /**
    * When true, omits the outer standalone bubble chrome/padding because the caller
    * (e.g. Rabbit Hole controller turn pair) already wraps the message.
@@ -113,10 +112,12 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
     case "assistant":
       return (
         <AIMessage
+          key={message.id}
           aiActionPayload={aiActionPayload}
           canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
+          hideInlineDispatches={props.hideInlineDispatches}
           isLatestArcadiaHelp={isLatestArcadiaHelp}
           isStreaming={props.isStreaming}
           message={message}
@@ -134,6 +135,17 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
 
 ChatMessage.displayName = "ChatMessage";
 
+/** The SDK clones every part on each streamed chunk, so finished output differs only by identity. */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 const AIMessage: FC<ChatMessageProps> = ({
   message,
   chatId,
@@ -142,16 +154,40 @@ const AIMessage: FC<ChatMessageProps> = ({
   isLatestArcadiaHelp,
   isStreaming,
   showModelBadge,
+  hideInlineDispatches,
   embedded = false,
   showActions = true,
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
-  const [openTrails, setOpenTrails] = useState<Record<number, boolean>>({});
+  const [openTrails, setOpenTrails] = useState<Record<string, boolean>>({});
   const dissection = useMessageDissection();
 
   const toggleToolPinned = useCallback((toolInvocationId: string) => {
     setPinnedToolIds((prev) => ({ ...prev, [toolInvocationId]: !prev[toolInvocationId] }));
   }, []);
+
+  // Tool cards are memoized, so the props handed to finished ones must not change per chunk:
+  // one callback per tool call, and values reused while their content is unchanged.
+  const pinToggles = useRef(new Map<string, () => void>());
+  const stableValues = useRef(new Map<string, unknown>());
+  const pinToggle = (toolInvocationId: string): (() => void) => {
+    let toggle = pinToggles.current.get(toolInvocationId);
+
+    if (!toggle) {
+      toggle = () => toggleToolPinned(toolInvocationId);
+      pinToggles.current.set(toolInvocationId, toggle);
+    }
+
+    return toggle;
+  };
+  const stable = <T,>(key: string, value: T): T => {
+    const previous = stableValues.current.get(key);
+
+    if (previous !== undefined && sameContent(previous, value)) return previous as T;
+    stableValues.current.set(key, value);
+
+    return value;
+  };
 
   const copyMarkdown = messagePartsToCopyMarkdown(message.parts);
   const text = copyMarkdown;
@@ -164,7 +200,10 @@ const AIMessage: FC<ChatMessageProps> = ({
   const modelLabel = showModelBadge ? getModelDisplayName(getMessageModelId(message)) : null;
 
   const webSearchFold = foldWebSearchResults(collectWebSearchSnapshotsFromParts(message.parts));
-  const trails = groupActivityTrails(message.parts);
+  const { disclosures, foldedIndices, liveTrailOwnsStatus } = useMessageActivity(
+    message,
+    isActivelyStreaming
+  );
   const connectors = groupConnectorActivity(message.parts, !isActivelyStreaming);
   const stopPart = message.parts
     .filter(isDataUIPart)
@@ -178,19 +217,9 @@ const AIMessage: FC<ChatMessageProps> = ({
     readChatTurnStopReason(stopPart?.data) ?? (hasUnconfirmedAction ? "interrupted" : undefined);
   const restaurantPlan = planRestaurantCardRendering(
     tokensForRestaurantGrouping(message.parts, {
-      trailStartIndices: new Set(trails.trailsByStartIndex.keys()),
-      foldedIndices: trails.foldedIndices,
+      trailStartIndices: new Set(disclosures.keys()),
+      foldedIndices,
     })
-  );
-  const lastTrail = [...trails.trailsByStartIndex.values()].at(-1);
-
-  const isTrailLive = (trail: ActivityTrail): boolean =>
-    readTrailDuration(message, trail.ordinal) === null &&
-    (trail.hasStreamingMember ||
-      (trail === lastTrail && trails.lastSegmentIsTrail && isActivelyStreaming));
-  // A live trail at the end already shows what is happening; skip the duplicate tail status.
-  const liveTrailOwnsStatus = Boolean(
-    lastTrail && trails.lastSegmentIsTrail && isTrailLive(lastTrail)
   );
 
   let arcadiaHelpRendered = false;
@@ -224,6 +253,7 @@ const AIMessage: FC<ChatMessageProps> = ({
           // A dry run is the orchestrator sizing a brief, not an event; showing it read as a
           // second dispatch beside the real assignment row.
           if (isDryRunDispatch(toolName, part)) return null;
+          if (hideInlineDispatches && inlineSubagentDispatch(part)) return null;
 
           if (toolName.startsWith("research_")) {
             if (part.state === "input-streaming" || part.state === "input-available") {
@@ -376,20 +406,26 @@ const AIMessage: FC<ChatMessageProps> = ({
 
             if (part.state === "output-available" || part.state === "output-error") {
               const displayBody = part.state === "output-error" ? part.errorText : part.output;
-              const parsed = tryParseMermaidToolOutput(displayBody) ?? {
-                kind: "error" as const,
-                message: "Unexpected tool output.",
-              };
+              const parsed = stable(
+                `${toolCallId}:parsed`,
+                tryParseMermaidToolOutput(displayBody) ?? {
+                  kind: "error" as const,
+                  message: "Unexpected tool output.",
+                }
+              );
 
               return (
                 <div key={`${message.id}-${i}-mermaid-result`} className="not-prose">
                   <MermaidToolAckCard
                     isPinned={pinnedToolIds[toolCallId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(toolCallId)}
+                    onTogglePin={pinToggle(toolCallId)}
                   />
                   {part.state === "output-available" && parsed.kind === "ok" ? (
-                    <MermaidToolDiagram output={part.output} toolCallId={toolCallId} />
+                    <MermaidToolDiagram
+                      output={stable(`${toolCallId}:diagram`, part.output)}
+                      toolCallId={toolCallId}
+                    />
                   ) : null}
                 </div>
               );
@@ -416,20 +452,21 @@ const AIMessage: FC<ChatMessageProps> = ({
                 return null;
               }
 
-              const parsed =
+              const parsedOutput =
                 webSearchFold.anchorToolCallId === toolCallId && webSearchFold.combined
                   ? webSearchFold.combined
                   : tryParseWebSearchToolOutput(
                       part.state === "output-error" ? part.errorText : part.output
                     );
+              const parsed = parsedOutput && stable(`${toolCallId}:parsed`, parsedOutput);
 
-              if (parsed !== null) {
+              if (parsed) {
                 return (
                   <WebSearchToolResultCard
                     key={`${message.id}-${i}-tool-result`}
                     isPinned={pinnedToolIds[toolCallId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(toolCallId)}
+                    onTogglePin={pinToggle(toolCallId)}
                   />
                 );
               }
@@ -437,12 +474,15 @@ const AIMessage: FC<ChatMessageProps> = ({
               return (
                 <ArcadiaToolResultCard
                   key={`${message.id}-${i}-tool-result`}
-                  displayBody={part.state === "output-error" ? part.errorText : part.output}
-                  input={"input" in part ? part.input : undefined}
+                  displayBody={stable(
+                    `${toolCallId}:body`,
+                    part.state === "output-error" ? part.errorText : part.output
+                  )}
+                  input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                   isError={part.state === "output-error"}
                   isPinned={pinnedToolIds[toolCallId] === true}
                   toolName={toolName}
-                  onTogglePin={() => toggleToolPinned(toolCallId)}
+                  onTogglePin={pinToggle(toolCallId)}
                 />
               );
             }
@@ -465,11 +505,11 @@ const AIMessage: FC<ChatMessageProps> = ({
             return (
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
-                displayBody={part.output}
-                input={"input" in part ? part.input : undefined}
+                displayBody={stable(`${toolCallId}:body`, part.output)}
+                input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                 isPinned={pinnedToolIds[toolCallId] === true}
                 toolName={toolName}
-                onTogglePin={() => toggleToolPinned(toolCallId)}
+                onTogglePin={pinToggle(toolCallId)}
               />
             );
           }
@@ -478,11 +518,11 @@ const AIMessage: FC<ChatMessageProps> = ({
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
                 displayBody={part.errorText}
-                input={"input" in part ? part.input : undefined}
+                input={stable(`${toolCallId}:input`, "input" in part ? part.input : undefined)}
                 isError
                 isPinned={pinnedToolIds[toolCallId] === true}
                 toolName={toolName}
-                onTogglePin={() => toggleToolPinned(toolCallId)}
+                onTogglePin={pinToggle(toolCallId)}
               />
             );
           }
@@ -514,18 +554,19 @@ const AIMessage: FC<ChatMessageProps> = ({
               }
 
               const displayBody = tp.state === "output-error" ? tp.errorText : tp.result;
-              const parsed =
+              const parsedOutput =
                 webSearchFold.anchorToolCallId === tp.toolInvocationId && webSearchFold.combined
                   ? webSearchFold.combined
                   : tryParseWebSearchToolOutput(displayBody);
+              const parsed = parsedOutput && stable(`${tp.toolInvocationId}:parsed`, parsedOutput);
 
-              if (parsed !== null) {
+              if (parsed) {
                 return (
                   <WebSearchToolResultCard
                     key={`${message.id}-${i}-tool-result`}
                     isPinned={pinnedToolIds[tp.toolInvocationId] === true}
                     parsed={parsed}
-                    onTogglePin={() => toggleToolPinned(tp.toolInvocationId)}
+                    onTogglePin={pinToggle(tp.toolInvocationId)}
                   />
                 );
               }
@@ -534,12 +575,15 @@ const AIMessage: FC<ChatMessageProps> = ({
             return (
               <ArcadiaToolResultCard
                 key={`${message.id}-${i}-tool-result`}
-                displayBody={tp.state === "output-error" ? tp.errorText : tp.result}
-                input={tp.args}
+                displayBody={stable(
+                  `${tp.toolInvocationId}:body`,
+                  tp.state === "output-error" ? tp.errorText : tp.result
+                )}
+                input={stable(`${tp.toolInvocationId}:input`, tp.args)}
                 isError={tp.state === "output-error"}
                 isPinned={pinnedToolIds[tp.toolInvocationId] === true}
                 toolName={tp.toolName}
-                onTogglePin={() => toggleToolPinned(tp.toolInvocationId)}
+                onTogglePin={pinToggle(tp.toolInvocationId)}
               />
             );
           }
@@ -549,24 +593,26 @@ const AIMessage: FC<ChatMessageProps> = ({
     }
   };
 
-  const renderTrail = (trail: ActivityTrail): ReactNode => {
+  const renderTrail = (trail: ActivityDisclosure): ReactNode => {
+    const id = trail.hasReasoning
+      ? `${message.id}-thought`
+      : `${message.id}-trail-${trail.startIndex}`;
     const memberToolIds = trail.memberIndices
       .map((index) => toolPartCallId(message.parts[index]))
       .filter((id): id is string => id !== null);
     // A pinned result keeps its trail open; collapsing the trail releases those pins.
-    const open =
-      openTrails[trail.startIndex] === true || memberToolIds.some((id) => pinnedToolIds[id]);
+    const open = openTrails[id] === true || memberToolIds.some((id) => pinnedToolIds[id]);
     const hasContent = trail.steps.some((step) => step.kind === "tool" || step.text);
 
     return (
       <ChatActivityTrail
-        key={`${message.id}-trail-${trail.startIndex}`}
+        key={id}
         hasContent={hasContent}
         headline={trailLiveHeadline(trail, toolInvocationInFlightLabel)}
-        id={`${message.id}-${trail.startIndex}`}
-        isLive={isTrailLive(trail)}
+        id={id}
+        isLive={trail.isLive}
         open={open}
-        summary={trailSummaryLabel(message.parts, trail, readTrailDuration(message, trail.ordinal))}
+        summary={trailSummaryLabel(message.parts, trail, trail.durationMs)}
         onOpenChange={(next) => {
           if (!next) {
             setPinnedToolIds((prev) => {
@@ -577,7 +623,7 @@ const AIMessage: FC<ChatMessageProps> = ({
               return released;
             });
           }
-          setOpenTrails((prev) => ({ ...prev, [trail.startIndex]: next }));
+          setOpenTrails((prev) => ({ ...prev, [id]: next }));
         }}
       >
         {trail.steps.map((step) =>
@@ -611,10 +657,10 @@ const AIMessage: FC<ChatMessageProps> = ({
       ) : null}
       <div className="ai-message space-y-2 text-foreground max-w-full prose dark:prose-invert">
         {message.parts.map((part, i) => {
-          const trail = trails.trailsByStartIndex.get(i);
+          const trail = disclosures.get(i);
 
           if (trail) return renderTrail(trail);
-          if (trails.foldedIndices.has(i)) return null;
+          if (foldedIndices.has(i)) return null;
 
           const connectorGroup = connectors.groupsByStartIndex.get(i);
 
@@ -634,7 +680,7 @@ const AIMessage: FC<ChatMessageProps> = ({
                     <ToolResultPinButton
                       isPinned={isPinned}
                       quiet
-                      onTogglePin={() => toggleToolPinned(callId)}
+                      onTogglePin={pinToggle(callId)}
                     />
                   ) : null
                 }
@@ -684,9 +730,10 @@ const AIMessage: FC<ChatMessageProps> = ({
 type MessageParts = UIMessage["parts"];
 
 function toolPartCallId(part: MessageParts[number]): string | null {
-  if (isToolUIPart(part)) return part.toolCallId;
-
-  return getLegacyToolInvocationPart(part)?.toolInvocationId ?? null;
+  return (
+    getLegacyToolInvocationPart(part)?.toolInvocationId ??
+    (isToolUIPart(part) ? part.toolCallId : null)
+  );
 }
 
 function messagePartsIndicateStreaming(parts: MessageParts): boolean {
@@ -800,6 +847,7 @@ const KNOWN_TOOL_IN_FLIGHT_LABELS: Record<string, string> = {
   github_repo_overview: "Reading repository…",
   github_recent_commits: "Reading commits…",
   github_pull_requests: "Reading pull requests…",
+  github_pr_status: "Checking pull requests…",
   github_read_file: "Reading file…",
   make_mermaid_diagram: "Creating diagram...",
   search_memories: "Searching memories...",
@@ -966,9 +1014,12 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
   }
 
   return (
-    <div className={"max-w-4/5 w-fit mb-4 text-foreground place-self-end overflow-hidden"}>
-      <div className={`${glass()} p-4 rounded-lg`}>{innerContent}</div>
-    </div>
+    <UserMessageSurface
+      className="mb-4 w-fit max-w-4/5 place-self-end text-foreground"
+      surfaceClassName="p-4"
+    >
+      {innerContent}
+    </UserMessageSurface>
   );
 };
 
@@ -1013,6 +1064,7 @@ function toolActionDisplayText(message: string | undefined): string {
       github_repo_overview: "Reading repository…",
       github_recent_commits: "Reading commits…",
       github_pull_requests: "Reading pull requests…",
+      github_pr_status: "Checking pull requests…",
       github_read_file: "Reading file…",
     };
 

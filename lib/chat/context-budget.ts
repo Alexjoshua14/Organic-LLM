@@ -46,6 +46,7 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 
 /** Known gateway model input windows (tokens). */
 const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
+  "openai/gpt-6.3-astra": 1_050_000,
   "openai/gpt-6.2-astra": 1_050_000,
   "openai/gpt-6.2-sol": 1_050_000,
   "openai/gpt-6.1-sol": 1_050_000,
@@ -71,8 +72,10 @@ const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
   "anthropic/claude-fable-5.2": 1_000_000,
   "anthropic/claude-fable-5.1": 1_000_000,
   "anthropic/claude-fable-5": 1_000_000,
+  "anthropic/claude-opus-5.6": 1_000_000,
   "anthropic/claude-opus-5.5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,
+  "anthropic/claude-sonnet-5.6": 1_000_000,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-haiku-5.5": 1_000_000,
@@ -172,7 +175,12 @@ export type ContextBudgetLastTurn = {
 
 export type ContextBudgetUsage = {
   inputTokens?: number;
+  /** Fresh tokens as reported by the provider, excluding both reads and writes. */
+  uncachedInputTokens?: number;
+  /** Provider cache reads (subset of input). */
   cachedInputTokens?: number;
+  /** Provider cache writes when reported; not a subset of input the same way reads are. */
+  cacheWriteTokens?: number;
   outputTokens?: number;
   costUsd?: number;
   costSource?: "gateway" | "estimate";

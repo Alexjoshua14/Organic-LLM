@@ -1,0 +1,5 @@
+{
+  "title": "Compact long Arcadia chats with /compact",
+  "detail": "Type /compact to summarize earlier messages and free up room in a long Arcadia chat. When you return after a long break, Arcadia sends a shorter history on its own.",
+  "path": "app/api/chat/[id]/arcadia/compact/route.ts"
+}

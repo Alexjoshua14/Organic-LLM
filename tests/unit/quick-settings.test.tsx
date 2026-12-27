@@ -20,6 +20,7 @@ import {
   getOnboardingSnapshot,
   resetOnboardingStoreForTests,
 } from "@/lib/onboarding/onboarding-store";
+import * as isAdminHook from "@/hooks/use-is-admin";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { render } from "../helpers/render";
 
@@ -28,6 +29,7 @@ let restoreClerk: () => void;
 let restoreNavigation: () => void;
 let restorePersistence: () => void;
 let restoreSettings: () => void;
+let restoreIsAdmin: () => void;
 let settings: UserSettings;
 const persist = mock(async () => {});
 
@@ -60,6 +62,9 @@ beforeEach(() => {
     setSettings: (partial) => (settings = { ...settings, ...partial }),
   });
   persist.mockClear();
+  restoreIsAdmin = mockModulePreservingReal("@/hooks/use-is-admin", isAdminHook, {
+    useIsAdmin: () => false,
+  });
   restoreClerk = mockModulePreservingReal("@clerk/nextjs", clerk, {
     useAuth: (() => ({ userId: "quick-settings-user", isLoaded: true })) as never,
     useUser: (() => ({ user: null })) as never,
@@ -83,6 +88,7 @@ afterEach(() => {
   restoreNavigation();
   restorePersistence();
   restoreSettings();
+  restoreIsAdmin();
   jest.useRealTimers();
 });
 

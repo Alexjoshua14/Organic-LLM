@@ -27,7 +27,7 @@ describe("runMemoryStore", () => {
 
   test("logs a MEMORY_API hint and re-throws on failure", async () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-    const boom = new Error("qdrant 401");
+    const boom = new Error("Qdrant unauthorized 401");
 
     let caught: unknown;
 
@@ -37,25 +37,26 @@ describe("runMemoryStore", () => {
       });
     } catch (error) {
       caught = error;
+    } finally {
+      expect(caught).toBe(boom);
+      expect(errorSpy.mock.calls.length).toBeGreaterThan(0);
+
+      const logged = errorSpy.mock.calls.map((call) => call.join(" ")).join("\n");
+
+      expect(logged).toContain("searchMemories");
+      expect(logged).toContain("[qdrant]");
+      expect(logged).toContain("MEMORY_API");
+      expect(logged).not.toContain("Qdrant unauthorized 401");
+
+      errorSpy.mockRestore();
     }
-
-    expect(caught).toBe(boom);
-    expect(errorSpy.mock.calls.length).toBeGreaterThan(0);
-
-    const logged = errorSpy.mock.calls[0]!.join(" ");
-
-    expect(logged).toContain("searchMemories");
-    expect(logged).toContain("[qdrant]");
-    expect(logged).toContain("MEMORY_API");
-
-    errorSpy.mockRestore();
   });
 
   test("logs embedder hint when Ollama embedder is unreachable", async () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     const boom = new Error(
       "Mem0 Ollama embedder (http://localhost:11434, model=nomic-embed-text): Ollama /api/embed request failed — embedder unreachable",
-      { cause: new TypeError("fetch failed") },
+      { cause: new TypeError("fetch failed") }
     );
 
     try {
@@ -64,13 +65,14 @@ describe("runMemoryStore", () => {
       });
     } catch {
       // expected
+    } finally {
+      const logged = errorSpy.mock.calls.map((call) => call.join(" ")).join("\n");
+
+      expect(logged).toContain("[embedder]");
+      expect(logged).toContain("OLLAMA_URL");
+      expect(logged).not.toContain("http://localhost:11434");
+
+      errorSpy.mockRestore();
     }
-
-    const logged = errorSpy.mock.calls[0]!.join(" ");
-
-    expect(logged).toContain("[embedder]");
-    expect(logged).toContain("OLLAMA_URL");
-
-    errorSpy.mockRestore();
   });
 });

@@ -134,9 +134,9 @@ export const REFLEX_IDS_ZDR: GatewayModelId[] = [
   models.openai.luna.id as GatewayModelId,
 ];
 
-/** Heavier ids when ZDR is required. */
+/** Heavier ids when ZDR is required. Opus 5.6 has no ZDR route, so this stays on 5.5. */
 export const REASONING_IDS_ZDR: GatewayModelId[] = [
-  models.anthropic.opus.id as GatewayModelId,
+  models.anthropic.opus_5_5.id as GatewayModelId,
   models.google.flash.id as GatewayModelId,
   models.openai.sol.id as GatewayModelId,
 ];
@@ -182,13 +182,13 @@ export function isAutoModelSelectorId(modelId: string | undefined | null): boole
 }
 
 /**
- * Converts a full catalog model title (e.g. `"Claude Sonnet 5.5"`, `"Gemini 3.5 Flash Lite"`)
- * into the compact display label rendered inside the Auto Lumen pill (`"Sonnet 5.5"`, `"Flash Lite"`).
+ * Converts a full catalog model title (e.g. `"Claude Sonnet 5.6"`, `"Gemini 3.5 Flash Lite"`)
+ * into the compact display label rendered inside the Auto Lumen pill (`"Sonnet 5.6"`, `"Flash Lite"`).
  */
 export function formatCompactModelLabel(fullTitle: string): string {
   const trimmed = fullTitle.trim();
 
-  if (!trimmed) return "Sonnet 5.5";
+  if (!trimmed) return formatCompactModelLabel(models.anthropic.sonnet.name);
 
   if (/^Gemini\s+\d+(?:\.\d+)?\s+Flash\s+Lite$/i.test(trimmed)) {
     return "Flash Lite";
@@ -716,14 +716,14 @@ export function selectAutoRouteModelSync(input: AutoModelRouteInput): AutoModelR
     case "architecture": {
       const archModel =
         (activityState === "reviewing" || activityState === "thinking") && trimmed.length >= 420
-          ? models.anthropic.opus
+          ? models.anthropic.opus_5_5
           : models.anthropic.sonnet;
 
       return buildDecisionForModel(archModel, {
         activityState,
         domain,
         reason:
-          archModel.id === models.anthropic.opus.id
+          archModel.id === models.anthropic.opus_5_5.id
             ? "Claude Opus selected for deep multi-constraint architectural synthesis"
             : "Claude Sonnet selected for system design and architectural trade-offs",
         changedMaterially,
@@ -731,7 +731,7 @@ export function selectAutoRouteModelSync(input: AutoModelRouteInput): AutoModelR
     }
 
     case "math_science": {
-      return buildDecisionForModel(models.anthropic.opus, {
+      return buildDecisionForModel(models.anthropic.opus_5_5, {
         activityState,
         domain,
         reason: "Claude Opus selected for formal mathematics, physics, and multi-step derivation",
@@ -804,7 +804,7 @@ export function selectAutoRouteModel(
         models.anthropic.haiku,
         models.google.flashLite,
         models.anthropic.sonnet,
-        models.anthropic.opus,
+        models.anthropic.opus_5_5,
         models.google.pro,
         models.openai.flagship,
         models.openai.sol,

@@ -3,6 +3,7 @@
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { ThreadCompactionNotice as CompactionNotice } from "@/hooks/use-arcadia-compact";
 import type { ChatStatus, UIMessage } from "ai";
+import type { ChatTurnNotice as TurnNotice } from "@/lib/chat/turn-notice";
 
 import { FC, Fragment, useId } from "react";
 import { isDataUIPart } from "ai";
@@ -10,6 +11,7 @@ import { isDataUIPart } from "ai";
 import { ConversationContent } from "../third-party/ai-elements/conversation";
 
 import { ChatAIAction, ChatMessage } from "./chat-message";
+import { ChatTurnNotice } from "./chat-turn-notice";
 import { useChoiceReceiptMessageIds } from "./gen-ui/choice-context";
 import {
   ActiveSubagentStrip,
@@ -18,7 +20,7 @@ import {
 } from "./subagent-activity";
 import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
-import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import {
   inlineSubagentDispatch,
   liveAgentForDispatch,
@@ -44,6 +46,8 @@ type ChatThreadProps = {
   contentClassName?: string;
   /** useChat status — drives the on-device receipt before stream bytes arrive. */
   status?: ChatStatus;
+  /** Shown in place of the live tail when a reply is no longer being followed. */
+  turnNotice?: TurnNotice | null;
   /**
    * Forwarded to ChatMessage. Showcase pages pass false to hide paid TTS actions.
    * @default true
@@ -62,40 +66,11 @@ type ChatThreadProps = {
   compactionNotice?: CompactionNotice;
 };
 
-/** Inline subagent dispatches render as their own rows, not as message parts. */
-function displayParts(
-  message: UIMessage,
-  dispatchesByMessage: ReadonlyMap<string, readonly unknown[]>
-): UIMessage["parts"] {
-  return dispatchesByMessage.get(message.id)?.length
-    ? message.parts.filter((part) => !inlineSubagentDispatch(part))
-    : message.parts;
-}
-
-/**
- * The row's message with its dispatch parts removed, cached per message object. A fresh object
- * on every render would defeat `ChatMessage`'s memo and re-render each such row on every
- * streamed chunk. `useChat` swaps in a new object when a message changes, the same assumption
- * that memo relies on.
- */
-const rowMessageWithoutDispatches = new WeakMap<UIMessage, UIMessage>();
-
-function rowMessage(message: UIMessage, rowParts: UIMessage["parts"]): UIMessage {
-  if (rowParts === message.parts) return message;
-
-  const cached = rowMessageWithoutDispatches.get(message);
-
-  if (cached) return cached;
-
-  const row = { ...message, parts: rowParts };
-
-  rowMessageWithoutDispatches.set(message, row);
-
-  return row;
-}
-
-function hasRowContent(parts: UIMessage["parts"]): boolean {
-  return parts.some((part) => part.type !== "step-start");
+/** Keep the original message for memoization and for the timing boundary at each dispatch. */
+function hasRowContent(message: UIMessage, hideInlineDispatches: boolean): boolean {
+  return message.parts.some(
+    (part) => part.type !== "step-start" && !(hideInlineDispatches && inlineSubagentDispatch(part))
+  );
 }
 
 export const ChatThread: FC<ChatThreadProps> = ({
@@ -104,6 +79,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   className,
   contentClassName,
   status,
+  turnNotice,
   showActions = true,
   aiActionPayload,
   renderEmptyState,
@@ -154,7 +130,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   const liveAiAction = resolveThreadLiveAiAction({
     lastMessageRole: lastMessage?.role,
     lastMessageHasContent: lastMessage
-      ? hasRowContent(displayParts(lastMessage, dispatchesByMessage))
+      ? hasRowContent(lastMessage, Boolean(dispatchesByMessage.get(lastMessage.id)?.length))
       : false,
     status,
     aiActionPayload,
@@ -240,11 +216,11 @@ export const ChatThread: FC<ChatThreadProps> = ({
 
               const heard = heardMarks?.[message.id];
               const messageDispatches = dispatchesByMessage.get(message.id) ?? [];
-              const rowParts = displayParts(message, dispatchesByMessage);
+              const hideInlineDispatches = messageDispatches.length > 0;
 
               return (
                 <Fragment key={message.id}>
-                  {hasRowContent(rowParts) && (
+                  {hasRowContent(message, hideInlineDispatches) && (
                     <ChatMessage
                       aiActionPayload={
                         index === lastMessageIndex && liveAiAction.placement === "last-message"
@@ -255,6 +231,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                         index === lastAssistantIndex && (status === "ready" || status === "error")
                       }
                       chatId={chatId}
+                      hideInlineDispatches={hideInlineDispatches}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined
                       }
@@ -263,7 +240,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                           ? undefined
                           : status === "streaming" && index === lastMessageIndex
                       }
-                      message={rowMessage(message, rowParts)}
+                      message={message}
                       showActions={showActions}
                       showModelBadge={!modelSummary.shouldUseThreadBadge}
                     />
@@ -310,6 +287,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
               </div>
             </div>
           ) : null}
+          {turnNotice ? <ChatTurnNotice notice={turnNotice} /> : null}
         </div>
       </ConversationContent>
     </>

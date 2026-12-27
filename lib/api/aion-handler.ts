@@ -19,6 +19,7 @@ import { shouldAttemptInitialTitle } from "@/lib/chat/summary-title-cadence";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
 import { CHAT_MODEL, getChatModel, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
+import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt/prompt-v0";
 import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
@@ -225,7 +226,7 @@ export function createAionHandler(deps: AionDeps) {
           }
         }
 
-        const messages = await convertToModelMessages(validatedMessages);
+        const messages = withoutSignedThinking(await convertToModelMessages(validatedMessages));
 
         const streamStartTime = performance.now();
 

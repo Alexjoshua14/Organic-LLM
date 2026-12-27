@@ -256,6 +256,37 @@ describe("per-run dollar ceiling", () => {
     ).toBeUndefined();
   });
 
+  test("the finishing step edits the instructions, so it drops Claude's signed thinking", () => {
+    const call = { type: "tool-call" as const, toolCallId: "t1", toolName: "lookup", input: {} };
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Compare the two routes." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "reasoning",
+            text: "Look both up.",
+            providerOptions: { anthropic: { signature: "sig" } },
+          },
+          call,
+        ],
+      },
+    ];
+    const at = (spentUsd: number) =>
+      prepareSubagentStep({
+        ...step,
+        messages,
+        stepNumber: 1,
+        steps: [{ usage: { inputTokens: inputTokensCosting(haiku, spentUsd), outputTokens: 0 } }],
+      });
+
+    expect(at(0.01)).not.toHaveProperty("messages");
+    const finishing = at(SUBAGENT_MAX_RUN_COST_USD * 0.85);
+
+    expect(finishing.toolChoice).toBe("none");
+    expect(finishing.messages).toEqual([messages[0]!, { role: "assistant", content: [call] }]);
+  });
+
   test("a lower caller ceiling still wraps up at 80% of that ceiling", () => {
     const wrapping = prepareSubagentStep({
       ...step,
