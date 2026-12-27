@@ -1,4 +1,4 @@
-import type { Activity } from "../_components/next-agent-activity";
+import type { Activity } from "@/lib/arcadia/multitask/activity";
 
 import {
   getSubagentThreadLink,
@@ -6,7 +6,7 @@ import {
   readThreadMessagesWithAdmin,
 } from "@/data/supabase/subagent-threads";
 import { requireOwnedThread } from "@/lib/api/require-owned-thread";
-import { SUBAGENT_REPLY_MESSAGE_SOURCE } from "@/lib/llm/subagents/threads/messages";
+import { readGoalActivity } from "@/lib/llm/subagents/threads/activity";
 import {
   buildSubagentThreadSnapshot,
   SUBAGENT_SNAPSHOT_MESSAGE_WINDOW,
@@ -44,55 +44,7 @@ export async function GET(request: Request) {
   } = buildSubagentThreadSnapshot(row, messages);
 
   if (!goalId) return new Response(null, { status: 409 });
-  const calls: Activity["calls"] = [];
-  let successfulReply = false;
-
-  for (const message of messages) {
-    const meta = message.metadata as
-      | { source?: string; goalId?: string; failed?: boolean }
-      | undefined;
-
-    if (
-      message.role !== "assistant" ||
-      meta?.source !== SUBAGENT_REPLY_MESSAGE_SOURCE ||
-      meta.goalId !== goalId
-    )
-      continue;
-    successfulReply = !meta.failed;
-    for (const part of message.parts) {
-      if (
-        part.type !== "dynamic-tool" ||
-        !part.toolName.startsWith("research_") ||
-        part.state !== "output-available" ||
-        part.preliminary
-      )
-        continue;
-      const output = part.output as {
-        sources?: unknown;
-        error?: unknown;
-        success?: boolean;
-        threadId?: string;
-      } | null;
-
-      if (!output || (output.threadId && output.threadId !== id)) continue;
-      const sources =
-        part.toolName === "research_search" && Array.isArray(output.sources)
-          ? output.sources.flatMap((source) =>
-              typeof source?.url === "string" && source.url
-                ? [{ url: source.url, title: typeof source.title === "string" ? source.title : "" }]
-                : []
-            )
-          : [];
-
-      calls.push({
-        id: part.toolCallId,
-        tool: part.toolName,
-        failed: Boolean(output.error) || output.success === false,
-        sources,
-      });
-    }
-  }
-
+  const { calls, successfulReply } = readGoalActivity(messages, id, goalId, status);
   if (status === "done" && !successfulReply) return new Response(null, { status: 409 });
 
   return Response.json({ agentId, name, role, modelId, status, goalId, calls } satisfies Activity, {

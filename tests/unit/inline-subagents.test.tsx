@@ -19,6 +19,8 @@ import {
 } from "@/lib/arcadia/multitask/inline-dispatches";
 import { applyAssignedGoalsToRoster } from "@/lib/arcadia/multitask/apply-awareness";
 import { mergeSubagentBoard } from "@/lib/arcadia/multitask/board-sync";
+import { readGoalActivity } from "@/lib/llm/subagents/threads/activity";
+import { researchToolParts } from "@/lib/llm/subagents/worker/research-tool-parts";
 import { buildSubagentThreadSnapshot } from "@/lib/llm/subagents/threads/snapshot";
 import {
   buildSubagentGoalMessage,
@@ -116,6 +118,56 @@ describe("inline subagent assignments", () => {
     );
     expect(next?.latestGoalId).toBe("goal-2");
     expect(next?.progress).not.toBe(agent.progress);
+  });
+
+  test("isolates recorded calls by thread and goal and refreshes unchanged statuses", () => {
+    const source = { title: "Map", url: "https://example.org/map" };
+    const reply = (goalId: string) =>
+      buildSubagentReplyMessage({
+        goalId,
+        text: "Checked",
+        modelId: "test-model",
+        toolParts: researchToolParts([
+          {
+            toolResults: ["child", "other", "child"].map((threadId, i) => ({
+              toolName: "research_search",
+              toolCallId: goalId + i,
+              input: { secret: true },
+              output: {
+                threadId,
+                success: i !== 2,
+                sources: [{ ...source, untrustedText: "private" }],
+              },
+            })),
+          },
+        ]),
+      });
+    const { calls } = readGoalActivity([reply("old"), reply("goal-1")], "child", "goal-1", "done");
+    expect(calls.map((c) => [c.id, c.failed])).toEqual([
+      ["goal-10", false],
+      ["goal-12", true],
+    ]);
+    expect(calls[0]?.sources).toEqual([source]);
+    expect(JSON.stringify(calls)).not.toContain("secret");
+    const entry = {
+      agentId: agent.id,
+      threadId: "child",
+      name: agent.name,
+      role: agent.role,
+      status: agent.status,
+      statusAt: null,
+      goal: agent.goal,
+      latestGoalId: "goal-1",
+      outcome: null,
+    };
+    const roster = mergeSubagentBoard([agent, { ...agent, id: "other" }], [entry]);
+    const updated = mergeSubagentBoard(roster, [{ ...entry, calls }]);
+    expect(updated[0]?.calls).toEqual(calls);
+    expect(updated[1]?.calls).toBeUndefined();
+    expect(
+      applyAssignedGoalsToRoster(updated, [{ agentId: agent.id, goal: "Next", goalId: "next" }])[0]
+        ?.calls
+    ).toBeUndefined();
   });
 
   test("assignment identity survives persisted snapshots and board refreshes", () => {
