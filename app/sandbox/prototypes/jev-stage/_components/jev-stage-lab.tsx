@@ -21,6 +21,7 @@ import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
 import { TicketBoard } from "@/components/jev-stage/ticket-board";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
+import { formatRecentCalendarDate } from "@/lib/format/stringFormatting";
 import { StageView } from "@/components/stage/stage";
 import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -120,6 +121,7 @@ export function JevStageLab() {
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
       <div ref={lumenScope} className="organic-lumen-scope @container relative flex min-h-0 flex-1">
         <div
+          ref={stage.ticketRoot}
           {...selection}
           className="jev-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
           data-adaptive-active={pendingApproval || stage.deciding ? "true" : undefined}
@@ -151,6 +153,9 @@ export function JevStageLab() {
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}
+            historyState={stage.historyState}
+            asOf={stage.asOf}
+            onVisibleContent={stage.setVisibleContent}
             // The reply reads in the response pane as it streams; the saved reply takes over in place.
             liveReply={
               stage.submittedMessage && stage.streamingText
@@ -190,6 +195,13 @@ export function JevStageLab() {
                   text={`${failedSpecialist.name} couldn’t finish this goal.`}
                   working={false}
                 />
+              ) : stage.syncFailure ? (
+                <p className="text-xs text-muted-foreground">
+                  {stage.lastSync ? "Ergon last synced " : "Ergon unavailable since "}
+                  {formatRecentCalendarDate(
+                    new Date(stage.lastSync ?? stage.syncFailure).toISOString()
+                  )}
+                </p>
               ) : null
             }
             noticeClassName="organic-lumen-attention"

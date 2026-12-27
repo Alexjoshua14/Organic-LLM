@@ -20,6 +20,7 @@ import { generateStageDesign } from "@/lib/stage/agent";
 import { describeStageDesignFailure } from "@/lib/stage/design-failure";
 import { availableStageChildSlot, repairStageLayout, StageLayoutError } from "@/lib/stage/layout";
 import { STAGE_OVERVIEW } from "@/lib/stage/placements";
+import { bindTicketBoards } from "./ticket-snapshots";
 import { mergeStageDesignPlan, sanitizeDesignPlan } from "@/lib/stage/reconcile";
 
 const DESIGN_MODEL_DEADLINE_MS = 180_000;
@@ -229,6 +230,16 @@ export async function runJevStageDesign(
             });
             try {
               const widgets = mergeStageDesignPlan(stage, base, plan, chatIds);
+              const targets = new Set(
+                plan.operations.flatMap((op) =>
+                  op.operation === "upsert" && op.targetId ? [op.targetId] : []
+                )
+              );
+              const changed = widgets.filter(
+                (widget) =>
+                  targets.has(widget.id) ||
+                  !stage.widgets.some((previous) => previous.id === widget.id)
+              );
               const [next, ...pendingDesigns] = stage.pendingDesigns;
               const showPieces =
                 (stage.presentation?.view.kind ?? "organic") === "organic" &&
@@ -236,6 +247,9 @@ export async function runJevStageDesign(
 
               return apply({
                 ...current,
+                insights: current.insights.map((entry) =>
+                  entry.turnId === jobId ? bindTicketBoards(entry, changed) : entry
+                ),
                 stage: {
                   ...stage,
                   revision: stage.revision + 1,

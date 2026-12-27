@@ -11,13 +11,15 @@ import type {
 } from "@/lib/jev-stage/schema";
 
 import type { StageTicket } from "@/lib/jev-stage/ergon-ticket";
+import { visibleTicketSources } from "@/lib/jev-stage/live-tickets";
+import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
+import { useLiveTickets } from "./use-live-tickets";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
-import { emptyStageState } from "@/lib/stage/schema";
 import {
   JEV_STAGE_CLIENT_TIMEOUT_MS,
   JEV_STAGE_DESIGN_POLL_MS,
@@ -103,8 +105,15 @@ async function readNdjson(
   // The server terminates each event with a newline. A tail fragment is an interrupted stream.
 }
 
+const NO_TICKETS = new Map<string, StageTicket>();
 export function useJevStage(): StageController & {
   tickets: ReadonlyMap<string, StageTicket>;
+  ticketRoot: React.RefObject<HTMLDivElement | null>;
+  setVisibleContent: (visible: string) => void;
+  historyState: JevStageBundle["stage"];
+  asOf: ReadonlyMap<string, number>;
+  syncFailure?: number;
+  lastSync?: number;
   insights: JevStageTurnInsight[];
   approvals: JevApprovalCard[];
   deciding: boolean;
@@ -125,8 +134,11 @@ export function useJevStage(): StageController & {
   designerStatus: string | null;
   setEval: (turnId: string, signal: "up" | "down", note?: string | null) => Promise<void>;
 } {
-  const [tickets] = useState(() => new Map<string, StageTicket>());
+  const [visible, setVisibleContent] = useState("");
   const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
+  const sources = useMemo(() => visibleTicketSources(bundle, visible), [bundle, visible]);
+  const { reading, failedSince } = useErgonTicketTracking(sources);
+  const { state, ticketRoot, tickets = NO_TICKETS } = useLiveTickets(bundle, sources, reading);
   const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
   const [deciding, setDeciding] = useState(false);
   const decisionLock = useRef(false);
@@ -776,7 +788,13 @@ export function useJevStage(): StageController & {
 
   return useMemo(
     () => ({
-      state: bundle.stage ?? emptyStageState(),
+      state,
+      ticketRoot,
+      setVisibleContent,
+      historyState: bundle.stage,
+      asOf: sources.asOf,
+      syncFailure: failedSince,
+      lastSync: reading?.at,
       error,
       loading,
       sending,
@@ -812,6 +830,11 @@ export function useJevStage(): StageController & {
     }),
     [
       bundle.stage,
+      state,
+      ticketRoot,
+      sources.asOf,
+      failedSince,
+      reading,
       tickets,
       bundle.insights,
       approvals,

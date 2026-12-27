@@ -4,12 +4,15 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
 import {
+  type ErgonConfig,
   ergonConfigForUser,
   ergonPublicStatusForUser,
   ergonToolsAvailable,
 } from "@/lib/llm/ergon-config";
 import { callErgonTool } from "@/lib/llm/ergon-mcp-client";
 import {
+  windowInput,
+  type TicketWindow,
   applyErgonTrackingChange,
   ERGON_TRACKING_DURATION,
   ErgonTicketId,
@@ -29,12 +32,16 @@ const ErgonIssue = z.object({
   status: z.string().transform((text) => text.slice(0, 100)),
 });
 
-export async function readStageErgonTicket(ownerId: string, id: string) {
-  const config = await ergonConfigForUser(ownerId, "reads");
+export async function readStageErgonTicket(ownerId: string, id: string, connection?: ErgonConfig) {
+  const config = connection ?? (await ergonConfigForUser(ownerId, "reads"));
 
   if (!config) return null;
 
-  const result = await callErgonTool({ config, name: "get_issue", input: { id, includeComments: false } });
+  const result = await callErgonTool({
+    config,
+    name: "get_issue",
+    input: { id, includeComments: false },
+  });
   const issue = stageTicket(result, config.url);
 
   return issue?.id === id.toUpperCase() ? issue : null;
@@ -91,7 +98,6 @@ export async function createStageErgonReadTools(
 }
 
 function createErgonSearchTool(ownerId: string): ToolSet {
-
   return {
     search_ergon_tickets: tool({
       description:
@@ -109,10 +115,14 @@ function createErgonTrackingTools(
 ): ToolSet {
   return {
     track_ergon_ticket: tool({
-      description: "Follow an Ergon ticket only when the user explicitly asks to track it. Pass their ticket ID or original topic. If several tickets are returned, ask which one in conversation and wait. Confirm a successful watch with the ticket and its duration.",
+      description:
+        "Follow an Ergon ticket only when the user explicitly asks to track it. Pass their ticket ID or original topic. If several tickets are returned, ask which one in conversation and wait. Confirm a successful watch with the ticket and its duration.",
       inputSchema: z.object({ query: ErgonStageQuery }),
       async execute({ query }) {
-        if (!readable) return { error: "Connect Ergon with read access in Settings → Connectors to track a ticket." };
+        if (!readable)
+          return {
+            error: "Connect Ergon with read access in Settings → Connectors to track a ticket.",
+          };
 
         const id = ErgonTicketId.safeParse(query);
         const result = await searchStageErgon(ownerId, id.success ? id.data.toUpperCase() : query);
@@ -144,12 +154,14 @@ function createErgonTrackingTools(
       },
     }),
     list_tracked_ergon_tickets: tool({
-      description: "List the Ergon tickets this open Stage page is tracking. Use for questions such as 'what are you tracking?' and to resolve a reference before stopping tracking.",
+      description:
+        "List the Ergon tickets this open Stage page is tracking. Use for questions such as 'what are you tracking?' and to resolve a reference before stopping tracking.",
       inputSchema: z.object({}),
       execute: async () => ({ tickets: tracking.tickets, duration: ERGON_TRACKING_DURATION }),
     }),
     stop_tracking_ergon_ticket: tool({
-      description: "Stop tracking a ticket at the user's request. Use the ID from the active list. Omit it only when the user refers to the sole active watch. Ask the user to choose if the reference is unclear.",
+      description:
+        "Stop tracking a ticket at the user's request. Use the ID from the active list. Omit it only when the user refers to the sole active watch. Ask the user to choose if the reference is unclear.",
       inputSchema: z.object({ id: ErgonTicketId.optional() }),
       async execute({ id }) {
         const matches = id
@@ -169,4 +181,15 @@ function createErgonTrackingTools(
       },
     }),
   };
+}
+
+export async function readStageTicketWindow(config: ErgonConfig, query: TicketWindow) {
+  const result = await callErgonTool({ config, name: "list_issues", input: windowInput(query) });
+  const { issues } = z.object({ issues: z.array(z.unknown()) }).parse(result);
+
+  return issues.map((raw) => {
+    const ticket = stageTicket(raw, config.url);
+    if (!ticket?.updatedAt) throw new Error("Missing Ergon update time");
+    return ticket;
+  });
 }

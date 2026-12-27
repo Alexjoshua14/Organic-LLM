@@ -101,6 +101,9 @@ export function Stage() {
 
 export function StageView({
   stage,
+  onVisibleContent,
+  historyState,
+  asOf,
   scripted = false,
   jevStage = false,
   approval,
@@ -121,6 +124,9 @@ export function StageView({
   agentButtonProps,
 }: {
   stage: StageController;
+  onVisibleContent?: (visible: string) => void;
+  historyState?: StageController["state"];
+  asOf?: ReadonlyMap<string, number>;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
   scripted?: boolean;
   jevStage?: boolean;
@@ -278,6 +284,19 @@ export function StageView({
       pieceId,
     });
   }, [state, size, view, author, reading, showHomeReply, showOverviewReply, pieceId, preview]);
+
+  // Hidden pieces stay mounted to preserve local controls. Only visible content needs live data.
+  const visibleContent = [
+    ...frame.pieces.map(({ widget }) => widget.id),
+    frame.showReply && author === "organic" && !liveReply?.text
+      ? state?.messages.findLast((message) => message.role === "assistant" && !message.author)?.id
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(",");
+  useEffect(() => {
+    onVisibleContent?.(visibleContent);
+  }, [onVisibleContent, visibleContent]);
 
   const selectView = useCallback((next: StageView) => {
     setView(next);
@@ -649,11 +668,23 @@ export function StageView({
         state &&
         (panel === "conversation" && conversationRail ? (
           createPortal(
-            <StageHistory recessed mode={panel} state={state} onClose={() => setPanel(null)} />,
+            <StageHistory
+              recessed
+              mode={panel}
+              state={historyState ?? state}
+              asOf={asOf}
+              onClose={() => setPanel(null)}
+            />,
             conversationRail
           )
         ) : (
-          <StageHistory key={panel} mode={panel} state={state} onClose={() => setPanel(null)} />
+          <StageHistory
+            key={panel}
+            mode={panel}
+            state={historyState ?? state}
+            asOf={asOf}
+            onClose={() => setPanel(null)}
+          />
         ))}
 
       <footer className="stage-footer">
