@@ -43,6 +43,11 @@ fallback router is read-only. The dispatch card says "read-only" or "can make ch
 `lib/llm/ergon-read-tools.ts` list the tools a read-only run keeps. A tool in neither counts as a
 write, so a new read tool needs an entry.
 
+One tool that sends something out is allowed in a read-only run: `report_organic_bug`, the opt-in
+product feedback tool. It takes no free text, only reports a failure the server saw in that run,
+and exists only for accounts that turned it on. A dispatch that names its own tool list still gets
+only the tools on that list.
+
 ## A run that ends without a report
 
 Some runs finish their tools and then stop with only thinking, or nothing. The worker then makes

@@ -16,11 +16,7 @@ import {
   SUBAGENT_THREAD_CONTEXT_MESSAGES,
   subagentToolsCallable,
 } from "./cost-limits";
-import {
-  assignmentAccess,
-  isWorkerReadTool,
-  READ_ONLY_ASSIGNMENT_INSTRUCTIONS,
-} from "./tool-access";
+import { allowedWhenReadOnly, assignmentAccess, readOnlyInstructions } from "./tool-access";
 
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
@@ -224,7 +220,7 @@ export async function prepareWorkerTools(args: {
 
   if (readOnly) {
     for (const name of availableToolNames) {
-      if (!isWorkerReadTool(name)) delete tools[name];
+      if (!allowedWhenReadOnly(name)) delete tools[name];
     }
   }
 
@@ -243,7 +239,7 @@ export async function prepareWorkerTools(args: {
     args.system,
     filterWorkerToolInstructions(compiled.toolInstructions, research, tools),
     args.assignment ? CONTEXT_DATA_INSTRUCTIONS : "",
-    readOnly ? READ_ONLY_ASSIGNMENT_INSTRUCTIONS : "",
+    readOnly ? readOnlyInstructions(Object.keys(tools)) : "",
     args.toolAllowlist
       ? `For this assignment you have only these tools: ${Object.keys(tools).sort().join(", ") || "none"}.`
       : "",

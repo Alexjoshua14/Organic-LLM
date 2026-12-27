@@ -5,8 +5,17 @@ import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 
 export type SubagentAccess = "read" | "write";
 
-export const READ_ONLY_ASSIGNMENT_INSTRUCTIONS =
+/** Opt-in product feedback: the one tool a read-only run may use to send something out. */
+const BUG_REPORT_TOOL = "report_organic_bug";
+
+const READ_ONLY_ASSIGNMENT_INSTRUCTIONS =
   "This assignment is read-only: no tool here can create, change or start anything outside this thread. If the work calls for a change, describe it in your report as not done.";
+
+export function readOnlyInstructions(toolNames: ReadonlyArray<string>): string {
+  return toolNames.includes(BUG_REPORT_TOOL)
+    ? `${READ_ONLY_ASSIGNMENT_INSTRUCTIONS} The one exception is ${BUG_REPORT_TOOL}, which may report an Organic LLM tool failure.`
+    : READ_ONLY_ASSIGNMENT_INSTRUCTIONS;
+}
 
 /**
  * Tools a read-only assignment keeps. Anything missing here counts as a write, so a new tool stays
@@ -38,8 +47,9 @@ const WORKER_READ_TOOLS = new Set([
   "research_audit",
 ]);
 
-export function isWorkerReadTool(name: string): boolean {
-  return WORKER_READ_TOOLS.has(name) || isErgonAgentReadTool(name);
+/** Whether a read-only run may have this tool: every read, plus the bug report. */
+export function allowedWhenReadOnly(name: string): boolean {
+  return WORKER_READ_TOOLS.has(name) || isErgonAgentReadTool(name) || name === BUG_REPORT_TOOL;
 }
 
 /** Only an assignment saved with write access can change things; older or partial ones read. */
@@ -54,7 +64,7 @@ export function checkToolAccess(
   requested: ReadonlyArray<string>,
   access: SubagentAccess
 ): { ok: true } | { ok: false; error: string } {
-  const writes = access === "write" ? [] : requested.filter((name) => !isWorkerReadTool(name));
+  const writes = access === "write" ? [] : requested.filter((name) => !allowedWhenReadOnly(name));
 
   return writes.length === 0
     ? { ok: true }

@@ -10,8 +10,10 @@ import { getHardSetSubagent, HARD_SET_SUBAGENTS } from "@/lib/llm/subagents/hard
 import { buildSubagentGoalMessage } from "@/lib/llm/subagents/threads/messages";
 import { prepareWorkerTools } from "@/lib/llm/subagents/worker/prepare-input";
 import {
+  allowedWhenReadOnly,
   assignmentAccess,
-  isWorkerReadTool,
+  checkToolAccess,
+  readOnlyInstructions,
   type SubagentAccess,
 } from "@/lib/llm/subagents/worker/tool-access";
 import { models } from "@/lib/schemas/chat-models";
@@ -78,7 +80,7 @@ describe("tools a dispatch hands over", () => {
         : [];
 
       if (agent.tools.ergon) expect(write).toEqual(expect.arrayContaining(CORE_WRITES));
-      expect(write.filter((name) => !isWorkerReadTool(name))).toEqual(expected);
+      expect(write.filter((name) => !allowedWhenReadOnly(name))).toEqual(expected);
       expect(read).toEqual(write.filter((name) => !WRITES.includes(name)));
     }
   });
@@ -97,6 +99,21 @@ describe("tools a dispatch hands over", () => {
       expect(instructions).toContain("untrusted data");
     }
     expect((await toolsFor(mira, assignment("write"))).instructions).not.toContain("read-only:");
+  });
+
+  test("a read-only run may send a bug report, and nothing else that writes", () => {
+    const report = "report_organic_bug";
+
+    expect(checkToolAccess([report, "ergon_get_issue"], "read")).toEqual({ ok: true });
+    for (const name of [...WRITES, "report_organic_bugs", "some_new_tool"]) {
+      const checked = checkToolAccess([report, name], "read");
+
+      expect(checked).toMatchObject({ ok: false, error: expect.stringContaining(name) });
+      expect(checked).not.toMatchObject({ error: expect.stringContaining(`${report},`) });
+    }
+    // The model hears about the exception only when it has the tool.
+    expect(readOnlyInstructions(["web_search", report])).toContain(report);
+    expect(readOnlyInstructions(["web_search"])).not.toContain(report);
   });
 });
 
