@@ -63,12 +63,14 @@ memory.db
 /.cursor/rules/*
 !/.cursor/rules/subagent-card-lab.mdc
 !/.cursor/rules/design-backbone.mdc
+!/.cursor/rules/release-notes.mdc
 /.claude/*
 !/.claude/skills/
 !/.claude/rules/
 /.claude/rules/*
 !/.claude/rules/subagent-card-lab.md
 !/.claude/rules/design-backbone.md
+!/.claude/rules/release-notes.md
 # Antigravity legacy skill root (.agents/skills is preferred).
 /.agent/*
 !/.agent/skills/

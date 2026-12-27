@@ -32,6 +32,7 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Product hub maintenance: [organic-llm-hub](.agents/skills/organic-llm-hub/SKILL.md).
 - Subagent card or card lab changes: [subagent-card-lab](.agents/skills/subagent-card-lab/SKILL.md).
 - App versioning: [app-semver](.agents/skills/app-semver/SKILL.md).
+- Release note for every shipped change: [release-notes](.agents/skills/release-notes/SKILL.md).
 - Code walkthrough domain maps: [code-walkthrough-domains](.agents/skills/code-walkthrough-domains/SKILL.md).
 - Spring-driven layout morphs: [nebulae-morph-physics](.agents/skills/nebulae-morph-physics/SKILL.md).
 - Preview branch integration: [preview-branch](.agents/skills/preview-branch/SKILL.md).
@@ -141,6 +142,8 @@ run; `-t "name"` filters by test name.
 - Write guides you produce for the user (lab guides, implementation walkthroughs, how-tos) to
   the private hub (`organic-llm-hub/`, e.g. `organic-llm-hub/design/`), not this repo, unless
   the user says otherwise. Refer to code there by repo path, not relative link.
+- Add a release note file with every change to shipped code, in the same PR and without being
+  asked. The owner never writes them. See [release-notes](.agents/skills/release-notes/SKILL.md).
 
 **Ask first**
 
