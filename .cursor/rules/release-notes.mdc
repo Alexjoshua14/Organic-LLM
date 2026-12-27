@@ -1,0 +1,7 @@
+---
+description: Every shipped change adds its own release note file, without being asked
+globs: app/**,components/**,content/**,data/**,hooks/**,lib/**,public/**,styles/**,llm/**,config/**,providers/**,contexts/**,types/**,package.json,next.config.js,proxy.ts,middleware.ts
+alwaysApply: false
+---
+
+Read and follow the shared rule at [.agents/rules/release-notes.md](../../.agents/rules/release-notes.md).

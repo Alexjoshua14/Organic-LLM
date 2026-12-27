@@ -5,6 +5,7 @@ import type {
   PrepareMultitaskTurnResult,
 } from "@/lib/llm/subagents/orchestrator/prepare-multitask-turn";
 import type { SubagentThreadRow } from "@/lib/llm/subagents/threads/snapshot";
+import type { SubagentSpendReservationReport } from "@/lib/llm/subagents/orchestrator/spend-reservation";
 import type { WorktableSession } from "@/lib/llm/subagents/worktable/session";
 import type {
   BundleSelection,
@@ -37,9 +38,25 @@ import {
   createSubagentBudgetPolicy,
   selectSubagentModel,
   type SubagentBudgetPolicy,
+  type SubagentModelTier,
   type SubagentPlanBudgetInput,
 } from "@/lib/llm/subagents/orchestrator/cost-policy";
-import { listRosterHardSetSubagents } from "@/lib/llm/subagents/hard-set/registry";
+import {
+  getHardSetSubagent,
+  listRosterHardSetSubagents,
+} from "@/lib/llm/subagents/hard-set/registry";
+import {
+  checkToolAllowlist,
+  CONTEXT_READER_TOOL_NAME,
+  listDispatchableModels,
+  resolveDispatchEffort,
+  resolveDispatchModel,
+} from "@/lib/llm/subagents/orchestrator/dispatch-selection";
+import { parseContextRef } from "@/lib/llm/subagents/orchestrator/context-sources";
+import {
+  createContextLookupTool,
+  MEMORY_OFF_ERROR,
+} from "@/lib/llm/subagents/orchestrator/context-lookup-tool";
 import { withReadSubagentThreadTool } from "@/lib/llm/subagents/orchestrator/read-subagent-thread-tool";
 import { buildSubagentGoalMessage, uiMessageText } from "@/lib/llm/subagents/threads/messages";
 import {
@@ -53,7 +70,11 @@ import {
   selectWorkerHistory,
   workerModelMessages,
 } from "@/lib/llm/subagents/worker/prepare-input";
-import { SUBAGENT_THREAD_CONTEXT_MESSAGES } from "@/lib/llm/subagents/worker/cost-limits";
+import {
+  SUBAGENT_MAX_RUN_COST_USD,
+  SUBAGENT_THREAD_CONTEXT_MESSAGES,
+  subagentRunLimits,
+} from "@/lib/llm/subagents/worker/cost-limits";
 import { resolveEffectiveSubagentStatus } from "@/lib/llm/subagents/threads/status";
 import { getWorkbenchManpage } from "@/lib/llm/subagents/worktable/manpages";
 import {
@@ -81,6 +102,9 @@ import {
   WORKTABLE_LIMITS,
   WorktableItemInputSchema,
 } from "@/lib/llm/subagents/worktable/types";
+import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
+import { ChatEffortLevelSchema } from "@/lib/schemas/chat-effort";
+import { chatModelById } from "@/lib/schemas/chat-models";
 
 /** Orchestrator-thread messages searched when quoting the user. */
 const USER_MESSAGE_LOOKBACK = 40;
@@ -97,6 +121,8 @@ export type OrchestratorToolDeps = Pick<
   | "setStatus"
   | "enqueueWorker"
   | "inspectWorkerInput"
+  | "contextSources"
+  | "spendReservation"
 >;
 
 export type OrchestratorToolsInput = {
@@ -107,6 +133,8 @@ export type OrchestratorToolsInput = {
   /** The orchestrator's model; workers are selected separately by the cost policy. */
   modelId: string;
   zeroDataRetention: boolean;
+  /** The turn's memory toggle. Off (the default): no memory is retrieved or attached. */
+  memoryEnabled?: boolean;
   /** True on heartbeat-triggered turns, which dispatch under a tighter cap. */
   autonomous: boolean;
   /**
@@ -185,6 +213,7 @@ export function countAutonomousDispatchesSinceUser(messages: ReadonlyArray<UIMes
 export const ORCHESTRATOR_TOOL_INSTRUCTIONS = [
   "Use dispatch_subagent only when the budget-first policy in [Orchestrator] warrants a specialist. Prefer one economy worker; additional parallel dispatches need additionalDispatchReason, and standard/frontier modelTier needs modelReason.",
   'Use worktable to keep reusable context bundles — create once, update single items, and send again. Call worktable({ action: "man", topic }) for detailed LLM manpages on shorthand, budget, rabbit_hole, or any specialist.',
+  "You assemble each worker call: the brief, context and memory refs, the model, effort and a tool allowlist. When the user names a model, pass their words as model and report a refusal instead of choosing another. Different models on the same brief go to different specialists. tools only narrows a specialist's own tools. Use context_lookup, when you have it, to find memories, rabbit holes and Strata pages, then attach memory:<id>, rabbithole:<session>[/<node>] or strata:<pageId>.",
   "Use shorthand references (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>, bundle:<id>) to bundle context without copying bulky text. Route connector:github to Reed, connector:dossier|education|career|resume to Lyra, and connector:preferences to Archer. Select only relevant bundle items and source excerpts. Use dryRun to inspect complete input and USD budget sizing.",
 ].join(" ");
 
@@ -241,7 +270,7 @@ const WorktableToolInputSchema = z.object({
     .max(WORKTABLE_LIMITS.itemsPerBundle)
     .optional()
     .describe(
-      "create/add_items: shorthand refs to expand into items (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>)."
+      "create/add_items: shorthand refs to expand into items (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>, memory:<id>, rabbithole:<session>[/<node>], strata:<pageId>)."
     ),
   itemIds: z
     .array(z.string().max(32))
@@ -276,7 +305,31 @@ const DispatchToolInputSchema = z.object({
     .max(500)
     .optional()
     .describe(
-      "Required for standard and frontier: why this task cannot be done well by a cheaper worker (at least 20 characters)."
+      "Required for standard, frontier and model: why this task needs that choice, e.g. that the user asked for it (at least 20 characters)."
+    ),
+  model: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe(
+      "An exact model, when the user names one: a catalog id, alias or name, in their words. Refused if unavailable; never substituted. Not with modelTier."
+    ),
+  effort: ChatEffortLevelSchema.optional().describe(
+    "Reasoning effort for this run. Refused if the model doesn't support that level. Omit for the provider default."
+  ),
+  tools: z
+    .array(z.string().min(1).max(64))
+    .max(48)
+    .optional()
+    .describe(
+      "Allowlist that narrows the specialist's own tools for this run; [] gives none. Omit for all of theirs. A dryRun lists them."
+    ),
+  memories: z
+    .enum(["auto", "none"])
+    .optional()
+    .describe(
+      "Default auto: a few saved memories relevant to the brief are attached when memory is on and the specialist's policy allows it. none skips that."
     ),
   additionalDispatchReason: z
     .string()
@@ -297,7 +350,7 @@ const DispatchToolInputSchema = z.object({
     .max(WORKTABLE_LIMITS.itemsPerBundle)
     .optional()
     .describe(
-      "Compact shorthand refs for this dispatch (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>, bundle:<id>)."
+      "Compact shorthand refs for this dispatch (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>, bundle:<id>, memory:<id>, rabbithole:<session>[/<node>], strata:<pageId>)."
     ),
   history: z
     .enum(["continue", "fresh"])
@@ -432,6 +485,38 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       : null;
   };
 
+  const contextSources = deps.contextSources;
+  const memoryEnabled = input.memoryEnabled === true;
+
+  /** A memory, rabbit hole or Strata ref, read in full after the owner check. */
+  const resolveContextRef = async (
+    ref: string,
+    kind: "memory" | "rabbit_hole" | "strata"
+  ): Promise<Resolution<ResolvedWorktableItem>> => {
+    if (kind === "memory" && !memoryEnabled) return { ok: false, error: MEMORY_OFF_ERROR };
+    if (!contextSources) return { ok: false, error: `${ref} can't be read in this turn.` };
+    const found = await contextSources.read(ref);
+
+    if (!found.ok) return found;
+    const { document } = found;
+    const cut = document.text.length > WORKTABLE_LIMITS.sourceChars;
+
+    return {
+      ok: true,
+      value: {
+        kind: kind === "memory" ? "memory" : "note",
+        label: (cut ? `${document.title} (beginning only)` : document.title).slice(
+          0,
+          WORKTABLE_LIMITS.labelChars
+        ),
+        text: document.text.slice(0, WORKTABLE_LIMITS.sourceChars),
+        sourceRef: document.ref,
+        sourceMessageId: null,
+        agentId: null,
+      },
+    };
+  };
+
   const resolveShorthandList = async (
     refs: ReadonlyArray<string> | undefined
   ): Promise<
@@ -476,6 +561,16 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     const resolvedBundles: string[] = [];
 
     for (const ref of refs) {
+      const saved = parseContextRef(ref);
+
+      if (saved) {
+        const item = await resolveContextRef(saved.ref, saved.kind);
+
+        if (!item.ok) return item;
+        resolvedItems.push(item.value);
+        continue;
+      }
+
       const outcome = input.resolveShorthandItem
         ? await input.resolveShorthandItem(ref)
         : resolveShorthandRef(ref, {
@@ -741,13 +836,34 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
           "One specialist is the default. A second dispatch needs additionalDispatchReason explaining the independent work it adds (at least 20 characters).",
       };
     }
-    const selection = selectSubagentModel({
-      tier: args.modelTier,
-      reason: args.modelReason,
-      zeroDataRetention: input.zeroDataRetention,
-    });
+    let selection: { modelId: string; tier?: SubagentModelTier };
 
-    if (!selection.ok) return { success: false, ok: false, error: selection.error };
+    if (args.model !== undefined) {
+      const refuse = (error: string) => ({ success: false, ok: false, error });
+
+      if (args.modelTier) return refuse("Pass model or modelTier, not both.");
+      if ((args.modelReason?.trim().length ?? 0) < 20) {
+        return refuse(
+          "Naming a model needs modelReason, e.g. that the user asked for it (at least 20 characters)."
+        );
+      }
+      const named = resolveDispatchModel(args.model, input.zeroDataRetention);
+
+      if (!named.ok) return refuse(named.error);
+      selection = { modelId: named.model.id };
+    } else {
+      const tiered = selectSubagentModel({
+        tier: args.modelTier,
+        reason: args.modelReason,
+        zeroDataRetention: input.zeroDataRetention,
+      });
+
+      if (!tiered.ok) return { success: false, ok: false, error: tiered.error };
+      selection = tiered;
+    }
+    const effort = resolveDispatchEffort(selection.modelId, args.effort);
+
+    if (!effort.ok) return { success: false, ok: false, error: effort.error };
 
     const brief = args.brief.trim();
 
@@ -790,6 +906,8 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     ];
     let bundles: ContextBundle[] = [];
     let omittedBundleItems = 0;
+    /** What the assembled call leaves out, in words the user can act on. */
+    const omissions: string[] = [];
 
     if (bundleSelections.length) {
       const table = input.worktable ? await input.worktable.read() : null;
@@ -800,6 +918,21 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
         bundles = selected.bundles;
         omittedBundleItems = selected.omittedItems;
+        if (omittedBundleItems > 0) {
+          omissions.push(`${omittedBundleItems} bundle item(s) not selected.`);
+        }
+        if (!memoryEnabled) {
+          // Saved bundles can hold memories from a turn when memory was on.
+          bundles = bundles.map((bundle) => {
+            const items = bundle.items.filter((item) => !item.sourceRef?.startsWith("memory:"));
+
+            if (items.length < bundle.items.length) {
+              omissions.push(`Memory is off: saved memories in "${bundle.name}" were left out.`);
+            }
+
+            return { ...bundle, items };
+          });
+        }
       } catch (error) {
         return {
           success: false,
@@ -812,7 +945,52 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     const items = await resolveItems(args.items);
 
     if (!items.ok) return { success: false, ok: false, error: items.error };
-    const combinedItems = [...items.value, ...expandedShorthand.value.items];
+    const requestedItems = [...items.value, ...expandedShorthand.value.items];
+    const persona = getHardSetSubagent(agentId);
+    const autoItems: ResolvedWorktableItem[] = [];
+
+    if (args.memories !== "none") {
+      if (!memoryEnabled) {
+        omissions.push("Memory is off for this turn, so no memories were retrieved.");
+      } else if (persona?.tools.memory === false) {
+        omissions.push(
+          `${persona.name}'s tool policy keeps memory off, so none were added automatically. Attach one with memory:<id> if the assignment needs it.`
+        );
+      } else if (!contextSources) {
+        omissions.push("Memory retrieval is unavailable.");
+      } else {
+        const found = await contextSources.relevantMemories(brief);
+
+        if (!found.ok) {
+          omissions.push("Memory retrieval failed; no memories were added.");
+        } else {
+          const attached = new Set(
+            [...requestedItems, ...bundles.flatMap((bundle) => bundle.items)].map(
+              (item) => item.sourceRef
+            )
+          );
+
+          for (const memory of found.memories) {
+            if (attached.has(memory.ref)) continue;
+            autoItems.push({
+              kind: "memory",
+              label: memory.title,
+              text: memory.text.slice(0, WORKTABLE_LIMITS.sourceChars),
+              sourceRef: memory.ref,
+              sourceMessageId: null,
+              agentId: null,
+            });
+          }
+          if (found.belowRelevance > 0) {
+            omissions.push(
+              `${found.belowRelevance} memory match(es) below the relevance floor were left out.`
+            );
+          }
+        }
+      }
+    }
+    const autoRefs = new Set(autoItems.map((item) => item.sourceRef));
+    const combinedItems = [...requestedItems, ...autoItems];
     let rendered: Awaited<ReturnType<typeof renderDispatchContext>>;
 
     try {
@@ -838,12 +1016,17 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         JSON.stringify([
           brief,
           bundles.map((bundle) => [bundle.name, bundle.instructions]),
-          rendered.items.map(({ itemId: _id, ...item }) => item),
+          rendered.items
+            .filter((item) => !autoRefs.has(item.sourceRef))
+            .map(({ itemId: _id, ...item }) => item),
         ])
       )
       .digest("hex");
 
-    if (dispatchedWork.has(fingerprint)) {
+    // A default-model dispatch and a repeat on the same named model both count as the same work.
+    const workKey = `${fingerprint}:${args.model !== undefined ? selection.modelId : "default"}`;
+
+    if (dispatchedWork.has(workKey)) {
       return {
         success: false,
         ok: false,
@@ -859,15 +1042,15 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       now: now(),
     });
     let selectedHistory: ReturnType<typeof selectWorkerHistory>;
+    let availableHistory = 0;
 
     try {
-      selectedHistory = selectWorkerHistory(
-        existing
-          ? await deps.loadMessages(existing.threadId, SUBAGENT_THREAD_CONTEXT_MESSAGES)
-          : [],
-        args.history,
-        args.historyMessageIds
-      );
+      const loaded = existing
+        ? await deps.loadMessages(existing.threadId, SUBAGENT_THREAD_CONTEXT_MESSAGES)
+        : [];
+
+      availableHistory = loaded.length;
+      selectedHistory = selectWorkerHistory(loaded, args.history, args.historyMessageIds);
     } catch (error) {
       return {
         success: false,
@@ -905,6 +1088,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         threadId: existing?.threadId ?? goal.goalId,
         agentId,
         modelId: selection.modelId,
+        ...(args.tools ? { toolAllowlist: args.tools } : {}),
       });
     } catch {
       return {
@@ -935,6 +1119,31 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       }
     }
 
+    if (args.tools) {
+      const allowed = inspection.tools
+        ? checkToolAllowlist(
+            resolveSubagentIdentity(agentId).name,
+            args.tools,
+            inspection.tools.available
+          )
+        : {
+            ok: false as const,
+            error:
+              "This subagent's tools couldn't be listed, so the allowlist can't be checked; nothing was queued.",
+          };
+
+      if (!allowed.ok) return { success: false, ok: false, agentId, error: allowed.error };
+    }
+    const toolList = inspection.tools?.effective ?? null;
+
+    assignment = {
+      ...assignment,
+      metadata: {
+        ...assignment.metadata!,
+        dispatch: { effort: effort.effort, tools: toolList },
+      },
+    };
+
     const manifest = {
       items: rendered.manifest,
       omittedBundleItems,
@@ -955,6 +1164,74 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       zeroDataRetention: input.zeroDataRetention,
     };
 
+    const droppedHistory = availableHistory - selectedHistory.messages.length;
+    const truncated = rendered.manifest.filter((item) => item.truncated).length;
+    const maxOutputTokens = subagentRunLimits(persona?.tools.research === true).maxOutputTokens;
+    const ceilingUsd = Math.max(
+      SUBAGENT_MAX_RUN_COST_USD,
+      computeUsageCostUsd(selection.modelId, {
+        inputTokens: inspection.budget.estimatedInputTokens,
+        outputTokens: maxOutputTokens,
+      })
+    );
+
+    if (droppedHistory > 0) omissions.push(`${droppedHistory} earlier thread message(s) not sent.`);
+    if (truncated > 0) {
+      omissions.push(
+        `${truncated} context item(s) previewed only; the rest is readable with read_context_item.`
+      );
+    }
+    const removedTools = inspection.tools?.available.filter(
+      (name) => !inspection.tools!.effective.includes(name)
+    );
+
+    if (removedTools?.length) omissions.push(`Tools withheld: ${removedTools.join(", ")}.`);
+    if (inspection.tools && !inspection.tools.callable) {
+      omissions.push(
+        `Tool calls are off: a full step on this model can exceed the $${SUBAGENT_MAX_RUN_COST_USD.toFixed(2)} run ceiling, so it answers from the context sent.`
+      );
+    }
+    if (!inspection.tools) omissions.push("The tool list couldn't be inspected.");
+
+    /** The whole assembled worker call, for dry runs and for the record. */
+    const assemble = (reservation: SubagentSpendReservationReport) => ({
+      brief,
+      model: {
+        id: selection.modelId,
+        name: chatModelById(selection.modelId)?.name ?? selection.modelId,
+        tier: selection.tier ?? null,
+        named: args.model !== undefined,
+      },
+      effort: effort.effort,
+      tools: inspection.tools
+        ? {
+            allowlist: args.tools ?? null,
+            effective: inspection.tools.effective,
+            withheld: removedTools ?? [],
+            callable: inspection.tools.callable,
+            alwaysAttached: CONTEXT_READER_TOOL_NAME,
+          }
+        : null,
+      memories: rendered.manifest
+        .filter((item) => item.kind === "memory")
+        .map((item) => ({
+          ref: item.sourceRef ?? null,
+          added: item.sourceRef && autoRefs.has(item.sourceRef) ? "auto" : "requested",
+          chars: item.originalChars,
+        })),
+      cost: {
+        estimatedInputTokens: inspection.budget.estimatedInputTokens,
+        estimatedColdCostUsd: budgetCheck.estimatedCostUsd,
+        ceilingUsd,
+      },
+      reservation,
+      omissions,
+    });
+    const unreserved: SubagentSpendReservationReport = {
+      status: deps.spendReservation ? "would_reserve" : "unavailable",
+      ceilingUsd,
+    };
+
     if (!budgetCheck.ok) {
       return {
         success: false,
@@ -963,6 +1240,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         modelId: selection.modelId,
         modelTier: selection.tier,
         manifest,
+        call: assemble(unreserved),
         budget: budgetReport,
         suggestedTier: budgetCheck.suggestedTier,
         error: budgetCheck.error,
@@ -974,6 +1252,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         success: false,
         ok: false,
         manifest,
+        call: assemble(unreserved),
         budget: budgetReport,
         error:
           "Selected worker input exceeds its budget including tools, instructions, retained history, and tool-result headroom. Select fewer items/excerpts or use fresh/historyMessageIds; required content must stay intact.",
@@ -987,66 +1266,115 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         modelId: selection.modelId,
         modelTier: selection.tier,
         manifest,
+        call: assemble(unreserved),
         budget: budgetReport,
       };
 
-    if (input.autonomous) {
-      // This turn's allowance, which the spend ceiling can zero, gates both paths.
-      if (autonomousLeft <= 0) {
+    if (input.autonomous && autonomousLeft <= 0) {
+      return {
+        success: false,
+        ok: false,
+        error:
+          "Automatic turns have used their dispatch allowance or spend ceiling until the user speaks again. Tell the user what you would send next instead.",
+      };
+    }
+
+    const limiter = deps.spendReservation;
+    let reservation: SubagentSpendReservationReport = unreserved;
+
+    if (limiter) {
+      const held = await limiter.reserve({
+        goalId: goal.goalId,
+        modelId: selection.modelId,
+        estimatedInputTokens: inspection.budget.estimatedInputTokens,
+        maxOutputTokensPerStep: maxOutputTokens,
+        estimatedColdCostUsd: budgetCheck.estimatedCostUsd,
+        ceilingUsd,
+      });
+
+      if (!held.ok) {
         return {
           success: false,
           ok: false,
-          error:
-            "Automatic turns have used their dispatch allowance or spend ceiling until the user speaks again. Tell the user what you would send next instead.",
+          agentId,
+          call: assemble({ status: "refused", ceilingUsd }),
+          error: held.error,
         };
       }
+      reservation = {
+        status: "reserved",
+        ceilingUsd,
+        reservationId: held.reservationId,
+        reservedUsd: held.reservedUsd,
+      };
+    }
+    const releaseReservation = async () => {
+      if (reservation.status === "reserved") await limiter?.release(reservation.reservationId);
+    };
+
+    if (input.autonomous) {
       if (input.worktable) {
         // The store-level count also holds across concurrent automatic turns.
         const reserved = await input.worktable.mutate((table) =>
           reserveAutonomousDispatch(table, ORCHESTRATOR_MAX_AUTONOMOUS_DISPATCHES)
         );
 
-        if (!reserved.ok) return { success: false, ok: false, error: reserved.error };
+        if (!reserved.ok) {
+          await releaseReservation();
+
+          return { success: false, ok: false, error: reserved.error };
+        }
       }
       autonomousLeft -= 1;
     }
 
     const identity = resolveSubagentIdentity(agentId);
-    const threadId =
-      existing?.threadId ??
-      (await deps.ensureChild({
-        parentThreadId: orchestratorThreadId,
-        agentId,
-        title: `${identity.name} · ${identity.role}`,
-      }));
+    let threadId: string | null = null;
+    let queued = false;
 
-    if (!threadId) {
-      return {
-        success: false,
-        ok: false,
-        error:
-          "Subagent storage is unavailable, so nothing was sent. Do the work here or tell the user.",
-      };
+    try {
+      threadId =
+        existing?.threadId ??
+        (await deps.ensureChild({
+          parentThreadId: orchestratorThreadId,
+          agentId,
+          title: `${identity.name} · ${identity.role}`,
+        }));
+
+      if (!threadId) {
+        return {
+          success: false,
+          ok: false,
+          error:
+            "Subagent storage is unavailable, so nothing was sent. Do the work here or tell the user.",
+        };
+      }
+
+      const saved = await deps.appendMessages(threadId, [assignment]);
+
+      if (!saved)
+        return {
+          success: false,
+          ok: false,
+          error: "Could not save the assignment, so nothing was sent.",
+        };
+      await deps.setStatus(threadId, "working");
+      await deps.enqueueWorker({
+        goal,
+        threadId,
+        modelId: selection.modelId,
+        zeroDataRetention: input.zeroDataRetention,
+        ...(effort.effort !== "auto" ? { effort: effort.effort } : {}),
+        ...(args.tools ? { tools: args.tools } : {}),
+        ...(reservation.status === "reserved" ? { reservationId: reservation.reservationId } : {}),
+      });
+      queued = true;
+    } finally {
+      if (!queued) await releaseReservation();
     }
-
-    const saved = await deps.appendMessages(threadId, [assignment]);
-
-    if (!saved)
-      return {
-        success: false,
-        ok: false,
-        error: "Could not save the assignment, so nothing was sent.",
-      };
-    await deps.setStatus(threadId, "working");
-    await deps.enqueueWorker({
-      goal,
-      threadId,
-      modelId: selection.modelId,
-      zeroDataRetention: input.zeroDataRetention,
-    });
     dispatchesThisTurn += 1;
     dispatchedAgents.add(agentId);
-    dispatchedWork.add(fingerprint);
+    dispatchedWork.add(workKey);
     const recordedBudget = budgetLedger.recordDispatch(budgetCheck.estimatedCostUsd);
 
     if (bundles.length > 0) {
@@ -1088,6 +1416,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       contextItems: bundles.reduce((n, b) => n + b.items.length, 0) + combinedItems.length,
       contextChars: context.length,
       manifest,
+      call: assemble(reservation),
       budget: {
         estimatedCostUsd: budgetCheck.estimatedCostUsd,
         turnEstimatedSpendUsd: recordedBudget.turnSpentEstimatedUsd,
@@ -1098,8 +1427,12 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     };
   };
 
+  const modelIds = listDispatchableModels(input.zeroDataRetention)
+    .map((model) => model.id)
+    .join(", ");
   const dispatch_subagent = tool({
     description:
+      `Models you may name in model: ${modelIds}. ` +
       "Send necessary work to one idle specialist under the budget-first policy. Defaults to an economy model (or micro/standard/frontier with budget check). Additional dispatches need a reason for independent work; standard and frontier tiers need a model justification. Supports shorthand context refs (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, bundle:<id>). Route GitHub to Reed, research and career slices to Lyra, and architecture preferences to Archer. Returns immediately.",
     inputSchema: DispatchToolInputSchema,
     // One at a time: parallel calls in a step must not overrun the caps or race a child thread.
@@ -1112,7 +1445,13 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     },
   });
 
-  return { worktable, dispatch_subagent };
+  return {
+    worktable,
+    dispatch_subagent,
+    ...(contextSources
+      ? { context_lookup: createContextLookupTool(contextSources, memoryEnabled) }
+      : {}),
+  };
 }
 
 /**

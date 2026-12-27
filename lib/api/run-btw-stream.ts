@@ -10,7 +10,7 @@ import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { buildEffortProviderOptions } from "@/lib/schemas/chat-effort";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
 
 const logger = createLogger("lib/api/run-btw-stream.ts");
@@ -44,9 +44,10 @@ export function runBtwStream(params: RunBtwStreamParams): Response {
       route: "/api/chat/[id]/btw",
     }),
     model: modelId,
-    instructions: appendCurrentDate(
-      `${BTW_SYSTEM_PROMPT}\n\n<conversation_snapshot>\n${params.snapshotText}\n</conversation_snapshot>`
-    ),
+    instructions: appendTurnSystemTail(
+      `${BTW_SYSTEM_PROMPT}\n\n<conversation_snapshot>\n${params.snapshotText}\n</conversation_snapshot>`,
+      { modelRoute: modelId }
+    ).prompt,
     messages: params.messages,
     maxOutputTokens: BTW_MAX_OUTPUT_TOKENS,
     experimental_transform: smoothStream({ delayInMs: 20, chunking: CHAT_STREAM_CHUNKING }),

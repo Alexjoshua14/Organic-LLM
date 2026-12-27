@@ -63,12 +63,20 @@ memory.db
 /.cursor/rules/*
 !/.cursor/rules/subagent-card-lab.mdc
 !/.cursor/rules/design-backbone.mdc
+!/.cursor/rules/release-notes.mdc
 /.claude/*
 !/.claude/skills/
 !/.claude/rules/
 /.claude/rules/*
 !/.claude/rules/subagent-card-lab.md
 !/.claude/rules/design-backbone.md
+!/.claude/rules/release-notes.md
+# Antigravity legacy skill root (.agents/skills is preferred).
+/.agent/*
+!/.agent/skills/
+# Codex local state; version only the thin project adapter note.
+/.codex/*
+!/.codex/README.md
 
 # Local profile (personal data, never committed)
 .local-profile.md
@@ -85,3 +93,4 @@ data/noesis/
 
 # clerk configuration (can include secrets)
 /.clerk/
+/.release-notes.json

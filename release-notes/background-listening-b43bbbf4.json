@@ -1,0 +1,5 @@
+{
+  "title": "Speak stays muted until you turn the mic back on",
+  "detail": "Speak can keep listening in the background, and it never reopens the microphone by itself after you mute it. A paused call now shows a clear Resume live mic button.",
+  "path": "lib/speak/mic-intent.ts"
+}

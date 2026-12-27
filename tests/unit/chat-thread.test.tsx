@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { ReactElement } from "react";
 import type { UIMessage } from "ai";
-import { cleanup } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
 
 import { ChatThread } from "@/components/chat/chat-thread";
+import { GenUIChatActionsContext } from "@/components/chat/gen-ui/chat-actions";
 import { ChoiceProvider } from "@/components/chat/gen-ui/choice-context";
 import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import { OPTIMISTIC_MESSAGE_RECEIVED_LABEL } from "@/lib/chat/optimistic-ai-action";
@@ -228,4 +229,47 @@ describe("ChatThread choice receipts", () => {
     expect(getByText("What are white holes?")).toBeTruthy();
     expect(getByText("Keep this reply visible.")).toBeTruthy();
   });
+});
+
+test("a legacy interrupted Ergon turn offers approval in the same thread without sending on load", () => {
+  const send = mock(async (_text: string) => {});
+  const interrupted: UIMessage = {
+    id: "interrupted",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-ergon_save_issue",
+        toolCallId: "write",
+        state: "input-available",
+        input: { title: "Map the observatory" },
+      },
+    ],
+  };
+  const failedFollowup: UIMessage = {
+    id: "follow-up",
+    role: "user",
+    parts: [{ type: "text", text: "Continue." }],
+  };
+  const failedReply: UIMessage = {
+    id: "failed-reply",
+    role: "assistant",
+    parts: [{ type: "data-context-budget", data: {} }],
+  };
+  const view = renderThread(
+    <GenUIChatActionsContext.Provider value={{ send }}>
+      <Conversation>
+        <ChatThread
+          messages={[userMessage, interrupted, failedFollowup, failedReply]}
+          status="error"
+          showActions={false}
+        />
+      </Conversation>
+    </GenUIChatActionsContext.Provider>
+  );
+  expect(view.getByText(/this reply ended before organic could finish/i)).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+
+  fireEvent.click(view.getByRole("button", { name: "Approve and continue" }));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]?.[0]).toContain("Ask me before repeating any unconfirmed write");
 });

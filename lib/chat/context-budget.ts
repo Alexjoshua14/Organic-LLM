@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ContextEffortLevel } from "@/lib/memory/context-effort";
+import type { RuntimeSnapshot } from "@/lib/runtime/snapshot";
 
 import { resolveChatModelId } from "@/lib/api/resolve-chat-model";
 import { CHAT_RESPONSE_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
@@ -39,6 +40,7 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 
 /** Known gateway model input windows (tokens). */
 const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
+  "openai/gpt-6.3-astra": 1_050_000,
   "openai/gpt-6.2-astra": 1_050_000,
   "openai/gpt-6.2-sol": 1_050_000,
   "openai/gpt-6.1-sol": 1_050_000,
@@ -64,8 +66,10 @@ const MODEL_CONTEXT_WINDOW_TOKENS: Record<string, number> = {
   "anthropic/claude-fable-5.2": 1_000_000,
   "anthropic/claude-fable-5.1": 1_000_000,
   "anthropic/claude-fable-5": 1_000_000,
+  "anthropic/claude-opus-5.6": 1_000_000,
   "anthropic/claude-opus-5.5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,
+  "anthropic/claude-sonnet-5.6": 1_000_000,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-haiku-5.5": 1_000_000,
@@ -133,6 +137,11 @@ export type ContextBudgetEstimate = {
    * so the HUD can show what actually went into that window.
    */
   lastTurn?: ContextBudgetLastTurn;
+  /**
+   * Server runtime snapshot for this send (COA-431). Attached for admin diagnostics only;
+   * never trust client-supplied deployment/model fields here.
+   */
+  runtime?: RuntimeSnapshot;
   /** `server` when built from context assembly; `default` for new-thread baseline; `client` for local compose. */
   source?: "server" | "default" | "client";
 };
@@ -155,7 +164,12 @@ export type ContextBudgetLastTurn = {
 
 export type ContextBudgetUsage = {
   inputTokens?: number;
+  /** Fresh tokens as reported by the provider, excluding both reads and writes. */
+  uncachedInputTokens?: number;
+  /** Provider cache reads (subset of input). */
   cachedInputTokens?: number;
+  /** Provider cache writes when reported; not a subset of input the same way reads are. */
+  cacheWriteTokens?: number;
   outputTokens?: number;
   costUsd?: number;
   costSource?: "gateway" | "estimate";
@@ -195,6 +209,7 @@ export type FinalizeContextBudgetParams = {
   memoriesInjected?: number;
   lastTurn?: ContextBudgetLastTurn;
   memoryContext?: ContextMemoryReference[];
+  runtime?: RuntimeSnapshot;
   source?: ContextBudgetEstimate["source"];
 };
 
@@ -216,6 +231,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    runtime,
     source,
   } = params;
 
@@ -253,6 +269,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    runtime,
     source,
   };
 }

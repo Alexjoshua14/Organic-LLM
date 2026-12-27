@@ -5,6 +5,7 @@ export const SpeakToolNameSchema = z.enum([
   "stage_turn",
   "read_stage",
   "update_display_text",
+  "show_copyable_text",
   "render_gen_ui",
   "refresh_component",
   "upsert_ui_state",

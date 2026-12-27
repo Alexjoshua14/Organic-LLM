@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
 import { useRef } from "react";
 
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
@@ -43,6 +43,14 @@ afterAll(() => {
   mock.module("@/lib/context/chat-context", () => chat);
 });
 
+/**
+ * The Stage has loaded once its Pieces tool exists. `waitFor` reruns its callback on every DOM
+ * mutation while the Stage loads, and a role query by name makes jsdom compute every button's
+ * accessible name each time: over a second per load on the Pi. A selector is enough to wait on.
+ */
+const stageLoaded = (app: RenderResult) =>
+  waitFor(() => expect(app.container.querySelector('button[aria-label="Pieces"]')).not.toBeNull());
+
 const scope = coreInputScopes.area("stage-beta-test");
 const send = mock(async (_message: unknown) => undefined);
 function Composer({ variant = "stage-beta" }: { variant?: "default" | "stage-beta" }) {
@@ -78,7 +86,7 @@ test("Stage sends a multiline draft through the default CoreInput layout, with i
   // The same full layout as Arcadia: settings on the toolbar, not behind the compact options.
   expect(app.container.querySelector(".core-input-condensed")).toBeNull();
   expect(app.queryByRole("button", { name: "Composer options" })).toBeNull();
-  expect(app.getByRole("combobox", { name: "Model" })).toBeTruthy();
+  expect(app.getByRole("button", { name: /^Model: / })).toBeTruthy();
   // Stage has no files, and its voice session takes the dictation mic's place.
   expect(app.queryByRole("button", { name: "Add files" })).toBeNull();
   expect(app.getByRole("button", { name: "Start voice session" })).toBeTruthy();
@@ -106,7 +114,7 @@ test("default CoreInput keeps its layout, and a passed voice control takes the m
   const app = render(<Composer variant="default" />);
   expect(app.container.querySelector(".core-input-condensed")).toBeNull();
   expect(app.queryByRole("button", { name: "Composer options" })).toBeNull();
-  expect(app.getByRole("combobox", { name: "Model" })).toBeTruthy();
+  expect(app.getByRole("button", { name: /^Model: / })).toBeTruthy();
   expect(app.getByRole("button", { name: "Start voice session" })).toBeTruthy();
   expect(app.queryByRole("button", { name: "Dictate message" })).toBeNull();
 });
@@ -161,9 +169,7 @@ test("Stage returns to centered Organic, retains tucked pieces and applies serve
     return Response.json({ state });
   }) as typeof fetch;
   const app = render(<Stage />);
-  await waitFor(() =>
-    expect(Boolean(app.queryByRole("button", { name: "Pieces", hidden: true }))).toBe(true)
-  );
+  await stageLoaded(app);
   // The view listener is a passive effect of the loaded state; let it attach before commanding.
   await act(async () => {});
   expect(Boolean(app.queryByRole("article", { name: "Prep checklist" }))).toBe(false);
@@ -249,9 +255,7 @@ test("saved placement is identical after closing inspection, hiding guides, swit
     return Response.json({ state });
   }) as typeof fetch;
   const app = render(<Stage />);
-  await waitFor(() =>
-    expect(Boolean(app.queryByRole("button", { name: "Pieces", hidden: true }))).toBe(true)
-  );
+  await stageLoaded(app);
   // The view listener is a passive effect of the loaded state; let it attach before commanding.
   await act(async () => {});
   showAuthor();
@@ -279,9 +283,7 @@ test("saved placement is identical after closing inspection, hiding guides, swit
   expect(piece.style.gridColumn).toBe("16 / span 11");
   app.unmount();
   const reloaded = render(<Stage />);
-  await waitFor(() =>
-    expect(Boolean(reloaded.queryByRole("button", { name: "Pieces", hidden: true }))).toBe(true)
-  );
+  await stageLoaded(reloaded);
   await act(async () => {});
   showAuthor();
   const restored = reloaded.getByRole("article", { name: "Prep checklist" });
