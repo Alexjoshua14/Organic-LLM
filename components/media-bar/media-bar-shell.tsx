@@ -11,7 +11,7 @@ export const MEDIA_BAR_CONTROL =
 
 /** Where a bar sits on a page with no composer, clear of the home indicator. */
 export const MEDIA_BAR_PAGE_POSITION =
-  "inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+var(--spacing-inset-lg))] mx-auto flex w-full max-w-2xl justify-center px-inset-lg";
+  "inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+var(--spacing-inset-lg))] mx-auto flex w-full max-w-2xl justify-center px-inset-lg";
 
 /** The bar's resting material: the same glass as the steer tab beside it. */
 export function MediaBarSurface({ className, ...props }: Omit<ComponentProps<"div">, "children">) {

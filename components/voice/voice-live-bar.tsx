@@ -179,7 +179,7 @@ export function VoiceLiveBar({
 
         <button
           aria-label="End voice session"
-          className={cn(MEDIA_BAR_CONTROL, "transition-colors hover:text-rose-400")}
+          className={MEDIA_BAR_CONTROL}
           title="End voice session"
           type="button"
           onClick={onEnd}
