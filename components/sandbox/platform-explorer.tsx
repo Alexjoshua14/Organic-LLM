@@ -37,7 +37,7 @@ import {
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { glass } from "@/components/design-system/primitives";
 import { SandboxShell } from "@/components/sandbox/SandboxShell";
-import { pageTopBarInsets, triggerRowAlignY } from "@/lib/layout/nav-chrome";
+import { triggerInsetX, triggerRowAlignY } from "@/lib/layout/nav-chrome";
 import {
   PLATFORM_CONTEXT_SOURCES,
   PLATFORM_SAFETY_FACTS,
@@ -585,99 +585,106 @@ function CatalogBrowser({
     navigate({ view, focus: row.id });
   }
 
-  return (
-    <div className="grid items-start gap-stack-sm @4xl:grid-cols-5 @4xl:gap-stack-2xl @6xl:grid-cols-3 @6xl:gap-stack-3xl">
-      <aside className="min-w-0 @4xl:col-span-2 @6xl:col-span-1">
-        <div className="flex items-center gap-inline-sm @4xl:hidden">
-          <button
-            ref={browseRef}
-            aria-controls={id}
-            aria-expanded={expanded}
-            className={cn(
-              control,
-              "mr-auto flex items-center gap-inline-sm px-inset-sm text-sm font-medium"
-            )}
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            onKeyDown={closeOnEscape}
-          >
-            {expanded ? (
-              <X aria-hidden className="size-4" />
-            ) : (
-              <List aria-hidden className="size-4" />
-            )}
-            {expanded ? "Close" : "Browse"} {view === "lab" ? "scenarios" : label.toLowerCase()}
-          </button>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {index + 1} / {rows.length}
-          </span>
-          {rows.length > 1 &&
-            ([-1, 1] as const).map((step) => {
-              const Icon = step === -1 ? ChevronLeft : ChevronRight;
-
-              return (
-                <button
-                  key={step}
-                  aria-label={step === -1 ? "Previous item" : "Next item"}
-                  className={cn(
-                    control,
-                    "grid size-11 shrink-0 place-items-center border border-border/70"
-                  )}
-                  type="button"
-                  onClick={() => select(rows[(index + step + rows.length) % rows.length])}
-                  onKeyDown={closeOnEscape}
-                >
-                  <Icon aria-hidden className="size-4" />
-                </button>
-              );
-            })}
-        </div>
-        <ul
+  const navigation = (
+    <nav aria-label={view === "lab" ? "Lab scenarios" : label}>
+      <div className="flex items-center gap-inline-sm @4xl:hidden">
+        <button
+          ref={browseRef}
+          aria-controls={id}
+          aria-expanded={expanded}
           className={cn(
-            "space-y-stack-sm @4xl:block",
-            expanded ? "mt-stack-lg @4xl:mt-0" : "hidden"
+            control,
+            "mr-auto flex items-center gap-inline-sm px-inset-sm text-sm font-medium"
           )}
-          id={id}
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          onKeyDown={closeOnEscape}
         >
-          {rows.map((row) => {
-            const Icon = row.icon;
-            const selected = row.id === active.id;
+          {expanded ? (
+            <X aria-hidden className="size-4" />
+          ) : (
+            <List aria-hidden className="size-4" />
+          )}
+          {expanded ? "Close" : "Browse"} {view === "lab" ? "scenarios" : label.toLowerCase()}
+        </button>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {index + 1} / {rows.length}
+        </span>
+        {rows.length > 1 &&
+          ([-1, 1] as const).map((step) => {
+            const Icon = step === -1 ? ChevronLeft : ChevronRight;
 
             return (
-              <li key={row.id}>
-                <button
-                  aria-current={selected || undefined}
-                  className={cn(
-                    control,
-                    "flex w-full items-center gap-inline-md px-inset-md py-inset-md text-left text-sm @6xl:px-inset-lg @8xl:py-inset-lg @8xl:text-base",
-                    selected
-                      ? [raised, "bg-card text-foreground dark:bg-muted"]
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  data-highlighted={selected || undefined}
-                  type="button"
-                  onClick={() => select(row)}
-                  onKeyDown={closeOnEscape}
-                >
-                  <Icon aria-hidden className={cn("size-5 shrink-0", selected && "text-accent")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs text-muted-foreground">{row.category}</span>
-                    <span className="block font-medium text-foreground">{row.title}</span>
-                  </span>
-                  {selected && <ChevronRight aria-hidden className="size-4 shrink-0" />}
-                </button>
-              </li>
+              <button
+                key={step}
+                aria-label={step === -1 ? "Previous item" : "Next item"}
+                className={cn(
+                  control,
+                  "grid size-11 shrink-0 place-items-center border border-border/70"
+                )}
+                type="button"
+                onClick={() => select(rows[(index + step + rows.length) % rows.length])}
+                onKeyDown={closeOnEscape}
+              >
+                <Icon aria-hidden className="size-4" />
+              </button>
             );
           })}
-        </ul>
-      </aside>
+      </div>
+      <ul
+        className={cn("space-y-stack-sm @4xl:block", expanded ? "mt-stack-lg @4xl:mt-0" : "hidden")}
+        id={id}
+      >
+        {rows.map((row) => {
+          const Icon = row.icon;
+          const selected = row.id === active.id;
+
+          return (
+            <li key={row.id}>
+              <button
+                aria-current={selected || undefined}
+                className={cn(
+                  control,
+                  "flex w-full items-center gap-inline-md px-inset-md py-inset-md text-left text-sm @6xl:px-inset-lg @8xl:py-inset-lg @8xl:text-base",
+                  selected
+                    ? [raised, "bg-card text-foreground dark:bg-muted"]
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+                data-highlighted={selected || undefined}
+                type="button"
+                onClick={() => select(row)}
+                onKeyDown={closeOnEscape}
+              >
+                {view !== "lab" && (
+                  <Icon aria-hidden className={cn("size-5 shrink-0", selected && "text-accent")} />
+                )}
+                <span className="min-w-0 flex-1">
+                  {view !== "lab" && (
+                    <span className="block text-xs text-muted-foreground">{row.category}</span>
+                  )}
+                  <span className="block font-medium text-foreground">{row.title}</span>
+                </span>
+                {selected && <ChevronRight aria-hidden className="size-4 shrink-0" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+
+  if (view === "lab") {
+    return <SandboxShell embedded initialScenarioId={active.id} navigation={navigation} />;
+  }
+
+  return (
+    <div className="grid items-start gap-stack-sm @4xl:grid-cols-5 @4xl:gap-stack-2xl @6xl:grid-cols-3 @6xl:gap-stack-3xl">
+      <aside className="min-w-0 @4xl:col-span-2 @6xl:col-span-1">{navigation}</aside>
       <section className="min-w-0 @4xl:sticky @4xl:top-4 @4xl:col-span-3 @6xl:col-span-2">
         <span aria-live="polite" className="sr-only">
           {active.title}
         </span>
-        <DetailShell key={view === "lab" ? view : active.id} navigate={navigate} row={active}>
-          {view === "lab" && <SandboxShell embedded initialScenarioId={active.id} />}
-        </DetailShell>
+        <DetailShell key={active.id} navigate={navigate} row={active} />
       </section>
     </div>
   );
@@ -729,6 +736,21 @@ export function PlatformExplorer() {
         return;
 
       const command = event.metaKey || event.ctrlKey;
+      const region = scrollRef.current;
+
+      // A direct link starts with focus on the locked document, outside the scrollport.
+      if (
+        region &&
+        target === document.body &&
+        !command &&
+        !event.altKey &&
+        (event.key === "PageDown" || event.key === "PageUp")
+      ) {
+        event.preventDefault();
+        region.scrollBy({ top: region.clientHeight * (event.key === "PageDown" ? 1 : -1) });
+
+        return;
+      }
 
       if (
         !event.altKey &&
@@ -749,11 +771,11 @@ export function PlatformExplorer() {
   }, []);
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground motion-reduce:[&_.organic-lumen-interactive::before]:transition-none!">
+    <div className="@container flex min-h-0 flex-1 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground motion-reduce:[&_.organic-lumen-interactive::before]:transition-none!">
       <div
         className={cn(
-          "mx-auto flex w-full max-w-8xl shrink-0 items-center",
-          pageTopBarInsets,
+          "mx-auto flex w-full max-w-8xl shrink-0 items-center gap-inline-lg pr-44 @lg:pb-stack-md @lg:pt-stack-md",
+          triggerInsetX,
           triggerRowAlignY
         )}
       >
@@ -766,23 +788,65 @@ export function PlatformExplorer() {
           href="/sandbox"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          <span className="hidden @sm:inline">Sandbox</span>
+          <span className="hidden @2xl:inline">Sandbox</span>
         </Link>
+        <h1 className="hidden font-commissioner text-xl font-medium tracking-tight @lg:block @2xl:text-2xl @6xl:text-3xl">
+          Platform Explorer
+        </h1>
       </div>
       <div
         ref={scrollRef}
-        className="scroll-area-safe-bottom min-h-0 flex-1 scroll-py-6 overflow-y-auto"
+        aria-label="Platform catalog"
+        role="region"
+        tabIndex={0}
+        className={cn(
+          "min-h-0 flex-1 scroll-py-6 overflow-y-auto focus-visible:bg-muted/30 focus-visible:outline-hidden",
+          view === "lab" && "scroll-pb-40"
+        )}
       >
         <Tabs.Root
-          className="mx-auto w-full max-w-8xl space-y-stack-sm px-inset-lg py-inset-sm @sm:space-y-stack-md @sm:py-inset-lg @lg:px-inset-xl @4xl:space-y-stack-2xl @4xl:px-inset-2xl @8xl:pt-stack-3xl"
+          className="mx-auto flex min-h-full w-full max-w-8xl flex-col gap-stack-md px-inset-lg pt-stack-sm @lg:px-inset-xl @4xl:gap-stack-xl @4xl:px-inset-2xl"
           value={view}
           onValueChange={(value) => navigate({ view: parsePlatformView(value), focus: null })}
         >
-          <header className="flex flex-col gap-stack-sm @sm:gap-stack-md @2xl:flex-row @2xl:items-center @2xl:justify-between">
-            <h1 className="font-commissioner text-2xl font-normal tracking-tight @lg:text-3xl @5xl:text-4xl">
+          <header className="flex flex-col gap-stack-sm @4xl:flex-row @4xl:items-center @4xl:gap-inline-lg">
+            <h1 className="font-commissioner text-2xl font-medium tracking-tight @lg:hidden">
               Platform Explorer
             </h1>
-            <div className="organic-lumen-field flex min-h-11 w-full items-center gap-inline-sm rounded-2xl border border-input bg-card pl-inset-md @2xl:max-w-xs @5xl:max-w-sm">
+            <Tabs.List
+              aria-label="Platform explorer views"
+              className="grid min-w-0 flex-1 grid-cols-3 gap-inline-sm rounded-2xl bg-muted/70 p-inset-sm @2xl:grid-cols-6"
+            >
+              {PLATFORM_VIEWS.map((key) => {
+                const Icon = VIEW_ICONS[key];
+                const selected = view === key;
+
+                return (
+                  <Tabs.Trigger
+                    key={key}
+                    className={cn(
+                      control,
+                      "inline-flex min-w-0 items-center justify-center gap-inline-sm text-xs @sm:text-sm @8xl:text-base",
+                      selected
+                        ? [raised, "bg-card font-medium dark:bg-background"]
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    data-highlighted={selected || undefined}
+                    value={key}
+                  >
+                    <Icon
+                      aria-hidden
+                      className="hidden size-4 shrink-0 @md:block @2xl:hidden @6xl:block"
+                    />
+                    {PLATFORM_VIEW_META[key].label}
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {results[key].length}
+                    </span>
+                  </Tabs.Trigger>
+                );
+              })}
+            </Tabs.List>
+            <div className="organic-lumen-field flex min-h-11 w-full items-center gap-inline-sm rounded-2xl border border-input bg-card pl-inset-md @4xl:w-56 @6xl:w-72 @8xl:w-80">
               <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               <input
                 ref={searchRef}
@@ -817,41 +881,16 @@ export function PlatformExplorer() {
               )}
             </div>
           </header>
-          <Tabs.List
-            aria-label="Platform explorer views"
-            className="grid grid-cols-3 gap-inline-sm rounded-2xl bg-muted/70 p-inset-sm @2xl:grid-cols-6"
-          >
-            {PLATFORM_VIEWS.map((key) => {
-              const Icon = VIEW_ICONS[key];
-              const selected = view === key;
-
-              return (
-                <Tabs.Trigger
-                  key={key}
-                  className={cn(
-                    control,
-                    "inline-flex min-w-0 items-center justify-center gap-inline-sm text-xs @sm:text-sm @8xl:text-base",
-                    selected
-                      ? [raised, "bg-card font-medium dark:bg-background"]
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  data-highlighted={selected || undefined}
-                  value={key}
-                >
-                  <Icon
-                    aria-hidden
-                    className="hidden size-4 shrink-0 @md:block @2xl:hidden @5xl:block"
-                  />
-                  {PLATFORM_VIEW_META[key].label}
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {results[key].length}
-                  </span>
-                </Tabs.Trigger>
-              );
-            })}
-          </Tabs.List>
           {PLATFORM_VIEWS.map((key) => (
-            <Tabs.Content key={key} className="min-w-0 pb-stack-2xl" tabIndex={-1} value={key}>
+            <Tabs.Content
+              key={key}
+              className={cn(
+                "min-w-0 flex-1 data-[state=active]:flex flex-col",
+                key !== "lab" && "scroll-area-safe-bottom"
+              )}
+              tabIndex={-1}
+              value={key}
+            >
               {!results[view].length ? (
                 <div className="flex flex-col items-center gap-stack-lg py-stack-3xl text-center">
                   <p role="status">No matches in {PLATFORM_VIEW_META[view].label}</p>

@@ -15,12 +15,10 @@ function PlatformExplorerFallback() {
 
 export default function SandboxPlatformPage() {
   return (
-    <Page className="!items-stretch !justify-stretch h-full">
-      <div className="flex h-full w-full max-w-full flex-col overflow-hidden">
-        <Suspense fallback={<PlatformExplorerFallback />}>
-          <PlatformExplorer />
-        </Suspense>
-      </div>
+    <Page className="items-stretch justify-start overflow-hidden">
+      <Suspense fallback={<PlatformExplorerFallback />}>
+        <PlatformExplorer />
+      </Suspense>
     </Page>
   );
 }

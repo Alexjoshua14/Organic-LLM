@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { HelpCircle } from "lucide-react";
 
 import { AdaptiveSandboxInput } from "./AdaptiveSandboxInput";
+import { SandboxWorkspace } from "./SandboxWorkspace";
 import { DebugTracePanel } from "./DebugTracePanel";
 
 import { SANDBOX_SCENARIO_REGISTRY } from "@/lib/sandbox/scenarios";
@@ -59,9 +60,14 @@ export type SandboxShellProps = {
   initialScenarioId?: string;
   /** Explorer supplies the scenario navigation, description and scroll container. */
   embedded?: boolean;
+  navigation?: ReactNode;
 };
 
-export function SandboxShell({ initialScenarioId, embedded = false }: SandboxShellProps = {}) {
+export function SandboxShell({
+  initialScenarioId,
+  navigation,
+  embedded = false,
+}: SandboxShellProps = {}) {
   const [activeScenarioId, setActiveScenarioId] = useState<string>(() =>
     resolveScenarioId(initialScenarioId)
   );
@@ -81,6 +87,7 @@ export function SandboxShell({ initialScenarioId, embedded = false }: SandboxShe
       key={activeScenarioId}
       activeScenarioId={activeScenarioId}
       embedded={embedded}
+      navigation={navigation}
       environment={environment}
       setActiveScenarioId={setActiveScenarioId}
       setEnvironment={setEnvironment}
@@ -91,12 +98,14 @@ export function SandboxShell({ initialScenarioId, embedded = false }: SandboxShe
 function ScenarioRunner({
   activeScenarioId,
   embedded,
+  navigation,
   environment,
   setActiveScenarioId,
   setEnvironment,
 }: {
   activeScenarioId: string;
   embedded: boolean;
+  navigation?: ReactNode;
   environment: SandboxEnvironment;
   setActiveScenarioId: (id: string) => void;
   setEnvironment: (environment: SandboxEnvironment) => void;
@@ -209,7 +218,8 @@ function ScenarioRunner({
     <select
       className={cn(
         "rounded-md border border-border bg-card px-3 py-1.5 text-sm text-foreground",
-        embedded && "organic-lumen-field min-h-11 max-w-full focus-visible:outline-hidden"
+        embedded &&
+          "organic-lumen-field min-h-11 max-w-full rounded-xl border-transparent bg-transparent px-inset-sm focus-visible:outline-hidden focus-visible:font-medium"
       )}
       id="sandbox-environment-select"
       value={environment.type}
@@ -280,23 +290,35 @@ function ScenarioRunner({
 
   if (embedded) {
     return (
-      <div className="min-w-0 space-y-stack-2xl border-t border-border/70 p-inset-lg wrap-anywhere @sm/detail:p-inset-xl">
-        <div className="flex flex-wrap items-center justify-between gap-inline-sm">
-          <label className="text-sm font-medium" htmlFor="sandbox-environment-select">
-            Environment
-          </label>
-          {environmentSelect}
-        </div>
-        <div className="min-w-0">{artifact}</div>
-        <div
-          className={cn(
-            "flex min-w-0 flex-col items-center",
-            activeScenario.inputMode !== "chat" &&
-              "organic-focus-scope [&_select]:min-h-11 [&_button]:min-h-11"
-          )}
-        >
-          {input}
-        </div>
+      <SandboxWorkspace
+        sidebar={
+          <>
+            <h2 className="mb-stack-md hidden px-inset-md text-xs font-medium uppercase tracking-wider text-muted-foreground @4xl:block">
+              Lab scenarios
+            </h2>
+            {navigation}
+            <div className="mt-stack-sm flex flex-wrap items-center justify-between gap-inline-sm border-t border-border/70 px-inset-sm text-sm @4xl:mt-stack-lg @4xl:pt-stack-sm">
+              <label className="text-muted-foreground" htmlFor="sandbox-environment-select">
+                Environment
+              </label>
+              {environmentSelect}
+            </div>
+          </>
+        }
+        composer={input}
+      >
+        <header className="space-y-stack-xs">
+          <h2
+            aria-live="polite"
+            className="font-commissioner text-2xl font-medium tracking-tight @6xl:text-3xl"
+          >
+            {activeScenario.label}
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {activeScenario.description}
+          </p>
+        </header>
+        {artifact}
         <details className="group">
           <summary className="organic-lumen-interactive organic-lumen-field flex min-h-11 cursor-pointer items-center gap-inline-sm rounded-xl px-inset-md text-sm font-medium focus-visible:outline-hidden">
             <HelpCircle aria-hidden className="size-4" />
@@ -318,7 +340,7 @@ function ScenarioRunner({
           trace={trace}
         />
         {actions}
-      </div>
+      </SandboxWorkspace>
     );
   }
 
