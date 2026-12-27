@@ -13,21 +13,47 @@ import { copyTextToClipboard } from "@/lib/clipboard/copy";
 import { addPinnedFromChat } from "@/lib/tts/pinned-to-speak";
 import { cn } from "@/lib/utils";
 
+/**
+ * Tier map (COA-907):
+ * - Tier 1 (always visible): Read aloud
+ * - Tier 2 (quiet until hover / focus-within / coarse pointer): Pin, Copy, Dissect
+ *
+ * Height stays `h-8` whether tier-2 is quiet or revealed — opacity only, no layout shift.
+ */
+
 /** Matches `glass({ opaque: true })` affordance for hover / focus-visible on icon triggers. */
 const messageActionGlassHover =
   "hover:bg-background-tertiary/75 dark:hover:bg-background-tertiary/75 hover:backdrop-blur-2xl hover:backdrop-brightness-110 dark:hover:backdrop-brightness-200 hover:border-foreground/10";
 
 const messageActionButtonClass = cn(
-  "h-8 w-8 min-w-8 touch-none shrink-0 rounded-md border border-border/30 bg-transparent text-foreground transition-all duration-200",
+  "h-8 w-8 min-w-8 touch-manipulation shrink-0 rounded-md border border-border/30 bg-transparent text-foreground",
+  "transition-colors duration-200 motion-reduce:transition-none",
   messageActionGlassHover,
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-  "active:scale-95"
+  "organic-focus",
+  "active:scale-95 motion-reduce:active:scale-100"
 );
 
 const tooltipGlassClass = cn(
   glass({ opaque: true }),
   "border border-border/50 text-foreground shadow-md",
   "[&>svg:last-of-type]:hidden"
+);
+
+/**
+ * Fine-pointer hover devices: tier-2 stays quiet until the message group is hovered or
+ * anything in the actions row takes focus. Coarse / no-hover (touch): always revealed.
+ */
+const tier2RevealClass = cn(
+  "transition-opacity duration-200 motion-reduce:transition-none",
+  "opacity-100",
+  "[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+  "[@media(hover:hover)_and_(pointer:fine)]:pointer-events-none",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover/ai-message:opacity-100",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover/ai-message:pointer-events-auto",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-focus-within/ai-message:opacity-100",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-focus-within/ai-message:pointer-events-auto",
+  "[@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100",
+  "[@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto"
 );
 
 function MessageActionIconButton({
@@ -55,7 +81,6 @@ function MessageActionIconButton({
           isDisabled={disabled}
           isIconOnly
           size="sm"
-          tabIndex={-1}
           variant="ghost"
           onPress={onPress}
         >
@@ -126,9 +151,16 @@ export function AssistantMessageActions({
     }
   }, [text]);
 
+  const hasTier2 = showPinAndCopy || Boolean(onDissect);
+
   return (
-    <div className="w-full flex gap-2 h-8">
-      <div className="relative inline-flex">
+    <div
+      className="organic-focus-scope flex h-8 w-full gap-2"
+      data-message-actions=""
+      data-message-actions-tier1="read-aloud"
+      data-message-actions-tier2={hasTier2 ? "pin,copy,dissect" : undefined}
+    >
+      <div className="relative inline-flex" data-message-action-tier="1">
         <MessageActionIconButton
           ariaBusy={isProcessingThisClip}
           ariaLabel={TTS_ARIA}
@@ -167,20 +199,21 @@ export function AssistantMessageActions({
       </div>
 
       {showPinAndCopy ? (
-        <>
+        <div className={cn("inline-flex gap-2", tier2RevealClass)} data-message-action-tier="2">
           <MessageActionIconButton ariaLabel={PIN_ARIA} tooltip={PIN_ARIA} onPress={handlePin}>
             {pinAck ? <Check className="size-4" /> : <Pin className="size-4" />}
           </MessageActionIconButton>
           <MessageActionIconButton ariaLabel={COPY_ARIA} tooltip={COPY_ARIA} onPress={handleCopy}>
             {copied ? <CheckIcon className="size-4" /> : <Copy className="size-4" />}
           </MessageActionIconButton>
-        </>
+        </div>
       ) : null}
 
       {onDissect ? (
         <span
-          className="inline-flex"
+          className={cn("inline-flex", tier2RevealClass)}
           data-dissect-action
+          data-message-action-tier="2"
           onFocusCapture={onDissectIntent}
           onPointerEnter={onDissectIntent}
         >
