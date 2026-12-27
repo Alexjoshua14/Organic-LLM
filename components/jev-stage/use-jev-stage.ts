@@ -10,6 +10,8 @@ import type {
   JevStageTurnInsight,
 } from "@/lib/jev-stage/schema";
 
+import type { StageTicket } from "@/lib/jev-stage/ergon-ticket";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
@@ -102,6 +104,7 @@ async function readNdjson(
 }
 
 export function useJevStage(): StageController & {
+  tickets: ReadonlyMap<string, StageTicket>;
   insights: JevStageTurnInsight[];
   approvals: JevApprovalCard[];
   deciding: boolean;
@@ -122,6 +125,7 @@ export function useJevStage(): StageController & {
   designerStatus: string | null;
   setEval: (turnId: string, signal: "up" | "down", note?: string | null) => Promise<void>;
 } {
+  const [tickets] = useState(() => new Map<string, StageTicket>());
   const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
   const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
   const [deciding, setDeciding] = useState(false);
@@ -785,6 +789,7 @@ export function useJevStage(): StageController & {
       retryDesign,
       cancelSubagent,
       reset,
+      tickets,
       insights: bundle.insights,
       approvals,
       deciding,
@@ -807,6 +812,7 @@ export function useJevStage(): StageController & {
     }),
     [
       bundle.stage,
+      tickets,
       bundle.insights,
       approvals,
       deciding,

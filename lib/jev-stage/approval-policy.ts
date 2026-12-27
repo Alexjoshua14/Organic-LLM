@@ -170,7 +170,7 @@ export function createJevApprovalPolicy(model: string, userRequest: string) {
       return null;
     }
     if (!appTool) return null;
-    if (!routineWriteReserved && isRoutineWrite(toolName, input, message)) {
+    if (!routineWriteReserved && !message.includes("ask for approval") && isRoutineWrite(toolName, input, message)) {
       routineWriteReserved = true;
 
       return null;

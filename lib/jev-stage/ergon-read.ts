@@ -17,6 +17,8 @@ import {
   type ErgonTrackingSession,
 } from "./ergon-tracking";
 
+import { stageTicket } from "./ergon-ticket";
+
 import { ergonScopesInclude } from "@/lib/schemas/ergon-connection";
 
 export const ErgonStageQuery = z.string().trim().min(1).max(120);
@@ -33,11 +35,9 @@ export async function readStageErgonTicket(ownerId: string, id: string) {
   if (!config) return null;
 
   const result = await callErgonTool({ config, name: "get_issue", input: { id, includeComments: false } });
-  const issue = ErgonIssue.safeParse(result);
+  const issue = stageTicket(result, config.url);
 
-  if (!issue.success || issue.data.id.toUpperCase() !== id.toUpperCase()) return null;
-
-  return { ...issue.data, url: new URL(`/issue/${issue.data.id}`, config.url).href };
+  return issue?.id === id.toUpperCase() ? issue : null;
 }
 
 export async function searchStageErgon(ownerId: string, query: string) {

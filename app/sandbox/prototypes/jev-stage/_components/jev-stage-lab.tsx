@@ -18,6 +18,7 @@ import { RippleTextScope, useRippleTextGate } from "@/components/design-system/r
 import { seeRippleText } from "@/components/design-system/ripple-text-gate";
 import { JevStageApprovalCard } from "@/components/jev-stage/approval-card";
 import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
+import { TicketBoard } from "@/components/jev-stage/ticket-board";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 import { StageView } from "@/components/stage/stage";
@@ -282,5 +283,11 @@ export function JevStageLab() {
     </Dialog.Root>
   );
 
-  return <RippleTextScope gate={ripple}>{lab}</RippleTextScope>;
+  return (
+    <RippleTextScope gate={ripple}>
+      <TicketBoard tickets={stage.tickets} send={stage.send}>
+        {lab}
+      </TicketBoard>
+    </RippleTextScope>
+  );
 }
