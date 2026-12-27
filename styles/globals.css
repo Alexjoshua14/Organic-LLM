@@ -467,6 +467,17 @@ body.font-theme-commissioner {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05) !important;
 }
 
+/* The chip rules above would hide keyboard focus, so the shared fill and glow come last. */
+@media (forced-colors: none) {
+  .dark .composer-tool-chip.organic-focus:focus-visible {
+    background-image: linear-gradient(
+      var(--organic-focus-wash),
+      var(--organic-focus-wash)
+    ) !important;
+    box-shadow: var(--organic-focus-glow) !important;
+  }
+}
+
 /* Gen UI Lab — Reforge-style full-page gallery snap (native, not wheel-hijack). */
 .gen-ui-gallery-scroll {
   scroll-snap-type: y mandatory;

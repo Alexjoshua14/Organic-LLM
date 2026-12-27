@@ -13,7 +13,7 @@ import {
 } from "@/components/third-party/ui/dialog";
 import { glass } from "@/components/design-system/primitives";
 import { useIsAdmin } from "@/hooks/use-is-admin";
-import { APP_VERSION_LABEL } from "@/lib/app-version";
+import { APP_VERSION_LABEL, RELEASE_BUILD_ID } from "@/lib/app-version";
 import {
   briefPathLabel,
   curateBriefPrs,
@@ -24,6 +24,7 @@ import { card, sectionLabel, title as titleToken } from "@/lib/rabbit-holes/desi
 import { cn } from "@/lib/utils";
 
 type AdminReleasePayload = {
+  buildId: string;
   version: string;
   versionLabel: string;
   sha: string | null;
@@ -163,22 +164,27 @@ export function ReleaseDialog({
 
   useEffect(() => {
     if (!open || isAdmin !== true) {
+      setPayload(null);
+      setError(null);
       return;
     }
 
     const ac = new AbortController();
 
+    setPayload(null);
     setLoading(true);
     setError(null);
 
     void (async () => {
       try {
         const res = await fetch("/api/admin/release", {
+          cache: "no-store",
           credentials: "include",
           signal: ac.signal,
           headers: { Accept: "application/json" },
         });
 
+        if (ac.signal.aborted) return;
         if (res.status === 403) {
           setError("This release brief is only available to admins.");
           setPayload(null);
@@ -188,7 +194,7 @@ export function ReleaseDialog({
         }
 
         if (!res.ok) {
-          setError("Could not load the running preview brief.");
+          setError("Could not load the release brief.");
           setPayload(null);
           setLoading(false);
 
@@ -197,11 +203,19 @@ export function ReleaseDialog({
 
         const data = (await res.json()) as AdminReleasePayload;
 
+        if (ac.signal.aborted) return;
+        if (data.buildId !== RELEASE_BUILD_ID) {
+          setError("This build has changed. Reload to check the release brief.");
+          setLoading(false);
+
+          return;
+        }
         setPayload(data);
         setLoading(false);
       } catch (err) {
+        if (ac.signal.aborted) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError("Could not load the running preview brief.");
+        setError("Could not load the release brief.");
         setPayload(null);
         setLoading(false);
       }
@@ -244,7 +258,7 @@ export function ReleaseDialog({
         }}
       >
         <DialogHeader className="shrink-0 space-y-stack-sm border-b border-border/70 px-inset-lg py-inset-lg pr-inset-2xl text-left sm:px-inset-xl">
-          <p className={sectionLabel}>Running preview</p>
+          <p className={sectionLabel}>{payload?.isPreview ? "Running preview" : "Current build"}</p>
           <DialogTitle
             className={cn(titleToken.base, "text-3xl leading-none tracking-tight sm:text-4xl")}
           >
@@ -282,21 +296,11 @@ export function ReleaseDialog({
             <p className="text-sm leading-relaxed text-destructive">{error}</p>
           ) : payload && !payload.manifestAvailable ? (
             <div className="space-y-stack-md text-base leading-relaxed text-muted-foreground">
-              <p>
-                No preview inventory on this host. You are on{" "}
-                <span className="text-foreground">{payload.versionLabel}</span>
-                {payload.sha ? (
-                  <>
-                    {" "}
-                    (<span className="font-mono text-xs text-foreground">{payload.sha}</span>)
-                  </>
-                ) : null}
-                {payload.isPreview ? " without a manifest." : "."}
-              </p>
+              <p>Preview details are unavailable for this build.</p>
               <p className="text-sm">
-                Set{" "}
-                <span className="font-mono text-xs text-foreground">ORGANIC_PREVIEW_MANIFEST</span>{" "}
-                on the server to list tryable changes here.
+                {payload.sha
+                  ? "Open the public release notes to see which changes could be verified."
+                  : "We couldn’t verify the preview inventory against the running revision."}
               </p>
             </div>
           ) : payload ? (

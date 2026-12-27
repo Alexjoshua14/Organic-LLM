@@ -55,7 +55,7 @@ function ChoiceOptionSurface({
         >
           <label
             className={cn(
-              "organic-focus-scope flex min-w-0 cursor-pointer items-center gap-inline-md py-inset-sm pl-inset-md",
+              "organic-focus-scope flex min-w-0 rounded-xl cursor-pointer items-center gap-inline-md py-inset-sm pl-inset-md",
               answer ? "shrink-0" : "flex-1 pr-inset-md",
               muted
                 ? "text-muted-foreground hover:text-foreground focus-within:text-foreground"
