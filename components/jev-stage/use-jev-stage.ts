@@ -9,9 +9,14 @@ import type {
   JevStageTraceEvent,
   JevStageTurnInsight,
 } from "@/lib/jev-stage/schema";
+import type { StageTicket } from "@/lib/jev-stage/ergon-ticket";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
+import { useLiveTickets } from "./use-live-tickets";
+
+import { visibleTicketSources } from "@/lib/jev-stage/live-tickets";
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
@@ -30,7 +35,6 @@ import {
   type JevStageInterruption,
 } from "@/lib/jev-stage/interruption";
 import type { TrackedErgonTicket } from "@/lib/jev-stage/ergon-tracking";
-import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
 import { createLiveStreamBatch } from "@/lib/jev-stage/live-stream-batch";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { shortModel } from "@/lib/jev-stage/trace-view";
@@ -102,7 +106,16 @@ async function readNdjson(
   // The server terminates each event with a newline. A tail fragment is an interrupted stream.
 }
 
+const NO_TICKETS = new Map<string, StageTicket>();
+
 export function useJevStage(): StageController & {
+  tickets: ReadonlyMap<string, StageTicket>;
+  ticketRoot: React.RefObject<HTMLDivElement | null>;
+  setVisibleContent: (visible: string) => void;
+  historyState: JevStageBundle["stage"];
+  asOf: ReadonlyMap<string, number>;
+  syncFailure?: number;
+  lastSync?: number;
   insights: JevStageTurnInsight[];
   approvals: JevApprovalCard[];
   deciding: boolean;
@@ -123,7 +136,26 @@ export function useJevStage(): StageController & {
   designerStatus: string | null;
   setEval: (turnId: string, signal: "up" | "down", note?: string | null) => Promise<void>;
 } {
+  const [visible, setVisibleContent] = useState("");
   const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
+  const sources = useMemo(() => visibleTicketSources(bundle, visible), [bundle, visible]);
+  const current = useRef(bundle);
+  const [trackingNotices, setTrackingNotices] = useState<
+    { afterId: string | undefined; message: StageState["messages"][number] }[]
+  >([]);
+  const reportTrackedStatus = useCallback((previous: TrackedErgonTicket, ticket: TrackedErgonTicket) => {
+    const afterId = current.current.stage.messages.at(-1)?.id;
+    const message = {
+      id: crypto.randomUUID(),
+      role: "assistant" as const,
+      text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
+    };
+
+    setTrackingNotices((existing) => [...existing, { afterId, message }].slice(-24));
+  }, []);
+  const { reading, failedSince, trackedTickets, updateTracking, clearTracking } =
+    useErgonTicketTracking({ ...sources, onTrackedStatusChange: reportTrackedStatus });
+  const { state, ticketRoot, tickets = NO_TICKETS } = useLiveTickets(bundle, sources, reading);
   const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
   const [deciding, setDeciding] = useState(false);
   const decisionLock = useRef(false);
@@ -157,10 +189,6 @@ export function useJevStage(): StageController & {
         ? "Waiting for the designer"
         : "Building your stage pieces"
     : null;
-  const current = useRef(bundle);
-  const [trackingNotices, setTrackingNotices] = useState<
-    { afterId: string | undefined; message: StageState["messages"][number] }[]
-  >([]);
   const sendLock = useRef(false);
   const mounted = useRef(true);
   const latestRequest = useRef<string | null>(null);
@@ -282,20 +310,6 @@ export function useJevStage(): StageController & {
       window.clearTimeout(timer);
     };
   }, [accept, designActive, specialistActive, recovery, recovering]);
-
-  const reportTrackedStatus = useCallback((previous: TrackedErgonTicket, ticket: TrackedErgonTicket) => {
-    const afterId = current.current.stage.messages.at(-1)?.id;
-    const message = {
-      id: crypto.randomUUID(),
-      role: "assistant" as const,
-      text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
-    };
-
-    setTrackingNotices((existing) => [...existing, { afterId, message }].slice(-24));
-  }, []);
-  const { trackedTickets, updateTracking, clearTracking } = useErgonTicketTracking({
-    onTrackedStatusChange: reportTrackedStatus,
-  });
 
   /**
    * Post one turn and follow its stream. A resend passes the interrupted turn's request ID, so
@@ -795,14 +809,14 @@ export function useJevStage(): StageController & {
     interruption && submittedMessage?.id === interruption.requestId ? interruption : null;
 
   const stageWithTrackingNotices = useMemo(() => {
-    if (!trackingNotices.length) return bundle.stage;
+    if (!trackingNotices.length) return state;
 
-    const messages = bundle.stage.messages;
+    const messages = state.messages;
     const availableIds = new Set(messages.map(({ id }) => id));
     const notices = trackingNotices.filter(({ afterId }) => !afterId || !availableIds.has(afterId));
 
     return {
-      ...bundle.stage,
+      ...state,
       messages: [
         ...notices.map(({ message }) => message),
         ...messages.flatMap((message) => [
@@ -811,11 +825,17 @@ export function useJevStage(): StageController & {
         ]),
       ],
     };
-  }, [bundle.stage, trackingNotices]);
+  }, [state, trackingNotices]);
 
   return useMemo(
     () => ({
       state: stageWithTrackingNotices,
+      ticketRoot,
+      setVisibleContent,
+      historyState: bundle.stage,
+      asOf: sources.asOf,
+      syncFailure: failedSince,
+      lastSync: reading?.at,
       error,
       loading,
       sending,
@@ -828,6 +848,7 @@ export function useJevStage(): StageController & {
       retryDesign,
       cancelSubagent,
       reset,
+      tickets,
       insights: bundle.insights,
       approvals,
       deciding,
@@ -849,7 +870,13 @@ export function useJevStage(): StageController & {
       setEval,
     }),
     [
+      bundle.stage,
       stageWithTrackingNotices,
+      ticketRoot,
+      sources.asOf,
+      failedSince,
+      reading,
+      tickets,
       bundle.insights,
       approvals,
       deciding,

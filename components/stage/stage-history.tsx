@@ -7,16 +7,19 @@ import { X } from "lucide-react";
 
 import { stageRequest } from "./use-stage";
 
+import { formatRecentCalendarDate } from "@/lib/format/stringFormatting";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 
 export function StageHistory({
   mode,
+  asOf,
   state,
   onClose,
   recessed = false,
 }: {
   mode: "conversation" | "activity";
   state: StageState;
+  asOf?: ReadonlyMap<string, number>;
   onClose: () => void;
   recessed?: boolean;
 }) {
@@ -95,6 +98,12 @@ export function StageHistory({
               >
                 <span className={recessed ? "text-2xs text-muted-foreground" : undefined}>
                   {message.role === "user" ? "You" : (message.author?.name ?? "Organic")}
+                  {asOf?.has(message.id) && (
+                    <time dateTime={new Date(asOf.get(message.id)!).toISOString()}>
+                      {" · As of "}
+                      {formatRecentCalendarDate(new Date(asOf.get(message.id)!).toISOString())}
+                    </time>
+                  )}
                 </span>
                 <div className={recessed ? "wrap-anywhere" : "stage-prose"}>
                   <ChatMessageMarkdown content={message.text} id={message.id} wrapCodeBlocks />

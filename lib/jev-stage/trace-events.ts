@@ -1,3 +1,4 @@
+import { windowTrace } from "./ticket-snapshots";
 import { capText } from "./context-manifest";
 import {
   JevStageActionKindSchema,
@@ -141,6 +142,7 @@ export function traceToolSet<T extends Record<string, unknown>>(
                 ms: Math.max(0, Math.round(now() - started)),
                 ok: !failed,
                 output: fullTraceValue(output),
+                ...windowTrace(name, input[0], output),
               });
 
               return output;

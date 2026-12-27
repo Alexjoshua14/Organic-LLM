@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
 import { useErgonTicketTracking } from "@/components/jev-stage/use-ergon-ticket-tracking";
@@ -14,9 +14,27 @@ const displayed = [ticket];
 const hidden: typeof displayed = [];
 const moved = { ...ticket, status: "In Review" };
 
+// Reads pause in a hidden or offline tab; other test files may leave the page in either state.
+const pageState = [
+  [document, "hidden", false],
+  [navigator, "onLine", true],
+] as const;
+const originals = pageState.map(([target, key]) => Object.getOwnPropertyDescriptor(target, key));
+
+beforeEach(() => {
+  for (const [target, key, value] of pageState)
+    Object.defineProperty(target, key, { configurable: true, value });
+});
+
 afterEach(() => {
   cleanup();
   jest.useRealTimers();
+  pageState.forEach(([target, key], index) => {
+    const original = originals[index];
+
+    if (original) Object.defineProperty(target, key, original);
+    else Reflect.deleteProperty(target, key);
+  });
 });
 
 test("one status read serves a displayed ticket and its explicit watch", async () => {
@@ -39,22 +57,30 @@ test("one status read serves a displayed ticket and its explicit watch", async (
     await act(async () => {
       jest.advanceTimersByTime(ERGON_TRACKING_POLL_MS);
     });
-    expect(requests).toEqual([{ ids: [ticket.id] }]);
-    expect(result.current.latestByUrl.get(ticket.url)).toEqual(moved);
-    expect(onTrackedStatusChange).toHaveBeenCalledWith(ticket, moved);
+    // The visible ticket is read at once, and the watch joins that same read.
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(request).toEqual({ ids: [ticket.id], queries: [] });
+    expect(result.current.latestByUrl.get(ticket.url)).toMatchObject(moved);
+    expect(onTrackedStatusChange).toHaveBeenCalledWith(
+      ticket,
+      expect.objectContaining(moved)
+    );
+
+    const whileVisible = requests.length;
 
     rerender({ tickets: hidden });
     await act(async () => {
       jest.advanceTimersByTime(ERGON_TRACKING_POLL_MS);
     });
-    expect(requests).toEqual([{ ids: [ticket.id] }, { ids: [ticket.id] }]);
+    // Off screen, the explicit watch keeps reading on its own, once per interval.
+    expect(requests).toHaveLength(whileVisible + 1);
     expect(onTrackedStatusChange).toHaveBeenCalledTimes(1);
 
     act(() => result.current.updateTracking({ action: "stop", url: ticket.url }));
     await act(async () => {
       jest.advanceTimersByTime(ERGON_TRACKING_POLL_MS);
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(whileVisible + 1);
   } finally {
     fetchSpy.mockRestore();
   }

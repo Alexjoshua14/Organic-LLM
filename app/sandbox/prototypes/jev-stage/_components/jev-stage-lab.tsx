@@ -11,30 +11,32 @@ import { Dialog } from "radix-ui";
 import { JevStageInterruptionNotice } from "./jev-stage-interruption";
 import { JevStageMessage } from "./jev-stage-message";
 import { JevStageStatus } from "./jev-stage-status";
-import { OrchestrationMap, OrchestrationMapToggle } from "./orchestration-map";
+import { useJevStageSelection } from "./use-jev-stage-selection";
 
 import { AGENT_DOT_COMPLETION_MS } from "@/components/agents/agent-dot-grid-motion";
 import { RippleTextScope, useRippleTextGate } from "@/components/design-system/ripple-text";
 import { seeRippleText } from "@/components/design-system/ripple-text-gate";
 import { JevStageApprovalCard } from "@/components/jev-stage/approval-card";
 import { JevStageInsightPanel } from "@/components/jev-stage/insight-panel";
+import { TicketBoard } from "@/components/jev-stage/ticket-board";
 import { useJevStage } from "@/components/jev-stage/use-jev-stage";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
+import { formatRecentCalendarDate } from "@/lib/format/stringFormatting";
 import { StageView } from "@/components/stage/stage";
 import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
+import { stageSubagentActive } from "@/lib/stage/schema";
 import { cn } from "@/lib/utils";
 
 export function JevStageLab() {
   const stage = useJevStage();
+  const selection = useJevStageSelection();
   const voice = useVoiceSessionOptional();
   const voiceWorking = voice?.jevStage && voice.phase === "thinking";
   const pendingApproval = stage.approvals[0];
   const isMobile = useIsMobile();
   const [insightOpen, setInsightOpen] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
-  const mapDismissed = useRef(false);
   const [conversationRail, setConversationRail] = useState<HTMLDivElement | null>(null);
   const activeDesign = stage.state?.design;
   const designStatus = stage.designerStatus ?? activeDesign?.error;
@@ -45,11 +47,24 @@ export function JevStageLab() {
   const [settledTurnId, setSettledTurnId] = useState<string>();
   const interruption = stage.interruption;
   const needsAction = !!interruption && interruptionNeedsAction(interruption);
+  const specialists = stage.state?.subagents ?? [];
+  const lastAuthor = stage.state?.messages.at(-1)?.author?.id;
+  // A settled specialist leaves the grid. Keep the failure visible for its turn.
+  const failedSpecialist = specialists.find(
+    (agent) =>
+      agent.status === "failed" &&
+      (agent.id === lastAuthor || latestTurn?.specialistIds?.includes(agent.id))
+  );
   const agentState: AgentDotState =
-    working || voiceWorking || stage.sending || stage.designerStatus
+    working ||
+    voiceWorking ||
+    stage.sending ||
+    stage.designerStatus ||
+    specialists.some(stageSubagentActive)
       ? "working"
       : stage.error ||
           needsAction ||
+          failedSpecialist ||
           activeDesign?.status === "failed" ||
           (outcome && outcome !== "ok")
         ? "blocked"
@@ -101,29 +116,13 @@ export function JevStageLab() {
     return () => window.clearTimeout(timer);
   }, [agentState, completedTurnId]);
 
-  // Surface the expedition map when a real party or decision appears; never reopen after dismiss.
-  useEffect(() => {
-    if (mapDismissed.current) return;
-    const partyOnField =
-      !!pendingApproval ||
-      !!activeDesign ||
-      (stage.state?.subagents?.some(
-        (agent) =>
-          agent.status === "queued" ||
-          agent.status === "working" ||
-          agent.status === "canceling" ||
-          agent.status === "failed"
-      ) ??
-        false);
-
-    if (partyOnField) setMapOpen(true);
-  }, [pendingApproval, activeDesign, stage.state?.subagents]);
-
   const lab = (
     <Dialog.Root open={isMobile && insightOpen} onOpenChange={setInsightOpen}>
       {/* Lumen stands in for hover fills across the lab: see docs/design/lumen.md (Scope). */}
       <div ref={lumenScope} className="organic-lumen-scope @container relative flex min-h-0 flex-1">
         <div
+          ref={stage.ticketRoot}
+          {...selection}
           className="jev-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
           data-adaptive-active={pendingApproval || stage.deciding ? "true" : undefined}
         >
@@ -140,7 +139,7 @@ export function JevStageLab() {
                     decide: (approved, note) =>
                       stage.decideApproval(pendingApproval.id, approved, note),
                     render: (onDecide) => (
-                      <div data-dim-background className="contents">
+                      <div data-dim-background data-stage-approval className="contents">
                         <JevStageApprovalCard
                           approval={pendingApproval}
                           remaining={stage.approvals.length - 1}
@@ -151,42 +150,12 @@ export function JevStageLab() {
                   }
                 : undefined
             }
-            workspaceView={
-              mapOpen ? (
-                <OrchestrationMap
-                  open={mapOpen}
-                  onOpenChange={(next) => {
-                    mapDismissed.current = !next;
-                    setMapOpen(next);
-                  }}
-                  stage={stage.state}
-                  organicState={agentState}
-                  organicStatus={
-                    interruption
-                      ? ""
-                      : stage.submittedMessage
-                        ? stage.turnStatus
-                        : (stage.correctionStatus ??
-                          stage.designerStatus ??
-                          (working ? "Working on earlier requests" : "Resting"))
-                  }
-                  submittedMessage={stage.submittedMessage?.text ?? null}
-                  liveTrace={stage.liveTrace}
-                  insights={stage.insights}
-                  approvals={stage.approvals}
-                  interruptionNeedsAction={needsAction}
-                  turnWorking={working || !!voiceWorking || stage.sending}
-                  turnFailed={
-                    !!stage.error ||
-                    (!!outcome && outcome !== "ok") ||
-                    activeDesign?.status === "failed"
-                  }
-                />
-              ) : null
-            }
             defaultWebSearch
             stackPiecesOnMobile
             stage={stage}
+            historyState={stage.historyState}
+            asOf={stage.asOf}
+            onVisibleContent={stage.setVisibleContent}
             // The reply reads in the response pane as it streams; the saved reply takes over in place.
             liveReply={
               stage.submittedMessage && stage.streamingText
@@ -214,7 +183,7 @@ export function JevStageLab() {
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"
             }
             composerNotice={
-              interruption && (
+              interruption ? (
                 <JevStageInterruptionNotice
                   key={interruption.requestId}
                   busy={stage.sending}
@@ -222,33 +191,35 @@ export function JevStageLab() {
                   onDismiss={stage.dismiss}
                   onResend={stage.resend}
                 />
-              )
+              ) : failedSpecialist ? (
+                <JevStageStatus
+                  className="text-xs text-muted-foreground"
+                  text={`${failedSpecialist.name} couldn’t finish this goal.`}
+                  working={false}
+                />
+              ) : stage.syncFailure ? (
+                <p className="text-xs text-muted-foreground">
+                  {stage.lastSync ? "Ergon last synced " : "Ergon unavailable since "}
+                  {formatRecentCalendarDate(
+                    new Date(stage.lastSync ?? stage.syncFailure).toISOString()
+                  )}
+                </p>
+              ) : null
             }
             noticeClassName="organic-lumen-attention"
             pieceClassName="organic-lumen-surface"
             agentButtonProps={orbLumen.props}
             extraTools={
-              <>
-                <OrchestrationMapToggle
-                  open={mapOpen}
-                  onOpenChange={(next) => {
-                    mapDismissed.current = !next;
-                    setMapOpen(next);
-                  }}
-                  attention={!!pendingApproval || needsAction}
-                  className="w-11 justify-center md:w-auto md:px-inset-sm"
-                />
-                <div className="md:hidden">
-                  <Dialog.Trigger
-                    className="stage-tool w-11 justify-center"
-                    aria-label="Insight"
-                    data-dim-background
-                    type="button"
-                  >
-                    <ListTree aria-hidden size={15} />
-                  </Dialog.Trigger>
-                </div>
-              </>
+              <div className="md:hidden">
+                <Dialog.Trigger
+                  className="stage-tool w-11 justify-center"
+                  aria-label="Insight"
+                  data-dim-background
+                  type="button"
+                >
+                  <ListTree aria-hidden size={15} />
+                </Dialog.Trigger>
+              </div>
             }
             agentMessage={
               stage.submittedMessage && !interruption ? (
@@ -291,31 +262,30 @@ export function JevStageLab() {
           />
           <div
             data-dim-background
+            data-stage-insight
             className="pointer-events-none absolute inset-x-4 bottom-28 top-28 z-20"
           >
-            {!mapOpen && (
-              <JevStageInsightPanel
-                insights={stage.insights}
-                design={
-                  activeDesign && designStatus
-                    ? { turnId: activeDesign.id, status: designStatus }
-                    : undefined
-                }
-                live={
-                  stage.submittedMessage &&
-                  !stage.insights.some((insight) => insight.turnId === stage.submittedMessage?.id)
-                    ? {
-                        id: stage.submittedMessage.id,
-                        text: stage.submittedMessage.text,
-                        status: working ? stage.turnStatus : (stage.error ?? stage.turnStatus),
-                        events: stage.liveTrace,
-                        admission: stage.admissionTiming,
-                      }
-                    : undefined
-                }
-                onEval={stage.setEval}
-              />
-            )}
+            <JevStageInsightPanel
+              insights={stage.insights}
+              design={
+                activeDesign && designStatus
+                  ? { turnId: activeDesign.id, status: designStatus }
+                  : undefined
+              }
+              live={
+                stage.submittedMessage &&
+                !stage.insights.some((insight) => insight.turnId === stage.submittedMessage?.id)
+                  ? {
+                      id: stage.submittedMessage.id,
+                      text: stage.submittedMessage.text,
+                      status: working ? stage.turnStatus : (stage.error ?? stage.turnStatus),
+                      events: stage.liveTrace,
+                      admission: stage.admissionTiming,
+                    }
+                  : undefined
+              }
+              onEval={stage.setEval}
+            />
           </div>
         </div>
         <div
@@ -327,5 +297,11 @@ export function JevStageLab() {
     </Dialog.Root>
   );
 
-  return <RippleTextScope gate={ripple}>{lab}</RippleTextScope>;
+  return (
+    <RippleTextScope gate={ripple}>
+      <TicketBoard tickets={stage.tickets} send={stage.send}>
+        {lab}
+      </TicketBoard>
+    </RippleTextScope>
+  );
 }

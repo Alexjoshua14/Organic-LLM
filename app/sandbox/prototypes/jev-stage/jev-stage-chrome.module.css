@@ -22,6 +22,31 @@
   cursor: text;
 }
 
+/* Keep headings in the same selection as their paragraphs, including ticket titles. */
+.surface
+  :global(
+    .jev-stage
+      :is(.stage-piece, .stage-response-copy, [data-stage-approval], [data-stage-insight])
+      :is(h1, h2, h3, h4, h5, h6)
+  ) {
+  user-select: text;
+}
+
+.surface
+  :global(
+    .jev-stage
+      :is(
+        .stage-page-nav,
+        .stage-piece-actions,
+        .stage-agent-button,
+        .stage-subagent-stop,
+        [data-stage-insight] button,
+        [data-stage-approval] button
+      )
+  ) {
+  user-select: none;
+}
+
 /* Stage ordinarily paints paper. Let this lab's glass show through its grid. */
 .surface :global(.organic-stage) {
   background: transparent;

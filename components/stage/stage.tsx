@@ -51,7 +51,7 @@ import {
   type StageView,
 } from "@/lib/stage/view-schema";
 import { stageAgentReservations } from "@/lib/stage/layout";
-import { emptyStageState } from "@/lib/stage/schema";
+import { emptyStageState, stageSubagentActive } from "@/lib/stage/schema";
 import { resolveStageFrame, stageCellStyle } from "@/lib/stage/frame";
 import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { CoreInput } from "@/components/chat/core-input";
@@ -101,6 +101,9 @@ export function Stage() {
 
 export function StageView({
   stage,
+  onVisibleContent,
+  historyState,
+  asOf,
   scripted = false,
   jevStage = false,
   approval,
@@ -113,7 +116,6 @@ export function StageView({
   pageNavigation,
   defaultWebSearch = false,
   extraTools,
-  workspaceView,
   stackPiecesOnMobile = false,
   composerPlaceholder = "What’s on your mind?",
   composerNotice,
@@ -122,6 +124,9 @@ export function StageView({
   agentButtonProps,
 }: {
   stage: StageController;
+  onVisibleContent?: (visible: string) => void;
+  historyState?: StageController["state"];
+  asOf?: ReadonlyMap<string, number>;
   /** A scripted stage has no real threads, calls, or voice session to attach to. */
   scripted?: boolean;
   jevStage?: boolean;
@@ -140,8 +145,6 @@ export function StageView({
   pageNavigation?: ReactNode;
   defaultWebSearch?: boolean;
   extraTools?: ReactNode;
-  /** Replace only the measured work area, preserving the composer, tools and widget state. */
-  workspaceView?: ReactNode;
   stackPiecesOnMobile?: boolean;
   composerPlaceholder?: string;
   composerNotice?: ReactNode;
@@ -282,6 +285,19 @@ export function StageView({
     });
   }, [state, size, view, author, reading, showHomeReply, showOverviewReply, pieceId, preview]);
 
+  // Hidden pieces stay mounted to preserve local controls. Only visible content needs live data.
+  const visibleContent = [
+    ...frame.pieces.map(({ widget }) => widget.id),
+    frame.showReply && author === "organic" && !liveReply?.text
+      ? state?.messages.findLast((message) => message.role === "assistant" && !message.author)?.id
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(",");
+  useEffect(() => {
+    onVisibleContent?.(visibleContent);
+  }, [onVisibleContent, visibleContent]);
+
   const selectView = useCallback((next: StageView) => {
     setView(next);
     setOverviewReplyTurn(undefined);
@@ -341,7 +357,8 @@ export function StageView({
   const working = state?.design?.status === "working";
   const failed = state?.design?.status === "failed";
   const empty = !state?.widgets.length;
-  const activeSubagents = state ? stageAgentReservations(state).length - 1 : 0;
+  const reservations = state ? stageAgentReservations(state) : [];
+  const activeSubagents = state ? reservations.length - 1 : 0;
   const status = loading
     ? "Opening your space"
     : sending
@@ -572,25 +589,7 @@ export function StageView({
         </nav>
       </Header>
 
-      {workspaceView && (
-        <div
-          data-dim-background
-          className="relative min-h-0 min-w-0"
-          style={stageCellStyle({
-            x: 0,
-            y: frame.body.y,
-            w: frame.header.w,
-            h: frame.composer.y - frame.body.y - 1,
-          })}
-        >
-          {workspaceView}
-        </div>
-      )}
-      <section
-        aria-label="Your 32 by 32 stage"
-        className={workspaceView ? "hidden" : "stage-surface"}
-        inert={!!workspaceView}
-      >
+      <section aria-label="Your 32 by 32 stage" className="stage-surface">
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
             buttonProps={agentButtonProps}
@@ -669,16 +668,28 @@ export function StageView({
         state &&
         (panel === "conversation" && conversationRail ? (
           createPortal(
-            <StageHistory recessed mode={panel} state={state} onClose={() => setPanel(null)} />,
+            <StageHistory
+              recessed
+              mode={panel}
+              state={historyState ?? state}
+              asOf={asOf}
+              onClose={() => setPanel(null)}
+            />,
             conversationRail
           )
         ) : (
-          <StageHistory key={panel} mode={panel} state={state} onClose={() => setPanel(null)} />
+          <StageHistory
+            key={panel}
+            mode={panel}
+            state={historyState ?? state}
+            asOf={asOf}
+            onClose={() => setPanel(null)}
+          />
         ))}
 
       <footer className="stage-footer">
         {/* Overview can keep a live reply beside the pieces, including when it finishes saving. */}
-        {frame.showReply && !workspaceView && (
+        {frame.showReply && (
           <div className="stage-reply" style={stageCellStyle(frame.reply)}>
             {hasReply ? (
               <StageResponse
@@ -753,6 +764,26 @@ export function StageView({
                 </button>
               </div>
             ) : null}
+            {/* Keep specialists visible when their grid slots are hidden or unavailable. */}
+            {jevStage &&
+              state?.subagents?.filter(stageSubagentActive).map((agent) => {
+                const hasSlot = reservations.some((entry) => entry.id === agent.id);
+
+                if (hasSlot && !hasMobilePieces) return null;
+                return (
+                  <p
+                    key={agent.id}
+                    role="status"
+                    className={
+                      hasSlot
+                        ? "text-xs text-muted-foreground md:hidden"
+                        : "text-xs text-muted-foreground"
+                    }
+                  >
+                    {agent.name} · {agent.status}
+                  </p>
+                );
+              })}
             {composerNotice}
             <div className="stage-core-input" data-voice-active={voiceActive}>
               <CoreInput
