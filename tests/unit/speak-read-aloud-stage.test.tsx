@@ -116,7 +116,7 @@ describe("ReadAloudStage", () => {
     const passages = chunkTextForSpeak(text).length;
 
     render(<Harness />);
-    expect(screen.getByText("Nothing to read yet")).toBeTruthy();
+    expect(screen.getByText("Up to 10,000 tokens")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start reading" }).hasAttribute("disabled")).toBe(
       true
     );
@@ -152,11 +152,36 @@ describe("ReadAloudStage", () => {
     expect(speech.requests[0]!.signal?.aborted).toBe(true);
     await deliverLateClip(speech);
 
-    expect(mediaCalls(audioEl()).playCalls).toBe(0);
+    expect(mediaCalls(audioEl()).clipPlays).toBe(0);
     // The draft is still there to read again.
     expect((screen.getByLabelText("Text to read aloud") as HTMLTextAreaElement).value).toContain(
       "Paragraph 14"
     );
+  });
+
+  test("Start unlocks audio inside the tap, before the first passage arrives (iOS)", async () => {
+    render(<Harness initial={longText(2)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
+
+    // Synchronously, in the click: a silent primer is loaded and played.
+    expect(audioEl().src.startsWith("data:audio/")).toBe(true);
+    expect(mediaCalls(audioEl()).playCalls).toBe(1);
+    expect(mediaCalls(audioEl()).clipPlays).toBe(0);
+    // The primer's own play event never reaches the session.
+    expect(screen.getByRole("status").textContent).toContain("Preparing");
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    await act(() => untilRequests(speech, 1));
+  });
+
+  test("Ctrl or Cmd + Enter in the editor starts reading", async () => {
+    render(<Harness initial={longText(2)} />);
+    fireEvent.keyDown(screen.getByLabelText("Text to read aloud"), {
+      key: "Enter",
+      metaKey: true,
+    });
+    await act(() => untilRequests(speech, 1));
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
   test("a double press buys one synthesis", async () => {
@@ -212,8 +237,9 @@ describe("ReadAloudStage", () => {
 
   test("iOS Safari refuses autoplay: Play and Stop are offered, and Play starts it", async () => {
     render(<Harness initial={longText(2)} />);
-    rejectNextPlay("NotAllowedError");
     await start(speech);
+    // The primer played inside the tap; the clip that arrives later is refused.
+    rejectNextPlay("NotAllowedError");
     await deliverClip(speech);
     await waitForUi(
       () => (screen.getByRole("status").textContent ?? "").includes("Press Play to listen"),
@@ -335,6 +361,6 @@ describe("ReadAloudStage", () => {
       speech.requests[0]!.respond();
       await flush(10);
     });
-    expect(mediaCalls(audio).playCalls).toBe(0);
+    expect(mediaCalls(audio).clipPlays).toBe(0);
   });
 });

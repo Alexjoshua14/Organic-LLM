@@ -3,13 +3,15 @@
  * `MediaSource` / `SourceBuffer`, and a fetch whose NDJSON body the test releases by hand.
  *
  * JSDOM implements neither playback nor MediaSource. These fakes model only what `useTTS`
- * relies on: `play()` flips `paused` and fires `play`, `pause()` fires `pause`, and the test
+ * relies on: `play()` flips `paused` and fires `play`, `pause()` fires `pause`, a new `src` or
+ * `load()` resets to paused without an event (the load algorithm), and the test
  * fires `ended` / `error` / `loadedmetadata` itself, the way a browser would.
  */
 
 import { buildMockNDJSONStream } from "./mock-tts";
 
-type MediaState = { paused: boolean; playCalls: number; pauseCalls: number };
+/** `clipPlays` counts `play()` on real audio, not on a `data:` unlock primer. */
+type MediaState = { paused: boolean; playCalls: number; clipPlays: number; pauseCalls: number };
 
 const mediaState = new WeakMap<HTMLMediaElement, MediaState>();
 
@@ -17,7 +19,7 @@ function stateOf(el: HTMLMediaElement): MediaState {
   let state = mediaState.get(el);
 
   if (!state) {
-    state = { paused: true, playCalls: 0, pauseCalls: 0 };
+    state = { paused: true, playCalls: 0, clipPlays: 0, pauseCalls: 0 };
     mediaState.set(el, state);
   }
 
@@ -42,6 +44,11 @@ export function installFakeMediaElement() {
     pause: Object.getOwnPropertyDescriptor(proto, "pause"),
     load: Object.getOwnPropertyDescriptor(proto, "load"),
     paused: Object.getOwnPropertyDescriptor(proto, "paused"),
+    src: Object.getOwnPropertyDescriptor(proto, "src"),
+  };
+  // The media load algorithm: a new source leaves the element paused, with no `pause` event.
+  const reset = (el: HTMLMediaElement) => {
+    stateOf(el).paused = true;
   };
 
   Object.defineProperty(proto, "play", {
@@ -50,6 +57,7 @@ export function installFakeMediaElement() {
       const state = stateOf(this);
 
       state.playCalls += 1;
+      if (!this.src.startsWith("data:")) state.clipPlays += 1;
       if (refusals.length > 0) {
         // The browser refused to start (autoplay policy): stays paused, no play event.
         const error = new Error("play() was refused") as Error & { name: string };
@@ -78,7 +86,22 @@ export function installFakeMediaElement() {
       }
     },
   });
-  Object.defineProperty(proto, "load", { configurable: true, value() {} });
+  Object.defineProperty(proto, "load", {
+    configurable: true,
+    value(this: HTMLMediaElement) {
+      reset(this);
+    },
+  });
+  Object.defineProperty(proto, "src", {
+    configurable: true,
+    get(this: HTMLMediaElement) {
+      return original.src?.get?.call(this) ?? "";
+    },
+    set(this: HTMLMediaElement, value: string) {
+      original.src?.set?.call(this, value);
+      reset(this);
+    },
+  });
   Object.defineProperty(proto, "paused", {
     configurable: true,
     get(this: HTMLMediaElement) {
@@ -100,9 +123,9 @@ export function uninstallFakeMediaElement() {
 }
 
 export function mediaCalls(el: HTMLMediaElement) {
-  const { playCalls, pauseCalls, paused } = stateOf(el);
+  const { playCalls, clipPlays, pauseCalls, paused } = stateOf(el);
 
-  return { playCalls, pauseCalls, paused };
+  return { playCalls, clipPlays, pauseCalls, paused };
 }
 
 /** Playback reached the end, as a browser reports it: `pause`, then `ended`. */

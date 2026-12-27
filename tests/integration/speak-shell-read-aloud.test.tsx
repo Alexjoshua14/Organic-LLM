@@ -133,6 +133,6 @@ describe("SpeakShell: Read aloud across mode switches", () => {
       speech.requests[0]!.respond();
       await flush(10);
     });
-    expect(mediaCalls(audio).playCalls).toBe(0);
+    expect(mediaCalls(audio).clipPlays).toBe(0);
   });
 });

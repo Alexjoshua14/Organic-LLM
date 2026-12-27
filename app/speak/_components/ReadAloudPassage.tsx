@@ -5,6 +5,8 @@ import type { AlignmentData } from "@/lib/schemas/tts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine } from "lucide-react";
 
+import { READ_ALOUD_TEXT, READ_ALOUD_TEXT_AREA } from "./read-aloud-type";
+
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +29,8 @@ const MANUAL_SCROLL_KEYS = new Set([
 ]);
 
 /**
- * The passage being read, on an opaque reading surface that scrolls on its own.
+ * The passage being read. It fills the Read aloud frame where the editor was, with the same
+ * type and padding, so starting to read never moves the text; it scrolls on its own.
  *
  * Spoken text is full strength, the current word is lit, upcoming text stays readable. The view
  * follows the spoken word; scrolling by hand stops following until "Follow narration" is pressed,
@@ -40,13 +43,11 @@ export function ReadAloudPassage({
   text,
   alignment,
   activeIndices,
-  passageLabel,
   reduceMotion,
 }: {
   text: string;
   alignment: AlignmentData | null;
   activeIndices: Set<number>;
-  passageLabel: string | null;
   reduceMotion: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -120,31 +121,21 @@ export function ReadAloudPassage({
   }, []);
 
   return (
-    <div
-      className={cn(
-        glass({ opaque: true, border: "all" }),
-        "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl"
-      )}
-    >
-      {passageLabel ? (
-        <p className="shrink-0 border-b border-border/50 px-inset-lg py-stack-sm text-sm font-medium text-foreground/80 sm:px-inset-xl">
-          {passageLabel}
-        </p>
-      ) : null}
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollerRef}
         aria-label="Passage being read"
-        className="organic-focus min-h-0 flex-1 overflow-y-auto overscroll-contain px-inset-lg py-stack-xl sm:px-inset-xl"
+        className={cn("organic-focus", READ_ALOUD_TEXT_AREA)}
         role="region"
         // Focusable so keyboard users can scroll a long passage.
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region
         tabIndex={0}
       >
-        <p className="whitespace-pre-wrap font-commissioner text-lg font-light leading-relaxed text-foreground sm:text-xl">
+        <p className={cn("whitespace-pre-wrap", READ_ALOUD_TEXT)}>
           {range ? (
             <>
               <span>{before}</span>
-              <span ref={currentRef} className="rounded-sm bg-foreground/[0.14] text-foreground">
+              <span ref={currentRef} className="rounded-sm bg-foreground/15 text-foreground">
                 {current}
               </span>
               <span className="text-foreground/70">{after}</span>
@@ -158,7 +149,7 @@ export function ReadAloudPassage({
         <button
           className={cn(
             glass({ opaque: true, border: "all" }),
-            "organic-focus absolute bottom-stack-md left-1/2 flex min-h-11 -translate-x-1/2 items-center gap-inline-sm rounded-full px-inset-lg text-sm font-medium text-foreground shadow-lg"
+            "organic-focus organic-lumen-interactive absolute bottom-stack-md left-1/2 flex min-h-11 -translate-x-1/2 items-center gap-inline-sm rounded-full px-inset-lg text-sm font-medium text-foreground shadow-lg"
           )}
           type="button"
           onClick={() => setFollowing(true)}
