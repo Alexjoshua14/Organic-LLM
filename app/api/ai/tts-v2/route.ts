@@ -1,15 +1,15 @@
 import type { TTSModel } from "@/lib/tts/token-calculator";
 
-import { createHash } from "crypto";
-
 import { NextRequest, NextResponse } from "next/server";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 
 import { requireTtsActor } from "@/lib/api/tts-gate";
 import { createLogger } from "@/lib/logger";
 import { transformTextToSpeechFriendlyV2 } from "@/lib/llm/text-to-speech";
+import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
 import { stripSpeechTags } from "@/lib/tts/speech-tags";
 import { createTtsV2AudioCache } from "@/lib/tts/tts-v2-audio-cache";
+import { buildTtsV2CacheKey } from "@/lib/tts/tts-v2-cache-key";
 
 const logger = createLogger("app/api/ai/tts-v2/route.ts");
 
@@ -29,11 +29,14 @@ const CACHE_TTL = 1000 * 60 * 60 * 24 * 7; // 7 days
 const CACHE_MAX_AGE_SEC = Math.floor(CACHE_TTL / 1000);
 const audioCache = createTtsV2AudioCache(TTS_AUDIO_CACHE_MAX_ENTRIES, CACHE_TTL);
 
-// Generate cache key from text and options
 function getCacheKey(text: string, skipTransform: boolean): string {
-  const key = `${text}:${skipTransform ? "raw" : "processed"}:${MODEL_ID}:${VOICE_ID}`;
-
-  return createHash("sha256").update(key).digest("hex");
+  return buildTtsV2CacheKey({
+    text,
+    skipTransform,
+    modelId: MODEL_ID,
+    voiceId: VOICE_ID,
+    speed: ELEVENLABS_SYNTHESIS_SPEED,
+  });
 }
 
 // Helper to replay cached stream
@@ -189,7 +192,7 @@ export async function POST(req: NextRequest) {
               stability: 0,
               similarityBoost: 1.0,
               useSpeakerBoost: true,
-              speed: 1.0,
+              speed: ELEVENLABS_SYNTHESIS_SPEED,
             },
           });
 

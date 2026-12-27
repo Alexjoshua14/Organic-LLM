@@ -1,14 +1,66 @@
-/* Keyboard focus is a Lumen-lit surface and lower-edge cue, never a surrounding ring. */
+/*
+ * Keyboard focus is a soft fill inside a Lumen glow (dark) or Lumen shadow (light): never a hard
+ * line, a coloured edge or a ring. See docs/design/focus-feedback.md.
+ */
+:root {
+  --organic-focus-glow: var(--cl-lumen-shadow-hover);
+}
+.dark {
+  --organic-focus-glow: 0 0 var(--spacing-inset-lg) rgb(var(--cl-lumen) / 0.16);
+}
+
 .organic-focus:focus-visible,
-.organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible {
-  --organic-focus-ink: light-dark(oklch(0.48 0.1 65), var(--cl-lumen-oklch, #ffb266));
-  outline: none;
-  background-image: linear-gradient(
-    to top,
-    rgb(var(--cl-lumen, 255 178 102) / 0.18),
-    rgb(var(--cl-lumen, 255 178 102) / 0) 75%
+.organic-focus-scope :is(button, a, input, textarea, [role="menuitemradio"]):focus-visible,
+label.organic-focus-scope:has(
+    :is([type="radio"], [type="checkbox"], [type="range"]):focus-visible
+  ) {
+  /* Mixed from the control's own text colour, so it shows on any background. */
+  --organic-focus-wash: var(
+    --organic-focus-fill,
+    color-mix(in oklab, currentColor 14%, transparent)
   );
-  box-shadow: inset 0 -2px 0 var(--organic-focus-ink);
+  outline: none;
+  background-image: linear-gradient(var(--organic-focus-wash), var(--organic-focus-wash));
+  box-shadow: var(--organic-focus-glow);
+}
+
+/* Solid buttons lighten or deepen a little on hover, so focus shifts them further. */
+.organic-focus-solid {
+  --organic-focus-fill: color-mix(in oklab, currentColor 28%, transparent);
+}
+/* White text on a mid-tone fill loses contrast if the fill lightens, so this one deepens. */
+.organic-focus-deep {
+  --organic-focus-fill: color-mix(in oklab, var(--cl-lumen-surface-dark) 28%, transparent);
+}
+
+/* A text field only glows: the caret marks it, and a fill would sit behind what is being typed. */
+.organic-focus:is(
+    textarea,
+    input:not([type="radio"], [type="checkbox"], [type="range"])
+  ):focus-visible {
+  background-image: none;
+}
+
+/* A field inside an InputGroup is square and borderless, so the group glows in its place. */
+.organic-focus-scope[data-slot="input-group"]:has(
+  > [data-slot="input-group-control"]:focus-visible
+) {
+  box-shadow: var(--organic-focus-glow);
+}
+.organic-focus-scope[data-slot="input-group"] > [data-slot="input-group-control"]:focus-visible,
+/* A native radio, checkbox or slider can't take a fill, so its label row lights instead. */
+label.organic-focus-scope
+  :is([type="radio"], [type="checkbox"], [type="range"]):focus-visible {
+  background-image: none;
+  box-shadow: none;
+}
+
+/* A control with no radius of its own gets a small one, so the fill is never a hard slab. In the
+   base layer, so any radius utility or component style wins. */
+@layer base {
+  .organic-focus:not(input, [role="region"]):focus-visible {
+    border-radius: var(--radius-sm);
+  }
 }
 
 /* Organic's dark field glow uses the app's inset spacing token. */
@@ -26,5 +78,9 @@
     outline-offset: 2px;
     background-image: none;
     box-shadow: none;
+  }
+  /* The control inside the row carries the outline. */
+  label.organic-focus-scope {
+    background-image: none !important;
   }
 }

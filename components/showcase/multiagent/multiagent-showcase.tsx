@@ -451,7 +451,7 @@ export function MultiagentShowcase() {
                   </tr>
                   <tr>
                     <th scope="row">Standard</th>
-                    <td>Claude Sonnet 5.5</td>
+                    <td>Claude Sonnet 5.6</td>
                     <td>Complex work</td>
                   </tr>
                   <tr>
