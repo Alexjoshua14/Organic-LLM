@@ -7,17 +7,12 @@ import {
   parseReleaseNotesCacheKey,
   releaseNotesCacheKey,
 } from "@/lib/release-notes/cache-key";
-import {
-  assertPromptExcludesUserContent,
-  type GenerateReleaseNotesInput,
-  type GenerateReleaseNotesResult,
-} from "@/lib/release-notes/generate";
+import { assertPromptExcludesUserContent } from "@/lib/release-notes/generate";
 import { parseGitLog, formatCommitLogForPrompt } from "@/lib/release-notes/git-log";
 import {
   buildReleaseNotesUserPrompt,
   RELEASE_NOTES_SYSTEM_PROMPT,
 } from "@/lib/release-notes/prompts";
-import { createSingleFlight } from "@/lib/release-notes/single-flight";
 import { getOrGenerateReleaseNotes } from "@/lib/release-notes/service";
 import type { ReleaseNotesCachePayload } from "@/lib/schemas/release-notes";
 
@@ -93,242 +88,118 @@ describe("parseGitLog", () => {
 });
 
 describe("getOrGenerateReleaseNotes", () => {
-  const sampleNotes = {
-    headline: "Polished the board",
-    summary: "Presence and Ergon feel calmer.",
-    highlights: [{ title: "Presence", detail: "Softer glow." }],
-  };
-
-  const samplePayload = (fromSha: string, toSha: string): ReleaseNotesCachePayload => ({
+  const fromSha = "a".repeat(40);
+  const toSha = "b".repeat(40);
+  const range = {
     fromSha,
     toSha,
     fromVersion: "0.14.0",
     toVersion: "0.14.1",
-    commitCount: 2,
-    notes: sampleNotes,
-    model: "openai/gpt-6-luna",
+    fragments: [],
+    incomplete: true,
+    commits: [
+      { sha: toSha, subject: "Find saved chats", body: "Search by title", paths: ["app/page.tsx"] },
+    ],
+  };
+  const evidence = { sha: toSha, quote: "Find saved chats" };
+  const notes = {
+    headline: "Find saved chats",
+    summary: "Search by title.",
+    evidence: [evidence],
+    highlights: [{ title: "Search", detail: "Search by title.", evidence }],
+  };
+  const generated = { notes, model: "test" };
+  const cached: ReleaseNotesCachePayload = {
+    fromSha,
+    toSha,
+    fromVersion: range.fromVersion,
+    toVersion: range.toVersion,
+    commitCount: 1,
+    ...generated,
     generatedAt: "2026-09-26T00:00:00.000Z",
-  });
+  };
 
-  test("does not call the model when the SHA pair is already cached", async () => {
-    const generate = mock(async (): Promise<GenerateReleaseNotesResult> => {
-      throw new Error("model should not run");
-    });
-    const getCached = mock(async () => samplePayload("fromsha1", "tosha1"));
-    const upsertCached = mock(async () => ({ error: null }));
-    const listCommits = mock(async () => {
-      throw new Error("git should not run on cache hit");
-    });
-
-    const result = await getOrGenerateReleaseNotes(
-      {
-        fromSha: "fromsha1",
-        toSha: "tosha1",
-        fromVersion: "0.14.0",
-        toVersion: "0.14.1",
-      },
-      { getCached, upsertCached, listCommits, generate }
-    );
-
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.cached).toBe(true);
-      expect(result.payload.notes.headline).toBe("Polished the board");
-    }
-    expect(generate).toHaveBeenCalledTimes(0);
-    expect(listCommits).toHaveBeenCalledTimes(0);
-  });
-
-  test("a second request for the same SHA pair does not call the model again", async () => {
-    let cache: ReleaseNotesCachePayload | null = null;
-    const generate = mock(
-      async (_input: GenerateReleaseNotesInput): Promise<GenerateReleaseNotesResult> => ({
-        notes: sampleNotes,
-        model: "openai/gpt-6-luna",
-      })
-    );
-
+  test("lazy generation joins concurrent requests and rechecks cached evidence", async () => {
+    let row: ReleaseNotesCachePayload | null = null;
+    const generate = mock(async () => generated);
     const deps = {
-      getCached: mock(async () => cache),
+      getCached: async () => row,
+      generate,
       upsertCached: mock(async (payload: ReleaseNotesCachePayload) => {
-        cache = payload;
+        row = payload;
 
         return { error: null };
       }),
-      listCommits: mock(async () => ({
-        ok: true as const,
-        commits: [
-          {
-            sha: "cccccccccccccccccccccccccccccccccccccccc",
-            subject: "Add feature",
-            body: "",
-            paths: ["app/x.tsx"],
-          },
-        ],
-      })),
-      generate,
-      singleFlight: createSingleFlight<Awaited<ReturnType<typeof getOrGenerateReleaseNotes>>>(),
     };
 
-    const first = await getOrGenerateReleaseNotes(
-      {
-        fromSha: "fromsha2",
-        toSha: "tosha2",
-        fromVersion: "0.14.0",
-        toVersion: "0.14.1",
-      },
-      deps
-    );
-    const second = await getOrGenerateReleaseNotes(
-      {
-        fromSha: "fromsha2",
-        toSha: "tosha2",
-        fromVersion: "0.14.0",
-        toVersion: "0.14.1",
-      },
-      deps
-    );
+    expect(generate).not.toHaveBeenCalled();
+    const load = () => getOrGenerateReleaseNotes(range, deps);
+    const [first, second] = await Promise.all([load(), load()]);
 
-    expect(first.status).toBe("ok");
-    expect(second.status).toBe("ok");
-    if (first.status === "ok" && second.status === "ok") {
-      expect(first.cached).toBe(false);
-      expect(second.cached).toBe(true);
-    }
+    expect(first).toMatchObject({ status: "ok", cached: false });
+    expect(second).toEqual(first);
+    expect(await load()).toMatchObject({ status: "ok", cached: true });
     expect(generate).toHaveBeenCalledTimes(1);
+    expect(deps.upsertCached).toHaveBeenCalledTimes(1);
+    expect(formatCommitLogForPrompt(range.commits)).toContain(toSha);
   });
 
-  test("single-flight joins concurrent callers on the same SHA pair", async () => {
-    let resolveGenerate!: (value: GenerateReleaseNotesResult) => void;
-    const generateStarted = Promise.withResolvers<void>();
-    const generate = mock(async (): Promise<GenerateReleaseNotesResult> => {
-      generateStarted.resolve();
-
-      return new Promise((resolve) => {
-        resolveGenerate = resolve;
+  test("discards old cache shapes, stale labels, counts, revisions and out-of-range sources", async () => {
+    for (const override of [
+      { notes: { ...notes, evidence: undefined } },
+      { toSha: fromSha },
+      { fromVersion: "0.10.0" },
+      { commitCount: 3 },
+      { notes: { ...notes, evidence: [{ ...evidence, sha: fromSha }] } },
+    ]) {
+      const result = await getOrGenerateReleaseNotes(range, {
+        getCached: async () => ({ ...cached, ...override }) as ReleaseNotesCachePayload,
+        generate: async () => generated,
+        upsertCached: async () => ({ error: null }),
       });
-    });
 
-    const flight = createSingleFlight<Awaited<ReturnType<typeof getOrGenerateReleaseNotes>>>();
-    const deps = {
-      getCached: mock(async () => null),
-      upsertCached: mock(async () => ({ error: null })),
-      listCommits: mock(async () => ({
-        ok: true as const,
-        commits: [
-          {
-            sha: "dddddddddddddddddddddddddddddddddddddddd",
-            subject: "Concurrent",
-            body: "",
-            paths: [],
-          },
-        ],
-      })),
-      generate,
-      singleFlight: flight,
-    };
-
-    const args = {
-      fromSha: "fromsha3",
-      toSha: "tosha3",
-      fromVersion: "0.13.0",
-      toVersion: "0.14.0",
-    };
-
-    const p1 = getOrGenerateReleaseNotes(args, deps);
-    const p2 = getOrGenerateReleaseNotes(args, deps);
-
-    await generateStarted.promise;
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect(flight.has(releaseNotesCacheKey({ fromSha: "fromsha3", toSha: "tosha3" }))).toBe(
-      true
-    );
-
-    resolveGenerate({ notes: sampleNotes, model: "openai/gpt-6-luna" });
-
-    const [r1, r2] = await Promise.all([p1, p2]);
-
-    expect(r1.status).toBe("ok");
-    expect(r2.status).toBe("ok");
-    expect(generate).toHaveBeenCalledTimes(1);
-  });
-
-  test("notes are not generated until getOrGenerateReleaseNotes is asked", async () => {
-    const generate = mock(
-      async (): Promise<GenerateReleaseNotesResult> => ({
-        notes: sampleNotes,
-        model: "openai/gpt-6-luna",
-      })
-    );
-
-    // Importing / constructing deps must not call generate.
-    expect(generate).toHaveBeenCalledTimes(0);
-
-    await getOrGenerateReleaseNotes(
-      {
-        fromSha: "fromsha4",
-        toSha: "tosha4",
-        fromVersion: null,
-        toVersion: "0.1.0",
-      },
-      {
-        getCached: async () => null,
-        upsertCached: async () => ({ error: null }),
-        listCommits: async () => ({
-          ok: true,
-          commits: [
-            {
-              sha: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-              subject: "Init",
-              body: "",
-              paths: [],
-            },
-          ],
-        }),
-        generate,
-        singleFlight: createSingleFlight(),
-      }
-    );
-
-    expect(generate).toHaveBeenCalledTimes(1);
-    const input = generate.mock.calls[0]?.[0] as GenerateReleaseNotesInput;
-
-    expect(input.commitLog).toContain("Init");
-    expect(assertPromptExcludesUserContent(buildReleaseNotesUserPrompt(input))).toBe(true);
-    expect(formatCommitLogForPrompt([{ sha: "ee", subject: "Init", body: "", paths: [] }])).not.toMatch(
-      /user/i
-    );
-  });
-
-  test("honest empty state when git fails — does not invent notes", async () => {
-    const generate = mock(async (): Promise<GenerateReleaseNotesResult> => {
-      throw new Error("should not generate");
-    });
-
-    const result = await getOrGenerateReleaseNotes(
-      {
-        fromSha: "fromsha5",
-        toSha: "tosha5",
-        fromVersion: "0.1.0",
-        toVersion: "0.2.0",
-      },
-      {
-        getCached: async () => null,
-        upsertCached: async () => ({ error: null }),
-        listCommits: async () => ({
-          ok: false,
-          commits: [],
-          error: "fatal: bad revision",
-        }),
-        generate,
-        singleFlight: createSingleFlight(),
-      }
-    );
-
-    expect(result.status).toBe("empty");
-    if (result.status === "empty") {
-      expect(result.reason).toBe("git_failed");
+      expect(result).toMatchObject({ status: "ok", cached: false });
     }
-    expect(generate).toHaveBeenCalledTimes(0);
+  });
+
+  test("rejects invented evidence, mismatched highlight revisions and model failures before writing", async () => {
+    const upsertCached = mock(async () => ({ error: null }));
+
+    for (const generate of [
+      async () => ({
+        ...generated,
+        notes: { ...notes, evidence: [{ ...evidence, quote: "Imaginary change" }] },
+      }),
+      async () => ({
+        ...generated,
+        notes: {
+          ...notes,
+          highlights: [{ ...notes.highlights[0], evidence: { ...evidence, sha: fromSha } }],
+        },
+      }),
+      async () => {
+        throw new Error("offline");
+      },
+    ]) {
+      expect(
+        await getOrGenerateReleaseNotes(range, {
+          getCached: async () => null,
+          generate,
+          upsertCached,
+        })
+      ).toMatchObject({ status: "empty" });
+    }
+    expect(upsertCached).not.toHaveBeenCalled();
+  });
+
+  test("an absent or mismatched log cannot be rescued by stale cache", async () => {
+    const getCached = mock(async () => cached);
+
+    for (const commits of [[], [{ ...range.commits[0], sha: fromSha }]]) {
+      expect(await getOrGenerateReleaseNotes({ ...range, commits }, { getCached })).toMatchObject({
+        status: "empty",
+      });
+    }
+    expect(getCached).not.toHaveBeenCalled();
   });
 });
