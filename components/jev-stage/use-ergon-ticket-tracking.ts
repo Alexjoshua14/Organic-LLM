@@ -1,5 +1,7 @@
 "use client";
 
+import type { TicketReading } from "@/lib/jev-stage/live-tickets";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
@@ -12,7 +14,6 @@ import {
   type TrackedErgonTicket,
   type TicketWindow,
 } from "@/lib/jev-stage/ergon-tracking";
-import type { TicketReading } from "@/lib/jev-stage/live-tickets";
 import { StageTicketSchema } from "@/lib/jev-stage/ergon-ticket";
 
 const ResponseSchema = z.object({
@@ -61,23 +62,28 @@ export function useErgonTicketTracking({
     ids: visible,
     queries: [...new Map(queries.map((q) => [JSON.stringify(q), q])).values()],
   });
+
   useEffect(() => {
     const request: { ids: string[]; queries: TicketWindow[] } = JSON.parse(requestKey);
     const manual = trackedTickets.current;
     const ids = [...new Set([...request.ids, ...manual.map((ticket) => ticket.id.toUpperCase())])];
+
     setFailedSince(undefined);
     if (!ids.length && !request.queries.length) {
       setReading(undefined);
       setLatestByUrl(new Map());
+
       return;
     }
     let timer: number | undefined;
     let pending: AbortController | undefined;
     let delay = ERGON_TRACKING_POLL_MS;
     const paused = () => document.hidden || !navigator.onLine;
+
     async function poll() {
       if (paused() || pending) return;
       const abort = new AbortController();
+
       pending = abort;
       try {
         const result = ResponseSchema.parse(
@@ -87,21 +93,26 @@ export function useErgonTicketTracking({
             signal: abort.signal,
           })
         );
+
         if (abort.signal.aborted) return;
         const latest = new Map(result.tickets.map((ticket) => [ticket.url, ticket]));
         const byId = new Map(result.tickets.map((ticket) => [ticket.id, ticket]));
+
         if (result.windows.length !== request.queries.length)
           throw new Error("Incomplete ticket refresh");
         const windows = new Map(
           request.queries.map((query, i) => [JSON.stringify(query), result.windows[i]])
         );
+
         if (ids.some((id) => !byId.has(id))) throw new Error("Missing ticket");
         setReading({ byId, windows, at: Date.now() });
         setLatestByUrl(latest);
         trackedTickets.current = trackedTickets.current.map((previous) => {
           const ticket = latest.get(previous.url);
+
           if (!ticket) return previous;
           if (previous.status !== ticket.status) onTrackedStatusChange?.(previous, ticket);
+
           return ticket;
         });
         delay = ERGON_TRACKING_POLL_MS;
@@ -136,6 +147,7 @@ export function useErgonTicketTracking({
     window.addEventListener("offline", resume);
     if (request.ids.length || request.queries.length) resume();
     else timer = window.setTimeout(poll, ERGON_TRACKING_POLL_MS);
+
     return () => {
       stop();
       document.removeEventListener("visibilitychange", resume);

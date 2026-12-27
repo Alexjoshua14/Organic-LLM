@@ -4,13 +4,6 @@ import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 
 import {
-  type ErgonConfig,
-  ergonConfigForUser,
-  ergonPublicStatusForUser,
-  ergonToolsAvailable,
-} from "@/lib/llm/ergon-config";
-import { callErgonTool } from "@/lib/llm/ergon-mcp-client";
-import {
   windowInput,
   type TicketWindow,
   applyErgonTrackingChange,
@@ -19,9 +12,15 @@ import {
   MAX_TRACKED_TICKETS,
   type ErgonTrackingSession,
 } from "./ergon-tracking";
-
 import { stageTicket } from "./ergon-ticket";
 
+import {
+  type ErgonConfig,
+  ergonConfigForUser,
+  ergonPublicStatusForUser,
+  ergonToolsAvailable,
+} from "@/lib/llm/ergon-config";
+import { callErgonTool } from "@/lib/llm/ergon-mcp-client";
 import { ergonScopesInclude } from "@/lib/schemas/ergon-connection";
 
 export const ErgonStageQuery = z.string().trim().min(1).max(120);
@@ -189,7 +188,9 @@ export async function readStageTicketWindow(config: ErgonConfig, query: TicketWi
 
   return issues.map((raw) => {
     const ticket = stageTicket(raw, config.url);
+
     if (!ticket?.updatedAt) throw new Error("Missing Ergon update time");
+
     return ticket;
   });
 }

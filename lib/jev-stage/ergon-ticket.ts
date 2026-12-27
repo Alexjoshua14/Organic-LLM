@@ -21,6 +21,7 @@ export type StageTicket = z.infer<typeof StageTicketSchema>;
 
 function field(value: unknown, limit = 120): string | undefined {
   if (typeof value === "object" && value && "name" in value) value = value.name;
+
   return typeof value === "string"
     ? sanitizeUntrustedText(value, limit).trim() || undefined
     : undefined;
@@ -29,11 +30,13 @@ function field(value: unknown, limit = 120): string | undefined {
 /** Keep only display fields. The connector owns the issue URL, never the generated card. */
 export function stageTicket(value: unknown, origin: string): StageTicket | null {
   const raw = z.record(z.string(), z.unknown()).safeParse(value);
+
   if (!raw.success) return null;
   const issue = raw.data;
   const id = ErgonTicketId.safeParse(issue.id);
   const title = field(issue.title, 250);
   const status = field(issue.status, 100);
+
   if (!id.success || !title || !status) return null;
 
   const pulls = new Set<string>();
@@ -41,9 +44,11 @@ export function stageTicket(value: unknown, origin: string): StageTicket | null 
   const links = [issue.attachments, issue.links, issue.pullRequests].flatMap((list) =>
     Array.isArray(list) ? list : []
   );
+
   for (const link of [field(issue.description, 120_000) ?? description, ...links]) {
     const url =
       typeof link === "string" ? link : field(link?.url ?? link?.href ?? link?.htmlUrl, 2048);
+
     for (const match of url?.matchAll(
       /\bhttps:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\b/g
     ) ?? []) {

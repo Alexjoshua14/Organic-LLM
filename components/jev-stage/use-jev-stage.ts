@@ -9,14 +9,14 @@ import type {
   JevStageTraceEvent,
   JevStageTurnInsight,
 } from "@/lib/jev-stage/schema";
-
 import type { StageTicket } from "@/lib/jev-stage/ergon-ticket";
-import { visibleTicketSources } from "@/lib/jev-stage/live-tickets";
-import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
-import { useLiveTickets } from "./use-live-tickets";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useErgonTicketTracking } from "./use-ergon-ticket-tracking";
+import { useLiveTickets } from "./use-live-tickets";
+
+import { visibleTicketSources } from "@/lib/jev-stage/live-tickets";
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
@@ -106,6 +106,7 @@ async function readNdjson(
 }
 
 const NO_TICKETS = new Map<string, StageTicket>();
+
 export function useJevStage(): StageController & {
   tickets: ReadonlyMap<string, StageTicket>;
   ticketRoot: React.RefObject<HTMLDivElement | null>;

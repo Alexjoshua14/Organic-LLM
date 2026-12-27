@@ -33,6 +33,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "Invalid tickets" }, { status: 400, headers });
 
     const config = await ergonConfigForUser(actor.sbUserId, "reads");
+
     if (!config)
       return Response.json({ error: "Ergon read access required" }, { status: 403, headers });
     const queries = [...new Map(input.data.queries.map((q) => [JSON.stringify(q), q])).values()];
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
     const ids = [...new Set(input.data.ids.map((id) => id.toUpperCase()))].filter(
       (id) => !tickets.has(id)
     );
+
     // Bound concurrent connector sessions even for a full board.
     for (let i = 0; i < ids.length; i += MAX_TRACKED_TICKETS) {
       const batch = await Promise.all(
@@ -48,8 +50,10 @@ export async function POST(request: Request) {
           .slice(i, i + MAX_TRACKED_TICKETS)
           .map((id) => readStageErgonTicket(actor.sbUserId, id, config))
       );
+
       for (const ticket of batch) if (ticket) tickets.set(ticket.id, ticket);
     }
+
     return Response.json(
       { tickets: [...tickets.values()], windows: windows.map((rows) => rows.map((row) => row.id)) },
       { headers }

@@ -21,6 +21,7 @@ export function TicketDetails({ item, ticket }: { item: ErgonWorkItem; ticket?: 
   const overview = ticket ? ticket.overview : item.notes;
   const project = ticket ? ticket.project : item.group;
   const url = ticket?.url ?? item.href;
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-inline-xs text-xs text-muted-foreground">

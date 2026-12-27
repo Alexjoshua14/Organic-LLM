@@ -4,6 +4,7 @@ import type { ErgonBoardBlock, ErgonWorkItem } from "@/lib/schemas/gen-ui";
 
 import { ErgonTicketId } from "./ergon-tracking";
 import { matchesBoard, ticketSnapshots, type TicketSnapshot } from "./ticket-snapshots";
+
 import { ErgonPrioritySchema, ErgonStateTypeSchema } from "@/lib/schemas/gen-ui/ergon";
 
 export type TicketReading = {
@@ -18,8 +19,10 @@ export function visibleTicketSources(bundle: JevStageBundle, visible: string) {
   const replies = new Map<string, TicketSnapshot[]>();
   const boards = new Map<string, TicketSnapshot>();
   const asOf = new Map<string, number>();
+
   for (const insight of bundle.insights) {
     const sources = ticketSnapshots(insight);
+
     if (!sources.length) continue;
     for (const source of sources) {
       if (source.boardId) boards.set(source.boardId, source);
@@ -28,6 +31,7 @@ export function visibleTicketSources(bundle: JevStageBundle, visible: string) {
       (message) => message.role === "user" && message.id === insight.turnId
     );
     const answer = index >= 0 ? messages[index + 1] : null;
+
     if (answer?.role === "assistant" && !answer.author) {
       asOf.set(answer.id, Math.max(...sources.map((s) => s.readAt)));
       if (shown.has(answer.id)) replies.set(answer.id, sources);
@@ -36,10 +40,12 @@ export function visibleTicketSources(bundle: JevStageBundle, visible: string) {
 
   const displayedIds = new Set<string>();
   const activeBoards = new Map<string, TicketSnapshot>();
+
   for (const widget of widgets) {
     if (!shown.has(widget.id) || widget.kind !== "block" || widget.block.type !== "ergon-board")
       continue;
     const source = boards.get(widget.id);
+
     if (source && matchesBoard(widget, source)) {
       activeBoards.set(widget.id, source);
       continue;
@@ -50,6 +56,7 @@ export function visibleTicketSources(bundle: JevStageBundle, visible: string) {
     }
   }
   const snapshots = [...activeBoards.values(), ...[...replies.values()].flat()];
+
   return {
     displayedIds: [...displayedIds],
     queries: snapshots.map((source) => source.query),
@@ -64,9 +71,11 @@ export function visibleTicketSources(bundle: JevStageBundle, visible: string) {
 export function windowRows(source: TicketSnapshot, reading?: TicketReading) {
   const ids =
     reading && reading.at >= source.readAt && reading.windows.get(JSON.stringify(source.query));
+
   return ids && reading
     ? ids.flatMap((id) => {
         const updatedAt = reading.byId.get(id)?.updatedAt;
+
         return updatedAt ? [{ id, updatedAt }] : [];
       })
     : source.issues;
@@ -74,8 +83,10 @@ export function windowRows(source: TicketSnapshot, reading?: TicketReading) {
 
 export function nextTicketExpiry(sources: TicketSnapshot[], now: number, reading?: TicketReading) {
   let expiry = Infinity;
+
   for (const source of sources) {
     const duration = source.query.updatedWithinMinutes * 60_000;
+
     for (const time of [
       source.readAt,
       ...windowRows(source, reading).map((row) => Date.parse(row.updatedAt)),
@@ -83,11 +94,13 @@ export function nextTicketExpiry(sources: TicketSnapshot[], now: number, reading
       if (time + duration > now) expiry = Math.min(expiry, time + duration);
     }
   }
+
   return expiry;
 }
 
 function liveRows(source: TicketSnapshot, now: number, reading?: TicketReading) {
   const cutoff = now - source.query.updatedWithinMinutes * 60_000;
+
   return windowRows(source, reading).filter((row) => Date.parse(row.updatedAt) > cutoff);
 }
 
@@ -104,6 +117,7 @@ function ticketBoard(
     const id = row.id.toUpperCase();
     const original = originals.get(id);
     const ticket = reading?.byId.get(id);
+
     if (!ticket || original?.source === "todo") return original ? [original] : [];
     const status = ticket.statusType;
     const stateType =
@@ -116,8 +130,10 @@ function ticketBoard(
           : status === "unstarted"
             ? "ready"
             : (original?.stateType ?? columns[0].id));
+
     if (!columns.some((column) => column.id === stateType))
       columns.push({ id: stateType, label: ticket.status });
+
     return [
       {
         ...original,
@@ -131,6 +147,7 @@ function ticketBoard(
       },
     ];
   });
+
   return { ...block, columns, items };
 }
 
@@ -142,6 +159,7 @@ export function projectTickets(
   reading?: TicketReading
 ) {
   const { stage } = bundle;
+
   if (!sources.snapshots.length && !reading) return stage;
   const widgets = stage.widgets.map((widget) => {
     if (
@@ -150,6 +168,7 @@ export function projectTickets(
       widget.block.type !== "ergon-board"
     )
       return widget;
+
     return {
       ...widget,
       block: ticketBoard(widget.block, sources.activeBoards.get(widget.id), now, reading),
@@ -157,6 +176,7 @@ export function projectTickets(
   });
   const messages = stage.messages.map((message) => {
     const snapshots = sources.replies.get(message.id);
+
     if (!snapshots) return message;
     const results = snapshots.map((source) => ({ source, rows: liveRows(source, now, reading) }));
     const changed = results.some(
@@ -169,14 +189,18 @@ export function projectTickets(
             Date.parse(row.updatedAt) !== Date.parse(source.issues[i].updatedAt)
         )
     );
+
     if (!changed) return message;
     const text = results
       .map(({ source, rows }) => {
         const minutes = source.query.updatedWithinMinutes;
+
         return `Matching tickets updated in the last ${minutes} ${minutes === 1 ? "minute" : "minutes"}: ${rows.map((row) => row.id).join(", ") || "none"}.`;
       })
       .join("\n\n");
+
     return { ...message, text };
   });
+
   return { ...stage, widgets, messages };
 }

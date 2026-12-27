@@ -9,6 +9,7 @@ import { nextTicketExpiry, projectTickets } from "@/lib/jev-stage/live-tickets";
 
 function ticketContentInUse(root: HTMLElement) {
   const selection = window.getSelection();
+
   for (const element of root.querySelectorAll(".stage-piece:not([hidden]), .stage-response")) {
     if (
       element.contains(document.activeElement) ||
@@ -22,6 +23,7 @@ function ticketContentInUse(root: HTMLElement) {
       }
     }
   }
+
   return false;
 }
 
@@ -32,21 +34,26 @@ export function useLiveTickets(
 ) {
   const ticketRoot = useRef<HTMLDivElement>(null);
   const [display, setDisplay] = useState(() => ({ reading, now: Date.now() }));
+
   useEffect(() => {
     if (!sources.snapshots.length && !sources.displayedIds.length && !reading) {
       setDisplay((previous) => (previous.reading ? { reading, now: Date.now() } : previous));
+
       return;
     }
     const root = ticketRoot.current;
     let timer: number | undefined;
     let waiting = false;
+
     function refresh() {
       waiting = !!root && ticketContentInUse(root);
       if (waiting) return;
       window.clearTimeout(timer);
       const now = Date.now();
+
       setDisplay({ reading, now });
       const expiry = nextTicketExpiry(sources.snapshots, now, reading);
+
       if (Number.isFinite(expiry)) timer = window.setTimeout(refresh, Math.max(0, expiry - now));
     }
     // Only listen for the end of an interaction while an update is waiting.
@@ -54,6 +61,7 @@ export function useLiveTickets(
       if (!waiting) return;
       if (event.type === "selectionchange") {
         refresh();
+
         return;
       }
       // Pointer and focus events can fire before the destination receives focus.
@@ -65,6 +73,7 @@ export function useLiveTickets(
     root?.addEventListener("pointerout", retry);
     root?.addEventListener("click", retry);
     document.addEventListener("selectionchange", retry);
+
     return () => {
       window.clearTimeout(timer);
       root?.removeEventListener("focusout", retry);
@@ -78,5 +87,6 @@ export function useLiveTickets(
     () => projectTickets(bundle, sources, display.now, display.reading),
     [bundle, sources, display]
   );
+
   return { ticketRoot, state, tickets: display.reading?.byId };
 }

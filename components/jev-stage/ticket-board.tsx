@@ -24,10 +24,12 @@ export function TicketBoard({
   function act(action: ErgonAction) {
     if (action.type !== "complete" && action.type !== "move") return;
     const { item } = action;
+
     if (item.source !== "ticket" || !ErgonTicketId.safeParse(item.id).success) return;
 
     // Use the normal turn and approval card. Never send a generated title as instructions.
     const state = action.type === "complete" ? "Done" : action.to;
+
     void send(
       `Propose changing Ergon ticket ${item.id} to ${state}. Ask for approval before applying it.`
     );

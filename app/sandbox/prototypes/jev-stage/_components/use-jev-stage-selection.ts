@@ -33,6 +33,7 @@ export function useJevStageSelection() {
       return;
 
     const selection = window.getSelection();
+
     if (!selection) return;
 
     // A click on non-focusable text focuses the lab. Keyboard focus on a child takes priority.
@@ -47,6 +48,7 @@ export function useJevStageSelection() {
 
       if (!content.length) {
         event.preventDefault();
+
         return;
       }
       range.setStartBefore(content[0]);

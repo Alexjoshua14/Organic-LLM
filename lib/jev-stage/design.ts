@@ -15,12 +15,12 @@ import { finishModelCall, startCallClock, summarizeCalls } from "./trace";
 import { buildJevTraceView, jevTraceTiming, traceForInsight } from "./trace-view";
 import { rankJevDesignerBlocks } from "./designer-block-rank";
 import { acquireJevStageLease, mutateJevStage, releaseJevStageLease } from "./store";
+import { bindTicketBoards } from "./ticket-snapshots";
 
 import { generateStageDesign } from "@/lib/stage/agent";
 import { describeStageDesignFailure } from "@/lib/stage/design-failure";
 import { availableStageChildSlot, repairStageLayout, StageLayoutError } from "@/lib/stage/layout";
 import { STAGE_OVERVIEW } from "@/lib/stage/placements";
-import { bindTicketBoards } from "./ticket-snapshots";
 import { mergeStageDesignPlan, sanitizeDesignPlan } from "@/lib/stage/reconcile";
 
 const DESIGN_MODEL_DEADLINE_MS = 180_000;
@@ -188,6 +188,7 @@ export async function runJevStageDesign(
     if (job?.id !== jobId || job.status !== "working" || job.phase !== "working") return;
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(DESIGN_MODEL_DEADLINE_MS)]);
     const blockTypes = await runtime.rank(job.brief);
+
     capture = captureDesignerAttempts(start.insights.find((insight) => insight.turnId === jobId));
     const { observe, apply } = capture;
     let base = start.stage;
