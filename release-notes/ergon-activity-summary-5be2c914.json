@@ -1,0 +1,5 @@
+{
+  "title": "One compact card for Ergon work",
+  "detail": "When Organic makes several Ergon calls in a row, they now share one card with a single summary, such as “Found 20 issues, updated COA-12”. Counts climb as results arrive, and every step is still there under Details.",
+  "path": "components/chat/connector-activity-card.tsx"
+}

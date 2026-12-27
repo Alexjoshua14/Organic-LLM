@@ -195,7 +195,7 @@ describe("connector activity", () => {
 });
 
 describe("connector grouping", () => {
-  test("uses one group across step markers, and breaks at prose, reasoning and other tools", () => {
+  test("keeps one group across steps, thinking and lookups, and breaks at prose and other tools", () => {
     const first = {
       type: "tool-ergon_list_issues",
       toolCallId: "list",
@@ -218,14 +218,21 @@ describe("connector grouping", () => {
       { ...first, toolCallId: "after-text" },
       { type: "reasoning", text: "Checking related work" },
       { ...first, toolCallId: "after-reasoning" },
+      { ...first, type: "tool-search_memories", toolCallId: "memory" },
+      { ...first, toolCallId: "after-memory" },
       { ...first, type: "tool-github_read_file", toolCallId: "github" },
       { ...second, toolCallId: "after-github" },
     ];
     const { groupsByStartIndex, foldedIndices } = groupConnectorActivity(parts);
 
-    expect([...groupsByStartIndex.keys()]).toEqual([0, 4, 6, 8]);
+    expect([...groupsByStartIndex.keys()]).toEqual([0, 4, 10]);
     expect(groupsByStartIndex.get(0)?.map(({ callId }) => callId)).toEqual(["list", "save"]);
-    expect([...foldedIndices]).toEqual([2]);
+    expect(groupsByStartIndex.get(4)?.map(({ callId }) => callId)).toEqual([
+      "after-text",
+      "after-reasoning",
+      "after-memory",
+    ]);
+    expect([...foldedIndices]).toEqual([2, 6, 8]);
   });
 
   test("includes stored legacy parts using the original call identity", () => {

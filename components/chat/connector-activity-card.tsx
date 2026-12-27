@@ -3,7 +3,7 @@
 import type { ConnectorActivityEntry } from "@/lib/chat/connector-activity-groups";
 import type { ConnectorTicket } from "@/lib/chat/connector-activity";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
@@ -23,15 +23,16 @@ import ShinyText from "@/components/ShinyText";
 import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
 import { ErgonTicketPill } from "@/components/chat/ergon-ticket-pill";
 import { glass } from "@/components/design-system/primitives";
+import { Flipboard } from "@/components/molecules/flipboard/flipboard";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/third-party/ui/collapsible";
+import { summarizeConnectorActivity } from "@/lib/chat/connector-activity-summary";
 import { cn } from "@/lib/utils";
 import "@/styles/ConnectorActivity.css";
 
-const PREVIEW_STEPS = 3;
 const CONNECTOR_ICONS = { ergon: ListTodo } as const;
 
 const STEP_STATUS = {
@@ -52,11 +53,9 @@ function TicketMention({ ticket }: { ticket: ConnectorTicket }) {
 
 function ActivitySteps({
   entries,
-  expanded = false,
   reduceMotion,
 }: {
   entries: ConnectorActivityEntry[];
-  expanded?: boolean;
   reduceMotion: boolean | null;
 }) {
   return (
@@ -107,7 +106,7 @@ function ActivitySteps({
                   summary
                 )}
               </motion.div>
-              {expanded && (details.length > 0 || tickets.length > 0) && (
+              {(details.length > 0 || tickets.length > 0) && (
                 <div className="space-y-stack-xs wrap-anywhere text-xs text-muted-foreground">
                   {details.map((detail, index) => (
                     <p key={index} className="leading-snug">
@@ -145,6 +144,87 @@ function ActivitySteps({
   );
 }
 
+/** The hidden final number holds the width and is what screen readers get, so nothing reflows. */
+function SummaryCount({ value, countUp }: { value: number; countUp: boolean }) {
+  return (
+    <span className="inline-grid tabular-nums">
+      <span className="col-start-1 row-start-1 opacity-0">{value}</span>
+      <span
+        aria-hidden="true"
+        className="col-start-1 row-start-1 select-none text-end"
+        data-summary-count
+      >
+        <Flipboard
+          inline
+          durationMs={countUp ? undefined : 0}
+          startNumber={0}
+          targetNumber={value}
+        />
+      </span>
+    </span>
+  );
+}
+
+/** Everything the connector has done so far as one sentence, then what it is doing now. */
+function ActivitySummary({
+  entries,
+  current,
+  reduceMotion,
+}: {
+  entries: ConnectorActivityEntry[];
+  current?: ConnectorActivityEntry;
+  reduceMotion: boolean | null;
+}) {
+  // Counts already settled when the card appears, as in a reopened chat, do not replay.
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+
+  const animate = mounted && !reduceMotion;
+  const clauses = summarizeConnectorActivity(entries);
+
+  return (
+    <p className="wrap-anywhere text-sm leading-snug text-foreground/90" data-connector-summary>
+      {clauses.map(({ id, status, write, segments }, index) => (
+        <motion.span
+          key={id}
+          animate={{ opacity: 1 }}
+          className={cn(
+            write && "font-semibold text-foreground",
+            status === "failed" && "text-destructive"
+          )}
+          data-clause-status={status}
+          initial={animate ? { opacity: 0.65 } : false}
+          transition={{ duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" }}
+        >
+          {index > 0 && ", "}
+          {write && (
+            <Pencil
+              aria-hidden="true"
+              className="me-inline-xs inline size-3.5 text-muted-foreground"
+            />
+          )}
+          {segments.map((segment, position) =>
+            segment.kind === "count" ? (
+              <SummaryCount key={position} countUp={animate} value={segment.value} />
+            ) : segment.kind === "ticket" ? (
+              <TicketMention key={position} ticket={segment} />
+            ) : (
+              segment.text
+            )
+          )}
+        </motion.span>
+      ))}
+      {current && (
+        <>
+          {clauses.length > 0 && <span className="text-muted-foreground"> · </span>}
+          <ShinyText as="span" className="connector-activity-shimmer" text={current.summary} />
+        </>
+      )}
+    </p>
+  );
+}
+
 export function ConnectorActivityCard({
   entries,
 }: {
@@ -164,15 +244,7 @@ export function ConnectorActivityCard({
     entries.at(-1)!;
   const hasWrites = entries.some(({ write }) => write);
   const hasDetails =
-    entries.length > PREVIEW_STEPS ||
-    entries.some(({ details, tickets }) => details.length || tickets.length);
-  // Keep room for the current live actions even when a later parallel call settles first.
-  const previewIds = new Set(
-    [...entries.filter(({ status }) => !isLive(status)), ...liveEntries]
-      .slice(-PREVIEW_STEPS)
-      .map(({ callId }) => callId)
-  );
-  const preview = entries.filter(({ callId }) => previewIds.has(callId));
+    entries.length > 1 || entries.some(({ details, tickets }) => details.length || tickets.length);
   const status = STEP_STATUS[current.status].label;
   const showSeparateFailureCount = liveEntries.length > 0 && failedCount > 0;
   const groupStatus =
@@ -235,9 +307,15 @@ export function ConnectorActivityCard({
           </CollapsibleTrigger>
         )}
       </div>
-      {!open && <ActivitySteps entries={preview} reduceMotion={reduceMotion} />}
+      {!open && (
+        <ActivitySummary
+          current={liveEntries.length ? current : undefined}
+          entries={entries}
+          reduceMotion={reduceMotion}
+        />
+      )}
       <CollapsibleContent className="space-y-stack-sm">
-        <ActivitySteps entries={entries} expanded reduceMotion={reduceMotion} />
+        <ActivitySteps entries={entries} reduceMotion={reduceMotion} />
       </CollapsibleContent>
     </Collapsible>
   );
