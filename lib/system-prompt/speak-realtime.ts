@@ -1,5 +1,6 @@
 import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 
+import { SPEAK_GEN_UI_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/gen-ui";
 import {
   buildScreenAwareness,
   buildVoiceProductIntent,
@@ -40,7 +41,10 @@ export function buildSpeakRealtimeInstructions(
 
   if (modalities.text) {
     toolLines.push(
-      "- update_display_text: put a short on-screen caption or transcript snippet (not a substitute for speech)."
+      "- update_display_text: put a short on-screen caption or transcript snippet (not a substitute for speech). Never for text to copy."
+    );
+    toolLines.push(
+      '- show_copyable_text: whenever the user wants something to copy, paste or use elsewhere (a prompt, command, code, a draft), put the full text in a card with a copy button. Say one short line, e.g. "It\'s on screen." Never read it aloud.'
     );
   }
   if (modalities.genUi) {
@@ -93,6 +97,8 @@ export function buildSpeakRealtimeInstructions(
       `Available tools:\n${toolLines.join("\n")}`,
     ].join("\n\n"),
   ];
+
+  if (modalities.genUi) sections.push(SPEAK_GEN_UI_TOOL_INSTRUCTIONS);
 
   if (options.ergonEnabled) {
     sections.push(`Ergon workspace:

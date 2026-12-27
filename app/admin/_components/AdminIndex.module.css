@@ -78,8 +78,7 @@
   transition: opacity var(--admin-hover) var(--admin-ease);
 }
 
-.card:hover,
-.card:focus-visible {
+.card:hover {
   border-color: rgb(var(--cl-lumen) / 0.5);
   box-shadow: 0 16px 36px -18px rgb(var(--cl-lumen-deep) / 0.45);
 }

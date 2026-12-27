@@ -27,7 +27,9 @@
   --showcase-muted: #a6adaf;
   --showcase-line: #303536;
 }
-.showcase-layout :is(a, button, [tabindex]):focus-visible {
+/* Shared controls bring their own focus glow (styles/FocusFeedback.css). */
+.showcase-layout
+  :is(a, button, [tabindex]):focus-visible:not(:where(.organic-focus, .organic-focus-scope *)) {
   outline: 2px solid var(--showcase-accent);
   outline-offset: 4px;
 }

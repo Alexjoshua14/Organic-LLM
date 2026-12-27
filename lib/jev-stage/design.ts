@@ -15,6 +15,7 @@ import { finishModelCall, startCallClock, summarizeCalls } from "./trace";
 import { buildJevTraceView, jevTraceTiming, traceForInsight } from "./trace-view";
 import { rankJevDesignerBlocks } from "./designer-block-rank";
 import { acquireJevStageLease, mutateJevStage, releaseJevStageLease } from "./store";
+import { bindTicketBoards } from "./ticket-snapshots";
 
 import { generateStageDesign } from "@/lib/stage/agent";
 import { describeStageDesignFailure } from "@/lib/stage/design-failure";
@@ -187,6 +188,7 @@ export async function runJevStageDesign(
     if (job?.id !== jobId || job.status !== "working" || job.phase !== "working") return;
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(DESIGN_MODEL_DEADLINE_MS)]);
     const blockTypes = await runtime.rank(job.brief);
+
     capture = captureDesignerAttempts(start.insights.find((insight) => insight.turnId === jobId));
     const { observe, apply } = capture;
     let base = start.stage;
@@ -229,6 +231,16 @@ export async function runJevStageDesign(
             });
             try {
               const widgets = mergeStageDesignPlan(stage, base, plan, chatIds);
+              const targets = new Set(
+                plan.operations.flatMap((op) =>
+                  op.operation === "upsert" && op.targetId ? [op.targetId] : []
+                )
+              );
+              const changed = widgets.filter(
+                (widget) =>
+                  targets.has(widget.id) ||
+                  !stage.widgets.some((previous) => previous.id === widget.id)
+              );
               const [next, ...pendingDesigns] = stage.pendingDesigns;
               const showPieces =
                 (stage.presentation?.view.kind ?? "organic") === "organic" &&
@@ -236,6 +248,9 @@ export async function runJevStageDesign(
 
               return apply({
                 ...current,
+                insights: current.insights.map((entry) =>
+                  entry.turnId === jobId ? bindTicketBoards(entry, changed) : entry
+                ),
                 stage: {
                   ...stage,
                   revision: stage.revision + 1,

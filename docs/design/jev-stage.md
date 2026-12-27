@@ -201,6 +201,24 @@ hidden by stacked pieces on a phone, shows its name and status above the compose
 specialist leaves a message in Conversation and a brief status for its turn. Approvals stay on
 the existing card. None of these updates opens a panel.
 
+## Live Ergon tickets
+
+Expanding a ticket keeps the short row in place and shows available project, labels, assignee,
+priority, dates, description and pull requests. Open in Ergon comes before Mark done. Mark done
+asks Jev for a proposed change that needs approval on the existing card.
+
+Visible boards use one page-level refresh on entry and once a minute after a successful read.
+Repeated IDs and identical queries share the request. A hidden or offline page pauses and catches
+up on return. Failed reads back off to at most eight minutes and leave a quiet timestamp. Removing
+the last visible source ends automatic reads.
+
+For a rolling result, the list tool records its filters, window, read time and ticket update times
+in the existing turn trace. Only an unambiguous board made from that result follows its membership.
+A local timer expires rows between reads. Changed results replace the active summary without
+another model call. Conversation keeps the original wording and its read time. Older replies
+without recorded sources stay as written. Focused, selected and expanded reading content waits
+until the interaction ends before a refresh can replace it.
+
 ## Page navigation and Insight
 
 Jev uses the shared two-row workspace chrome. The desktop sidebar trigger centers on the

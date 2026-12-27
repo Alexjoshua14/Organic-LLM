@@ -10,6 +10,7 @@ import { useEffect, useRef, type ReactNode, type Touch, type TouchEvent } from "
 
 import { ComposerActionButton } from "../composer-action-button";
 
+import { AssembledCallDiagnostics } from "@/components/chat/assembled-call-summary";
 import {
   ContextCompositionBar,
   ContextDonut,
@@ -92,7 +93,7 @@ function Disclosure({
 }) {
   return (
     <details className="group/disclosure">
-      <summary className="organic-focus flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
+      <summary className="organic-focus -mx-inset-sm rounded-md px-inset-sm flex cursor-pointer select-none items-baseline justify-between gap-inline-sm text-sm text-foreground/90">
         <span className="min-w-0 truncate">{summary}</span>
         <span className="shrink-0 text-xs text-muted-foreground">
           {meta ? <>{meta} · </> : null}
@@ -473,7 +474,7 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
                   ))}
                 </ul>
                 <details className="group/armed">
-                  <summary className="organic-focus cursor-pointer select-none text-xs text-muted-foreground">
+                  <summary className="organic-focus -mx-inset-sm rounded-md px-inset-sm cursor-pointer select-none text-xs text-muted-foreground">
                     <span className="group-open/armed:hidden">Show all {tools.armed.length}</span>
                     <span className="hidden group-open/armed:inline">Hide tools</span>
                   </summary>
@@ -526,8 +527,30 @@ export function MessageDissectionCard({ dissection, title, onClose }: MessageDis
           </div>
         </Section>
 
+        {/* Admin-only diagnostics. Never an authorization check. */}
+        {isAdmin === true && dissection.dispatchCalls.length > 0 ? (
+          <Section index={4} title="Subagent calls">
+            <Disclosure
+              meta={`${dissection.dispatchCalls.length}`}
+              summary="Assembled worker calls · counts and refs only"
+            >
+              <ul aria-label="Assembled worker calls" className="space-y-stack-md">
+                {dissection.dispatchCalls.map((row) => (
+                  <li key={row.id}>
+                    <AssembledCallDiagnostics
+                      call={row.call}
+                      dryRun={row.dryRun}
+                      specialist={row.specialist ?? undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          </Section>
+        ) : null}
+
         {showRuntime && runtime ? (
-          <Section index={4} title="Runtime">
+          <Section index={5} title="Runtime">
             <dl className="grid grid-cols-2 gap-x-inline-lg gap-y-stack-sm sm:grid-cols-3">
               <TextStat label="Instance" value={runtime.deployment} />
               <TextStat label="Commit" value={runtime.sha} />

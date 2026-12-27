@@ -5,28 +5,39 @@ For what Lumen means in each theme (natural light in dark, shadow in light), see
 **Locked owner direction — 2026-11-11.** Organic uses Lumen, surface changes and text cues
 for keyboard focus. Do not introduce surrounding focus rings as the default treatment.
 
+**Owner direction — 2026-12-26.** Focus is a soft glow, never a hard line. The earlier amber
+lower-edge line is retired: do not bring it back as an underline bar, a coloured border or an
+inset shadow.
+
 Focus must stay unmistakable. Removing an outline without a visible replacement is not
 an implementation of this rule. Keep keyboard navigation, focus restoration and native
 control semantics intact.
 
 ## Shared default
 
-`styles/FocusFeedback.css` provides `organic-focus` for an individual compact control and
-`organic-focus-scope` for an owned group of compact controls. This treatment combines a static wash with a
-contrasting lower-edge cue. It preserves the control's background/text pairing, occupies no
-layout space and adds no animation. The light appearance uses a deeper Lumen-family ink;
-the dark appearance uses the canonical Lumen token from `styles/globals.css`.
+`styles/FocusFeedback.css` provides `organic-focus` for an individual control and
+`organic-focus-scope` for an owned group. The default is a soft fill, mixed
+from the control's own text colour, inside a static Lumen glow in dark or Lumen shadow in light.
+It keeps the control's background/text pairing, occupies no layout space and adds no animation.
 
-Shared buttons, select triggers and dropdown items use this compact treatment. Focus must be
+| Control | Focus |
+| --- | --- |
+| Buttons, links, menu items, cards | Fill and glow |
+| Solid buttons (`organic-focus-solid`) | A stronger fill, so focus differs from hover |
+| Destructive buttons (`organic-focus-deep`) | The fill deepens, which keeps white text readable |
+| Text fields | Glow only; the caret marks the field |
+| `InputGroup` | The group glows, not the bare field inside it |
+| Native radio, checkbox, slider | The `label` row carrying `organic-focus-scope` fills and glows |
+
+Shared buttons, select triggers and dropdown items use this treatment. Focus must be
 distinguishable from hover and selection. Menu arrow-key highlighting should remain visible
 along with the selected-value marker.
 
 ## Fields and writing surfaces
 
 Use `organic-lumen-field` on a native field that owns its focus treatment. For growing note
-bodies and multiline editors, this keeps the writing surface stable as the field grows. The
-compact wash scales with the height of a textarea and brings its strong lower edge with it.
-Leave room inside a scroll container for the field shadow, then check the empty field and a
+bodies and multiline editors, this keeps the writing surface stable as the field grows. Leave
+room inside a scroll container for the field shadow, then check the empty field and a
 long note.
 
 - **Dark theme:** a soft outer glow, as on the focused CoreInput options panel. The field's
@@ -38,7 +49,7 @@ long note.
   carries the shadow. The inner editor uses the shell's treatment.
 
 [Strata's note body](../../components/strata/notepad/BlockNotepadSurface.tsx) uses the native
-field treatment. Compact row controls around it can still use the compact cue.
+field treatment. Compact row controls around it use the shared default.
 
 In forced-colors mode, retain a system-color outline: system accessibility settings may
 suppress gradients and shadows. This fallback is deliberate, not a decorative ring.
@@ -49,8 +60,8 @@ suppress gradients and shadows. This fallback is deliberate, not a decorative ri
 - Use the scope class only for a component's owned controls, not as a global outline reset.
 - Inspect light/dark themes and solid, destructive and glass button variants. Preserve text
   contrast; do not replace a primary button's background with a pale focus fill.
-- Check Tab/Shift+Tab, menu arrows, Escape and focus return. Compare focused and unfocused
-  fields in both themes. Check for clipping around the shadow or compact lower edge.
-  Preserve the forced-colors fallback and reduced-motion behavior.
+- Check Tab/Shift+Tab, menu arrows, Escape and focus return. Where a container clips the
+  glow, check that the fill alone is clear. Preserve the forced-colors fallback and
+  reduced-motion behavior.
 - When touching a legacy ring-based control, migrate it with a visible replacement. Explicit
   legacy overrides elsewhere still need auditing; do not claim a blanket application migration.
