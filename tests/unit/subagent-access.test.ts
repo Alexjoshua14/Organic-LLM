@@ -18,7 +18,13 @@ import { models } from "@/lib/schemas/chat-models";
 
 const OWNER = "synthetic-owner";
 /** Every persona tool that changes something. A new one fails here until someone classifies it. */
-const WRITES = ["ergon_save_comment", "ergon_save_issue", "ergon_start_agent_run"];
+const CORE_WRITES = ["ergon_save_comment", "ergon_save_issue", "ergon_start_agent_run"];
+const WRITES = [
+  ...CORE_WRITES,
+  "ergon_cancel_reminder",
+  "ergon_save_checkpoint",
+  "ergon_set_reminder",
+];
 const mira = getHardSetSubagent("subagent-planner")!;
 const CHRONOS_ENV = {
   CHRONOS_MCP_URL: "http://localhost:3005/api/mcp",
@@ -67,9 +73,12 @@ describe("tools a dispatch hands over", () => {
       const write = (await toolsFor(agent, assignment("write"))).names;
       const read = (await toolsFor(agent, assignment("read"))).names;
 
-      expect(write.filter((name) => !isWorkerReadTool(name))).toEqual(
-        agent.tools.ergon ? WRITES : []
-      );
+      const expected = agent.tools.ergon
+        ? WRITES.filter((name) => write.includes(name)).sort()
+        : [];
+
+      if (agent.tools.ergon) expect(write).toEqual(expect.arrayContaining(CORE_WRITES));
+      expect(write.filter((name) => !isWorkerReadTool(name))).toEqual(expected);
       expect(read).toEqual(write.filter((name) => !WRITES.includes(name)));
     }
   });
