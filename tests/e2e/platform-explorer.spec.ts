@@ -12,6 +12,41 @@ test.beforeAll(() => {
 
 test.use({ viewport: { width: 1024, height: 664 }, reducedMotion: "reduce" });
 
+test("Lab navigation fits a small phone and leaves the scenario visible in landscape", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openPage(page, true, "view=lab&focus=rabbit-hole-refine");
+  const navigation = page.getByRole("navigation", { name: "Lab scenarios" });
+  const browse = navigation.getByRole("button", { name: "Browse scenarios" });
+
+  await expect(browse).toBeVisible();
+  const next = navigation.getByRole("button", { name: "Next item" });
+
+  expect((await browse.boundingBox())!.height).toBe((await next.boundingBox())!.height);
+  const lines = await navigation.getByText("3 / 3").evaluate((node) => {
+    const range = document.createRange();
+
+    range.selectNodeContents(node);
+
+    return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size;
+  });
+
+  expect(lines).toBe(1);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const heading = page.getByRole("heading", { name: "Question refinement" });
+  const shell = page.locator("[data-prompt-input-shell]");
+
+  await expect(heading).toBeInViewport();
+  await expect
+    .poll(async () => {
+      const title = (await heading.boundingBox())!;
+
+      return (await shell.boundingBox())!.y - title.y - title.height;
+    })
+    .toBeGreaterThan(0);
+});
+
 async function checkScrolling(page: Page) {
   const region = page.getByRole("region", { name: "Platform catalog" });
   const position = () => region.evaluate((node) => node.scrollTop);

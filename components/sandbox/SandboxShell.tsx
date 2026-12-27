@@ -274,18 +274,18 @@ export function SandboxShell({
     return (
       <SandboxWorkspace
         sidebar={
-          <>
+          <div className="@2xl:@max-4xl:grid @2xl:@max-4xl:grid-cols-2 @2xl:@max-4xl:items-start @2xl:@max-4xl:gap-inline-lg">
             <h2 className="mb-stack-md hidden px-inset-md text-xs font-medium uppercase tracking-wider text-muted-foreground @4xl:block">
               Lab scenarios
             </h2>
             {navigation}
-            <div className="mt-stack-sm flex flex-wrap items-center justify-between gap-inline-sm border-t border-border/70 px-inset-sm text-sm @4xl:mt-stack-lg @4xl:pt-stack-sm">
+            <div className="mt-stack-sm flex flex-wrap items-center justify-between gap-inline-sm border-t border-border/70 px-inset-sm text-sm @2xl:@max-4xl:mt-0 @2xl:@max-4xl:justify-end @2xl:@max-4xl:border-t-0 @4xl:mt-stack-lg @4xl:pt-stack-sm">
               <label className="text-muted-foreground" htmlFor="sandbox-environment-select">
                 Environment
               </label>
               {environmentSelect}
             </div>
-          </>
+          </div>
         }
         composer={input}
       >

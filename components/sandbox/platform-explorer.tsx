@@ -636,7 +636,7 @@ function CatalogBrowser({
           aria-expanded={expanded}
           className={cn(
             control,
-            "mr-auto flex items-center gap-inline-sm px-inset-sm text-sm font-medium"
+            "mr-auto flex items-center gap-inline-sm px-inset-sm text-sm font-medium whitespace-nowrap"
           )}
           type="button"
           onClick={() => setExpanded(!expanded)}
@@ -647,9 +647,14 @@ function CatalogBrowser({
           ) : (
             <List aria-hidden className="size-4" />
           )}
-          {expanded ? "Close" : "Browse"} {view === "lab" ? "scenarios" : label.toLowerCase()}
+          <span>
+            {expanded ? "Close" : "Browse"}{" "}
+            <span className="sr-only @sm:not-sr-only">
+              {view === "lab" ? "scenarios" : label.toLowerCase()}
+            </span>
+          </span>
         </button>
-        <span className="text-xs tabular-nums text-muted-foreground">
+        <span className="shrink-0 text-xs tabular-nums whitespace-nowrap text-muted-foreground">
           {index + 1} / {rows.length}
         </span>
         {rows.length > 1 &&
@@ -933,7 +938,7 @@ export function PlatformExplorer() {
             else navigate({ view: parsePlatformView(value), focus: null });
           }}
         >
-          <header className="flex flex-col gap-stack-sm @4xl:flex-row @4xl:items-center @4xl:gap-inline-lg">
+          <header className="flex flex-col gap-stack-sm @3xl:flex-row @3xl:items-center @3xl:gap-inline-lg">
             <h1 className="font-commissioner text-2xl font-medium tracking-tight @lg:hidden">
               Platform Explorer
             </h1>
@@ -974,7 +979,7 @@ export function PlatformExplorer() {
                 );
               })}
             </Tabs.List>
-            <div className="organic-lumen-field flex min-h-11 w-full items-center gap-inline-sm rounded-2xl border border-input bg-card pl-inset-md @4xl:w-56 @6xl:w-72 @8xl:w-80">
+            <div className="organic-lumen-field flex min-h-11 w-full items-center gap-inline-sm rounded-2xl border border-input bg-card pl-inset-md @3xl:w-48 @4xl:w-56 @6xl:w-72 @8xl:w-80">
               <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               <input
                 ref={searchRef}
