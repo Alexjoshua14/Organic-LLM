@@ -1,5 +1,10 @@
 "use client";
 
+import type { ReactNode } from "react";
+import {
+  useChatStyleCardLumen,
+  useChatStyleCardLumenHostRef,
+} from "@/components/chat/use-chat-style-card-lumen";
 import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { ArcadiaSpeakSessionPhase } from "@/lib/arcadia/multitask/speak-session";
 import type { LiveVoicePhase } from "@/hooks/use-realtime-voice";
@@ -40,13 +45,76 @@ const HOVER_EASE = "ease-[cubic-bezier(0.25,0.46,0.45,0.94)] motion-reduce:trans
 const MARK_MOTION = `transition-transform duration-400 ${HOVER_EASE}`;
 const TEXT_MOTION = `duration-300 ${HOVER_EASE}`;
 
-/*
- * Lumen: the app's warm glow colour as a soft halo, with no ring or outline. Keyboard focus gets
- * the stronger halo; selection holds the softer one.
- */
-const LUMEN_FOCUS =
-  "focus-visible:outline-none focus-visible:shadow-[0_0_16px_2px_rgb(var(--cl-lumen)/0.42)]";
-const LUMEN_SELECTED = "shadow-[0_0_12px_1px_rgb(var(--cl-lumen)/0.2)]";
+export function NextCardSurface({
+  selected = false,
+  children,
+  className,
+}: {
+  selected?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  const hostRef = useChatStyleCardLumenHostRef();
+  useChatStyleCardLumen(hostRef, selected);
+  return (
+    <div ref={hostRef} className="chat-style-card-host min-w-0">
+      <div className="chat-style-card-stage relative">
+        {selected && <span aria-hidden className="chat-style-lumen-rim" />}
+        <article
+          className={cn(
+            glass({ border: "none" }),
+            "chat-style-card group/card relative isolate select-none rounded-xl",
+            className
+          )}
+        >
+          {children}
+        </article>
+      </div>
+    </div>
+  );
+}
+
+export function NextCardIdentity({
+  agent,
+  mark,
+  badge,
+  children,
+  assigned = true,
+}: {
+  agent: Pick<ArcadiaSubagent, "name" | "role" | "modelId">;
+  mark: ReactNode;
+  badge?: ReactNode;
+  children?: ReactNode;
+  assigned?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 flex-1 items-start gap-inline-md text-left">
+      {mark}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <h3
+            className={`truncate font-normal leading-tight tracking-tight text-foreground transition-[font-weight] ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:font-medium`}
+          >
+            {agent.name}
+          </h3>
+          {badge}
+        </div>
+        <p
+          className={`mt-px text-2xs leading-tight uppercase tracking-wide text-muted-foreground/60 transition-colors ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:text-muted-foreground/85`}
+        >
+          {agent.role}
+        </p>
+        <p
+          className="mt-px truncate text-2xs leading-tight text-muted-foreground/60"
+          title={agent.modelId ?? undefined}
+        >
+          {getModelDisplayName(agent.modelId) ?? (assigned ? "Not recorded" : "Not assigned")}
+        </p>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /**
  * NEXT version, the working fork. Design changes land here first; "promote" copies this over the
@@ -70,7 +138,6 @@ export function NextSubagentCard({
   speakDisabled,
 }: SubagentCardProps) {
   const speaking = speakPhase === "live" || speakPhase === "connecting";
-  const modelName = getModelDisplayName(agent.modelId);
 
   const speakBar = (
     <SubagentSpeakGlassBar
@@ -88,10 +155,10 @@ export function NextSubagentCard({
   );
 
   return (
-    <article
+    <NextCardSurface
+      selected={selected}
       className={cn(
-        glass({ border: "none" }),
-        "group/card relative isolate cursor-pointer select-none rounded-xl p-3 pb-2 transition-[background-color,box-shadow]",
+        "cursor-pointer p-3 pb-2 transition-[background-color,box-shadow]",
         TEXT_MOTION,
         // The mark grows to most of the card's height on hover, press, selection and live call.
         // Full height would be (p-3 top + 50px mark + pb-2 bottom) / 50px = 1.4; 1.3 stays inside.
@@ -100,8 +167,7 @@ export function NextSubagentCard({
         // Hover and press also lift the card's glass fill, and the name and type respond. All
         // colour, weight and scale, so no layout shift. Speak opts out of all of it.
         "hover:not-has-[[data-speak-glass-bar]:hover]:bg-background/45",
-        "active:not-has-[[data-speak-glass-bar]:active]:bg-background/60",
-        selected && LUMEN_SELECTED
+        "active:not-has-[[data-speak-glass-bar]:active]:bg-background/60"
       )}
     >
       {agent.threadId ? (
@@ -110,7 +176,7 @@ export function NextSubagentCard({
           aria-label={
             returnHref ? `Back to orchestrator from ${agent.name}` : `Open ${agent.name}'s thread`
           }
-          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} ${LUMEN_FOCUS}`}
+          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} organic-focus`}
           href={returnHref ?? `/sandbox/arcadia/${agent.threadId}`}
           // Opening a thread also points the composer at it; the toggle must not undo that.
           onClick={returnHref ? onReturn : selected ? undefined : onSelect}
@@ -119,14 +185,16 @@ export function NextSubagentCard({
         <button
           aria-label={`View ${agent.name}`}
           aria-pressed={selected}
-          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} ${LUMEN_FOCUS}`}
+          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} organic-focus`}
           type="button"
           onClick={onSelect}
         />
       )}
       <div className="pointer-events-none relative z-20 flex items-center gap-3">
-        <div className="min-w-0 flex-1 text-left">
-          <div className="flex items-start gap-3">
+        <NextCardIdentity
+          agent={agent}
+          assigned={Boolean(agent.threadId)}
+          mark={
             <SubagentIdentityMark
               className={cn(
                 "size-[50px] origin-[50%_63%]",
@@ -139,43 +207,21 @@ export function NextSubagentCard({
               seed={agent.activitySeed ?? agent.id}
               state={agent.status === "done" ? "complete" : agent.status}
             />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3
-                      className={`truncate font-normal leading-tight tracking-tight text-foreground transition-[font-weight] ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:font-medium`}
-                    >
-                      {agent.name}
-                    </h3>
-                    {speaking ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-800 dark:text-amber-200">
-                        <Radio aria-hidden className="size-3" />
-                        Live
-                      </span>
-                    ) : null}
-                  </div>
-                  <p
-                    className={`mt-px text-[10px] leading-tight uppercase tracking-wide text-muted-foreground/60 transition-colors ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:text-muted-foreground/85`}
-                  >
-                    {agent.role}
-                  </p>
-                  <p
-                    className="mt-px truncate text-[10px] leading-tight text-muted-foreground/60"
-                    title={agent.modelId ?? undefined}
-                  >
-                    {modelName ?? (agent.threadId ? "Not recorded" : "Not assigned")}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          }
+          badge={
+            speaking ? (
+              <span className="inline-flex items-center gap-1 text-2xs uppercase tracking-wide text-amber-800 dark:text-amber-200">
+                <Radio aria-hidden className="size-3" />
+                Live
+              </span>
+            ) : null
+          }
+        />
         {!speaking ? (
           <div className="pointer-events-auto -mr-1 w-14 shrink-0 self-stretch">{speakBar}</div>
         ) : null}
       </div>
       {speaking ? <div className="relative z-20 mt-2">{speakBar}</div> : null}
-    </article>
+    </NextCardSurface>
   );
 }
