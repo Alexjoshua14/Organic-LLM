@@ -3,7 +3,7 @@
 import type { ConnectorActivityEntry } from "@/lib/chat/connector-activity-groups";
 import type { ConnectorTicket } from "@/lib/chat/connector-activity";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
@@ -109,7 +109,7 @@ function ActivitySteps({
               {(details.length > 0 || tickets.length > 0) && (
                 <div className="space-y-stack-xs wrap-anywhere text-xs text-muted-foreground">
                   {details.map((detail, index) => (
-                    <p key={index} className="leading-snug">
+                    <p key={index} className="text-xs leading-snug">
                       {detail}
                     </p>
                   ))}
@@ -186,34 +186,35 @@ function ActivitySummary({
   return (
     <p className="wrap-anywhere text-sm leading-snug text-foreground/90" data-connector-summary>
       {clauses.map(({ id, status, write, segments }, index) => (
-        <motion.span
-          key={id}
-          animate={{ opacity: 1 }}
-          className={cn(
-            write && "font-semibold text-foreground",
-            status === "failed" && "text-destructive"
-          )}
-          data-clause-status={status}
-          initial={animate ? { opacity: 0.65 } : false}
-          transition={{ duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" }}
-        >
+        <Fragment key={id}>
           {index > 0 && ", "}
-          {write && (
-            <Pencil
-              aria-hidden="true"
-              className="me-inline-xs inline size-3.5 text-muted-foreground"
-            />
-          )}
-          {segments.map((segment, position) =>
-            segment.kind === "count" ? (
-              <SummaryCount key={position} countUp={animate} value={segment.value} />
-            ) : segment.kind === "ticket" ? (
-              <TicketMention key={position} ticket={segment} />
-            ) : (
-              segment.text
-            )
-          )}
-        </motion.span>
+          <motion.span
+            animate={{ opacity: 1 }}
+            className={cn(
+              write && "font-semibold text-foreground",
+              status === "failed" && "text-destructive"
+            )}
+            data-clause-status={status}
+            initial={animate ? { opacity: 0.65 } : false}
+            transition={{ duration: CONNECTOR_STATUS_SETTLE_SECONDS, ease: "easeOut" }}
+          >
+            {write && (
+              <Pencil
+                aria-hidden="true"
+                className="me-inline-xs inline size-3.5 text-muted-foreground"
+              />
+            )}
+            {segments.map((segment, position) =>
+              segment.kind === "count" ? (
+                <SummaryCount key={position} countUp={animate} value={segment.value} />
+              ) : segment.kind === "ticket" ? (
+                <TicketMention key={position} ticket={segment} />
+              ) : (
+                segment.text
+              )
+            )}
+          </motion.span>
+        </Fragment>
       ))}
       {current && (
         <>
@@ -258,7 +259,7 @@ export function ConnectorActivityCard({
     <Collapsible
       className={cn(
         glass(),
-        "not-prose w-full max-w-lg min-w-0 space-y-stack-sm rounded-xl p-inset-md"
+        "not-prose flex w-full max-w-lg min-w-0 flex-col gap-stack-sm rounded-xl p-inset-md"
       )}
       data-connector={connector.id}
       data-has-writes={hasWrites}
