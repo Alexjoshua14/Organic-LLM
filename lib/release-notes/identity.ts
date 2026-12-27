@@ -19,11 +19,11 @@ type Release = {
 export function readSnapshot(): ReleaseSnapshot | null {
   if (!RELEASE_BUILD_ID) return null;
   try {
-    const data = readFileSync(join(process.cwd(), ".release-notes.json"));
+    const data = readFileSync(join(process.cwd(), ".release-notes.json"), "utf8");
 
     if (createHash("sha256").update(data).digest("hex") !== RELEASE_BUILD_ID) return null;
 
-    return JSON.parse(data.toString("utf8"));
+    return JSON.parse(data);
   } catch {
     return null;
   }

@@ -90,7 +90,7 @@ export async function snapshot(cwd: string, version: string): Promise<ReleaseSna
   for (const parents of bumps.split("\n")) {
     const sha = parents.split(" ")[0];
 
-    if (!sha) break;
+    if (!sha || !git("ls-tree", sha, "--", "package.json")) break;
     const label = packageAt(sha);
 
     if (label === steps.at(-1)?.version) continue;
