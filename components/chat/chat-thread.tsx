@@ -2,6 +2,7 @@
 
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { ChatStatus, UIMessage } from "ai";
+import type { ChatTurnNotice as TurnNotice } from "@/lib/chat/turn-notice";
 
 import { FC, Fragment, useId } from "react";
 import { isDataUIPart } from "ai";
@@ -9,6 +10,7 @@ import { isDataUIPart } from "ai";
 import { ConversationContent } from "../third-party/ai-elements/conversation";
 
 import { ChatAIAction, ChatMessage } from "./chat-message";
+import { ChatTurnNotice } from "./chat-turn-notice";
 import { useChoiceReceiptMessageIds } from "./gen-ui/choice-context";
 import {
   ActiveSubagentStrip,
@@ -42,6 +44,8 @@ type ChatThreadProps = {
   contentClassName?: string;
   /** useChat status — drives the on-device receipt before stream bytes arrive. */
   status?: ChatStatus;
+  /** Shown in place of the live tail when a reply is no longer being followed. */
+  turnNotice?: TurnNotice | null;
   /**
    * Forwarded to ChatMessage. Showcase pages pass false to hide paid TTS actions.
    * @default true
@@ -71,6 +75,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   className,
   contentClassName,
   status,
+  turnNotice,
   showActions = true,
   aiActionPayload,
   renderEmptyState,
@@ -261,6 +266,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
               </div>
             </div>
           ) : null}
+          {turnNotice ? <ChatTurnNotice notice={turnNotice} /> : null}
         </div>
       </ConversationContent>
     </>
