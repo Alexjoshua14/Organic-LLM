@@ -20,7 +20,7 @@ import {
   type UserComposerActivityState,
 } from "@/lib/llm/auto-model-router";
 import { raycastCharacterLumen, type LumenRaycastFrame } from "@/lib/lumen/raycaster-2d";
-import { AUTO_RESOLVED_SONNET_MODEL_ID } from "@/lib/schemas/chat";
+import { AUTO_RESOLVED_SONNET_MODEL_ID, models } from "@/lib/schemas/chat";
 import { cn } from "@/lib/utils";
 
 /** Tuned spring for the composer Auto pill width/height morph. */
@@ -56,7 +56,7 @@ export function computeAutoPillTargetGeometry(
     measuredHeightPx?: number;
   }
 ): Vector4 {
-  const clean = (label || "Sonnet 5.5").trim();
+  const clean = (label || "Sonnet 5.6").trim();
   const charWidth = options?.condensed ? 7.2 : 7.8;
   const chromePadding = options?.condensed ? 26 : 32;
   const measuredHorizontalBuffer = options?.condensed ? 18 : 22;
@@ -81,9 +81,9 @@ export function computeAutoPillTargetGeometry(
 }
 
 export interface AutoModelLumenPillProps {
-  /** Compact routed model label rendered in place of "Auto" (e.g. "Sonnet 5.5", "Opus 5.5"). */
+  /** Compact routed model label rendered in place of "Auto" (e.g. "Sonnet 5.6", "Opus 5.5"). */
   routedModelLabel?: string;
-  /** Full catalog model name (e.g. "Claude Sonnet 5.5"). */
+  /** Full catalog model name (e.g. "Claude Sonnet 5.6"). */
   routedModelFullTitle?: string;
   /** Gateway id of the routed model (while selector id remains "auto"). */
   routedModelId?: string;
@@ -102,7 +102,7 @@ export interface AutoModelLumenPillProps {
 
 export function AutoModelLumenPill({
   routedModelLabel,
-  routedModelFullTitle = "Claude Sonnet 5.5",
+  routedModelFullTitle = models.anthropic.sonnet.name,
   routedModelId = AUTO_RESOLVED_SONNET_MODEL_ID,
   activityState = "idle",
   domain = "none",

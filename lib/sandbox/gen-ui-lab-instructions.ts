@@ -9,6 +9,7 @@ import { designerBlockShapes } from "@/lib/stage/block-shapes";
 import {
   GEN_UI_TOOL_INSTRUCTIONS,
   MERMAID_DIAGRAM_TOOL_DESCRIPTION,
+  genUiToolInstructionFor,
 } from "@/lib/system-prompt/gen-ui";
 
 export type LabInstructionSection = {
@@ -93,21 +94,7 @@ export const LAB_DIAGRAM_INSTRUCTION_MARKDOWN = labInstructionDocToMarkdown(
  * `GEN_UI_TOOL_INSTRUCTIONS` appendix.
  */
 export function extractGenUiToolInstruction(type: GenUIBlockType): string | null {
-  const lines = GEN_UI_TOOL_INSTRUCTIONS.split("\n");
-  const start = lines.findIndex((line) => line.startsWith(`- ${type}:`));
-
-  if (start < 0) return null;
-
-  const collected: string[] = [lines[start]!.slice(2)]; // drop leading "- "
-
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i]!;
-
-    if (/^- [a-z0-9-]+:/i.test(line) || line.startsWith("When NOT to use")) break;
-    collected.push(line);
-  }
-
-  return collected.join("\n").trim();
+  return genUiToolInstructionFor(type);
 }
 
 function designerShapeFor(type: GenUIBlockType): string | null {

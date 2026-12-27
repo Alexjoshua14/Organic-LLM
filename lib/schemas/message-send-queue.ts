@@ -3,7 +3,7 @@ import type { WorkerGoal } from "@/lib/schemas/subagent-runtime";
 import { z } from "zod";
 
 import { CHAT_EXPERIENCES } from "@/lib/chat/chat-experience";
-import { ChatEffortLevelSchema } from "@/lib/schemas/chat-effort";
+import { ChatEffortLevelSchema, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
 import { ChatModelSchema } from "@/lib/schemas/chat";
 
 const QueueExperienceSchema = z.enum(CHAT_EXPERIENCES);
@@ -37,6 +37,7 @@ export const MessageSendQueuePayloadSchema = z.object({
   zeroDataRetention: z.boolean().optional(),
   experience: QueueExperienceSchema.optional(),
   messageSearch: z.boolean().optional(),
+  timeZone: z.string().max(64).optional(),
 });
 
 export type MessageSendQueuePayload = z.infer<typeof MessageSendQueuePayloadSchema>;
@@ -50,6 +51,16 @@ export const EnqueueMessageSchema = z.object({
 
 export type EnqueueMessageInput = z.infer<typeof EnqueueMessageSchema>;
 
+/** What the orchestrator chose for one queued assignment. Server-written only. */
+export type SubagentRunSettings = {
+  modelId: string;
+  effort?: ChatEffortLevel;
+  /** Narrows the subagent's tool policy; it can never add to it. */
+  tools?: string[];
+  /** Spend limiter hold (COA-902) to reconcile against this run. */
+  reservationId?: string;
+};
+
 export type MessageSendQueueRow = {
   id: string;
   owner_id: string;
@@ -59,7 +70,7 @@ export type MessageSendQueueRow = {
   /** Internal heartbeat cause is never accepted by the public enqueue schema. */
   payload: MessageSendQueuePayload & {
     heartbeatMessageId?: string;
-    subagentRun?: Omit<WorkerGoal, "goal"> & { modelId: string };
+    subagentRun?: Omit<WorkerGoal, "goal"> & SubagentRunSettings;
   };
   position: number;
   status: MessageSendQueueStatus;

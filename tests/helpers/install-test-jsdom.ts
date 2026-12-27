@@ -92,6 +92,22 @@ export function installTestJsdom(): void {
     configurable: true,
     value: TestResizeObserver,
   });
+  // JSDOM has no visualViewport. react-aria fills the gap under NODE_ENV=test with Bun's own
+  // EventTarget, which rejects JSDOM abort signals, so whichever suite imported it first broke
+  // later ones. Provide one from the same window instead.
+  Object.defineProperty(dom.window, "visualViewport", {
+    configurable: true,
+    writable: true,
+    value: Object.defineProperties(new dom.window.EventTarget(), {
+      width: { configurable: true, get: () => dom.window.innerWidth },
+      height: { configurable: true, get: () => dom.window.innerHeight },
+      offsetTop: { configurable: true, writable: true, value: 0 },
+      offsetLeft: { configurable: true, writable: true, value: 0 },
+      pageTop: { configurable: true, writable: true, value: 0 },
+      pageLeft: { configurable: true, writable: true, value: 0 },
+      scale: { configurable: true, writable: true, value: 1 },
+    }),
+  });
   setGlobalProperty("getComputedStyle", dom.window.getComputedStyle.bind(dom.window));
   const requestFrame = (cb: FrameRequestCallback) =>
     setTimeout(() => cb(Date.now()), 0) as unknown as number;

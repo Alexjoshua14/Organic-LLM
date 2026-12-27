@@ -1,0 +1,5 @@
+{
+  "title": "Try Jev mode and linked documents in Arcadia",
+  "detail": "Jev mode is a new Arcadia style that picks the tools each message needs and can answer aloud. Arcadia can also open and update documents linked to your Kanban cards, right in the thread.",
+  "path": "lib/llm/ergon-document-tool.ts"
+}
