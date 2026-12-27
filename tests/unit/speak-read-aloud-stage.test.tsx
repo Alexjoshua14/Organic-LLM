@@ -268,6 +268,23 @@ describe("ReadAloudStage", () => {
     expect(screen.getByLabelText("Text to read aloud")).toBeTruthy();
   });
 
+  test("after Stop, keyboard focus lands on Start reading, never on Clear", async () => {
+    render(<Harness initial={longText()} />);
+    await start(speech);
+    await deliverClip(speech);
+
+    const stop = screen.getByRole("button", { name: "Stop" });
+
+    stop.focus();
+    fireEvent.click(stop);
+    await settle();
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Start reading" }));
+    expect((screen.getByLabelText("Text to read aloud") as HTMLTextAreaElement).value).toContain(
+      "Paragraph 14"
+    );
+  });
+
   test("Escape stops from anywhere on the page", async () => {
     render(<Harness initial={longText()} />);
     await start(speech);

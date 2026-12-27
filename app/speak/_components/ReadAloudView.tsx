@@ -113,7 +113,15 @@ export function ReadAloudView({
       return;
     }
     if (document.activeElement && document.activeElement !== document.body) return;
-    controlsRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    // The main action first (Start, Resume/Play, Try again), then any other playback control.
+    // Never Clear: one stray Enter there would wipe the draft. Without either, the editor.
+    const controls = controlsRef.current;
+    const target =
+      controls?.querySelector<HTMLButtonElement>("button[data-primary]:not(:disabled)") ??
+      controls?.querySelector<HTMLButtonElement>("button:not(:disabled):not([data-clear])") ??
+      textareaRef.current;
+
+    target?.focus();
   }, [session.phase]);
 
   return (
@@ -210,6 +218,7 @@ export function ReadAloudView({
               >
                 {!active && text ? (
                   <BarButton
+                    clear
                     icon={<Eraser aria-hidden className="size-4" />}
                     label="Clear"
                     quiet
@@ -420,6 +429,7 @@ function BarButton({
   icon,
   primary,
   quiet,
+  clear,
   disabled,
   keyShortcut,
   onClick,
@@ -430,6 +440,8 @@ function BarButton({
   primary?: boolean;
   /** Text-only, for a secondary action beside the primary one (Clear). */
   quiet?: boolean;
+  /** Destroys the draft: focus is never moved here automatically. */
+  clear?: boolean;
   disabled?: boolean;
   keyShortcut?: string;
   onClick: () => void;
@@ -437,6 +449,8 @@ function BarButton({
   return (
     <button
       aria-keyshortcuts={keyShortcut}
+      data-clear={clear ? "" : undefined}
+      data-primary={primary ? "" : undefined}
       className={cn(
         "organic-focus organic-lumen-interactive flex min-h-11 items-center justify-center gap-inline-sm rounded-full text-sm font-medium whitespace-nowrap transition-opacity disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none sm:text-base",
         primary
