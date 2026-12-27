@@ -7,6 +7,7 @@ import {
   describeActivity,
 } from "@/app/sandbox/subagents/cards/_components/next-agent-activity";
 import { SubagentCardLab } from "@/app/sandbox/subagents/cards/_components/subagent-card-lab";
+import { AgentRow } from "@/components/agents/agent-row";
 import { useFlipboardNumber } from "@/components/molecules/flipboard/flipboard";
 import { models } from "@/lib/schemas/chat";
 
@@ -116,10 +117,12 @@ test("living agent keeps one mark while results accumulate and replay clears the
   const mark = lab.getByLabelText("Lyra identity mark");
   const step = lab.getByRole("button", { name: "Step" });
 
+  expect(lab.queryByRole("button", { name: /trace for Lyra/i })).toBeNull();
+  fireEvent.click(step);
   const disclosure = lab.getByRole("button", { name: "Trace for Lyra", expanded: false });
   fireEvent.click(disclosure);
-  for (const state of ["working", "working", "idle", "working", "working"]) {
-    fireEvent.click(step);
+  for (const [index, state] of ["working", "working", "idle", "working", "working"].entries()) {
+    if (index > 0) fireEvent.click(step);
     expect(lab.getByLabelText("Lyra identity mark")).toBe(mark);
     expect(mark.getAttribute("data-activity-state")).toBe(state);
   }
@@ -141,6 +144,15 @@ test("living agent keeps one mark while results accumulate and replay clears the
   fireEvent.click(disclosure);
   fireEvent.click(lab.getByRole("button", { name: "Replay" }));
   expect(lab.queryByRole("list", { name: "Tool calls" })).toBeNull();
+  expect(lab.queryByRole("region", { name: "Lyra activity trace" })).toBeNull();
+});
+
+test("an agent without recorded calls shows its status and no empty trace", () => {
+  const row = render(
+    <AgentRow compact activity={{ ...demoActivity(0), name: "Mira", status: "done", calls: [] }} />
+  );
+  expect(row.getByText("Reported")).toBeTruthy();
+  expect(row.queryByRole("button")).toBeNull();
 });
 
 test("replay keeps exactly one animated verb on each search and clears it on receipt", () => {

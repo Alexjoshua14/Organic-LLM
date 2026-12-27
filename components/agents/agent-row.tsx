@@ -133,7 +133,9 @@ export function AgentRow({
       )}
     </span>
   );
-  const disclosure = (
+  // Only recorded calls are worth opening; most agents have none yet.
+  const hasTrace = trace.length > 0;
+  const disclosure = hasTrace && (
     <CollapsibleTrigger
       type="button"
       aria-label={
@@ -158,7 +160,7 @@ export function AgentRow({
   return (
     <Collapsible>
       {compact ? (
-        <div className="flex select-none items-center justify-between gap-inline-xs px-inset-sm">
+        <div className="flex min-h-11 select-none items-center justify-between gap-inline-xs px-inset-sm">
           {statusLabel}
           {disclosure}
         </div>
@@ -192,95 +194,97 @@ export function AgentRow({
           {disclosure}
         </AgentCardSurface>
       )}
-      <CollapsibleContent>
-        <div
-          role="region"
-          aria-label={`${activity.name} activity trace`}
-          // Keyboard users need focus here to scroll the capped trace.
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          className={cn(
-            styles.trace,
-            "organic-focus max-h-56 space-y-stack-md overflow-y-auto overscroll-contain p-inset-md text-xs text-foreground"
-          )}
-        >
-          <p className="select-none font-medium">
-            Organic <span className="text-muted-foreground">→</span> {activity.name}
-          </p>
-          {searches > 1 && (
-            <button
-              type="button"
-              aria-expanded={showAll}
-              onClick={() => setShowAll(!showAll)}
-              className="organic-focus flex w-full select-none items-center justify-between min-h-6 cursor-pointer font-medium"
-            >
-              <span>
-                {searches} searches · {searchSources} {searchSources === 1 ? "source" : "sources"}
-              </span>
-              <span className="text-2xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid">
-                {showAll ? "Show summary" : "View timeline"}
-              </span>
-            </button>
-          )}
-          {trace.some(({ search }) => !search || searches < 2 || showAll) && (
-            <ol
-              aria-label="Tool calls"
-              className="space-y-stack-md border-l border-border pl-inset-md"
-            >
-              {trace.map(({ key, call, search }) => {
-                if (search && searches > 1 && !showAll) return null;
-
-                return (
-                  <li key={key} className="space-y-stack-xs">
-                    <div className="flex select-none items-baseline gap-inline-sm text-2xs text-muted-foreground">
-                      <span className="min-w-0 flex-1 break-words">
-                        {call.tool === "research_search"
-                          ? "Web search"
-                          : call.tool.replaceAll("_", " ")}
-                      </span>
-                      {call.pending ? (
-                        <span>Pending</span>
-                      ) : call.failed ? (
-                        <span className="text-destructive">Failed</span>
-                      ) : call.sources.length > 0 ? (
-                        <CallResult call={call} demo={demo} />
-                      ) : null}
-                    </div>
-                    {!call.pending && !call.failed && call.sources.length > 0 && (
-                      <ul className="space-y-stack-xs">
-                        {call.sources.map(({ title, url }, i) => (
-                          <li key={`${i}-${url}`} className="break-words font-medium">
-                            {!demo && /^https?:\/\//i.test(url) ? (
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="underline-offset-4 hover:underline focus-visible:underline"
-                              >
-                                {title || url}
-                              </a>
-                            ) : (
-                              title || url
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {activity.status === "done" && (
-            <p className="flex select-none items-baseline justify-between font-normal">
-              <span>
-                {activity.name} <span className="text-muted-foreground">→</span> Organic
-              </span>
-              <span className="text-2xs text-muted-foreground">{verb}</span>
+      {hasTrace && (
+        <CollapsibleContent>
+          <div
+            role="region"
+            aria-label={`${activity.name} activity trace`}
+            // Keyboard users need focus here to scroll the capped trace.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            className={cn(
+              styles.trace,
+              "organic-focus max-h-56 space-y-stack-md overflow-y-auto overscroll-contain p-inset-md text-xs text-foreground"
+            )}
+          >
+            <p className="select-none font-medium">
+              Organic <span className="text-muted-foreground">→</span> {activity.name}
             </p>
-          )}
-        </div>
-      </CollapsibleContent>
+            {searches > 1 && (
+              <button
+                type="button"
+                aria-expanded={showAll}
+                onClick={() => setShowAll(!showAll)}
+                className="organic-focus flex w-full select-none items-center justify-between min-h-6 cursor-pointer font-medium"
+              >
+                <span>
+                  {searches} searches · {searchSources} {searchSources === 1 ? "source" : "sources"}
+                </span>
+                <span className="text-2xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid">
+                  {showAll ? "Show summary" : "View timeline"}
+                </span>
+              </button>
+            )}
+            {trace.some(({ search }) => !search || searches < 2 || showAll) && (
+              <ol
+                aria-label="Tool calls"
+                className="space-y-stack-md border-l border-border pl-inset-md"
+              >
+                {trace.map(({ key, call, search }) => {
+                  if (search && searches > 1 && !showAll) return null;
+
+                  return (
+                    <li key={key} className="space-y-stack-xs">
+                      <div className="flex select-none items-baseline gap-inline-sm text-2xs text-muted-foreground">
+                        <span className="min-w-0 flex-1 break-words">
+                          {call.tool === "research_search"
+                            ? "Web search"
+                            : call.tool.replaceAll("_", " ")}
+                        </span>
+                        {call.pending ? (
+                          <span>Pending</span>
+                        ) : call.failed ? (
+                          <span className="text-destructive">Failed</span>
+                        ) : call.sources.length > 0 ? (
+                          <CallResult call={call} demo={demo} />
+                        ) : null}
+                      </div>
+                      {!call.pending && !call.failed && call.sources.length > 0 && (
+                        <ul className="space-y-stack-xs">
+                          {call.sources.map(({ title, url }, i) => (
+                            <li key={`${i}-${url}`} className="break-words font-medium">
+                              {!demo && /^https?:\/\//i.test(url) ? (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline-offset-4 hover:underline focus-visible:underline"
+                                >
+                                  {title || url}
+                                </a>
+                              ) : (
+                                title || url
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {activity.status === "done" && (
+              <p className="flex select-none items-baseline justify-between font-normal">
+                <span>
+                  {activity.name} <span className="text-muted-foreground">→</span> Organic
+                </span>
+                <span className="text-2xs text-muted-foreground">{verb}</span>
+              </p>
+            )}
+          </div>
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 }
