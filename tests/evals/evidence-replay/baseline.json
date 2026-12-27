@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "maxInputGrowthRatio": 0.15,
+  "maxOutputGrowthRatio": 0.25,
+  "maxInputGrowthAbsolute": 400,
+  "maxOutputGrowthAbsolute": 120,
+  "cases": {
+    "status-recap": {
+      "inputTokensApprox": 4302,
+      "outputTokensApprox": 36
+    },
+    "multi-step-tool": {
+      "inputTokensApprox": 3067,
+      "outputTokensApprox": 26
+    },
+    "ergon-write-readback": {
+      "inputTokensApprox": 3076,
+      "outputTokensApprox": 28
+    },
+    "long-thread-follow-up": {
+      "inputTokensApprox": 3053,
+      "outputTokensApprox": 32
+    },
+    "subagent-dispatch": {
+      "inputTokensApprox": 4292,
+      "outputTokensApprox": 19
+    }
+  }
+}
