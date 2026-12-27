@@ -34,10 +34,13 @@ const titleScenario: SandboxScenario<TitleSeed, TitleInput, TitleRunResult> = {
   id: "rabbit-hole-title",
   namespace: "rabbit-holes",
   label: "Title generation",
-  description: "Generate a session title from HTML or text using the real pipeline",
+  description: "Send text or HTML to generate a session title.",
   inputMode: "chat",
   environmentRequirements: ["fixture"],
-  getSeedData: () => ({ ...TITLE_SCENARIO_SEED_SESSION }),
+  getSeedData: (environment) => ({
+    ...TITLE_SCENARIO_SEED_SESSION,
+    rootTitle: environment.type === "ephemeral" ? "" : TITLE_SCENARIO_SEED_SESSION.rootTitle,
+  }),
   run: async (input) => {
     const text = (input as TitleInput).text ?? "";
 
@@ -47,12 +50,13 @@ const titleScenario: SandboxScenario<TitleSeed, TitleInput, TitleRunResult> = {
     session: normalizeRabbitHoleTitleScenarioSession(raw, TITLE_SCENARIO_SEED_SESSION),
   }),
   render: ({ seedData, normalizedResult, runState }) => {
+    if (!seedData.rootTitle && !runState?.title) return null;
     const session: RabbitHoleSessionMetadata =
       (normalizedResult as { session: RabbitHoleSessionMetadata } | null)?.session ??
       (runState?.title != null ? { ...seedData, rootTitle: runState.title } : seedData);
 
     return (
-      <div className="max-w-xl mx-auto">
+      <div className="w-full">
         <SessionCard session={session} showDelete={false} />
       </div>
     );
@@ -77,7 +81,7 @@ const branchScenario: SandboxScenario<BranchSeed, BranchInput, BranchRunResult> 
   id: "rabbit-hole-branches",
   namespace: "rabbit-holes",
   label: "Branch suggestions",
-  description: "Generate branch suggestions from article context using the real pipeline",
+  description: "Load an article or write your own context to suggest paths to explore.",
   inputMode: "hybrid",
   environmentRequirements: ["fixture"],
   getSeedData: () => ({
@@ -116,7 +120,7 @@ const branchScenario: SandboxScenario<BranchSeed, BranchInput, BranchRunResult> 
 
 // --- Question refinement scenario ---
 
-type RefineSeed = typeof REFINEMENT_SCENARIO_SEED;
+type RefineSeed = { pathHistory: string };
 type RefineInput = { question: string; pathHistory?: string };
 type RefineRunResult = QuestionRefinementRunResult;
 
@@ -124,10 +128,12 @@ const refinementScenario: SandboxScenario<RefineSeed, RefineInput, RefineRunResu
   id: "rabbit-hole-refine",
   namespace: "rabbit-holes",
   label: "Question refinement",
-  description: "Refine a messy user question using the real refinement pipeline",
+  description: "Send a question to make it clearer and more specific.",
   inputMode: "chat",
   environmentRequirements: ["fixture"],
-  getSeedData: () => ({ ...REFINEMENT_SCENARIO_SEED }),
+  getSeedData: (environment) => ({
+    pathHistory: environment.type === "ephemeral" ? "" : REFINEMENT_SCENARIO_SEED.pathHistory,
+  }),
   run: async (input, seedData) => {
     const i = input as RefineInput & { text?: string };
     const question = typeof i.text === "string" ? i.text : i.question;
@@ -152,13 +158,15 @@ const refinementScenario: SandboxScenario<RefineSeed, RefineInput, RefineRunResu
           : null);
 
     return (
-      <div className="max-w-xl mx-auto space-y-4">
-        <div className="rounded-lg border border-border bg-card/80 p-4">
-          <h3 className="font-commissioner text-xs uppercase tracking-wider text-muted-foreground mb-2">
-            Path history (seed)
-          </h3>
-          <p className="text-sm text-foreground">{seedData.pathHistory}</p>
-        </div>
+      <div className="space-y-stack-md">
+        {seedData.pathHistory && (
+          <div className="rounded-2xl bg-muted/50 p-inset-lg">
+            <h3 className="font-commissioner text-xs uppercase tracking-wider text-muted-foreground mb-2">
+              Path history (seed)
+            </h3>
+            <p className="text-sm text-foreground">{seedData.pathHistory}</p>
+          </div>
+        )}
         {(originalQuestion != null || refined != null) && (
           <>
             {originalQuestion != null && (
@@ -182,7 +190,7 @@ const refinementScenario: SandboxScenario<RefineSeed, RefineInput, RefineRunResu
   },
   getDebugData: (input, rawRunResult) => ({
     trace: rawRunResult.trace,
-    originalQuestion: input.question,
+    originalQuestion: input.question ?? (input as { text?: string }).text,
     refinedQuestion: rawRunResult.refinedQuestion,
   }),
 };

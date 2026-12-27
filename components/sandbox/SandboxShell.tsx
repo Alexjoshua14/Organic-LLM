@@ -1,12 +1,13 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
 
 import { AdaptiveSandboxInput } from "./AdaptiveSandboxInput";
 import { SandboxWorkspace } from "./SandboxWorkspace";
 import { DebugTracePanel } from "./DebugTracePanel";
 
+import type { PipelineTrace } from "@/lib/sandbox/pipelines/trace";
 import { SANDBOX_SCENARIO_REGISTRY } from "@/lib/sandbox/scenarios";
 import {
   DEFAULT_ENVIRONMENT,
@@ -27,13 +28,12 @@ const ENVIRONMENTS: {
     id: "fixture",
     label: "Fixture",
     tooltip:
-      "Predefined sample data (e.g. sample articles, session cards). No persistence. Use this to try a scenario with fixed seed data before running the real pipeline.",
+      "Start with sample articles, a session card or a path through a topic. Sending still runs the live pipeline.",
   },
   {
     id: "ephemeral",
     label: "Ephemeral run",
-    tooltip:
-      "Only the result of your last run lives here—no fixture data. Use this to focus on run output and trace without the initial seed state.",
+    tooltip: "Start without sample context. Only the latest run and trace are kept in this view.",
   },
 ];
 
@@ -63,56 +63,42 @@ export type SandboxShellProps = {
   navigation?: ReactNode;
 };
 
+type ScenarioRun = {
+  input: unknown;
+  pending?: boolean;
+  result?: unknown;
+  trace?: PipelineTrace;
+};
+
 export function SandboxShell({
   initialScenarioId,
   navigation,
   embedded = false,
 }: SandboxShellProps = {}) {
-  const [activeScenarioId, setActiveScenarioId] = useState<string>(() =>
-    resolveScenarioId(initialScenarioId)
-  );
+  const [scenarioId, setActiveScenarioId] = useState(() => resolveScenarioId(initialScenarioId));
+  const activeScenarioId = embedded ? resolveScenarioId(initialScenarioId) : scenarioId;
   const [environment, setEnvironment] = useState<SandboxEnvironment>(DEFAULT_ENVIRONMENT);
+  const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
+  const [runs, setRuns] = useState<Record<string, ScenarioRun>>({});
+  const drafts = useRef<Record<string, string>>({});
+  const [articleDraft, setArticleDraft] = useState<{ id: number; text: string }>();
+  // A late response belongs to the scenario and environment that started the call.
+  const runKey = activeScenarioId + ":" + environment.type;
+  const run = runs[runKey];
+  const runState = run?.result;
+  const lastInput = run?.input;
+  const trace = run?.trace ?? null;
+  const rememberDraft = useCallback(
+    (text: string) => {
+      drafts.current[runKey] = text;
+      setArticleDraft(undefined);
+    },
+    [runKey]
+  );
 
   useEffect(() => {
-    const nextId = resolveScenarioId(initialScenarioId);
-
-    if (!nextId) return;
-    setActiveScenarioId((prev) => (prev === nextId ? prev : nextId));
+    setActiveScenarioId(resolveScenarioId(initialScenarioId));
   }, [initialScenarioId]);
-
-  // A title result cannot be normalized or inspected by the branch scenario, even
-  // for one render. Keep the environment and discard pending runs with the old view.
-  return (
-    <ScenarioRunner
-      key={activeScenarioId}
-      activeScenarioId={activeScenarioId}
-      embedded={embedded}
-      navigation={navigation}
-      environment={environment}
-      setActiveScenarioId={setActiveScenarioId}
-      setEnvironment={setEnvironment}
-    />
-  );
-}
-
-function ScenarioRunner({
-  activeScenarioId,
-  embedded,
-  navigation,
-  environment,
-  setActiveScenarioId,
-  setEnvironment,
-}: {
-  activeScenarioId: string;
-  embedded: boolean;
-  navigation?: ReactNode;
-  environment: SandboxEnvironment;
-  setActiveScenarioId: (id: string) => void;
-  setEnvironment: (environment: SandboxEnvironment) => void;
-}) {
-  const [runState, setRunState] = useState<unknown>(null);
-  const [lastInput, setLastInput] = useState<unknown>(null);
-  const [selectedFixtureIndex, setSelectedFixtureIndex] = useState(0);
 
   const activeScenario = useMemo(
     () => SANDBOX_SCENARIO_REGISTRY.find((s) => s.id === activeScenarioId) ?? null,
@@ -123,24 +109,6 @@ function ScenarioRunner({
     () => (activeScenario ? activeScenario.getSeedData(environment) : null),
     [activeScenario, environment]
   );
-
-  const trace = useMemo(() => {
-    if (runState == null) return null;
-    const r = runState as {
-      trace?: {
-        rawInput: unknown;
-        modelOrFunction: string;
-        latencyMs: number;
-        error?: string;
-        errorStack?: string;
-        transformedPrompt?: string;
-        intermediateOutputs?: Record<string, unknown>;
-        normalizedProps?: unknown;
-      };
-    };
-
-    return r?.trace ?? null;
-  }, [runState]);
 
   const debugExtra = useMemo(() => {
     if (!activeScenario?.getDebugData || lastInput == null || runState == null) return undefined;
@@ -155,13 +123,19 @@ function ScenarioRunner({
   const handleSubmit = useCallback(
     async (input: unknown) => {
       if (!activeScenario || seedData == null) return;
-      setLastInput(input);
+      function update(next: ScenarioRun) {
+        setRuns((prev) => ({ ...prev, [runKey]: next }));
+      }
+
+      update({ input, pending: true });
       try {
         const result = await activeScenario.run(input, seedData, environment);
+        const trace = (result as { trace?: PipelineTrace })?.trace;
 
-        setRunState(result);
+        update({ input, result, trace });
       } catch (err) {
-        setRunState({
+        update({
+          input,
           trace: {
             rawInput: input,
             modelOrFunction: "scenario.run",
@@ -172,7 +146,7 @@ function ScenarioRunner({
         });
       }
     },
-    [activeScenario, seedData, environment]
+    [activeScenario, seedData, environment, runKey]
   );
 
   const hybridOptions = useMemo(() => {
@@ -248,6 +222,13 @@ function ScenarioRunner({
   });
   const input = (
     <AdaptiveSandboxInput
+      key={runKey}
+      lab={embedded}
+      initialDraft={drafts.current[runKey]}
+      onDraftChange={rememberDraft}
+      composerInject={hybridOptions && environment.type === "fixture" ? articleDraft : undefined}
+      disabled={run?.pending}
+      status={run?.pending ? "submitted" : trace?.error ? "error" : "ready"}
       buttonLabel="Generate"
       hybridOptions={hybridOptions}
       inputMode={activeScenario.inputMode}
@@ -256,7 +237,7 @@ function ScenarioRunner({
           ? activeScenario.id === "rabbit-hole-refine"
             ? "Enter a question to refine…"
             : "Enter text or HTML for title…"
-          : undefined
+          : "Enter article text for suggestions…"
       }
       onSubmit={handleSubmit}
     />
@@ -318,7 +299,52 @@ function ScenarioRunner({
             {activeScenario.description}
           </p>
         </header>
-        {artifact}
+        {hybridOptions && environment.type === "fixture" && (
+          <div className="flex flex-wrap items-center gap-inline-sm">
+            <label className="text-sm text-muted-foreground" htmlFor="sandbox-article">
+              Article context
+            </label>
+            <select
+              id="sandbox-article"
+              className="organic-lumen-field min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-border bg-card px-inset-md text-sm focus-visible:outline-hidden"
+              disabled={run?.pending}
+              value={selectedFixtureIndex}
+              onChange={(event) => setSelectedFixtureIndex(Number(event.target.value))}
+            >
+              {hybridOptions.articles.map((article, index) => (
+                <option key={article.id} value={index}>
+                  {article.title}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="organic-lumen-interactive organic-lumen-field min-h-11 rounded-xl px-inset-md text-sm font-medium focus-visible:outline-hidden"
+              disabled={run?.pending}
+              onClick={() =>
+                setArticleDraft((prev) => ({
+                  id: (prev?.id ?? 0) + 1,
+                  text: hybridOptions.articles[selectedFixtureIndex].content,
+                }))
+              }
+            >
+              Use article
+            </button>
+          </div>
+        )}
+        <div aria-live="polite" className="space-y-stack-md">
+          {run?.pending && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Running {activeScenario.label.toLowerCase()}…
+            </p>
+          )}
+          {trace?.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {trace.error}
+            </p>
+          )}
+          {artifact}
+        </div>
         <details className="group">
           <summary className="organic-lumen-interactive organic-lumen-field flex min-h-11 cursor-pointer items-center gap-inline-sm rounded-xl px-inset-md text-sm font-medium focus-visible:outline-hidden">
             <HelpCircle aria-hidden className="size-4" />
@@ -330,15 +356,22 @@ function ScenarioRunner({
                 <strong>{env.label}</strong> · {env.tooltip}
               </p>
             ))}
-            <p>{INPUT_TOOLTIP}</p>
+            <p>
+              Send text to the selected pipeline. Use article loads editable sample text for branch
+              suggestions. The pipeline sets its own model and effort.
+            </p>
             <p>{DEBUG_PANEL_TOOLTIP}</p>
           </div>
         </details>
-        <DebugTracePanel
-          className="organic-focus-scope min-w-0 [&_button]:min-h-11"
-          extra={debugExtra}
-          trace={trace}
-        />
+        {trace && (
+          <DebugTracePanel
+            key={runKey}
+            initiallyCollapsed
+            className="organic-focus-scope min-w-0 [&_button]:min-h-11"
+            extra={debugExtra}
+            trace={trace}
+          />
+        )}
         {actions}
       </SandboxWorkspace>
     );

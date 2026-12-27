@@ -29,11 +29,15 @@ test("switching Lab scenarios preserves the environment without inspecting a pre
 
   fireEvent.change(lab.getByLabelText("Environment"), { target: { value: "ephemeral" } });
   fireEvent.click(lab.getByText("Run fixture"));
+  await lab.findByText("Example title");
+  fireEvent.click(lab.getByText(/Debug/));
   await lab.findByText("Title fixture");
 
   // The branch inspector reads branches.length, which a title result doesn't have.
   lab.rerender(<SandboxShell embedded initialScenarioId="rabbit-hole-branches" />);
   expect(lab.queryByText("Title fixture")).toBeNull();
   expect((lab.getByLabelText("Environment") as HTMLSelectElement).value).toBe("ephemeral");
-  expect(lab.getByText(/No run yet/)).toBeTruthy();
+  expect(lab.queryByText(/Debug/)).toBeNull();
+  lab.rerender(<SandboxShell embedded initialScenarioId="rabbit-hole-title" />);
+  expect(lab.getByText("Example title")).toBeTruthy();
 });
