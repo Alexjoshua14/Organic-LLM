@@ -91,3 +91,4 @@ data/noesis/
 
 # clerk configuration (can include secrets)
 /.clerk/
+/.release-notes.json
