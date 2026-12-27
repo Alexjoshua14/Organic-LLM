@@ -2,7 +2,7 @@
 
 import type { AlignmentData } from "@/lib/schemas/tts";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioLines, Eraser, Loader2, Pause, Play, RotateCcw, Square } from "lucide-react";
 
@@ -80,6 +80,27 @@ export function ReadAloudView({
   const active = isReadAloudActive(session);
   const failed = session.phase === "error";
 
+  // The editor grows with its text (the frame caps it at the screen's height and it scrolls).
+  // `field-sizing: content` would do this in CSS, but Safari does not support it yet.
+  useLayoutEffect(() => {
+    const field = textareaRef.current;
+
+    if (!field) return;
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight}px`;
+    };
+
+    fit();
+    // Wrapping changes with the width (rotation, sidebar) and once the web font arrives.
+    const observer = new ResizeObserver(fit);
+
+    observer.observe(field.parentElement ?? field);
+    void document.fonts?.ready.then(fit);
+
+    return () => observer.disconnect();
+  }, [text, active]);
+
   // The control the user pressed can unmount as the bar changes (Start → Pause and Stop). Keep
   // keyboard focus in the bar instead of dropping it on the page body.
   const phaseSeenRef = useRef(false);
@@ -115,7 +136,9 @@ export function ReadAloudView({
         <div
           className={cn(
             glass({ opaque: true, border: "all" }),
-            "mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden rounded-3xl"
+            // Sized by its text, not the screen: a short note gets a short frame, a long one
+            // fills the height and scrolls inside.
+            "mx-auto flex min-h-0 w-full max-w-3xl flex-col overflow-hidden rounded-3xl"
           )}
         >
           {active ? (
@@ -138,7 +161,10 @@ export function ReadAloudView({
                 className={cn(
                   "organic-focus resize-none bg-transparent placeholder:text-foreground/55",
                   READ_ALOUD_TEXT_AREA,
-                  READ_ALOUD_TEXT
+                  READ_ALOUD_TEXT,
+                  // After the shared area, whose min-h-0 it replaces: an empty field still
+                  // offers a few lines to write in.
+                  "min-h-32"
                 )}
                 id={ids.field}
                 placeholder="Paste or type something to hear it read aloud"
@@ -178,7 +204,8 @@ export function ReadAloudView({
                 ref={controlsRef}
                 aria-describedby={ids.status}
                 aria-label="Playback"
-                className="flex shrink-0 items-center gap-inline-sm"
+                // On a phone the controls take their own row and share its width: bigger targets.
+                className="flex w-full items-center gap-inline-sm *:flex-1 sm:w-auto sm:*:flex-none"
                 role="group"
               >
                 {!active && text ? (
@@ -371,7 +398,10 @@ function StatusText({
           }}
         >
           {session.phase === "preparing" ? (
-            <Loader2 aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            <Loader2
+              aria-hidden
+              className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+            />
           ) : null}
           {session.phase === "playing" ? (
             <AudioLines aria-hidden className="size-4 shrink-0 text-foreground/80" />
@@ -407,12 +437,12 @@ function BarButton({
     <button
       aria-keyshortcuts={keyShortcut}
       className={cn(
-        "organic-focus organic-lumen-interactive flex min-h-11 items-center justify-center gap-inline-sm rounded-full text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none sm:text-base",
+        "organic-focus organic-lumen-interactive flex min-h-11 items-center justify-center gap-inline-sm rounded-full text-sm font-medium whitespace-nowrap transition-opacity disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none sm:text-base",
         primary
-          ? "bg-foreground px-inset-lg text-background shadow-md shadow-foreground/15"
+          ? "bg-foreground px-inset-md text-background shadow-md shadow-foreground/15 sm:px-inset-lg"
           : quiet
             ? "px-inset-md text-foreground/80"
-            : "bg-foreground/10 px-inset-lg text-foreground"
+            : "bg-foreground/10 px-inset-md text-foreground sm:px-inset-lg"
       )}
       disabled={disabled}
       title={title}

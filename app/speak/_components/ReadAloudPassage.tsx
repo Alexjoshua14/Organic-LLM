@@ -75,6 +75,13 @@ export function ReadAloudPassage({
   const current = range ? spokenText.slice(range.start, range.end + 1) : null;
   const after = range ? spokenText.slice(range.end + 1) : null;
 
+  // New passage: start at the top and follow again. Declared before the follow effect so,
+  // when both run together, the spoken word wins.
+  useEffect(() => {
+    setFollowing(true);
+    scrollerRef.current?.scrollTo?.({ top: 0 });
+  }, [text]);
+
   useEffect(() => {
     if (!following || !range) return;
     const el = currentRef.current;
@@ -92,12 +99,6 @@ export function ReadAloudPassage({
       return;
     el.scrollIntoView?.({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
   }, [following, range, reduceMotion]);
-
-  // New passage: start at the top and follow again.
-  useEffect(() => {
-    setFollowing(true);
-    scrollerRef.current?.scrollTo?.({ top: 0 });
-  }, [text]);
 
   // Scrolling by hand (wheel, touch, scroll keys) hands the view back to the reader.
   useEffect(() => {
@@ -121,7 +122,7 @@ export function ReadAloudPassage({
   }, []);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 shrink flex-col">
       <div
         ref={scrollerRef}
         aria-label="Passage being read"
