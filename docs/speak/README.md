@@ -44,7 +44,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 |------|------|
 | Stage integration | `components/stage/stage.tsx`, `lib/stage/turn.ts`; [integration decision](./decisions/20261029-stage-voice.md) |
 | Session provider (app-wide) | `components/voice/voice-session-provider.tsx` |
-| Live bar | `components/voice/voice-live-bar{,-host,-page-anchor,-timing}.tsx` |
+| Live bar | `components/voice/voice-live-bar{,-host,-page-anchor,-timing}.tsx`, in the [media bar](../design/media-bar.md) shell it shares with read-aloud |
 | Waveform | `components/voice/voice-waveform.tsx`, `lib/speak/waveform-geometry.ts` |
 | Elapsed clock | `components/voice/voice-elapsed.tsx` |
 | FluidGlass material | `components/voice/voice-fluid-glass{,-canvas}.tsx`, geometry in `voice-glass-geometry.ts` |
