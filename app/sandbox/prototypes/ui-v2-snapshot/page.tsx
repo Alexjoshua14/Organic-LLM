@@ -501,15 +501,15 @@ function SnapshotShell({ variant }: { variant: SnapshotVariant }) {
     <header className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <p className="text-xs font-medium uppercase tracking-[0.28em] text-accent/80">
-          {isV2 ? "Working prototype" : "Current UI"}
+          {isV2 ? "Next (lab)" : "Current"}
         </p>
         <h2 className="mt-1 text-3xl font-light tracking-[-0.04em] text-foreground">
-          {isV2 ? "Organic LLM v2" : "Organic LLM today"}
+          {isV2 ? "Elevated CoreInput Next" : "Organic LLM today"}
         </h2>
       </div>
       <p className="max-w-sm text-sm leading-6 text-muted-foreground">
         {isV2
-          ? "Commissioner, Organic Glass baseline candidate, and a calmer high-contrast surface system."
+          ? "Lab-only Next composer: lumen shell, floating glass, organic-glass submit. Production CoreInput is unchanged."
           : "A concise snapshot of today's sidebar, chat, Rabbit Holes, and settings patterns."}
       </p>
     </header>

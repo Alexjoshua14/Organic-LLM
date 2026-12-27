@@ -106,6 +106,12 @@ jobs:
           bunx playwright test -c tests/e2e/composer-resize.playwright.config.ts
           --project ${{ matrix.browser }}
 
+      - name: Dissection (close target, header swipe, scrolling)
+        timeout-minutes: 4
+        run: >-
+          bunx playwright test -c tests/e2e/dissection.playwright.config.ts
+          --project ${{ matrix.browser }}
+
       - name: Conversation scrolling
         # Chromium only: every project in this config runs in Chromium.
         # "explicitly disabled resize-following remains disabled" fails on develop and is tracked
