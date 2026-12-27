@@ -1,7 +1,6 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
 
 import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
@@ -170,58 +169,87 @@ function OpenActionButton({
   ) : null;
 }
 
-function FactList({ fact, navigate }: { fact: Fact; navigate: (next: ExplorerSelection) => void }) {
+function FactList({
+  fact,
+  navigate,
+  direct,
+}: {
+  fact: Fact;
+  navigate: (next: ExplorerSelection) => void;
+  direct: boolean;
+}) {
   const { label, icon: Icon, items } = fact;
-
   if (!items.length) return null;
-  const preview = label === "Tools" ? (findPlatformTool(items[0])?.label ?? items[0]) : items[0];
+  const surfaces = label === "Applies to" || label === "Surfaces";
+  const heading = (
+    <>
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">{label}</span>
+    </>
+  );
+  const list = (
+    <ul
+      className={cn(
+        "gap-stack-sm px-inset-lg pb-inset-lg text-sm leading-relaxed text-muted-foreground",
+        surfaces || label === "Tools" ? "flex flex-wrap" : "grid"
+      )}
+    >
+      {items.map((item) => {
+        const tool = label === "Tools" ? findPlatformTool(item) : undefined;
+
+        return (
+          <li
+            key={item}
+            className={cn(
+              "min-w-0 wrap-anywhere",
+              surfaces && "rounded-lg bg-card px-inset-md py-inset-sm text-foreground"
+            )}
+          >
+            {tool ? (
+              <button
+                className={cn(
+                  control,
+                  "inline-flex items-center gap-inline-sm border border-border px-inset-md text-foreground"
+                )}
+                type="button"
+                onClick={() => navigate({ view: "tools", focus: tool.id })}
+              >
+                {tool.label}
+                <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+              </button>
+            ) : (
+              item
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  if (direct || items.length < 3 || surfaces) {
+    return (
+      <section className="rounded-2xl bg-muted/50">
+        <h3 className="flex items-center gap-inline-md px-inset-lg pt-inset-lg pb-inset-sm text-sm font-medium">
+          {heading}
+        </h3>
+        {list}
+      </section>
+    );
+  }
 
   return (
-    <details className="group min-w-0 self-start rounded-2xl bg-muted/50 only:col-span-full">
+    <details className="group rounded-2xl bg-muted/50">
       <summary
         className={cn(
           control,
-          "flex list-none items-center gap-inline-md rounded-2xl px-inset-md py-inset-md text-sm font-medium [&::-webkit-details-marker]:hidden @xl/detail:p-inset-lg @8xl:text-base"
+          "flex list-none items-center gap-inline-md rounded-2xl p-inset-lg text-sm font-medium [&::-webkit-details-marker]:hidden"
         )}
       >
-        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1">
-          {label}
-          <span
-            aria-hidden
-            className="mt-stack-xs hidden truncate text-xs font-normal text-muted-foreground @xl/detail:block @8xl:text-sm @xl/detail:group-open:hidden"
-          >
-            {preview}
-          </span>
-        </span>
+        {heading}
         <span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>
         <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
       </summary>
-      <ul className="grid gap-stack-sm px-inset-lg py-stack-sm pl-10 text-sm leading-relaxed text-muted-foreground">
-        {items.map((item) => {
-          const tool = label === "Tools" ? findPlatformTool(item) : undefined;
-
-          return (
-            <li key={item} className="wrap-anywhere">
-              {tool ? (
-                <button
-                  className={cn(
-                    control,
-                    "inline-flex items-center gap-inline-sm border border-border px-inset-md text-foreground"
-                  )}
-                  type="button"
-                  onClick={() => navigate({ view: "tools", focus: tool.id })}
-                >
-                  {tool.label}
-                  <ArrowUpRight aria-hidden className="size-4 shrink-0" />
-                </button>
-              ) : (
-                item
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {list}
     </details>
   );
 }
@@ -261,12 +289,17 @@ function Identity({ row }: { row: ListRow }) {
 function DetailShell({
   row,
   navigate,
-  children,
 }: {
   row: ListRow;
   navigate: (next: ExplorerSelection) => void;
-  children?: ReactNode;
 }) {
+  // Context and Safety are short references. Longer task/tool lists expand in
+  // separate columns so a change on one side never displaces its neighbour.
+  const direct = row.facts.length <= 3;
+  const columns = direct
+    ? [row.facts]
+    : [row.facts.filter((_, i) => i % 2 === 0), row.facts.filter((_, i) => i % 2 === 1)];
+
   return (
     <article
       className={cn(
@@ -296,14 +329,20 @@ function DetailShell({
           )}
         </div>
       </header>
-      {children}
-      {row.facts.length > 0 && (
-        <div className="grid gap-stack-sm p-inset-md pt-0 @sm/detail:p-inset-lg @sm/detail:pt-0 @xl/detail:grid-cols-2 @xl/detail:gap-stack-md @2xl/detail:p-inset-xl @2xl/detail:pt-0">
-          {row.facts.map((fact) => (
-            <FactList key={fact.label} fact={fact} navigate={navigate} />
-          ))}
-        </div>
-      )}
+      <div
+        className={cn(
+          "grid items-start gap-stack-md p-inset-lg pt-0 @2xl/detail:p-inset-xl @2xl/detail:pt-0",
+          columns.length > 1 && "@xl/detail:grid-cols-2"
+        )}
+      >
+        {columns.map((facts, index) => (
+          <div key={index} className="grid min-w-0 gap-stack-md">
+            {facts.map((fact) => (
+              <FactList key={fact.label} direct={direct} fact={fact} navigate={navigate} />
+            ))}
+          </div>
+        ))}
+      </div>
     </article>
   );
 }
@@ -800,7 +839,7 @@ export function PlatformExplorer() {
         role="region"
         tabIndex={0}
         className={cn(
-          "min-h-0 flex-1 scroll-py-6 overflow-y-auto focus-visible:bg-muted/30 focus-visible:outline-hidden",
+          "min-h-0 flex-1 scroll-py-6 overflow-y-auto focus-visible:bg-muted/50 focus-visible:outline-none",
           view === "lab" && "scroll-pb-40"
         )}
       >

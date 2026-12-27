@@ -43,14 +43,7 @@ describe("platform explorer catalog", () => {
   });
 
   test("every view has a stable id in PLATFORM_VIEWS", () => {
-    expect([...PLATFORM_VIEWS]).toEqual([
-      "tasks",
-      "models",
-      "tools",
-      "context",
-      "safety",
-      "lab",
-    ]);
+    expect([...PLATFORM_VIEWS]).toEqual(["tasks", "models", "tools", "context", "safety", "lab"]);
   });
 
   test("tasks expose real open actions without invented metrics copy", () => {
@@ -103,7 +96,10 @@ describe("platform explorer catalog", () => {
       selectAutoRouteModelSync({ text: "x", domainOverride: domain, ...extra }).routedModelId;
 
     expect(route("auto-default")).toEqual([auto("none", { text: "" })]);
-    expect(route("auto-quick")).toEqual([auto("trivial"), auto("trivial", { experience: "delphi" })]);
+    expect(route("auto-quick")).toEqual([
+      auto("trivial"),
+      auto("trivial", { experience: "delphi" }),
+    ]);
     expect(route("auto-code")).toEqual([auto("coding")]);
     expect(route("auto-architecture")).toEqual([
       auto("architecture"),
@@ -136,10 +132,11 @@ describe("platform explorer catalog", () => {
       TITLE_PIPELINE_SHORT_TITLE_MODEL,
     ]);
     expect(route("tab-titles")).toEqual([BROWSER_TAB_TITLE_MODEL]);
-    expect(route("rabbit-hole-context")).toEqual([
-      RABBIT_HOLE_NODE_SUMMARY_MODEL,
-      RABBIT_HOLE_MEMORY_CONTEXT_MODEL,
-    ].filter((id, i, all) => all.indexOf(id) === i));
+    expect(route("rabbit-hole-context")).toEqual(
+      [RABBIT_HOLE_NODE_SUMMARY_MODEL, RABBIT_HOLE_MEMORY_CONTEXT_MODEL].filter(
+        (id, i, all) => all.indexOf(id) === i
+      )
+    );
     expect(route("github-distillers")).toEqual(Object.values(GITHUB_DISTILLER_MODEL_IDS));
 
     // Call sites without an exported constant: the source must still name the model.
@@ -193,7 +190,12 @@ describe("platform explorer catalog", () => {
     const ids = PLATFORM_SAFETY_FACTS.map((fact) => fact.id);
 
     expect(ids).toEqual(
-      expect.arrayContaining(["pii-redaction", "encryption-at-rest", "device-encryption", "no-e2ee"])
+      expect.arrayContaining([
+        "pii-redaction",
+        "encryption-at-rest",
+        "device-encryption",
+        "no-e2ee",
+      ])
     );
 
     const redact = await Bun.file("lib/pii/redact.ts").text();
@@ -203,6 +205,21 @@ describe("platform explorer catalog", () => {
     }
     expect(redact).toContain('NEXT_PUBLIC_REDACT_PII !== "false"');
     expect(redact.toLowerCase()).not.toContain("secret");
+    expect(redact).toContain('REDACT_PII_IN_MEMORY !== "false"');
+    const pii = PLATFORM_SAFETY_FACTS.find((fact) => fact.id === "pii-redaction")!;
+
+    expect(pii.appliesTo).toEqual([
+      "Chat",
+      "Stage",
+      "Noesis",
+      "Introspection",
+      "Rabbit Hole chat",
+      "Prometheus",
+      expect.stringContaining(
+        "Mem0 writes (separate server pass unless REDACT_PII_IN_MEMORY=false)"
+      ),
+    ]);
+    expect(pii.summary).toContain("NEXT_PUBLIC_REDACT_PII=false");
 
     // Each surface named in the entry redacts on the client before it sends.
     const clientSurfaces = [

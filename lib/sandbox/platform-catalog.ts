@@ -507,7 +507,7 @@ export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
     title: "PII redacted in the browser",
     category: "Privacy",
     summary:
-      "Emails, phone numbers, SSNs and card numbers become placeholders before a message leaves the device. Text parts only. On unless NEXT_PUBLIC_REDACT_PII=false.",
+      "Before sending, the browser replaces matching emails, phone numbers, US Social Security numbers and 16-digit card numbers with placeholders in message text. Attachments are excluded. Pattern matching can miss sensitive data. Set NEXT_PUBLIC_REDACT_PII=false to disable the browser pass.",
     appliesTo: [
       "Chat",
       "Stage",
@@ -515,7 +515,7 @@ export const PLATFORM_SAFETY_FACTS: readonly PlatformSafetyFact[] = [
       "Introspection",
       "Rabbit Hole chat",
       "Prometheus",
-      "Mem0 writes (server, second pass)",
+      "Mem0 writes (separate server pass unless REDACT_PII_IN_MEMORY=false)",
     ],
   },
   {

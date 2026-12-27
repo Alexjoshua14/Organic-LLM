@@ -98,16 +98,18 @@ const branchScenario: SandboxScenario<BranchSeed, BranchInput, BranchRunResult> 
     });
   },
   normalize: (raw) => ({ branches: raw.branches }),
-  render: ({ seedData, runState }) => {
+  render: ({ runState }) => {
     const branches = runState?.branches ?? [];
 
+    if (!runState || runState.trace.error) return null;
+    if (!branches.length) return <p role="status">No suggestions returned.</p>;
+
     return (
-      <div className="max-w-xl mx-auto w-full flex flex-col items-center justify-center min-h-[200px]">
+      <div className="organic-focus-scope w-full min-w-0">
         <RabbitHoleBranchSuggestionsBlock
           branches={branches}
           hasSources={false}
           isLoading={false}
-          onBranchClick={() => {}}
         />
       </div>
     );
