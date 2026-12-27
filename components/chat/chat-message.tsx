@@ -3,8 +3,6 @@ import type { ExaSearchResultSource } from "@/lib/exa/types";
 import { FC, memo, ReactNode, useCallback, useState } from "react";
 import { getToolOrDynamicToolName, isDataUIPart, isToolUIPart, UIMessage } from "ai";
 
-import { glass } from "../design-system/primitives";
-
 import { AssistantMessageActions } from "./assistant-message-actions";
 import { useMessageDissection } from "./dissection/dissection-context";
 import { ChatMessageMarkdown } from "./chat-message-markdown";
@@ -29,6 +27,7 @@ import { tryParseWebSearchToolOutput, WebSearchToolResultCard } from "./web-sear
 import { OrganicToolCallPresence } from "./organic-tool-call-presence";
 import { ChatTurnRecovery } from "./chat-turn-recovery";
 import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
+import { UserMessageSurface } from "./user-message-surface";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
@@ -967,9 +966,12 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
   }
 
   return (
-    <div className={"max-w-4/5 w-fit mb-4 text-foreground place-self-end overflow-hidden"}>
-      <div className={`${glass()} p-4 rounded-lg`}>{innerContent}</div>
-    </div>
+    <UserMessageSurface
+      className="mb-4 w-fit max-w-4/5 place-self-end text-foreground"
+      surfaceClassName="p-4"
+    >
+      {innerContent}
+    </UserMessageSurface>
   );
 };
 
