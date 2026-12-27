@@ -387,12 +387,26 @@ function modelValues(model: PlatformModelRow) {
   };
 }
 
-function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
+function ModelTable({ rows, focus }: { rows: PlatformModelRow[]; focus: string | null }) {
+  const tableRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!focus) return;
+    const row = Array.from(
+      tableRef.current?.querySelectorAll<HTMLElement>("[data-model]") ?? []
+    ).find((node) => node.dataset.model === focus && node.getClientRects().length);
+
+    if (!row) return;
+    if (row instanceof HTMLDetailsElement) row.open = true;
+    row.scrollIntoView({ block: "center" });
+    (row.querySelector("summary") ?? row).focus({ preventScroll: true });
+  }, [focus]);
   const groups = groupByCategory(rows.map((row) => ({ ...row, category: row.provider })));
   const columns = Object.keys(modelValues(rows[0]));
 
   return (
     <section
+      ref={tableRef}
       className={cn(
         raised,
         "rounded-3xl border border-border/70 bg-card p-inset-lg @lg:p-inset-xl"
@@ -449,7 +463,15 @@ function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
               </th>
             </tr>
             {group.items.map((model) => (
-              <tr key={model.id} className="border-t border-border/70 align-top">
+              <tr
+                key={model.id}
+                data-model={model.id}
+                tabIndex={-1}
+                className={cn(
+                  "border-t border-border/70 align-top focus-visible:bg-muted focus-visible:outline-hidden",
+                  focus === model.id && "bg-muted/60"
+                )}
+              >
                 <th
                   className="px-inset-sm py-inset-md text-left font-medium wrap-anywhere"
                   scope="row"
@@ -480,7 +502,7 @@ function ModelTable({ rows }: { rows: PlatformModelRow[] }) {
           <section key={group.category} className="space-y-stack-sm">
             <h2 className={cn(eyebrow, "px-inset-sm")}>{group.category}</h2>
             {group.items.map((model) => (
-              <details key={model.id} className="group">
+              <details key={model.id} data-model={model.id} className="group">
                 <summary
                   className={cn(
                     control,
@@ -565,7 +587,15 @@ const catalog: Record<Exclude<PlatformView, "models">, ListRow[]> = {
 function filteredCatalog(query: string) {
   function filter(rows: ListRow[]) {
     const matches = rows.filter((row) =>
-      matchesPlatformQuery(query, row.title, row.category, row.id, row.identity, row.summary)
+      matchesPlatformQuery(
+        query,
+        row.title,
+        row.category,
+        row.id,
+        row.identity,
+        row.summary,
+        ...row.facts.flatMap((fact) => fact.items)
+      )
     );
 
     return groupByCategory(matches).flatMap((group) => group.items);
@@ -729,6 +759,71 @@ function CatalogBrowser({
   );
 }
 
+type SearchScope = PlatformView | "all";
+
+function searchHits(results: ReturnType<typeof filteredCatalog>) {
+  return PLATFORM_VIEWS.flatMap((view) =>
+    results[view].map((row) => ({
+      view,
+      focus: row.id,
+      label: "name" in row ? row.name : row.title,
+      category: "provider" in row ? row.provider : row.category,
+    }))
+  );
+}
+
+function SearchResults({
+  hits,
+  scope,
+  navigate,
+  clear,
+}: {
+  hits: ReturnType<typeof searchHits>;
+  scope: SearchScope;
+  navigate: (selection: ExplorerSelection) => void;
+  clear: () => void;
+}) {
+  return (
+    <section className="space-y-stack-md">
+      <p className="text-sm text-muted-foreground" role="status">
+        {hits.length ? `${hits.length} ${hits.length === 1 ? "result" : "results"}` : "No matches"}
+        {scope === "all" ? " across the catalog" : ` in ${PLATFORM_VIEW_META[scope].label}`}
+      </p>
+      {!hits.length && (
+        <button
+          className={cn(control, "border border-border px-inset-lg text-sm")}
+          type="button"
+          onClick={clear}
+        >
+          Clear search
+        </button>
+      )}
+      <ul className="grid gap-stack-md @2xl:grid-cols-2 @6xl:grid-cols-3">
+        {hits.map((hit) => (
+          <li key={hit.view + hit.focus} className="min-w-0">
+            <button
+              type="button"
+              className={cn(
+                control,
+                "flex size-full items-center gap-inline-md rounded-2xl border border-border/70 bg-card p-inset-lg text-left"
+              )}
+              onClick={() => navigate(hit)}
+            >
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                <span className="block text-xs text-muted-foreground">
+                  {PLATFORM_VIEW_META[hit.view].label} · {hit.category}
+                </span>
+                <span className="block text-sm font-medium">{hit.label}</span>
+              </span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function PlatformExplorer() {
   const router = useRouter();
   const pathname = usePathname();
@@ -738,7 +833,19 @@ export function PlatformExplorer() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const returnToTab = useRef(false);
   const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<SearchScope>("all");
+  const searching = Boolean(query.trim());
   const results = useMemo(() => filteredCatalog(query), [query]);
+  const hits = searching ? searchHits(results) : [];
+  const filteredHits = scope === "all" ? hits : hits.filter((hit) => hit.view === scope);
+  const selectedView = searching ? scope : view;
+  const views: readonly SearchScope[] = searching ? ["all", ...PLATFORM_VIEWS] : PLATFORM_VIEWS;
+
+  function clearSearch() {
+    setQuery("");
+    setScope("all");
+    searchRef.current?.focus();
+  }
 
   function navigate(next: ExplorerSelection, clear = false) {
     const nextParams = new URLSearchParams(params.toString());
@@ -749,6 +856,7 @@ export function PlatformExplorer() {
     if (clear) {
       returnToTab.current = true;
       setQuery("");
+      setScope("all");
       scrollRef.current?.scrollTo({ top: 0 });
     }
     router.replace(`${pathname}?${nextParams}`, { scroll: false });
@@ -760,7 +868,7 @@ export function PlatformExplorer() {
     scrollRef.current
       ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
       ?.focus({ preventScroll: true });
-  }, [view]);
+  }, [view, focus, searching]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -845,8 +953,11 @@ export function PlatformExplorer() {
       >
         <Tabs.Root
           className="mx-auto flex min-h-full w-full max-w-8xl flex-col gap-stack-md px-inset-lg pt-stack-sm @lg:px-inset-xl @4xl:gap-stack-xl @4xl:px-inset-2xl"
-          value={view}
-          onValueChange={(value) => navigate({ view: parsePlatformView(value), focus: null })}
+          value={selectedView}
+          onValueChange={(value) => {
+            if (searching) setScope(value === "all" ? "all" : parsePlatformView(value));
+            else navigate({ view: parsePlatformView(value), focus: null });
+          }}
         >
           <header className="flex flex-col gap-stack-sm @4xl:flex-row @4xl:items-center @4xl:gap-inline-lg">
             <h1 className="font-commissioner text-2xl font-medium tracking-tight @lg:hidden">
@@ -854,11 +965,14 @@ export function PlatformExplorer() {
             </h1>
             <Tabs.List
               aria-label="Platform explorer views"
-              className="grid min-w-0 flex-1 grid-cols-3 gap-inline-sm rounded-2xl bg-muted/70 p-inset-sm @2xl:grid-cols-6"
+              className={cn(
+                "grid min-w-0 flex-1 grid-cols-3 gap-inline-sm rounded-2xl bg-muted/70 p-inset-sm",
+                searching ? "@2xl:grid-cols-7" : "@2xl:grid-cols-6"
+              )}
             >
-              {PLATFORM_VIEWS.map((key) => {
-                const Icon = VIEW_ICONS[key];
-                const selected = view === key;
+              {views.map((key) => {
+                const Icon = key === "all" ? Search : VIEW_ICONS[key];
+                const selected = selectedView === key;
 
                 return (
                   <Tabs.Trigger
@@ -866,6 +980,7 @@ export function PlatformExplorer() {
                     className={cn(
                       control,
                       "inline-flex min-w-0 items-center justify-center gap-inline-sm text-xs @sm:text-sm @8xl:text-base",
+                      key === "all" && "col-span-full @2xl:col-span-1",
                       selected
                         ? [raised, "bg-card font-medium dark:bg-background"]
                         : "text-muted-foreground hover:text-foreground"
@@ -877,9 +992,9 @@ export function PlatformExplorer() {
                       aria-hidden
                       className="hidden size-4 shrink-0 @md:block @2xl:hidden @6xl:block"
                     />
-                    {PLATFORM_VIEW_META[key].label}
+                    {key === "all" ? "All" : PLATFORM_VIEW_META[key].label}
                     <span className="text-xs tabular-nums text-muted-foreground">
-                      {results[key].length}
+                      {key === "all" ? hits.length : results[key].length}
                     </span>
                   </Tabs.Trigger>
                 );
@@ -896,9 +1011,14 @@ export function PlatformExplorer() {
                 type="text"
                 role="searchbox"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  if (!searching) setScope("all");
+                  setQuery(event.target.value);
+                }}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") setQuery("");
+                  if (event.key === "Escape") clearSearch();
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing && filteredHits[0])
+                    navigate(filteredHits[0], true);
                 }}
               />
               {query ? (
@@ -906,10 +1026,7 @@ export function PlatformExplorer() {
                   aria-label="Clear search"
                   className={cn(control, "grid size-11 place-items-center")}
                   type="button"
-                  onClick={() => {
-                    setQuery("");
-                    searchRef.current?.focus();
-                  }}
+                  onClick={clearSearch}
                 >
                   <X aria-hidden className="size-4" />
                 </button>
@@ -920,7 +1037,7 @@ export function PlatformExplorer() {
               )}
             </div>
           </header>
-          {PLATFORM_VIEWS.map((key) => (
+          {views.map((key) => (
             <Tabs.Content
               key={key}
               className={cn(
@@ -930,22 +1047,15 @@ export function PlatformExplorer() {
               tabIndex={-1}
               value={key}
             >
-              {!results[view].length ? (
-                <div className="flex flex-col items-center gap-stack-lg py-stack-3xl text-center">
-                  <p role="status">No matches in {PLATFORM_VIEW_META[view].label}</p>
-                  <button
-                    className={cn(control, "border border-border px-inset-lg text-sm")}
-                    type="button"
-                    onClick={() => {
-                      setQuery("");
-                      searchRef.current?.focus();
-                    }}
-                  >
-                    Clear search
-                  </button>
-                </div>
+              {searching ? (
+                <SearchResults
+                  hits={filteredHits}
+                  scope={scope}
+                  navigate={(hit) => navigate(hit, true)}
+                  clear={clearSearch}
+                />
               ) : view === "models" ? (
-                <ModelTable rows={results.models} />
+                <ModelTable rows={results.models} focus={focus} />
               ) : (
                 <CatalogBrowser
                   key={view}
