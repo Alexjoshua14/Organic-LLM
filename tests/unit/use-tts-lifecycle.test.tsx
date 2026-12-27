@@ -254,9 +254,11 @@ describe("useTTS read-aloud lifetime", () => {
       let settled = false;
 
       act(() => {
-        void result.current.streamAudio({ text: TEXT() }).then(() => {
-          settled = true;
-        });
+        // The hook re-throws after reporting (callers such as the message dock catch it).
+        void result.current.streamAudio({ text: TEXT() }).then(
+          () => (settled = true),
+          () => (settled = true)
+        );
       });
       await act(() => untilRequests(speech, 1));
       await act(async () => {

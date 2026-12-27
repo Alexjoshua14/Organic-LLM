@@ -150,11 +150,14 @@ describe("buildEffortProviderOptions", () => {
     expect(opts?.anthropic).toEqual({ thinking: { type: "between_tools" } });
   });
 
-  test("maps Auto none through Sonnet 5.5 to between_tools", () => {
-    const opts = buildEffortProviderOptions(AUTO_CHAT_MODEL_ID, "none");
+  test.each(["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6", AUTO_CHAT_MODEL_ID])(
+    "maps %s none to adaptive low (5.6 rejects disabled and between_tools)",
+    (modelId) => {
+      const opts = buildEffortProviderOptions(modelId, "none");
 
-    expect(opts?.anthropic).toEqual({ thinking: { type: "between_tools" } });
-  });
+      expect(opts?.anthropic).toEqual({ thinking: { type: "adaptive" }, effort: "low" });
+    }
+  );
 
   test("maps Haiku 5.5 to adaptive + effort, not budget tokens", () => {
     expect(getEffortLevelsForModel("anthropic/claude-haiku-5.5").map((r) => r.id)).toEqual([

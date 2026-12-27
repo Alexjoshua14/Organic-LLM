@@ -92,7 +92,8 @@ export function ReadAloudStage({
 
   runCommandRef.current = (command) => {
     if (command.type === "speak") {
-      void streamAudio({ text: command.text, processText: true });
+      // Failures reach the session through onError; the rejection itself carries nothing more.
+      streamAudio({ text: command.text, processText: true }).catch(() => {});
     } else if (command.type === "halt") {
       void close();
     } else {
