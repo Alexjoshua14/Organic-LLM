@@ -15,7 +15,8 @@ const ORDERED_SHEETS = [
 
 /**
  * No app server or real account. The page uses the app's compiled CSS, every stylesheet its
- * components import, and the default Satoshi faces.
+ * components import, and the default Satoshi faces. `safeAreaTop` stands in for a phone's notch:
+ * Playwright can't set `env(safe-area-inset-top)`, so the stylesheet gets the length instead.
  */
 export function buildComponentPage(entry: string) {
   const directory = mkdtempSync(join(tmpdir(), "organic-components-"));
@@ -39,13 +40,13 @@ export function buildComponentPage(entry: string) {
       return `@font-face{font-family:Satoshi;font-weight:${[300, 400, 500, 700][i]};src:url(data:font/woff2;base64,${data}) format("woff2")}`;
     });
 
-    return async (page: Page, dark: boolean, params: string) => {
+    return async (page: Page, dark: boolean, params: string, safeAreaTop = 0) => {
       const errors: Error[] = [];
 
       page.on("pageerror", (error) => errors.push(error));
       const html = `<!doctype html><html class="${dark ? "dark" : ""}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${css}</style>
+<style>${safeAreaTop ? css.replace(/env\(safe-area-inset-top(,\s*0(px)?)?\)/g, `${safeAreaTop}px`) : css}</style>
 <style>${fonts.join("\n")}body{--font-satoshi:Satoshi}</style>
 </head><body class="bg-background font-theme-satoshi text-foreground antialiased"><div id="root"></div>
 <script type="module" src="/fixture.js"></script></body></html>`;

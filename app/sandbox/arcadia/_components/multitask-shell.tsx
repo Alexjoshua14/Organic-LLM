@@ -19,7 +19,8 @@ export function ArcadiaMultitaskShell() {
     <div
       className={cn(
         "fixed z-30 flex flex-col items-end gap-1",
-        "top-[max(4.5rem,env(safe-area-inset-top,0px))] right-3 md:right-5"
+        // Below the control cluster, which itself starts under a phone's notch.
+        "top-[calc(--spacing(18)+env(safe-area-inset-top,0px))] right-3 md:top-18 md:right-5"
       )}
     >
       <button
