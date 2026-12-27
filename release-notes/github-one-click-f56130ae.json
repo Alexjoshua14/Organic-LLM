@@ -1,0 +1,5 @@
+{
+  "title": "Connect GitHub in one click",
+  "detail": "Connect your GitHub account from Settings → Connectors and choose which repositories Organic can read, including your organizations’. Access is read-only, and you can change repositories or unlink at any time.",
+  "path": "lib/github/access.ts"
+}
