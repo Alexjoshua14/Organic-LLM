@@ -724,7 +724,7 @@ function CatalogBrowser({
                 onClick={() => select(row)}
                 onKeyDown={closeOnEscape}
               >
-                {view !== "lab" && (
+                {view !== "lab" && view !== "safety" && (
                   <Icon aria-hidden className={cn("size-5 shrink-0", selected && "text-accent")} />
                 )}
                 <span className="min-w-0 flex-1">
