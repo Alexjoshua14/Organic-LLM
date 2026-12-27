@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 
 import { installBrowserMedia } from "../helpers/browser-media";
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 /**
  * Mermaid's real `render()` needs browser-only globals JSDOM lacks (see mermaid-diagram.test.tsx),
@@ -77,8 +79,13 @@ afterEach(() => {
   Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-function renderShell() {
-  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} />);
+/**
+ * Mounts the gallery. Pass `pages` to mount only the page under test: all of them cost about a
+ * second in jsdom on the Pi, and the archetype list and dots still name every page. Leave it out
+ * where the test is about the whole gallery.
+ */
+function renderShell(pages?: ComponentProps<typeof GenUiLabShell>["pages"]) {
+  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} pages={pages} />);
   const section = view.container.querySelector<HTMLElement>(
     `[data-archetype="${LAB_DIAGRAM_ARCHETYPE}"]`
   )!;
@@ -109,11 +116,15 @@ describe("Gen UI Lab Diagram page", () => {
     expect(pages.length).toBe(Object.keys(GEN_UI_REGISTRY).length + 2);
     expect(pages[pages.length - 1]).toBe(section);
     expect(within(archetypes).getByRole("button", { name: /Diagram/ })).toBeTruthy();
-    expect(view.getByRole("button", { name: "Diagram" })).toBeTruthy();
+    // The dot is in the gallery rail. Scoped there, jsdom styles a few dozen buttons instead of
+    // every button in the gallery (seconds on the Pi).
+    const dots = view.getByRole("navigation", { name: "Gallery sections" });
+
+    expect(within(dots).getByRole("button", { name: "Diagram" })).toBeTruthy();
   });
 
   test("the page renders the real tool diagram, unwrapped, under its state toolbar", async () => {
-    const { section } = renderShell();
+    const { section } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const toolbar = within(section).getByRole("group", { name: "Diagram states" });
 
     expect(within(toolbar).getByText("Glance · flowchart")).toBeTruthy();
@@ -121,9 +132,7 @@ describe("Gen UI Lab Diagram page", () => {
     // No lab card heading: the only chrome is the component's own well.
     expect(within(section).queryByRole("heading")).toBeNull();
 
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")).not.toBeNull();
-    });
+    await waitUntil(() => section.querySelector(".mermaid svg") !== null, { label: "diagram svg" });
     expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
       "Remy dinner route"
     );
@@ -131,18 +140,17 @@ describe("Gen UI Lab Diagram page", () => {
   });
 
   test("prev/next cycle diagram types and densities, wrap, and redraw", async () => {
-    const { section } = renderShell();
+    const { section } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const next = within(section).getByRole("button", { name: "Next state" });
     const count = LAB_DIAGRAM_PRESETS.length;
 
     fireEvent.click(next);
     expect(within(section).getByLabelText(`State 2 of ${count}`)).toBeTruthy();
     expect(within(section).getByText("Sequence · Speak")).toBeTruthy();
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
-        "Speak realtime turn"
-      );
-    });
+    await waitUntil(
+      () => section.querySelector(".mermaid svg")?.getAttribute("aria-label") === "Speak realtime turn",
+      { label: "Speak realtime turn diagram" }
+    );
     expect(renderedSources.at(-1)).toContain("sequenceDiagram");
 
     // Skip ahead to the Arcadia overview state (index 4).
@@ -150,11 +158,10 @@ describe("Gen UI Lab Diagram page", () => {
     fireEvent.click(next);
     fireEvent.click(next);
     expect(within(section).getByText("Overview · Arcadia")).toBeTruthy();
-    await waitFor(() => {
-      expect(section.querySelector(".mermaid svg")?.getAttribute("aria-label")).toBe(
-        "Arcadia tool path"
-      );
-    });
+    await waitUntil(
+      () => section.querySelector(".mermaid svg")?.getAttribute("aria-label") === "Arcadia tool path",
+      { label: "Arcadia tool path diagram" }
+    );
     // Inline always draws the overview source, as in chat.
     expect(renderedSources.at(-1)).toContain('You["You"] --> Arcadia["Arcadia"]');
     expect(renderedSources.at(-1)).toContain(MERMAID_ARCADIA_OVERVIEW.split("\n").at(-1)!.trim());
@@ -187,7 +194,7 @@ describe("Gen UI Lab Diagram page", () => {
   });
 
   test("Generate with AI stays in place but is a no-op on the Diagram page", () => {
-    const { view } = renderShell();
+    const { view } = renderShell([LAB_DIAGRAM_ARCHETYPE]);
     const archetypes = view.getByRole("navigation", { name: "Gen UI archetypes" });
     const sidebar = within(archetypes.closest("aside")!);
     const generate = sidebar.getByRole<HTMLButtonElement>("button", { name: "Generate with AI" });

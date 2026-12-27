@@ -4,6 +4,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { MemoryFeedbackRow } from "@/lib/schemas/memory-quality";
 
 import { render } from "../helpers/render";
+import { waitUntil } from "../helpers/wait";
 
 const row: MemoryFeedbackRow = {
   id: "e4180f0e-89f4-49cf-a094-3356c1308799",
@@ -78,11 +79,11 @@ describe("optional memory copy", () => {
     expect(shareMemory).not.toHaveBeenCalled();
     // The preview can render before React finishes its async transition. Wait until its
     // controls accept input, as a user must, before testing cancellation or consent.
-    await waitFor(() =>
-      expect((ui.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(false)
+    await waitUntil(
+      () => (ui.queryByRole("button", { name: "Cancel" }) as HTMLButtonElement | null)?.disabled === false
     );
     fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(ui.queryByText("Exact memory content")).toBeNull());
+    await waitUntil(() => ui.queryByText("Exact memory content") === null);
     expect(shareMemory).not.toHaveBeenCalled();
   });
 
@@ -91,10 +92,10 @@ describe("optional memory copy", () => {
     const ui = render(<MemoryFeedbackEditor row={row} onClose={() => {}} onSaved={saved} />);
 
     fireEvent.click(ui.getByRole("button", { name: "Share memory too…" }));
-    await waitFor(() =>
-      expect(
-        (ui.getByRole("button", { name: "Share memory with admin" }) as HTMLButtonElement).disabled
-      ).toBe(false)
+    await waitUntil(
+      () =>
+        (ui.queryByRole("button", { name: "Share memory with admin" }) as HTMLButtonElement | null)
+          ?.disabled === false
     );
     fireEvent.click(ui.getByRole("button", { name: "Share memory with admin" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));

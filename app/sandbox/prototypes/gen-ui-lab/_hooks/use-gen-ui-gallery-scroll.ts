@@ -85,10 +85,13 @@ export function useGenUiGalleryScroll<T extends string>({
     return () => observer.disconnect();
   }, [enabled, onSelectType, sectionTypes]);
 
+  // One callback per type, kept for the hook's life: a fresh function every render would change a
+  // gallery item's props and re-render all of them whenever the shell's state changes.
+  const registerRefs = useRef<Partial<Record<T, (node: HTMLElement | null) => void>>>({});
   const registerSection = useCallback((type: T) => {
-    return (node: HTMLElement | null) => {
+    return (registerRefs.current[type] ??= (node: HTMLElement | null) => {
       sectionRefs.current[type] = node;
-    };
+    });
   }, []);
 
   const scrollToIndex = useCallback(

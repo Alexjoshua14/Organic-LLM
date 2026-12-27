@@ -142,6 +142,7 @@ export async function POST(req: Request) {
     chatStyle,
     strataPageId,
     messageSearch,
+    timeZone,
     knowledgeSearch,
     strataAssistantPersona,
     model: requestedModel,
@@ -584,6 +585,7 @@ export async function POST(req: Request) {
           deps: multitaskDeps,
           modelId: selectedModel.id,
           zeroDataRetention: isZeroDataRetention,
+          memoryEnabled: shellAgent?.tools.memory ?? parseResult.data.memory ?? false,
           autonomous: false,
           currentUserMessage: { id: message.id, text: getLastUserMessageText(messageForLlm) },
           writer,
@@ -599,6 +601,7 @@ export async function POST(req: Request) {
 
         const compiledTools = await compileChatTools({
           ergonConnection: ergonConnectionPromise,
+          userTimeZone: timeZone,
           useSearch: shellAgent?.tools.webSearch ?? parseResult.data.webSearch ?? false,
           useResearch: shellAgent?.tools.research ?? false,
           useChronos: shellAgent?.tools.chronos ?? false,

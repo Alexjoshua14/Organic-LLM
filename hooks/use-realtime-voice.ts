@@ -39,6 +39,11 @@ import {
   SPEAK_IDLE_PAUSE_MS,
 } from "@/lib/speak/voice-idle";
 import { SPEAK_TURN_BATCH_MAX, type SpeakVoiceTurn } from "@/lib/speak/voice-turns";
+import {
+  formatSpeakSessionTools,
+  formatSpeakToolTrace,
+  type SpeakToolTrace,
+} from "@/lib/speak/tool-trace";
 
 export type LiveVoicePhase = "idle" | "listening" | "thinking" | "speaking";
 
@@ -100,6 +105,8 @@ type SessionMintResponse = {
   threadTitle?: string | null;
   modalities: SpeakModalities;
   memoryEnabled?: boolean;
+  /** Tools the model was given; shown as the call's first transcript line. */
+  toolNames?: string[];
   budget?: SpeakBudgetSnapshot;
   /** True when this call continues a session interrupted by a page reload. */
   continued?: boolean;
@@ -133,6 +140,7 @@ type ToolResponse = {
   shouldClose?: boolean;
   error?: string;
   callId?: string | null;
+  issues?: string[];
   modelResult?: Record<string, unknown>;
   clientEffects?: SpeakToolClientEffect[];
 };
@@ -505,10 +513,36 @@ export function useRealtimeVoice({
     async (call: { call_id?: string; name?: string; arguments?: string }) => {
       const sid = sessionIdRef.current;
 
-      if (!sid || !call.name || !call.call_id) return;
+      if (!sid || !call.name || !call.call_id) {
+        if (sid) {
+          setTranscript((prev) => [
+            ...prev,
+            {
+              id: `tool-dropped-${Date.now()}`,
+              role: "system",
+              text: `Tool call ${call.name ?? "(unnamed)"} dropped — missing name or call id`,
+            },
+          ]);
+        }
+
+        return;
+      }
 
       // A slow tool is the model working, not silence; see `lib/speak/voice-idle.ts`.
       const activity = `tool:${call.call_id}` as const;
+      const started = performance.now();
+      const callId = call.call_id;
+      // Every call leaves a line in the transcript, so a failed card is visible, not silent.
+      const trace = (result: Omit<SpeakToolTrace, "name" | "ms">) => {
+        const text = formatSpeakToolTrace({
+          name: call.name!,
+          ms: performance.now() - started,
+          ...result,
+        });
+
+        if (text)
+          setTranscript((prev) => [...prev, { id: `tool-${callId}`, role: "system", text }]);
+      };
 
       idleTimer.begin(activity);
 
@@ -523,7 +557,13 @@ export function useRealtimeVoice({
             arguments: call.arguments ?? "{}",
           }),
         });
-        const data = (await res.json()) as ToolResponse;
+        const data = (await res.json().catch(() => ({}))) as ToolResponse;
+
+        trace({
+          ok: res.ok && data.ok === true,
+          error: data.error ?? (res.ok ? undefined : `HTTP ${res.status}`),
+          issues: data.issues,
+        });
 
         if (data.clientEffects?.length) {
           onClientEffects?.(data.clientEffects);
@@ -550,6 +590,7 @@ export function useRealtimeVoice({
           transport.send({ type: "response.create" });
         }
       } catch (err) {
+        trace({ ok: false, error: err instanceof Error ? err.message : "Request failed" });
         setError(err instanceof Error ? err.message : "Tool call failed");
       } finally {
         idleTimer.end(activity);
@@ -690,6 +731,11 @@ export function useRealtimeVoice({
           if (isAmbientClientEvent(ev.clientEventId)) return;
 
           setError(ev.message);
+          // A rejected session.update or tool output lands here; keep it in the call's record.
+          setTranscript((prev) => [
+            ...prev,
+            { id: `error-${Date.now()}`, role: "system", text: `Realtime error — ${ev.message}` },
+          ]);
 
           return;
         default:
@@ -816,6 +862,17 @@ export function useRealtimeVoice({
           turnBufferRef.current = [];
           pendingUsageRef.current = null;
           screenDelivery.reset();
+          if (mint.toolNames) {
+            const toolsLine = formatSpeakSessionTools({
+              toolNames: mint.toolNames,
+              modalities: mint.modalities,
+            });
+
+            setTranscript((prev) => [
+              ...prev,
+              { id: `tools-${mint.sessionId}`, role: "system", text: toolsLine },
+            ]);
+          }
 
           const audioEl = audioElRef.current ?? document.createElement("audio");
 
