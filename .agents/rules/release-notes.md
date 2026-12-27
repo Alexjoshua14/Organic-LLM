@@ -22,8 +22,8 @@ paths:
 # Release note with every shipped change
 
 If you change any of these files, add one new `release-notes/<slug>-<8 hex>.json` to the same PR
-before you hand it back. Do it without being asked; the owner never writes these. The format and the
-check are in [`.agents/skills/release-notes/SKILL.md`](.agents/skills/release-notes/SKILL.md).
+before you hand it back. Do it without being asked. The format and the check are in the
+[release-notes skill](../skills/release-notes/SKILL.md).
 
 - Add a new file. Never edit a note that is already on `develop`, and never use a shared changelog.
 - Notes are public: plain words, no private data.

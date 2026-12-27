@@ -120,6 +120,60 @@ test("parallel notes merge cleanly, use the exact end of each version, and roll 
   }
 });
 
+test("a bad historical note cannot suppress newer verified ranges or enter their summaries", async () => {
+  const { cwd, write, commit, change, clean } = fixture();
+
+  try {
+    write("package.json", { version: "2.1.0" });
+    write("release-notes/stale-1234abcd.json", {
+      path: "app/original.ts",
+      title: "Stale",
+      detail: "This file changed in an earlier release.",
+    });
+    const previous = commit("Unrelated note");
+
+    write("package.json", { version: "2.2.0" });
+    change("fresh");
+    const current = commit("Fresh changes");
+    const { steps } = await snapshot(cwd, "2.2.0");
+
+    expect(selectRange(steps, "2.2.0")).toMatchObject({
+      fromSha: previous,
+      toSha: current,
+      fragments: [{ title: "fresh", detail: "Details for fresh", path: "app/fresh.ts" }],
+    });
+    expect(selectRange(steps, "2.1.0")).toBeNull();
+    expect(selectRange(steps, "2.2.0", "2.0.0")).toBeNull();
+  } finally {
+    clean();
+  }
+});
+
+test("a shallow merge cannot present a partial side branch as complete history", async () => {
+  const { cwd, git, write, commit, change, clean } = fixture();
+
+  try {
+    git("switch", "-qc", "side");
+    change("earlier");
+    commit("Earlier work");
+    change("later");
+    const side = commit("Later work");
+
+    git("switch", "-q", "base");
+    write("package.json", { version: "2.1.0" });
+    change("mainline");
+    commit("Current version");
+    git("merge", "-q", "--no-edit", side);
+    writeFileSync(join(cwd, ".git/shallow"), side + "\n");
+
+    const { steps } = await snapshot(cwd, "2.1.0");
+
+    expect(selectRange(steps, "2.1.0")).toBeNull();
+  } finally {
+    clean();
+  }
+});
+
 test("CI rejects missing, reused or unrelated notes and a dirty tree cannot supply a release", async () => {
   const { cwd, write, commit, base, clean } = fixture();
 

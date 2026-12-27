@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isNote, isShipped, readFragment } from "../lib/release-notes/fragment";
@@ -52,6 +52,12 @@ export async function snapshot(cwd: string, version: string): Promise<ReleaseSna
 
   const git = repository(cwd);
   const head = git("rev-parse", "HEAD");
+  // Git log and rev-list both silently stop at shallow boundaries, including on
+  // merged side branches. A boundary at the excluded base itself is safe.
+  const shallowFile = git("rev-parse", "--path-format=absolute", "--git-path", "shallow");
+  const boundaries = new Set(
+    existsSync(shallowFile) ? readFileSync(shallowFile, "utf8").trim().split("\n") : []
+  );
   const packageAt = (sha: string): string => {
     const value = JSON.parse(git("show", sha + ":package.json")).version;
 
@@ -112,6 +118,7 @@ export async function snapshot(cwd: string, version: string): Promise<ReleaseSna
 
     if (
       !result.ok ||
+      shas.some((sha) => boundaries.has(sha)) ||
       result.commits.length !== shas.length ||
       result.commits.some((commit, i) => commit.sha !== shas[i])
     ) {
@@ -119,9 +126,19 @@ export async function snapshot(cwd: string, version: string): Promise<ReleaseSna
       steps.length = index + 1;
       break;
     }
-    step.commits = result.commits;
-    const { fragments, shipped } = changes(git, fromSha, toSha);
+    let diff;
 
+    try {
+      diff = changes(git, fromSha, toSha);
+    } catch {
+      // Keep the verified newer suffix and its base. Never fill a suspect range
+      // with generated copy or discard the entire build for an old invalid note.
+      steps.length = index + 1;
+      break;
+    }
+    const { fragments, shipped } = diff;
+
+    step.commits = result.commits;
     step.fragments = fragments;
     const addedNotes = new Set(fragments.map((fragment) => fragment.path));
 

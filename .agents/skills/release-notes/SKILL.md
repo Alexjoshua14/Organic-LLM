@@ -58,13 +58,24 @@ Commit first; it compares commits, not the working tree. CI runs the same check 
 then compares that file with the running deployment's own revision. If they disagree, or the
 history was cut short, the page says the notes are unavailable or incomplete.
 
+The catalog follows the first parent of the built commit. A version ends at the last commit
+before the next version change, or at the build itself. Rolling back restores that build's
+catalog. Add the note and version bump alongside the code so previews can verify its path.
+Only the verified portion of a shallow checkout is available. Historical summaries must cite
+real excerpts from commits in the selected range, including on cache hits.
+
+Local development has no immutable revision. A combined preview exported without Git can verify
+its admin inventory against the worker's synthetic revision, but lacks the history needed for
+public comparisons. Never substitute a branch tip, a single included PR or the admin inventory.
+
 ## Which tools load this by themselves
 
 | Tool | How it is triggered | Limit |
 |---|---|---|
 | Claude Code | `.claude/rules/release-notes.md` when it reads a shipped file, and this skill's description | Tried December 2026: planned a note unprompted |
-| Cursor | `.cursor/rules/release-notes.mdc` when a shipped file is in context | Not tried yet. Skipped if rules are turned off for that chat |
+| Cursor | `.cursor/rules/release-notes.mdc` when a shipped file is in context | Signed out during validation. The rule needs project rules enabled |
 | Codex | `AGENTS.md`, read at the start of a session | Tried December 2026: planned a note unprompted. No matching by path, so it depends on the instruction being followed |
-| Antigravity and others | `AGENTS.md`, where the tool supports it | Not tested here |
+| Antigravity | Shared `.agents/skills` directory and legacy `.agent/skills/release-notes` link | Disabled during validation. Skill selection remains unverified |
+| Other agents | `AGENTS.md` where supported | Tools without project instruction support rely on CI |
 
 No tool can guarantee that a model follows its instructions. The CI check covers what they miss.

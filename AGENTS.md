@@ -46,8 +46,9 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Know which other agents are running and claim paths and ports: [agent-radar](.agents/skills/agent-radar/SKILL.md).
 - Compact a long thread into a durable handoff, then finish with the host's real compact command: [organic-compact](.agents/skills/organic-compact/SKILL.md).
 
-For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md) or
-[subagent-card-lab](.agents/rules/subagent-card-lab.md), read and follow the matching rules before editing. `.agents/rules/` is routed here explicitly; do not
+For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md),
+[subagent-card-lab](.agents/rules/subagent-card-lab.md) or [release-notes](.agents/rules/release-notes.md),
+read and follow the matching rules before editing. `.agents/rules/` is routed here explicitly; do not
 assume tools automatically discover it.
 
 ## Commands

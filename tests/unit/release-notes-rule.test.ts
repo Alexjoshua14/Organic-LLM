@@ -9,13 +9,14 @@ test("every tool reaches the one shared release note rule", async () => {
   expect(realpathSync(".claude/rules/release-notes.md")).toBe(
     realpathSync(".agents/rules/release-notes.md")
   );
-  for (const tool of [".claude", ".cursor"]) {
+  for (const tool of [".claude", ".cursor", ".agent"]) {
     expect(realpathSync(`${tool}/skills/release-notes/SKILL.md`)).toBe(
       realpathSync(".agents/skills/release-notes/SKILL.md")
     );
   }
   expect(await read(".cursor/rules/release-notes.mdc")).toContain(".agents/rules/release-notes.md");
   expect(await read("AGENTS.md")).toContain(".agents/skills/release-notes/SKILL.md");
+  expect(await read("AGENTS.md")).toContain(".agents/rules/release-notes.md");
 });
 
 test("the rule loads for exactly the files the check calls shipped", async () => {
