@@ -55,3 +55,4 @@ Message shape: short recommendation + one-line why + ask whether to bump major.
 3. If patch or minor: edit `"version"` in place.
 4. If major-worthy: inform the user; wait for explicit “bump major” (or similar).
 5. Note that `NEXT_PUBLIC_APP_VERSION` picks up the new value on next build.
+6. Add the change's release note in the same PR: [release-notes](../release-notes/SKILL.md).

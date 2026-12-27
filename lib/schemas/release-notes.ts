@@ -1,7 +1,13 @@
 import { z } from "zod";
 
+const evidence = z.object({
+  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  quote: z.string().trim().min(6).max(240),
+});
+
 /** Structured release notes for one git SHA range. */
 export const ReleaseNotesSchema = z.object({
+  evidence: z.array(evidence).min(1).max(8),
   headline: z
     .string()
     .min(1)
@@ -15,6 +21,7 @@ export const ReleaseNotesSchema = z.object({
   highlights: z
     .array(
       z.object({
+        evidence,
         title: z.string().min(1).max(80),
         detail: z.string().min(1).max(280),
       })
