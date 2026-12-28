@@ -2,9 +2,9 @@
 
 import type { ErgonBoardBlock, ErgonStateType } from "@/lib/schemas/gen-ui";
 
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 
-import { useErgonAction } from "./actions";
+import { ErgonTicketDetailsContext, useErgonAction } from "./actions";
 import { Button, Chip, Dot, PriorityMark, minutes } from "./primitives";
 
 import { spacing } from "@/lib/design-tokens/spacing";
@@ -20,10 +20,9 @@ type ErgonBoardViewProps = {
 
 export function ErgonBoardView({ block }: ErgonBoardViewProps) {
   const act = useErgonAction();
+  const renderTicket = useContext(ErgonTicketDetailsContext);
   const order = block.columns.map((c) => c.id);
-  const firstFilled = block.columns.find((c) =>
-    block.items.some((i) => i.stateType === c.id)
-  )?.id;
+  const firstFilled = block.columns.find((c) => block.items.some((i) => i.stateType === c.id))?.id;
   const [selected, setCol] = useState<ErgonStateType | undefined>(block.activeColumn);
   const col = order.find((id) => id === selected) ?? firstFilled ?? order[0];
   const [open, setOpen] = useState<string | null>(null);
@@ -42,7 +41,11 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
     <section className={cn("w-full rounded-2xl bg-muted/30 p-inset-md", spacing.card.section)}>
       <h3 className="text-sm font-medium text-foreground">{block.title}</h3>
 
-      <div className="flex gap-inline-sm overflow-x-auto pb-1" role="group" aria-label="Work status">
+      <div
+        className="flex gap-inline-sm overflow-x-auto pb-1"
+        role="group"
+        aria-label="Work status"
+      >
         {block.columns.map((column) => {
           const count = block.items.filter((item) => item.stateType === column.id).length;
 
@@ -64,8 +67,7 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
               )}
             >
               <Dot type={column.id} />
-              {column.label}{" "}
-              <span className="tabular-nums opacity-70">{count}</span>
+              {column.label} <span className="tabular-nums opacity-70">{count}</span>
             </button>
           );
         })}
@@ -79,6 +81,7 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
         {items.map((item) => {
           const key = `${item.source}:${item.id}`;
           const expanded = open === key;
+          const ticketDetails = item.source === "ticket" && renderTicket;
           const next = nextCol(item.stateType);
           const duration = minutes(item.estMinutes);
 
@@ -94,10 +97,14 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
                 )}
               >
                 <PriorityMark p={item.priority} />
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 select-text">
                   <span className="block break-words text-sm text-foreground">{item.title}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {[item.source === "ticket" ? item.id : "Personal todo", item.group, item.state]
+                    {[
+                      item.source === "ticket" ? item.id : "Personal todo",
+                      ticketDetails ? null : item.group,
+                      item.state,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -107,17 +114,23 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
 
               {expanded ? (
                 <div className={cn("px-inset-md pb-inset-md", spacing.card.blockItems)}>
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.due ? <Chip>Due {item.due}</Chip> : null}
-                    {item.planned ? <Chip>Planned {item.planned}</Chip> : null}
-                    {duration ? <Chip>{duration}</Chip> : null}
-                    {item.assignee ? <Chip>{item.assignee}</Chip> : null}
-                  </div>
-                  {item.notes ? (
-                    <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                      {item.notes}
-                    </p>
-                  ) : null}
+                  {ticketDetails ? (
+                    ticketDetails(item)
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.due ? <Chip>Due {item.due}</Chip> : null}
+                        {item.planned ? <Chip>Planned {item.planned}</Chip> : null}
+                        {duration ? <Chip>{duration}</Chip> : null}
+                        {item.assignee ? <Chip>{item.assignee}</Chip> : null}
+                      </div>
+                      {item.notes ? (
+                        <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                          {item.notes}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                   <div className="flex flex-wrap gap-inline-sm">
                     {item.source === "ticket" &&
                     item.stateType !== "done" &&
@@ -136,24 +149,31 @@ export function ErgonBoardView({ block }: ErgonBoardViewProps) {
                         Move to {next.label}
                       </Button>
                     ) : null}
-                    {item.stateType !== "done" ? (
+                    {!ticketDetails && item.stateType !== "done" ? (
                       <Button tone="action" onClick={() => act({ type: "complete", item })}>
                         Mark done
                       </Button>
                     ) : null}
-                    {item.href ? (
+                    {!ticketDetails && item.href ? (
                       <Button onClick={() => act({ type: "open", item })}>Open</Button>
                     ) : null}
                   </div>
+                  {ticketDetails && item.stateType !== "done" ? (
+                    <button
+                      className="organic-focus organic-lumen-interactive block min-h-11 rounded-lg px-inset-sm text-xs text-muted-foreground"
+                      type="button"
+                      onClick={() => act({ type: "complete", item })}
+                    >
+                      Mark done
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </li>
           );
         })}
       </ul>
-      {block.footnote ? (
-        <p className="text-xs text-muted-foreground">{block.footnote}</p>
-      ) : null}
+      {block.footnote ? <p className="text-xs text-muted-foreground">{block.footnote}</p> : null}
     </section>
   );
 }

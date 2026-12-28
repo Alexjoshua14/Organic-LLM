@@ -16,7 +16,7 @@ One file per subagent in `agents/<slug>.ts`, built with `defineHardSetSubagent` 
 | `name`, `role`, `blurb` | Identity. The blurb is the one line shown in the lab. |
 | `instructions` | The subagent's own system prompt fragment, sent on every model turn in its shell. |
 | `helpMenu` | Markdown sent as the reflex, with no model call. It also seeds every new shell. It must not start with Arcadia's help prefix. |
-| `tools` | `webSearch`, `memory`, `chatHistory`, `research`, `chronos`, `ergon`. Each flag forces a capability on or off. An omitted flag follows the turn's defaults; `chronos` and `ergon` default off. The research toolbox is server-selected, and the connected-app sets are owner-gated ([chat tools](../../../../docs/chat-tools.md#connected-app-tools-hard-set-tool-policy)). |
+| `tools` | `webSearch`, `memory`, `chatHistory`, `research`, `chronos`, `ergon`. Each flag forces a capability on or off. An omitted flag follows the turn's defaults; `chronos` and `ergon` default off. The research toolbox is server-selected, and the connected-app sets are owner-gated ([chat tools](../../../../docs/chat-tools.md#connected-app-tools-hard-set-tool-policy)). A dispatched run gets the tools that change things only with [write access](../../../../docs/aion/subagent-context.md#read-only-by-default). |
 | `roster` | Include the fixed persona in orchestration. |
 | `rosterSlotId` | Optional binding to an existing `agent-*` slot; dispatch uses that id and does not add a duplicate roster entry. |
 
