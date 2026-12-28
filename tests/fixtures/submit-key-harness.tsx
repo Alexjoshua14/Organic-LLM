@@ -1,3 +1,5 @@
+import "./zod-first";
+
 import { useState } from "react";
 import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
