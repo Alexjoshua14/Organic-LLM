@@ -20,6 +20,7 @@ import { UIMessage } from "ai";
 import { auth } from "@clerk/nextjs/server";
 
 import { createLogger } from "../logger";
+import { withoutTurnTrace } from "../thread-metrics/trace";
 import { SYSTEM_PROMPT, PROMETHEUS_SYSTEM_PROMPT } from "../system-prompt/prompt-v0";
 import SPARK_SYSTEM_PROMPT from "../system-prompt";
 import { getStateString } from "../supabase/organicStateStore";
@@ -160,7 +161,9 @@ export async function loadChat(
     `Chat loaded: ${res.data?.thread.id}, ${res.data?.messages.length} messages`
   );
 
-  return res;
+  if (!res.data) return res;
+
+  return { ...res, data: { ...res.data, messages: res.data.messages.map(withoutTurnTrace) } };
 }
 
 /**
