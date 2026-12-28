@@ -248,7 +248,9 @@ test("transport works from the keyboard, with visible focus that returns on clos
   expect(order.map((el) => el.x)).toEqual(order.map((el) => el.x).sort((a, b) => a - b));
 
   await pause.focus();
-  await expect(pause).toHaveCSS("box-shadow", /inset/);
+  // The shared focus: a soft fill inside a Lumen glow, never a line (docs/design/focus-feedback.md).
+  await expect(pause).toHaveCSS("background-image", /linear-gradient/);
+  await expect(pause).not.toHaveCSS("box-shadow", /none|inset/);
   await page.keyboard.press("Space");
   await expect(player(page).getByRole("button", { name: "Play", exact: true })).toBeVisible();
   expect(await audioPaused(page)).toBe(true);

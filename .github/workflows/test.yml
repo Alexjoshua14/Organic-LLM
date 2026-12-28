@@ -122,7 +122,8 @@ jobs:
           exit 1
 
       - name: CoreInput compact layout (reflow, buttons, tap to focus, settings panel)
-        timeout-minutes: 6
+        # WebKit needs just under six minutes for these suites.
+        timeout-minutes: 9
         run: bun run test:composer --project ${{ matrix.browser }}
 
       - name: Composer resize during sidebar transitions
