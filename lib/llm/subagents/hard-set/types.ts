@@ -44,8 +44,8 @@ export const HardSetSubagentSchema = z.object({
       /** Chronos MCP: allowlisted read-only git over the owner's local repositories. */
       chronos: z.boolean().optional(),
       /**
-       * Mira's Ergon MCP session: docs, clauses, briefs, hooks and agent runs
-       * (Organic `agents` scope; write tickets stay on main chat).
+       * Mira's Ergon MCP session: tickets, docs, clauses, briefs, hooks and agent runs. A
+       * dispatched assignment gets the tools that change things only with write access.
        */
       ergon: z.boolean().optional(),
     })

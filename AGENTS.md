@@ -32,6 +32,7 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Product hub maintenance: [organic-llm-hub](.agents/skills/organic-llm-hub/SKILL.md).
 - Subagent card or card lab changes: [subagent-card-lab](.agents/skills/subagent-card-lab/SKILL.md).
 - App versioning: [app-semver](.agents/skills/app-semver/SKILL.md).
+- Release note for every shipped change: [release-notes](.agents/skills/release-notes/SKILL.md).
 - Code walkthrough domain maps: [code-walkthrough-domains](.agents/skills/code-walkthrough-domains/SKILL.md).
 - Spring-driven layout morphs: [nebulae-morph-physics](.agents/skills/nebulae-morph-physics/SKILL.md).
 - Preview branch integration: [preview-branch](.agents/skills/preview-branch/SKILL.md).
@@ -43,10 +44,13 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Turn a brain dump into a reviewed plan in Ergon: [dump-to-plan](.agents/skills/dump-to-plan/SKILL.md).
 - Build in a sandbox lab, then promote to production: [lab-promote](.agents/skills/lab-promote/SKILL.md).
 - Know which other agents are running and claim paths and ports: [agent-radar](.agents/skills/agent-radar/SKILL.md).
+- Compact a long thread into a durable handoff, then finish with the host's real compact command: [organic-compact](.agents/skills/organic-compact/SKILL.md).
 
-For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md) or
-[subagent-card-lab](.agents/rules/subagent-card-lab.md), read and follow the matching rules before editing. `.agents/rules/` is routed here explicitly; do not
-assume tools automatically discover it.
+For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md),
+[subagent-card-lab](.agents/rules/subagent-card-lab.md) or [release-notes](.agents/rules/release-notes.md),
+read and follow the matching rules before editing. Always follow
+[host-preview-services](.agents/rules/host-preview-services.md) (systemd `:3000` / auto-update).
+`.agents/rules/` is routed here explicitly; do not assume tools automatically discover it.
 
 ## Commands
 
@@ -111,6 +115,8 @@ run; `-t "name"` filters by test name.
 
 **Always**
 
+- Commit and push completed task changes to the task branch. Stage only files and changes
+  that belong to the task. If the user requests local-only work, follow that instruction.
 - Route Organic LLM code changes through a PR the user reviews before they reach `develop`
   or `main`. Prefer updating an existing related PR over creating additional PRs.
 - Keep implementation work in sync with Ergon throughout the task, not only when the user
@@ -138,6 +144,8 @@ run; `-t "name"` filters by test name.
 - Write guides you produce for the user (lab guides, implementation walkthroughs, how-tos) to
   the private hub (`organic-llm-hub/`, e.g. `organic-llm-hub/design/`), not this repo, unless
   the user says otherwise. Refer to code there by repo path, not relative link.
+- Add a release note file with every change to shipped code, in the same PR and without being
+  asked. The owner never writes them. See [release-notes](.agents/skills/release-notes/SKILL.md).
 
 **Ask first**
 
@@ -152,13 +160,17 @@ run; `-t "name"` filters by test name.
 - Creating Notion resources. Routine Ergon issue creation and updates for implementation
   work follow the tracking requirements above and do not require separate approval.
 - Bumping the major version — see `.agents/skills/app-semver/SKILL.md`.
-- `git commit`. Write files freely; commit only when the user asks.
 - Starting a server — `bun dev`, `bun start`, `next start`, or anything else that listens on a
   port. Start one only when the user asks; one may already be running (the preview checkout
   serves :3000).
 
 **Never**
 
+- Stop, disable, restart, mask, kill, or rewrite `organic-llm.service`,
+  `organic-llm-update.timer` / `organic-llm-update.service`, or any other process that owns
+  **:3000**, without **two** explicit confirmations from the owner in the same thread. One
+  request is not enough — ask again and wait. See
+  [host-preview-services](.agents/rules/host-preview-services.md).
 - Commit secrets, or anything from `.handover/`, `.context/`, `.private/`, `.local-profile.md`.
   All are gitignored and hold material that must not reach a public repo.
 - Put strategy, roadmap, or competitive analysis in `docs/`. That belongs in `organic-llm-hub/`.

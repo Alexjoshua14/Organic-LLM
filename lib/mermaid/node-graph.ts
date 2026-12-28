@@ -9,6 +9,8 @@ const EDGE_RE =
 
 const PARTICIPANT_RE = /^\s*participant\s+([A-Za-z_][\w-]*)/i;
 
+const STATE_ALIAS_RE = /^state\s+"[^"]+"\s+as\s+([A-Za-z_][\w-]*)/;
+
 const STATE_TRANSITION_RE = /^\s*([A-Za-z_][\w-]*)\s*-->\s*([A-Za-z_][\w-]*)/;
 
 /** Extract node/participant IDs from Mermaid source (best-effort). */
@@ -26,6 +28,13 @@ export function extractMermaidNodeIds(source: string): string[] {
 
     if (participant?.[1]) {
       ids.add(participant[1]);
+      continue;
+    }
+
+    const alias = line.match(STATE_ALIAS_RE);
+
+    if (alias?.[1]) {
+      ids.add(alias[1]);
       continue;
     }
 
@@ -47,18 +56,73 @@ export function extractMermaidNodeIds(source: string): string[] {
   return [...ids];
 }
 
-/** Label from `NodeId["Human label"]` or the id itself. */
+/**
+ * Name for a node, read from the source: a shape label (`Id["Name"]`), a state alias
+ * (`state "Name" as Id`) or a state description (`Id : Name`). Falls back to the id.
+ * Matches one line at a time, so the `[*]` start marker on the next line is never a label.
+ */
 export function extractNodeLabel(source: string, nodeId: string): string {
-  const re = new RegExp(
-    `\\b${escapeRegExp(nodeId)}\\s*\\[\\s*"([^"]+)"\\s*\\]|\\b${escapeRegExp(nodeId)}\\s*\\[\\s*([^\\]]+)\\s*\\]`,
-    "i"
+  const id = escapeRegExp(nodeId);
+  const isState = /^\s*stateDiagram/m.test(source);
+  const isFlow = /^\s*(?:flowchart|graph)\b/m.test(source);
+  // Round and curly brackets only hold labels in flowcharts; elsewhere they open a body.
+  const open = isFlow ? "[\\[({]{1,3}" : "\\[";
+  const shape = new RegExp(
+    `(?<![\\w-])${id}[ \\t]*${open}[/\\\\]?\\s*(?:"([^"]+)"|([^"\\])}]+?))\\s*[/\\\\]?[\\])}]`,
+    "g"
   );
-  const match = source.match(re);
+  const alias = new RegExp(`^state\\s+"([^"]+)"\\s+as\\s+${id}(?![\\w-])`);
+  const description = new RegExp(`^${id}\\s*:(?!::)\\s*(\\S.*)$`);
 
-  if (match?.[1]) return match[1].trim();
-  if (match?.[2]) return match[2].trim();
+  for (const rawLine of source.split("\n")) {
+    const line = rawLine.trim();
+
+    if (!line || line.startsWith("%%")) continue;
+
+    if (isState) {
+      const named = (line.match(alias) ?? line.match(description))?.[1].trim();
+
+      if (named) return named;
+    }
+
+    for (const match of line.matchAll(shape)) {
+      const insideQuotes = line.slice(0, match.index).split('"').length % 2 === 0;
+      const label = (match[1] ?? match[2]).trim();
+
+      if (!insideQuotes && label && label !== "*") return label;
+    }
+  }
 
   return nodeId;
+}
+
+const RENDERED_ID_RE = /^(?:.*?-)?(flowchart|state|classId|entity)-(.+)-\d+$/;
+
+/** The source id behind a node Mermaid drew, e.g. `mermaid-r1-2-flowchart-my-node-0` → `my-node`. */
+export function readRenderedNodeId(svgId: string): string {
+  return svgId.match(RENDERED_ID_RE)?.[2] ?? svgId.replace(/-\d+$/, "").split("-").pop() ?? "";
+}
+
+/** The name a reader sees on a drawn node, falling back to its name in the source. */
+export function readRenderedNodeLabel(node: Element, source: string, nodeId: string): string {
+  const kind = node.id.match(RENDERED_ID_RE)?.[1];
+
+  // Class and entity boxes also list their members, so their text is not a name.
+  if (kind !== "classId" && kind !== "entity") {
+    // Wrapped lines are separate rows with no space between them.
+    const rows = [...node.querySelectorAll("tspan.text-outer-tspan")];
+    const drawn = (rows.length > 0 ? rows : [node])
+      .map((row) => row.textContent ?? "")
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (drawn) return drawn;
+    if (kind === "state" && nodeId.endsWith("_start")) return "Start";
+    if (kind === "state" && nodeId.endsWith("_end")) return "End";
+  }
+
+  return extractNodeLabel(source, nodeId);
 }
 
 function escapeRegExp(s: string): string {

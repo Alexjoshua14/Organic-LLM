@@ -6,7 +6,6 @@ import { randomUUID } from "crypto";
 import { after } from "next/server";
 import {
   UIMessage,
-  convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
 } from "ai";
@@ -36,6 +35,7 @@ import {
   estimateLlmInputTokens,
 } from "@/lib/api/llm-input-token-guard";
 import { buildBudgetFromAssembledTurn } from "@/lib/api/main-chat-context-budget";
+import { convertChatModelMessages } from "@/lib/api/chat-model-messages";
 import { computeMainChatMaxSteps } from "@/lib/api/chat-max-steps";
 import {
   appendMainChatPostToolSystemFragments,
@@ -44,7 +44,9 @@ import {
   wrapSystemPromptWithResponseLength,
 } from "@/lib/api/chat-system-prompt";
 import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspection-system-prompt";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { isAdminUser } from "@/lib/admin/read-admin-profile";
+import { coarseSurfaceFromDeviceTier } from "@/lib/runtime/snapshot";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { AION_SANDBOX_INSTRUCTIONS } from "@/lib/system-prompt/aion-sandbox";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
@@ -140,6 +142,7 @@ export async function POST(req: Request) {
     chatStyle,
     strataPageId,
     messageSearch,
+    timeZone,
     knowledgeSearch,
     strataAssistantPersona,
     model: requestedModel,
@@ -571,7 +574,7 @@ export async function POST(req: Request) {
           transient: true,
         });
 
-        const messages = await convertToModelMessages(
+        const messages = await convertChatModelMessages(
           foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
         );
         const initialMessageCount = validatedMessages.length;
@@ -582,6 +585,7 @@ export async function POST(req: Request) {
           deps: multitaskDeps,
           modelId: selectedModel.id,
           zeroDataRetention: isZeroDataRetention,
+          memoryEnabled: shellAgent?.tools.memory ?? parseResult.data.memory ?? false,
           autonomous: false,
           currentUserMessage: { id: message.id, text: getLastUserMessageText(messageForLlm) },
           writer,
@@ -597,6 +601,7 @@ export async function POST(req: Request) {
 
         const compiledTools = await compileChatTools({
           ergonConnection: ergonConnectionPromise,
+          userTimeZone: timeZone,
           useSearch: shellAgent?.tools.webSearch ?? parseResult.data.webSearch ?? false,
           useResearch: shellAgent?.tools.research ?? false,
           useChronos: shellAgent?.tools.chronos ?? false,
@@ -706,12 +711,18 @@ export async function POST(req: Request) {
           transient: true,
         });
 
-        const systemPromptWithLength = appendCurrentDate(
+        const turnTail = appendTurnSystemTail(
           wrapSystemPromptWithResponseLength(systemPromptForRequest, {
             experience,
             delphiDisplay,
-          })
+          }),
+          {
+            modelRoute: selectedModel.id,
+            client: coarseSurfaceFromDeviceTier(delphiDisplay?.deviceTier),
+          }
         );
+        const systemPromptWithLength = turnTail.prompt;
+        const attachRuntimeDiagnostics = turnTail.snapshot ? await isAdminUser(clerkUserId) : false;
 
         const inputTokenEstimate = estimateLlmInputTokens({
           systemPrompt: [systemPromptWithLength, ...turnContext].join("\n\n"),
@@ -766,6 +777,7 @@ export async function POST(req: Request) {
           memoriesInjected,
           memoryContext,
           recordLastTurn: true,
+          runtime: attachRuntimeDiagnostics ? (turnTail.snapshot ?? undefined) : undefined,
         });
 
         // Initial estimate; runLLMChatStream publishes updated usage after steps and completion.

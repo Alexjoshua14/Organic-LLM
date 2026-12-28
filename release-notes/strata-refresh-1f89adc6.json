@@ -1,0 +1,5 @@
+{
+  "title": "A faster, simpler Strata",
+  "detail": "Strata opens straight into your library or page. Bring in notes, links, files and web pages, compare sources with the draft, and listen to a summary. Updating a draft now keeps your newer edits.",
+  "path": "app/api/ai/tts/route.ts"
+}

@@ -282,9 +282,11 @@ describe("Memory operations (secure client–store)", () => {
   });
 
   test("failed searches recover on the next request", async () => {
-    mockSearchMemories.mockRejectedValueOnce(new Error("Search unavailable"));
+    mockSearchMemories.mockRejectedValueOnce(
+      new Error("Search unavailable on private.example.invalid")
+    );
     expect((await operations.getCurrentUserMemoriesBySearch("tea", 100)).error).toBe(
-      "Search unavailable"
+      "Memory isn't available on this instance. Try again later."
     );
     expect((await operations.getCurrentUserMemoriesBySearch("tea", 100)).data?.results).toEqual([]);
   });

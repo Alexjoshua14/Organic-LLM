@@ -10,6 +10,9 @@ import type {
 import type { SubagentThreadStatus } from "@/lib/llm/subagents/threads/status";
 import type { WorktableSession, WorktableStore } from "@/lib/llm/subagents/worktable/session";
 import type { UsageCostSum } from "@/data/supabase/llm-usage";
+import type { SubagentRunSettings } from "@/lib/schemas/message-send-queue";
+import type { ContextSources } from "@/lib/llm/subagents/orchestrator/context-sources";
+import type { SubagentSpendReservationPort } from "@/lib/llm/subagents/orchestrator/spend-reservation";
 import type {
   WorkerInputRequest,
   WorkerInputInspection,
@@ -94,12 +97,17 @@ export type MultitaskTurnDeps = {
     operation: "multitask_router" | "subagent_worker";
   }): void | Promise<void>;
   /** Persist an assignment for background dispatch, without awaiting the worker. */
-  enqueueWorker(args: {
-    goal: WorkerGoal;
-    threadId: string;
-    modelId: string;
-    zeroDataRetention: boolean;
-  }): Promise<void>;
+  enqueueWorker(
+    args: {
+      goal: WorkerGoal;
+      threadId: string;
+      zeroDataRetention: boolean;
+    } & SubagentRunSettings
+  ): Promise<void>;
+  /** The owner's memories, rabbit holes and Strata pages. Absent: they can't be attached. */
+  contextSources?: ContextSources;
+  /** Spend limiter (COA-902). Absent: dispatch reports the reservation as unavailable. */
+  spendReservation?: SubagentSpendReservationPort;
   /** The orchestrator thread's worktable store. Absent means the worktable is unavailable. */
   openWorktable?(threadId: string): WorktableStore;
   /** Owner's billed spend since `since`. Absent: automatic turns are bounded by count alone. */
@@ -453,6 +461,8 @@ export async function prepareArcadiaMultitaskTurn(
               id: g.goalId,
               modelId: workerModelId,
               ...(inbound.mode === "routed" ? { modelTier: workerSelection.tier } : {}),
+              // Only the user's own words sent straight to this subagent can ask for a change.
+              access: inbound.mode === "direct_to_subagent" ? "write" : "read",
             })
           )
         );

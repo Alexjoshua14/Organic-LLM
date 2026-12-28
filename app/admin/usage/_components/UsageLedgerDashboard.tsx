@@ -23,7 +23,7 @@ type Adjustment = {
 };
 type Ledger = { charges: Charge[]; adjustments: Adjustment[]; offset: number; pageSize: number };
 const inputClass =
-  "h-9 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "organic-lumen-field min-h-11 w-full rounded-md border border-border bg-background px-inset-md text-sm md:min-h-9";
 
 export function UsageLedgerDashboard({ initialOwnerId }: { initialOwnerId: string }) {
   const [ownerId, setOwnerId] = useState(initialOwnerId);
