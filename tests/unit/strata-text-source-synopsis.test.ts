@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { StrataTextSourceNodeSchema } from "@/lib/schemas/strata";
-import { getStrataTextSourceSynopsis } from "@/lib/strata/text-sources";
+import { countStrataWords, getStrataTextSourceSynopsis } from "@/lib/strata/text-sources";
 
 function node(partial: {
   id: string;
@@ -16,6 +16,25 @@ function node(partial: {
 }
 
 describe("getStrataTextSourceSynopsis", () => {
+  test("keeps emoji whole at the preview boundary after a long whitespace run", () => {
+    const source = node({
+      id: "00000000-0000-4000-8000-000000000001",
+      kind: "user_text",
+      title: "A",
+      body: "Sea" + " ".repeat(10000) + "🌊 tides",
+    });
+
+    expect(getStrataTextSourceSynopsis(source, 6)).toBe("Sea…");
+    expect(getStrataTextSourceSynopsis(source, 7)).toBe("Sea 🌊…");
+    expect(getStrataTextSourceSynopsis(source, 12)).toBe("Sea 🌊 tides");
+  });
+
+  test("counts words across newlines, tabs and nonbreaking spaces", () => {
+    expect(countStrataWords(" \n\t")).toBe(0);
+    expect(countStrataWords("  first\tshore\n\nsurvey\u00a0today ")).toBe(4);
+    expect(countStrataWords("two words ".repeat(10000))).toBe(20000);
+  });
+
   test("returns empty for blank body", () => {
     expect(
       getStrataTextSourceSynopsis(

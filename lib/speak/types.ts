@@ -13,6 +13,7 @@ export type SpeakBudgetSnapshot = {
 };
 
 export type SpeakToolClientEffect =
+  | { type: "jev_stage_changed" }
   | { type: "stage_view"; command: { id: string; target: StageView } }
   | { type: "display_text"; text: string }
   | { type: "copyable_text"; instanceId: string; text: string; title?: string; language?: string }

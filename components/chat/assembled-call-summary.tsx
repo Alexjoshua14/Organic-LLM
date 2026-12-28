@@ -1,6 +1,6 @@
 import type { AssembledCallView } from "@/lib/llm/subagents/orchestrator/assembled-call";
 
-import { reservationLabel } from "@/lib/llm/subagents/orchestrator/assembled-call";
+import { accessLabel, reservationLabel } from "@/lib/llm/subagents/orchestrator/assembled-call";
 import { formatTokens, formatUsd } from "@/lib/dissection/format";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,7 @@ export function AssembledCallSummary({
     call.toolsCallable === false
       ? "tools off"
       : `${call.toolCount} tool${call.toolCount === 1 ? "" : "s"}`,
+    accessLabel(call),
     call.memoryCount > 0
       ? `${call.memoryCount} ${call.memoryCount === 1 ? "memory" : "memories"}`
       : null,
@@ -59,6 +60,7 @@ export function AssembledCallDiagnostics({
       <p className="text-xs text-muted-foreground">
         {[
           `${call.toolCount} tools`,
+          accessLabel(call),
           call.withheldCount > 0 ? `${call.withheldCount} withheld` : null,
           call.toolsCallable === false ? "tool steps off" : null,
           call.memoryCount > 0 ? `${call.memoryCount} memories` : "no memories",

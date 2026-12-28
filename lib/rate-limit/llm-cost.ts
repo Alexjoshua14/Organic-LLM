@@ -44,7 +44,7 @@ const DEFAULT_COST: ModelCost = {
  * Keys match concrete gateway ids (catalog `ChatModel.id` and retired SKUs).
  */
 const MODEL_COSTS: Record<string, ModelCost> = {
-  "typesafe-ai/jev": { inputPerMillion: 0.04, outputPerMillion: 0 },
+  "typesafe-ai/jev": { inputPerMillion: 0.042, outputPerMillion: 0 },
   "openai/gpt-6.2-astra": {
     inputPerMillion: 8.0,
     outputPerMillion: 40.0,
@@ -220,6 +220,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
 /** Admission requires an explicit price. The reporting fallback cannot bound a bill. */
 export function hasModelCost(modelId: string): boolean {
   return Object.hasOwn(MODEL_COSTS, modelId);
+}
+
+/** The listed price for a model, or undefined when the table has no row for it (no default). */
+export function listedModelCost(modelId: string): ModelCost | undefined {
+  return MODEL_COSTS[modelId];
 }
 
 /**

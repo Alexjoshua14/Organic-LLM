@@ -27,6 +27,7 @@ export type EncryptionFieldName =
   | "threads.introspection_config"
   | "threads.introspection_guided_state"
   | "threads.subagent_heartbeat_baseline"
+  | "threads.subagent_activity"
   | "threads.subagent_worktable"
   | "user_connectors.profile"
   | "ergon_connection.token"
@@ -37,6 +38,9 @@ export type EncryptionFieldName =
   | "persona_sessions.log"
   | "persona_sessions.photo"
   | "stage.events"
+  | "jev-stage.bundle"
+  | "jev-stage.steering"
+  | "jev-stage.eval.note"
   | "continuity.interaction";
 
 export type EncryptionContext = {

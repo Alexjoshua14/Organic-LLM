@@ -1,531 +1,364 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import { ClipboardPaste, FileUp, Link2, Loader2, Mic, Search } from "lucide-react";
-import { toast } from "sonner";
+import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+import type { SearchHit } from "@/lib/strata/client-imports";
+import type { RefObject } from "react";
+import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
-import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ClipboardPaste, FileUp, Plus, Search } from "lucide-react";
+
+import { StrataLinkPreview } from "./StrataLinkPreview";
+import { StrataWebGlance, useEscapeToClose } from "./StrataWebGlance";
+
+import { Button } from "@/components/third-party/ui/button";
+import { Input } from "@/components/third-party/ui/input";
+import { Textarea } from "@/components/third-party/ui/textarea";
 import {
   STRATA_CLIPBOARD_PASTE_MAX_CHARS,
-  STRATA_TEXT_SOURCES_MAX,
-  type StrataTextSourceNode,
+  STRATA_TEXT_SOURCE_BODY_MAX,
 } from "@/lib/schemas/strata";
-import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
+import { extractPage, searchSources } from "@/lib/strata/client-imports";
+import { newSource } from "@/lib/strata/editor-sources";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
-import { clientRandomUUID } from "@/lib/client-uuid";
+import { sanitizeRawUserInput } from "@/lib/strata/input-safety";
+import { sourceUrlLine } from "@/lib/strata/text-sources";
+import { cn } from "@/lib/utils";
 
-export type StrataIngestMode = "web" | "url" | "files" | "flipboard" | "audio";
+const EXTENSIONS = ".txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml";
 
-/** Labels reused by `StrataSourceInput` segmented control. */
-export const STRATA_INGEST_MODE_LABEL: Record<StrataIngestMode, string> = {
-  web: "Web search",
-  url: "URL",
-  files: "Files",
-  flipboard: "Flipboard",
-  audio: "Audio",
-};
+async function readFiles(files: File[], remaining: number) {
+  if (files.length > remaining) throw new Error(`You have space for ${remaining} more sources.`);
+  const nodes: StrataTextSourceNode[] = [];
+  let total = 0;
 
-/** Icons for each ingest mode (sidebar / segmented UI). */
-export function strataIngestModeIcon(mode: StrataIngestMode) {
-  return mode === "web"
-    ? Search
-    : mode === "url"
-      ? Link2
-      : mode === "files"
-        ? FileUp
-        : mode === "flipboard"
-          ? ClipboardPaste
-          : Mic;
+  for (const file of files) {
+    if (!EXTENSIONS.split(",").some((ext) => file.name.toLowerCase().endsWith(ext)))
+      throw new Error("Choose a plain text, Markdown, data or code file.");
+    if (file.size > STRATA_TEXT_SOURCE_BODY_MAX * 4)
+      throw new Error("This file is too large for a page.");
+    const text = await file.text();
+
+    total += text.length;
+    if (total > STRATA_TEXT_SOURCE_BODY_MAX)
+      throw new Error("Choose fewer or shorter files. A page holds up to 120,000 characters.");
+    if (!text.trim() || text.includes("\0"))
+      throw new Error(`Couldn’t read text from ${file.name}.`);
+    const body = sanitizeRawUserInput(text);
+
+    if (!body.trim()) throw new Error(`No readable content in ${file.name}.`);
+    const filename = file.name.slice(0, 512);
+
+    nodes.push({ ...newSource("file", filename, body), meta: { filename } });
+  }
+
+  return nodes;
 }
 
-type SearchHit = { title: string; url: string; snippet: string };
-
-/**
- * Ingest panels only (web / URL / files / Flipboard paste / Audio stub).
- * Parent owns which mode is active (`StrataSourceInput` unified shell).
- */
 export function StrataSourceIngestPanels({
   pageId,
-  ingestEnabled,
-  reduceMotion,
   mode,
-  onModeChange,
+  remaining,
+  importDraft,
   onAppendNodes,
-  onClipboardPasteToNotepad,
+  onPaste,
 }: {
   pageId: string;
-  ingestEnabled: boolean;
-  reduceMotion?: boolean | null;
   mode: StrataIngestMode;
-  onModeChange: (next: StrataIngestMode | null) => void;
+  remaining: number;
+  /** Read on mount and written as you type, so switching views keeps an unfinished import. */
+  importDraft: RefObject<StrataImportDraft | null>;
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
-  onClipboardPasteToNotepad: (text: string, suggestedTitle: string) => void;
+  onPaste: (text: string) => void;
 }) {
-  const [urlInput, setUrlInput] = useState("");
-  const [urlPreview, setUrlPreview] = useState<{
-    text: string;
-    suggestedTitle: string;
-    href: string;
-  } | null>(null);
-  const [urlTitleOverride, setUrlTitleOverride] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [value, setValueState] = useState(() =>
+    importDraft.current?.mode === mode ? importDraft.current.value : ""
+  );
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [preview, setPreview] = useState<StrataTextSourceNode | null>(null);
+  const [link, setLink] = useState<{ href: string; truncated: boolean } | null>(null);
+  const [glance, setGlance] = useState<number | null>(null);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [flipboardTitleBusy, setFlipboardTitleBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const filesAutoOpenedRef = useRef(false);
-  const flipboardAutoFiredRef = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pastedText = useRef<HTMLTextAreaElement>(null);
+  const glanceTitle = useRef<HTMLButtonElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const query = value.trim();
+  const isUrl = mode === "url";
+  const pasteTooLong = value.length > STRATA_CLIPBOARD_PASTE_MAX_CHARS;
 
-  const canUseNetwork = ingestEnabled;
-  /** Size-only layout + tween avoids spring overshoot clipping against overflow-hidden. */
-  const layoutTransition = Boolean(reduceMotion)
-    ? { duration: 0, layout: { duration: 0 } as const }
-    : {
-        layout: {
-          type: "tween" as const,
-          duration: 0.22,
-          ease: [0.25, 0.1, 0.25, 1] as const,
-        },
-      };
+  useEffect(() => () => request.current?.abort(), []);
+  useEscapeToClose(results, glance !== null, closeGlance);
+  function setValue(next: string) {
+    importDraft.current = next.trim() ? { mode, value: next } : null;
+    setValueState(next);
+  }
+  function reset(value: string) {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    setPreview(null);
+    setHits(null);
+    setLink(null);
+    setGlance(null);
+    setError("");
+    setValue(value);
+  }
+  function closeGlance() {
+    glanceTitle.current?.focus();
+    setGlance(null);
+  }
+  async function perform(task: (signal: AbortSignal) => Promise<void>) {
+    if (request.current) return;
+    const controller = new AbortController();
 
-  const appendChecked = useCallback(
-    (nodes: StrataTextSourceNode[]) => {
-      if (nodes.length === 0) return;
-      onAppendNodes(nodes);
-      toast.success(
-        nodes.length === 1 ? "Added source to page content" : `Added ${nodes.length} sources`
-      );
-      setUrlInput("");
-      setUrlTitleOverride("");
-      setUrlPreview(null);
-      setSearchHits([]);
-      setSearchQuery("");
-    },
-    [onAppendNodes]
-  );
-
-  const pasteFromClipboard = useCallback(async () => {
-    try {
-      const raw = await navigator.clipboard.readText();
-
-      if (!raw?.trim()) {
-        toast.message("Clipboard empty", {
-          description: "Copy text first, or paste with ⌘V into the notepad.",
-        });
-
-        return;
-      }
-      let excerpt = raw;
-
-      if (raw.length > STRATA_CLIPBOARD_PASTE_MAX_CHARS) {
-        excerpt = raw.slice(0, STRATA_CLIPBOARD_PASTE_MAX_CHARS);
-        toast.message("Clipboard truncated", {
-          description: `Using the first ${STRATA_CLIPBOARD_PASTE_MAX_CHARS.toLocaleString()} characters.`,
-        });
-      }
-
-      let title = "From clipboard";
-
-      if (ingestEnabled) {
-        setFlipboardTitleBusy(true);
-        try {
-          const res = await fetch("/api/prototypes/strata/clipboard-source-title", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ pageId, excerpt }),
-          });
-          let data: { title?: unknown } = {};
-
-          try {
-            data = (await res.json()) as { title?: unknown };
-          } catch {
-            data = {};
-          }
-          if (res.ok && typeof data.title === "string" && data.title.trim().length > 0) {
-            title = data.title.trim().slice(0, 512);
-          }
-        } finally {
-          setFlipboardTitleBusy(false);
-        }
-      }
-
-      onClipboardPasteToNotepad(sanitizeRawUserInput(excerpt), title);
-    } catch {
-      toast.error("Could not read clipboard", {
-        description: "Allow clipboard permission, or paste with ⌘V into the notepad.",
-      });
-    } finally {
-      onModeChange(null);
-    }
-  }, [ingestEnabled, onClipboardPasteToNotepad, onModeChange, pageId]);
-
-  const onPickFiles = useCallback(
-    async (files: FileList | null) => {
-      if (!files?.length) {
-        onModeChange(null);
-
-        return;
-      }
-      const nodes: StrataTextSourceNode[] = [];
-
-      for (const file of Array.from(files)) {
-        if (nodes.length >= STRATA_TEXT_SOURCES_MAX) break;
-        const text = await file.text();
-
-        nodes.push({
-          id: clientRandomUUID(),
-          kind: "file",
-          title: file.name.slice(0, 512),
-          body: sanitizeRawUserInput(text),
-          createdAt: new Date().toISOString(),
-          meta: { filename: file.name },
-        });
-      }
-      appendChecked(nodes);
-      if (fileRef.current) fileRef.current.value = "";
-      onModeChange(null);
-    },
-    [appendChecked, onModeChange]
-  );
-
-  useEffect(() => {
-    if (mode === "files" && !filesAutoOpenedRef.current) {
-      filesAutoOpenedRef.current = true;
-      fileRef.current?.click();
-    }
-    if (mode !== "files") {
-      filesAutoOpenedRef.current = false;
-    }
-  }, [mode]);
-
-  useEffect(() => {
-    if (mode === "flipboard" && !flipboardAutoFiredRef.current) {
-      flipboardAutoFiredRef.current = true;
-      void pasteFromClipboard();
-    }
-    if (mode !== "flipboard") {
-      flipboardAutoFiredRef.current = false;
-    }
-  }, [mode, pasteFromClipboard]);
-
-  const runSearch = useCallback(async () => {
-    const q = searchQuery.trim();
-
-    if (!q) {
-      toast.error("Enter a search query.");
-
-      return;
-    }
-    if (!canUseNetwork) {
-      toast.error("Search needs a synced page (not local-only).");
-
-      return;
-    }
+    request.current = controller;
     setBusy(true);
+    setError("");
     try {
-      const res = await fetch("/api/prototypes/strata/ingest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageId, op: "search", query: q }),
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(typeof data?.error === "string" ? data.error : "Search failed");
-      }
-      setSearchHits((data.results ?? []) as SearchHit[]);
-      if (!data.results?.length)
-        toast.message("No results", { description: "Try different words." });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Search failed");
+      await task(controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted)
+        setError(err instanceof Error ? err.message : "Couldn’t import this source. Try again.");
     } finally {
-      setBusy(false);
-    }
-  }, [canUseNetwork, pageId, searchQuery]);
-
-  const addSearchHitAsSource = useCallback(
-    (hit: SearchHit) => {
-      const safe = assertSafePublicHttpsUrl(hit.url);
-      const node: StrataTextSourceNode = {
-        id: clientRandomUUID(),
-        kind: "web_query",
-        title: hit.title.slice(0, 512),
-        body: sanitizeRawUserInput(
-          [
-            hit.snippet?.trim() || "(no snippet)",
-            "",
-            `Source URL: ${safe.ok ? safe.href : hit.url}`,
-          ].join("\n")
-        ),
-        createdAt: new Date().toISOString(),
-        meta: { url: hit.url, query: searchQuery.trim() || undefined },
-      };
-
-      appendChecked([node]);
-    },
-    [appendChecked, searchQuery]
-  );
-
-  const previewUrl = useCallback(async () => {
-    if (!canUseNetwork) {
-      toast.error("URL import needs a synced page (not local-only).");
-
-      return;
-    }
-    setBusy(true);
-    setUrlPreview(null);
-    try {
-      const res = await fetch("/api/prototypes/strata/ingest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageId, op: "url_preview", url: urlInput.trim() }),
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(typeof data?.error === "string" ? data.error : "Preview failed");
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        request.current = null;
       }
-      setUrlPreview({
-        text: data.previewText ?? "",
-        suggestedTitle: data.suggestedTitle ?? "",
-        href: data.canonicalUrl ?? urlInput.trim(),
-      });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Preview failed");
-    } finally {
-      setBusy(false);
     }
-  }, [canUseNetwork, pageId, urlInput]);
+  }
+  async function search(signal: AbortSignal) {
+    if (isUrl) {
+      const safe = assertSafePublicHttpsUrl(query);
 
-  const commitUrl = useCallback(async () => {
-    if (!canUseNetwork) {
-      toast.error("URL import needs a synced page (not local-only).");
+      if (!safe.ok) throw new Error(safe.reason);
+      // The endpoint returns an unsaved node. Approval reuses the preview.
+      setLink({ href: safe.href, truncated: false });
+      const { node, truncated } = await extractPage(pageId, safe.href, signal);
 
-      return;
+      if (signal.aborted) return;
+      setLink({ href: safe.href, truncated });
+      setPreview(node);
+    } else {
+      const results = await searchSources(pageId, query, signal);
+
+      if (!signal.aborted) setHits(results.filter((hit) => assertSafePublicHttpsUrl(hit.url).ok));
     }
-    setBusy(true);
-    try {
-      const res = await fetch("/api/prototypes/strata/ingest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pageId,
-          op: "url_commit",
-          url: urlInput.trim(),
-          title: urlTitleOverride.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(typeof data?.error === "string" ? data.error : "Import failed");
-      }
-      if (data.node) appendChecked([data.node as StrataTextSourceNode]);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Import failed");
-    } finally {
-      setBusy(false);
-    }
-  }, [appendChecked, canUseNetwork, pageId, urlInput, urlTitleOverride]);
-
-  const showFlipboardLoader = mode === "flipboard" && flipboardTitleBusy;
+  }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <input
-        ref={fileRef}
-        type="file"
-        multiple
-        className="hidden"
-        accept=".txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.html,.css,.xml,.yaml,.yml"
-        onChange={(e) => void onPickFiles(e.target.files)}
-      />
+    // Scrolling clips at this box's edge. Reach into the card's padding (at least `inset-sm`) so the
+    // glow around a result title is not cut off.
+    <div className="-mx-inset-sm min-h-0 flex-1 space-y-stack-lg overflow-y-auto overscroll-y-contain px-inset-xl py-inset-md">
+      {mode === "files" ? (
+        <div className="flex flex-col items-start gap-stack-md">
+          <h2 className="text-lg font-medium">Import text files</h2>
+          <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+            Choose one or more plain text, Markdown, data or code files. Each file becomes a
+            separate source.
+          </p>
+          <input
+            hidden
+            ref={fileInput}
+            type="file"
+            multiple
+            accept={EXTENSIONS}
+            aria-label="Choose files"
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
 
-      <motion.div
-        layout="size"
-        initial={false}
-        className={cn(
-          "rounded-md",
-          /** URL flows can exceed a flex-shrink slot; clipping hid preview/actions. */
-          mode === "url"
-            ? "min-h-min w-full shrink-0 overflow-visible"
-            : "min-h-0 flex-1 overflow-hidden"
-        )}
-        transition={layoutTransition}
-      >
-        {mode === "web" ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex gap-2">
-              <input
-                className={cn(
-                  glass(),
-                  "min-w-0 flex-1 rounded-md border border-border/60 bg-background/40 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                )}
-                placeholder="Search the web (Exa)…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void runSearch();
-                }}
-                ref={(node) => {
-                  if (node && document.activeElement !== node) node.focus();
-                }}
-              />
-              <button
-                type="button"
-                disabled={busy || !canUseNetwork}
-                title={!canUseNetwork ? "Requires synced page" : undefined}
-                className={cn(
-                  glass({ opaque: true }),
-                  "inline-flex shrink-0 items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-                )}
-                onClick={() => void runSearch()}
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Search className="h-4 w-4" />
-                )}
-                Search
-              </button>
-            </div>
-            {searchHits.length > 0 ? (
-              <ul className="max-h-52 space-y-2 overflow-y-auto rounded-md border border-border/50 bg-muted/10 p-2">
-                {searchHits.map((h) => (
-                  <li
-                    key={h.url}
-                    className="flex flex-col gap-1 rounded-md border border-border/40 bg-background/50 p-2 text-xs"
-                  >
-                    <span className="font-medium text-foreground">{h.title}</span>
-                    <span className="line-clamp-2 text-muted-foreground">{h.snippet}</span>
-                    <button
-                      type="button"
-                      className="self-start text-[11px] font-medium text-primary hover:underline"
-                      onClick={() => addSearchHitAsSource(h)}
-                    >
-                      Approve snippet import
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+              event.currentTarget.value = "";
+              if (files.length)
+                void perform(async (signal) => {
+                  const nodes = await readFiles(files, remaining);
+
+                  if (!signal.aborted) onAppendNodes(nodes);
+                });
+            }}
+          />
+          <Button
+            className="min-h-11 rounded-full"
+            onClick={() => fileInput.current?.click()}
+            disabled={busy}
+          >
+            <FileUp aria-hidden />
+            {busy ? "Reading files…" : "Choose files"}
+          </Button>
+        </div>
+      ) : mode === "paste" ? (
+        <div className="flex flex-col gap-stack-md">
+          <div className="flex flex-wrap items-center justify-between gap-inline-sm">
+            <h2 className="text-lg font-medium">Paste text</h2>
+            <Button
+              variant="ghost"
+              className="min-h-11 rounded-full"
+              disabled={busy}
+              onClick={() =>
+                void perform(async (signal) => {
+                  try {
+                    const text = await navigator.clipboard.readText();
+
+                    if (!signal.aborted) setValue(text);
+                  } catch {
+                    if (!signal.aborted) pastedText.current?.focus();
+                    throw new Error(
+                      "Clipboard access is unavailable. Paste directly in the field."
+                    );
+                  }
+                })
+              }
+            >
+              <ClipboardPaste aria-hidden />
+              Read clipboard
+            </Button>
           </div>
-        ) : null}
-
-        {mode === "url" ? (
-          <div className="flex flex-col gap-2">
-            <input
-              className={cn(
-                glass(),
-                "w-full rounded-md border border-border/60 bg-background/40 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              )}
-              placeholder="https://…"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              ref={(node) => {
-                if (node && document.activeElement !== node) node.focus();
-              }}
-            />
-            <input
-              className={cn(
-                glass(),
-                "w-full rounded-md border border-border/60 bg-background/40 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              )}
-              placeholder="Title override (optional)"
-              value={urlTitleOverride}
-              onChange={(e) => setUrlTitleOverride(e.target.value)}
-            />
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy || !canUseNetwork}
-                className={cn(
-                  glass({ opaque: true }),
-                  "inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
-                )}
-                onClick={() => void previewUrl()}
+          <Textarea
+            ref={pastedText}
+            aria-label="Pasted text"
+            placeholder="Paste a passage here…"
+            value={value}
+            onChange={(event) => reset(event.target.value)}
+            className="min-h-32 resize-y rounded-xl p-inset-md text-base leading-relaxed"
+          />
+          {pasteTooLong && (
+            <p role="alert" className="text-sm text-destructive">
+              Shorten this passage to 24,000 characters or import a file.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-inline-sm">
+            <Button
+              className="min-h-11 rounded-full"
+              disabled={busy || !query || pasteTooLong}
+              onClick={() =>
+                onAppendNodes([
+                  newSource("clipboard", query.split("\n", 1)[0]!.slice(0, 80), value),
+                ])
+              }
+            >
+              Add as source
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-11 rounded-full"
+              disabled={busy || !query || pasteTooLong}
+              onClick={() => onPaste(value)}
+            >
+              Append to note
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (query && !preview && !hits) void perform(search);
+            }}
+            className="flex flex-col gap-stack-sm"
+          >
+            <label className="text-lg font-medium" htmlFor="strata-import">
+              {isUrl ? "Import a web page" : "Search the web"}
+            </label>
+            <div className="flex flex-wrap items-center gap-inline-sm">
+              <Input
+                id="strata-import"
+                type={isUrl ? "url" : "search"}
+                required
+                maxLength={isUrl ? 2048 : 500}
+                value={value}
+                onChange={(event) => reset(event.target.value)}
+                placeholder={isUrl ? "https://…" : "Search for a topic…"}
+                className="min-h-11 min-w-0 flex-1 rounded-xl"
+              />
+              <Button
+                type="submit"
+                disabled={!query || busy || Boolean(preview || hits)}
+                className="min-h-11 rounded-full"
               >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Link2 className="h-4 w-4" />
-                )}
-                Preview
-              </button>
-              {!urlPreview ? (
-                <button
-                  type="button"
-                  disabled={busy || !canUseNetwork}
-                  className={cn(
-                    glass({ opaque: true }),
-                    "inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
-                  )}
-                  onClick={() => void commitUrl()}
-                >
-                  Import full page (Exa)
-                </button>
-              ) : null}
+                <Search aria-hidden />
+                {busy ? "Looking…" : isUrl ? "Preview" : "Search"}
+              </Button>
             </div>
-            {urlPreview ? (
-              <div className="space-y-2 rounded-md border border-border/50 bg-muted/10 p-3">
-                <div className="max-h-40 overflow-y-auto text-xs leading-relaxed text-muted-foreground">
-                  <p className="mb-1 font-medium text-foreground">{urlPreview.suggestedTitle}</p>
-                  {urlPreview.text}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-muted-foreground">
-                    Preview looks good? Approve to persist this imported text as a source.
-                  </p>
+          </form>
+          {link && (
+            <StrataLinkPreview
+              key={link.href}
+              url={link.href}
+              node={preview}
+              truncated={link.truncated}
+              error={error}
+              onTitleChange={(title) => preview && setPreview({ ...preview, title })}
+              onAdd={() => preview && onAppendNodes([preview])}
+            />
+          )}
+          {hits && (
+            <div ref={results} className="space-y-stack-lg">
+              {!hits.length && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  No results. Try a different search.
+                </p>
+              )}
+              {hits.map((hit, index) => (
+                <div key={index} className="space-y-stack-xs border-t border-border/50 pt-inset-sm">
                   <button
                     type="button"
-                    disabled={busy || !canUseNetwork}
-                    className={cn(
-                      glass({ opaque: true }),
-                      "inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-                    )}
-                    onClick={() => void commitUrl()}
+                    ref={glance === index ? glanceTitle : undefined}
+                    // Focus glows. `organic-focus` would draw a hard line under the title.
+                    className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden -mx-inset-sm inline-flex min-h-11 max-w-full items-center gap-inline-sm rounded-lg px-inset-sm py-inset-sm text-left font-medium"
+                    aria-expanded={glance === index}
+                    aria-controls={glance === index ? `strata-glance-${index}` : undefined}
+                    onClick={() => setGlance(glance === index ? null : index)}
                   >
-                    Approve import
+                    <span className="min-w-0 break-words">{hit.title || hit.url}</span>
+                    <ChevronDown
+                      className={cn("size-4 shrink-0", glance === index && "rotate-180")}
+                      aria-hidden
+                    />
                   </button>
+                  <p className="line-clamp-4 break-words text-sm leading-relaxed text-muted-foreground">
+                    {hit.snippet}
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 rounded-full"
+                    onClick={() => {
+                      // Saved as it is; the page's text is then extracted into it.
+                      const body = sanitizeRawUserInput(
+                        [hit.snippet, sourceUrlLine(hit.url)].filter(Boolean).join("\n\n")
+                      );
+
+                      onAppendNodes([
+                        {
+                          ...newSource("web_query", (hit.title || hit.url).slice(0, 512), body),
+                          meta: { url: hit.url, query },
+                        },
+                      ]);
+                    }}
+                  >
+                    <Plus aria-hidden />
+                    Add to sources
+                  </Button>
+                  {glance === index && (
+                    <StrataWebGlance
+                      id={`strata-glance-${index}`}
+                      url={hit.url}
+                      title={hit.title || hit.url}
+                      onClose={closeGlance}
+                    />
+                  )}
                 </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {mode === "files" ? (
-          <p className="text-sm text-muted-foreground">
-            Choose one or more text files to add as sources.
-          </p>
-        ) : null}
-
-        {mode === "audio" ? (
-          <div className="space-y-2 rounded-md border border-dashed border-border/60 bg-muted/10 p-4 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">Audio sources</p>
-            <p>
-              This feature is currently a work in progress. Recording, upload-to-transcribe, and
-              audio-file ingestion will land here soon.
-            </p>
-          </div>
-        ) : null}
-
-        {mode === "flipboard" ? (
-          <p className="text-sm text-muted-foreground">
-            {showFlipboardLoader
-              ? "Reading clipboard and suggesting a title…"
-              : "Reading clipboard via Flipboard…"}
-          </p>
-        ) : null}
-      </motion.div>
-
-      {!ingestEnabled && (mode === "web" || mode === "url") ? (
-        <p className="text-xs text-muted-foreground">
-          Web search and URL import require a synced page (turn off local-only and ensure you are
-          online), then refresh.
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {error && !link && (
+        <p className="break-words text-sm text-destructive" role="alert">
+          {error}
         </p>
-      ) : null}
+      )}
     </div>
   );
 }
