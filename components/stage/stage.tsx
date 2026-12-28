@@ -390,7 +390,7 @@ export function StageView({
     window.addEventListener("keydown", keydown);
 
     return () => window.removeEventListener("keydown", keydown);
-  }, []);
+  }, [composer]);
 
   async function toggleVoice() {
     if (!voice) return;

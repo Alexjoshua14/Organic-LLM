@@ -146,6 +146,7 @@ const FOCUS_RING = /(?:focus|focus-visible|focus-within):(?:[a-z0-9-]+:)*ring\b[
 const OUTLINE_OFF = /\b(?:(?:focus|focus-visible):)?outline-(?:none|hidden)\b|\boutline(?:-style)?\s*:\s*(?:none|0)\b/;
 const STYLE_PROP_NUMBER =
   /\b(?:width|height|minWidth|minHeight|maxWidth|maxHeight|padding(?:Top|Right|Bottom|Left|Inline|Block)?|margin(?:Top|Right|Bottom|Left|Inline|Block)?|gap|rowGap|columnGap|top|left|right|bottom|inset|fontSize|letterSpacing|borderRadius|flexBasis)\s*:\s*(-?\d*\.?\d+)\s*[,}]/;
+const FIELD_FOCUS = /\b(?:organic-focus(?:-scope)?|organic-lumen-field)\b/;
 const KEEP_FEEDBACK =
   /organic-focus-scope|organic-focus|organic-lumen-field|organic-lumen-interactive|chat-style-lumen-rim|lumen-rim-backlight|--cl-lumen-shadow-\w+|--cl-lumen\b/g;
 
@@ -332,7 +333,7 @@ function auditAddedLine(
     ? s.replace(/\bring-(?:offset-)?0(?![\w./-])/g, "")
     : s;
   if (FOCUS_RING.test(focusClasses)) {
-    push({ rule: "focus-ring", severity: "error", hint: "keyboard focus is Lumen or a surface/text change, not a ring: use the shared control or `organic-focus` (docs/design/focus-feedback.md)" });
+    push({ rule: "focus-ring", severity: "error", hint: "keyboard focus is Lumen or a surface/text change, not a ring: choose the compact, field, or shell treatment in docs/design/focus-feedback.md" });
   }
   // A text field's glow (`organic-lumen-field`) is its focus replacement (focus-feedback.md).
   if (OUTLINE_OFF.test(s) && !/organic-focus|organic-lumen-field/.test(s)) {
