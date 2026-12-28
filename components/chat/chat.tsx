@@ -57,6 +57,7 @@ import {
   type ContextEffortLevel,
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
+import { useArcadiaCompact } from "@/hooks/use-arcadia-compact";
 import { useBtwSession } from "@/hooks/use-btw-session";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
@@ -755,6 +756,9 @@ export const Chat: React.FC<ChatProps> = ({
   const messageCountRef = useRef(messages.length);
 
   messageCountRef.current = messages.length;
+  const lastMessageIdRef = useRef<string | undefined>(undefined);
+
+  lastMessageIdRef.current = messages.at(-1)?.id;
   const openBtw = btw.open;
   const closeBtw = btw.close;
   const {
@@ -799,6 +803,16 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [submitTuningText, bounceRejectedText]
   );
+  const sendStateRef = useRef({ id, status, isCheckingStream });
+
+  sendStateRef.current = { id, status, isCheckingStream };
+  const refreshBudgetAfterCompact = useCallback((compactedThreadId: string) => {
+    if (sendStateRef.current.id === compactedThreadId) setContextBudgetRefreshKey((key) => key + 1);
+  }, []);
+  const { compact: runArcadiaCompact, notice: compactionNotice } = useArcadiaCompact(
+    threadId,
+    refreshBudgetAfterCompact
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -811,6 +825,17 @@ export const Chat: React.FC<ChatProps> = ({
               }
               closeTuningPanel();
               openBtw(question);
+            },
+            compact: (argument: string) => {
+              const lastMessageId = lastMessageIdRef.current;
+
+              if (!lastMessageId) {
+                toast.info("/compact needs a message in this thread first.");
+
+                return;
+              }
+              closeTuningPanel();
+              void runArcadiaCompact(argument, lastMessageId);
             },
             ...(threadTuningEnabled
               ? {
@@ -826,11 +851,17 @@ export const Chat: React.FC<ChatProps> = ({
               : {}),
           }
         : undefined,
-    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
+    [
+      experience,
+      threadId,
+      openBtw,
+      closeTuningPanel,
+      threadTuningEnabled,
+      openTuning,
+      submitTuning,
+      runArcadiaCompact,
+    ]
   );
-  const sendStateRef = useRef({ id, status, isCheckingStream });
-
-  sendStateRef.current = { id, status, isCheckingStream };
   const sendMessageIfIdle = useCallback<typeof sendMessage>(
     async (...args) => {
       const current = sendStateRef.current;
@@ -1107,6 +1138,7 @@ export const Chat: React.FC<ChatProps> = ({
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
+                      compactionNotice={compactionNotice}
                       status={status}
                       turnNotice={visibleTurnNotice({
                         notice: turnNotice?.threadId === id ? turnNotice.notice : null,
