@@ -18,6 +18,8 @@ export const SUBAGENT_REPLY_MESSAGE_SOURCE = "subagent-worker";
 export type SubagentGoalMessageMetadata = {
   source: typeof SUBAGENT_GOAL_MESSAGE_SOURCE;
   goalId: string;
+  /** Server-imposed restriction carried with the encrypted assignment through the queue. */
+  ergonReadOnly?: true;
   /** Server-selected model queued for this assignment. Older assignments may omit it. */
   modelId?: string;
   /** Budget policy for orchestrator-authored assignments. Direct sends may omit it. */
@@ -75,6 +77,7 @@ export function subagentGoalBrief(message: UIMessage): string {
 export function buildSubagentGoalMessage(args: {
   goal: string;
   goalId: string;
+  ergonReadOnly?: true;
   id?: string;
   modelId?: string;
   modelTier?: SubagentModelTier;
@@ -93,6 +96,7 @@ export function buildSubagentGoalMessage(args: {
     metadata: {
       source: SUBAGENT_GOAL_MESSAGE_SOURCE,
       goalId: args.goalId,
+      ...(args.ergonReadOnly ? { ergonReadOnly: true } : {}),
       ...(args.modelId ? { modelId: args.modelId } : {}),
       ...(args.modelTier ? { modelTier: args.modelTier } : {}),
       ...(args.modelReason ? { modelReason: args.modelReason } : {}),

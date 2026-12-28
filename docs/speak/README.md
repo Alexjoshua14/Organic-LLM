@@ -74,7 +74,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Tool compile | `lib/llm/compile-speak-tools.ts` |
 | Tool execution | `lib/speak/execute-speak-tool.ts` |
 | Tool-call trace (transcript line, arg issues) | `lib/speak/tool-trace.ts` |
-| Realtime instructions | `lib/system-prompt/speak-realtime.ts` |
+| Realtime instructions | `lib/system-prompt/speak-realtime.ts` (shared pieces in `speak-voice-shared.ts`; Jev Stage voice layers `jev-voice.ts`) |
 | Modality schema | `lib/schemas/speak-modalities.ts` |
 
 ## Session behavior today
