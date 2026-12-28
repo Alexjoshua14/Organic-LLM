@@ -4,6 +4,7 @@ import type { UIMessage } from "ai";
 import { encodingForModel } from "js-tiktoken";
 
 import { resolveChatModelId } from "@/lib/api/resolve-chat-model";
+import { arcadiaIdleCompactOptions, type StampedUIMessage } from "@/lib/chat/arcadia-idle-compaction";
 import { selectArcadiaContextMessages, sumMessagesTokens } from "@/lib/chat/arcadia-token-context";
 import {
   approximateDraftTokens,
@@ -95,6 +96,7 @@ function composeCounted(params: ComposeContextBudgetParams) {
       threadMessages: params.threadMessages,
       experience: params.experience,
       contextMessageLimit: params.scaffold.contextMessageLimit,
+      lastSummarizedMessageId: params.scaffold.lastSummarizedMessageId ?? null,
     },
     estimateTokenCountSync
   );
@@ -249,14 +251,15 @@ describe("composeContextBudget", () => {
     expect(composed.includesRollingSummary).toBe(true);
   });
 
-  test("scaffold JSON is numbers-only besides activeToolNames and nested lastTurn", () => {
+  test("scaffold JSON is numbers-only besides activeToolNames, marker id, and nested lastTurn", () => {
     const scaffold = fixtureScaffold({
       memoriesInjected: 2,
       lastTurn: { inputTokens: 12_400, memoryTokens: 2_140, memoriesInjected: 8 },
       activeToolNames: ["web_search", "search_memories"],
+      lastSummarizedMessageId: "msg-boundary",
     });
     const serialized = JSON.parse(JSON.stringify(scaffold)) as Record<string, unknown>;
-    const allowedStringKeys = new Set(["source"]);
+    const allowedStringKeys = new Set(["source", "lastSummarizedMessageId"]);
 
     for (const [key, value] of Object.entries(serialized)) {
       if (key === "activeToolNames") {
@@ -276,11 +279,11 @@ describe("composeContextBudget", () => {
       }
 
       if (allowedStringKeys.has(key)) {
-        expect(typeof value).toBe("string");
+        expect(typeof value === "string" || value === null).toBe(true);
         continue;
       }
 
-      expect(typeof value === "number" || value === undefined).toBe(true);
+      expect(typeof value === "number" || value === undefined || value === null).toBe(true);
     }
   });
 
@@ -318,6 +321,82 @@ describe("composeContextBudget", () => {
     expect(composed.segments.find((s) => s.id === "messages")?.tokens).toBe(
       sumMessagesTokens(expected, messageTextTokenCountSync)
     );
+  });
+
+  test("Arcadia HUD compose honors the server sticky compact marker without client clocks", () => {
+    // Unstamped client messages (useChat) — boundary comes only from the scaffold marker.
+    const thread = Array.from({ length: 12 }, (_, i) =>
+      userMessage(`Turn ${i} with body`, `m${i}`)
+    );
+    const markerId = "m3";
+    const expected = selectArcadiaContextMessages(thread, {
+      countTokens: messageTextTokenCountSync,
+      idleCompact: true,
+      idlePreGapLastMs: null,
+      idleAllowPreGapTail: false,
+      summarizedThroughMessageId: markerId,
+    }).contextMessages;
+    const expectedIds = expected.map((message) => message.id);
+
+    const composed = composeCounted({
+      scaffold: fixtureScaffold({
+        contextMessageLimit: undefined,
+        lastSummarizedMessageId: markerId,
+        summaryTokens: 600,
+      }),
+      threadMessages: thread,
+      draftText: "",
+      modelId: "openai/gpt-6-sol",
+      experience: "arcadia",
+    });
+
+    expect(expectedIds).not.toContain("m0");
+    expect(expectedIds).not.toContain("m3");
+    expect(composed.packedMessageCount).toBe(expected.length);
+    expect(composed.lastSummarizedMessageId).toBe(markerId);
+    expect(composed.segments.find((s) => s.id === "messages")?.tokens).toBe(
+      sumMessagesTokens(expected, messageTextTokenCountSync)
+    );
+  });
+
+  test("Arcadia HUD keeps a short loaded page when the compact marker is on an older page", () => {
+    // Pages load newest-first, so a marker that is not loaded is older than every loaded turn.
+    const hourMs = 60 * 60 * 1000;
+    const stampedPage = (offsetMs: number): StampedUIMessage[] =>
+      Array.from({ length: 4 }, (_, i) => ({
+        ...userMessage(`Recent turn ${i}`, `p${i}`),
+        serverCreatedAtMs: Date.now() - offsetMs + i * 1_000,
+      }));
+    const compose = (threadMessages: UIMessage[]) =>
+      composeCounted({
+        scaffold: fixtureScaffold({
+          contextMessageLimit: undefined,
+          lastSummarizedMessageId: "not-loaded",
+          summaryTokens: 600,
+        }),
+        threadMessages,
+        draftText: "",
+        modelId: "openai/gpt-6-sol",
+        experience: "arcadia",
+      });
+
+    // Away for more than 10 hours: the open idle gap follows the newest loaded turn.
+    const idlePage = stampedPage(11 * hourMs);
+    const expected = selectArcadiaContextMessages(idlePage, {
+      countTokens: messageTextTokenCountSync,
+      ...arcadiaIdleCompactOptions({ messages: idlePage, nowMs: Date.now() }),
+      idleAllowPreGapTail: true,
+    }).contextMessages;
+    const idleComposed = compose(idlePage);
+
+    expect(expected.length).toBeGreaterThan(0);
+    expect(idleComposed.packedMessageCount).toBe(expected.length);
+    expect(idleComposed.segments.find((s) => s.id === "messages")?.tokens).toBe(
+      sumMessagesTokens(expected, messageTextTokenCountSync)
+    );
+
+    // No idle gap: every loaded turn is newer than the marker and stays in the window.
+    expect(compose(stampedPage(hourMs)).packedMessageCount).toBe(4);
   });
 
   test("Arcadia compose reads only new messages' text on the next chunk", () => {
