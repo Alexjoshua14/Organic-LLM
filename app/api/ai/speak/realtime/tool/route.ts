@@ -13,6 +13,7 @@ const ToolBodySchema = z.object({
   callId: z.string().min(1).optional(),
   name: z.string().min(1),
   arguments: z.string().default("{}"),
+  utterance: z.object({ id: z.uuid(), text: z.string().trim().min(1).max(8000) }).nullish(),
 });
 
 export async function POST(req: Request) {
@@ -56,6 +57,7 @@ export async function POST(req: Request) {
     sessionId: parsed.data.sessionId,
     name: parsed.data.name,
     argumentsJson: parsed.data.arguments,
+    utterance: parsed.data.utterance,
   });
 
   if (!result.ok && result.error?.includes("Budget")) {

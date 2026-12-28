@@ -18,6 +18,7 @@ export type RealtimeUsage = {
 };
 
 export type SpeakRealtimeEvent =
+  | { kind: "session_ready" }
   | { kind: "user_speech_started" }
   | { kind: "user_speech_stopped" }
   | { kind: "assistant_started" }
@@ -37,7 +38,7 @@ export type SpeakRealtimeEvent =
    * `clientEventId` is the `event_id` of the client event that caused it, when the server says —
    * how errors from our own housekeeping (ambient screen items) are kept away from the user.
    */
-  | { kind: "error"; message: string; clientEventId: string | null }
+  | { kind: "error"; message: string; clientEventId: string | null; code: string | null }
   | { kind: "ignore"; type: string };
 
 const EMPTY_USAGE: RealtimeUsage = {
@@ -125,6 +126,8 @@ export function classifyRealtimeEvent(event: Record<string, unknown>): SpeakReal
   const type = String(event.type ?? "");
 
   switch (type) {
+    case "session.created":
+      return { kind: "session_ready" };
     case "input_audio_buffer.speech_started":
       return { kind: "user_speech_started" };
     case "input_audio_buffer.speech_stopped":
@@ -178,6 +181,7 @@ export function classifyRealtimeEvent(event: Record<string, unknown>): SpeakReal
         kind: "error",
         message: str(err.message) ?? "Realtime error",
         clientEventId: str(err.event_id),
+        code: str(err.code),
       };
     }
     default:

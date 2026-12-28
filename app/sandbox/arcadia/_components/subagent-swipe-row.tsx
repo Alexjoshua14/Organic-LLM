@@ -14,6 +14,7 @@ import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark
 import {
   MULTITASK_CONDENSED_CARD_GAP_PX,
   MULTITASK_CONDENSED_CARD_WIDTH_PX,
+  subagentCountLabel,
 } from "@/lib/arcadia/multitask/layout-mode";
 import { cn } from "@/lib/utils";
 import { getModelDisplayName } from "@/lib/chat/message-model";
@@ -181,9 +182,6 @@ export function SubagentSwipeRow({
 }: SubagentSwipeRowProps) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
-  const working = agents.filter(
-    (agent) => agent.status === "working" || agent.status === "blocked"
-  ).length;
   const speaking = agents.find((agent) => ["live", "connecting"].includes(speakPhaseFor(agent.id)));
 
   if (agents.length === 0) return null;
@@ -200,7 +198,7 @@ export function SubagentSwipeRow({
         >
           <span className="font-medium text-foreground">Agents · {agents.length}</span>
           <span className="min-w-0 flex-1 truncate text-left">
-            {speaking ? `Speaking with ${speaking.name}` : `${working} running`}
+            {speaking ? `Speaking with ${speaking.name}` : subagentCountLabel(agents)}
           </span>
           <ChevronDown aria-hidden className={cn("size-4 shrink-0", expanded && "rotate-180")} />
         </button>
