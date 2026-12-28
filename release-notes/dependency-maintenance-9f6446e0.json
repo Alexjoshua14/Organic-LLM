@@ -1,0 +1,5 @@
+{
+  "title": "Updated app dependencies",
+  "detail": "Refreshed the libraries used by the app and fixed compatibility issues in the build and browser tests.",
+  "path": "package.json"
+}

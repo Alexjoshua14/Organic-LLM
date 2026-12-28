@@ -117,6 +117,11 @@ export type CompileChatToolsParams = {
   chatId?: string;
   /** `validatedMessages.length` — how many turns the model already has in context. */
   initialMessageCount?: number;
+  /**
+   * Ids of the messages in context. Arcadia keeps old pinned turns beside the recent block,
+   * so a count alone would make the history tool skip as many omitted turns as there are pins.
+   */
+  contextMessageIds?: readonly string[];
   sbUserId: string;
   writer?: WebSearchStreamWriter;
   /** Rabbit hole drawer assistant tools. */
@@ -154,6 +159,7 @@ async function compileBaseChatTools({
   chatStyle,
   chatId,
   initialMessageCount,
+  contextMessageIds,
   sbUserId,
   writer,
   rabbitHoleSessionId,
@@ -369,7 +375,11 @@ async function compileBaseChatTools({
   }
 
   if (useGetMoreMessages && chatId != null && initialMessageCount != null) {
-    tools["get_more_chat_history"] = createGetMoreMessagesTool(chatId, initialMessageCount);
+    tools["get_more_chat_history"] = createGetMoreMessagesTool(
+      chatId,
+      initialMessageCount,
+      contextMessageIds
+    );
     tools["get_full_chat_history"] = createGetFullChatHistoryTool(chatId);
     tools["get_messages_from_date"] = createGetMessagesFromDateTool(chatId);
     toolInstructions +=

@@ -57,6 +57,7 @@ import {
   type ContextEffortLevel,
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
+import { useArcadiaCompact } from "@/hooks/use-arcadia-compact";
 import { useBtwSession } from "@/hooks/use-btw-session";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
@@ -755,6 +756,9 @@ export const Chat: React.FC<ChatProps> = ({
   const messageCountRef = useRef(messages.length);
 
   messageCountRef.current = messages.length;
+  const lastMessageIdRef = useRef<string | undefined>(undefined);
+
+  lastMessageIdRef.current = messages.at(-1)?.id;
   const openBtw = btw.open;
   const closeBtw = btw.close;
   const {
@@ -799,6 +803,16 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [submitTuningText, bounceRejectedText]
   );
+  const sendStateRef = useRef({ id, status, isCheckingStream });
+
+  sendStateRef.current = { id, status, isCheckingStream };
+  const refreshBudgetAfterCompact = useCallback((compactedThreadId: string) => {
+    if (sendStateRef.current.id === compactedThreadId) setContextBudgetRefreshKey((key) => key + 1);
+  }, []);
+  const { compact: runArcadiaCompact, notice: compactionNotice } = useArcadiaCompact(
+    threadId,
+    refreshBudgetAfterCompact
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -811,6 +825,17 @@ export const Chat: React.FC<ChatProps> = ({
               }
               closeTuningPanel();
               openBtw(question);
+            },
+            compact: (argument: string) => {
+              const lastMessageId = lastMessageIdRef.current;
+
+              if (!lastMessageId) {
+                toast.info("/compact needs a message in this thread first.");
+
+                return;
+              }
+              closeTuningPanel();
+              void runArcadiaCompact(argument, lastMessageId);
             },
             ...(threadTuningEnabled
               ? {
@@ -826,11 +851,17 @@ export const Chat: React.FC<ChatProps> = ({
               : {}),
           }
         : undefined,
-    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
+    [
+      experience,
+      threadId,
+      openBtw,
+      closeTuningPanel,
+      threadTuningEnabled,
+      openTuning,
+      submitTuning,
+      runArcadiaCompact,
+    ]
   );
-  const sendStateRef = useRef({ id, status, isCheckingStream });
-
-  sendStateRef.current = { id, status, isCheckingStream };
   const sendMessageIfIdle = useCallback<typeof sendMessage>(
     async (...args) => {
       const current = sendStateRef.current;
@@ -1084,7 +1115,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1107,6 +1138,7 @@ export const Chat: React.FC<ChatProps> = ({
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
+                      compactionNotice={compactionNotice}
                       status={status}
                       turnNotice={visibleTurnNotice({
                         notice: turnNotice?.threadId === id ? turnNotice.notice : null,
@@ -1115,7 +1147,16 @@ export const Chat: React.FC<ChatProps> = ({
                       })}
                       contentClassName={
                         overlayComposer
-                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                          ? [
+                              "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
+                              // The multiagent header floats over the transcript on a phone: clear it,
+                              // so the first message starts below it and later ones scroll under it.
+                              // Never less than the thread's own top padding (pt-16) beside the chrome.
+                              confineInMultitaskDashboard &&
+                                "pt-[max(var(--arcadia-header-height,0px),calc(var(--spacing)*16))]",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")
                           : persona === "remy"
                             ? MEMORY_PANEL_RESERVE_PADDING
                             : undefined

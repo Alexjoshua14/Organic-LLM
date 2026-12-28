@@ -43,7 +43,9 @@ export type ArcadiaMultitaskValue = {
   shellOpen: boolean;
   setShellOpen: (open: boolean) => void;
   selectAgent: (id: string | null) => void;
-  speakTo: (agentId: string) => Promise<void>;
+  speakTo: (agentId: string, source?: "card" | "roster") => Promise<void>;
+  /** Two-way Realtime voice with the orchestrator in this thread (COA-241). */
+  speakToOrchestrator: () => Promise<void>;
   endSpeak: () => void;
   /** Apply live worker awareness from the chat stream onto roster cards. */
   applyAwarenessEvent: (event: WorkerAwarenessEvent) => void;

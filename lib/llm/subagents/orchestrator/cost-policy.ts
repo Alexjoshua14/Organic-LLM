@@ -199,11 +199,13 @@ function suggestCheaperTier(args: {
   maxOutputTokens?: number;
   remainingUsd: number;
 }): SubagentModelTier | null {
-  const order: SubagentModelTier[] = ["micro", "economy", "standard", "frontier"];
-  const idx = order.indexOf(args.currentTier);
+  // Micro and economy can trade places on price. Only a frontier request already
+  // has the justification needed for standard.
+  const candidates: SubagentModelTier[] = ["economy", "micro"];
 
-  for (let i = idx - 1; i >= 0; i -= 1) {
-    const candidate = order[i]!;
+  if (args.currentTier === "frontier") candidates.unshift("standard");
+  for (const candidate of candidates) {
+    if (candidate === args.currentTier) continue;
     const cost = estimateCallCostUsd({
       tier: candidate,
       estimatedInputTokens: args.estimatedInputTokens,
@@ -213,7 +215,7 @@ function suggestCheaperTier(args: {
     if (cost <= args.remainingUsd) return candidate;
   }
 
-  return idx > 0 ? "micro" : null;
+  return null;
 }
 
 export function createSubagentBudgetPolicy(options?: {
@@ -336,7 +338,7 @@ export function createSubagentBudgetPolicy(options?: {
 
 export const createSubagentBudgetLedger = createSubagentBudgetPolicy;
 
-function formatTierCostSummary(): string {
+export function formatTierCostSummary(): string {
   return SUBAGENT_MODEL_TIERS.map((tier) => {
     const model = getSubagentTierModel(tier);
     const cost = getModelCost(model.id);

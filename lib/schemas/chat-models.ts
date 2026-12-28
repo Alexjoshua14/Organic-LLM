@@ -10,6 +10,7 @@ export const MODEL_ALIASES = {
   google: [
     "pro",
     "carbon",
+    "helium",
     "hydrogen",
     "neon",
     "flash",
@@ -20,8 +21,8 @@ export const MODEL_ALIASES = {
   ],
   anthropic: ["opus", "opus_5_5", "sonnet", "sonnet_5_5", "haiku", "fable"],
   perplexity: ["sonar"],
-  moonshotai: ["kimi", "kimiCode", "kimi_2_6"],
-  deepseek: ["pro", "flash"],
+  moonshotai: ["kimi", "kimiFlash", "kimiCode", "kimi_2_6"],
+  deepseek: ["pro", "flash", "flash_1214"],
 } as const;
 
 export type ModelProvider = keyof typeof MODEL_ALIASES;
@@ -136,6 +137,12 @@ const catalog: ChatModel[] = [
     supportsZeroDataRetention: true,
   },
   {
+    id: "google/gemini-helium",
+    name: "Gemini Helium",
+    alias: "google.helium",
+    supportsZeroDataRetention: true,
+  },
+  {
     id: "google/gemini-4-hydrogen",
     name: "Gemini 4 Hydrogen",
     alias: "google.hydrogen",
@@ -227,6 +234,12 @@ const catalog: ChatModel[] = [
     supportsZeroDataRetention: false,
   },
   {
+    id: "moonshotai/kimi-k3.2-flash",
+    name: "Kimi K3.2 Flash",
+    alias: "moonshotai.kimiFlash",
+    supportsZeroDataRetention: false,
+  },
+  {
     id: "moonshotai/kimi-k3.1-pro",
     name: "Kimi K3.1 Pro",
     alias: "moonshotai.kimi",
@@ -250,6 +263,12 @@ const catalog: ChatModel[] = [
     id: "deepseek/deepseek-v4-pro",
     name: "DeepSeek v4 Pro",
     alias: "deepseek.pro",
+    supportsZeroDataRetention: true,
+  },
+  {
+    id: "deepseek/deepseek-v4.1-flash-1214",
+    name: "DeepSeek v4.1 Flash 1214",
+    alias: "deepseek.flash_1214",
     supportsZeroDataRetention: true,
   },
   {

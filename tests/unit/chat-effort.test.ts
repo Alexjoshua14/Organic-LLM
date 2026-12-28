@@ -28,6 +28,12 @@ describe("getEffortLevelsForModel", () => {
     expect(ids).toEqual(["auto", "low", "medium", "high", "xhigh", "max"]);
   });
 
+  test.each(["openai/gpt-6.1-terra", "openai/gpt-6-luna"])("%s can turn reasoning off", (id) => {
+    expect(buildChatReasoningProviderOptions(id, "none")).toEqual({
+      openai: { reasoningEffort: "none" },
+    });
+  });
+
   test("GPT-5.5 Pro is restricted to medium–xhigh", () => {
     const ids = getEffortLevelsForModel("openai/gpt-5.5-pro").map((r) => r.id);
 
@@ -48,24 +54,42 @@ describe("getEffortLevelsForModel", () => {
     expect(ids).toEqual(["auto", "low", "medium", "high"]);
   });
 
-  test("Gemini 4 uses thinking levels low through high", () => {
-    for (const id of [
-      "google/gemini-4-argon",
-      "google/gemini-4-carbon",
-      "google/gemini-4-hydrogen",
-      "google/gemini-4-neon",
-    ]) {
+  test("Gemini Argon and Carbon use thinking levels low through high", () => {
+    for (const id of ["google/gemini-4-argon", "google/gemini-4-carbon"]) {
       expect(getEffortLevelsForModel(id).map((r) => r.id)).toEqual([
         "auto",
         "low",
         "medium",
         "high",
       ]);
+      expect(buildEffortProviderOptions(id, "xhigh")?.google).toEqual({
+        thinkingConfig: { thinkingLevel: "high" },
+      });
     }
+  });
 
-    expect(buildEffortProviderOptions("google/gemini-4-neon", "high")).toEqual({
-      google: { thinkingConfig: { thinkingLevel: "high" } },
-    });
+  test.each([
+    ["google/gemini-4-neon", "low"],
+    ["google/gemini-4-hydrogen", "low"],
+    ["google/gemini-helium", "minimal"],
+  ])("%s sends each supported thinking level with thoughts enabled", (id, minimum) => {
+    const levels = getEffortLevelsForModel(id).map((r) => r.id);
+
+    expect(levels).toEqual([
+      "auto",
+      ...(minimum === "minimal" ? ["minimal"] : []),
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(clampEffortForModel(id, "none")).toBe(minimum);
+    expect(clampEffortForModel(id, "max")).toBe("xhigh");
+    for (const level of levels.slice(1)) {
+      expect(buildChatReasoningProviderOptions(id, level)?.google).toEqual({
+        thinkingConfig: { thinkingLevel: level, includeThoughts: true },
+      });
+    }
   });
 
   test("Gemini 3.8 Flash has no minimal", () => {
