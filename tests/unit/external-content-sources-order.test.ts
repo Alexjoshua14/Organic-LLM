@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 // called the real fetch module because an earlier file had already loaded it. Reproducing that
 // takes two test files in one process, so this runs the pair, in that order, on its own.
 test("the delegation test keeps its mock when an earlier file loaded the real fetch module", () => {
-  // Bun hides passing tests when it detects a coding agent; the order check below reads them.
+  // The order check below reads Bun's "(pass)" lines. Bun hides them when it detects a coding agent
+  // and prints a tick instead when color is forced.
   const { CLAUDECODE: _c, AGENT: _a, REPL_ID: _r, ...env } = process.env;
   const result = Bun.spawnSync(
     [
@@ -20,7 +21,7 @@ test("the delegation test keeps its mock when an earlier file loaded the real fe
     ],
     {
       cwd: resolve(import.meta.dir, "../.."),
-      env,
+      env: { ...env, FORCE_COLOR: "0", NO_COLOR: "1" },
       stdout: "pipe",
       stderr: "pipe",
       timeout: 20_000,
