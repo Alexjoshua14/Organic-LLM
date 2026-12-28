@@ -1,9 +1,12 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import type { SourceSaveState } from "./strata-shell-model";
 
 import { ArrowLeft, Check, Cloud, CloudOff, Pencil, Save, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { StrataContour } from "../StrataContour";
 import { StrataAssistantOpenHint } from "../StrataWorkspace";
@@ -23,11 +26,30 @@ export function StrataShellHeader({
 }: {
   title: string;
   pageId: string;
-  status: { state: SourceSaveState; message: string };
+  status: { download?: () => void; state: SourceSaveState; message: string };
   localOnly: boolean;
-  onSave: () => void;
+  onSave: () => Promise<boolean>;
   onRename: (value: string) => void;
 }) {
+  const router = useRouter();
+  const leaving = useRef(false);
+  const libraryHref = "/sandbox/prototypes/strata";
+
+  const saveAndNavigate =
+    (href: string): ComponentProps<typeof Link>["onNavigate"] =>
+    async (event) => {
+      event.preventDefault();
+      if (leaving.current) return;
+      leaving.current = true;
+      const currentHref = window.location.href;
+
+      try {
+        if ((await onSave()) && window.location.href === currentHref) router.push(href);
+      } finally {
+        leaving.current = false;
+      }
+    };
+
   const [draft, setDraft] = useState<string | null>(null);
   const focusTitle = useCallback((input: HTMLInputElement | null) => {
     if (input) {
@@ -37,13 +59,18 @@ export function StrataShellHeader({
   }, []);
   const failed = status.state === "error";
   const Storage = localOnly ? CloudOff : Cloud;
-  const label = failed ? "Retry save" : status.message || (localOnly ? "On this device" : "Synced");
+  const label = status.download
+    ? "Download draft"
+    : failed
+      ? "Retry save"
+      : status.message || (localOnly ? "On this device" : "Synced");
 
   return (
     <header className="shrink-0 space-y-stack-sm">
       <PageNavBack
         className="mb-0 gap-inline-sm"
-        href="/sandbox/prototypes/strata"
+        href={libraryHref}
+        onNavigate={saveAndNavigate(libraryHref)}
         trailing={
           <div className="flex min-w-0 items-center gap-inline-sm">
             <Button
@@ -54,9 +81,19 @@ export function StrataShellHeader({
                 "min-h-11 rounded-full text-xs text-muted-foreground",
                 failed && "text-destructive"
               )}
-              onClick={onSave}
-              title="Save now (⌘/Ctrl S)"
-              aria-label={failed ? "Retry save" : "Save now"}
+              onClick={status.download ?? onSave}
+              title={
+                status.download
+                  ? "Download unsynced draft as unencrypted JSON"
+                  : "Save now (⌘/Ctrl S)"
+              }
+              aria-label={
+                status.download
+                  ? "Download draft as unencrypted JSON"
+                  : failed
+                    ? "Retry save"
+                    : "Save now"
+              }
             >
               {failed ? <Save aria-hidden /> : <Storage aria-hidden />}
               <span role="status">{label}</span>
@@ -85,7 +122,7 @@ export function StrataShellHeader({
               aria-hidden
             />
           </button>
-          <StrataContour seed={pageId} small className="hidden h-10 w-32 shrink-0 @3xl:block" />
+          <StrataContour seed={pageId} className="hidden h-10 w-32 shrink-0 @3xl:block" />
         </h1>
       ) : (
         <form

@@ -7,6 +7,7 @@ import {
   type ConnectorActivity,
   type ConnectorCall,
 } from "./connector-activity";
+import { classifyMessagePart } from "./activity-trail";
 import { getLegacyToolInvocationPart } from "./legacy-tool-part";
 
 export type ConnectorActivityEntry = ConnectorActivity & { callId: string };
@@ -58,7 +59,10 @@ function readEntry(
   }
 }
 
-/** The first call anchors the card as newer calls arrive. Visible intervening parts split it. */
+/**
+ * One card per stretch of connector work, anchored at its first call. Thinking and background
+ * lookups between calls belong to the same work; answer text or another tool's card ends it.
+ */
 export function groupConnectorActivity(
   parts: UIMessage["parts"],
   /** False while the reply streams; once it ends, calls without results read as unconfirmed. */
@@ -71,12 +75,10 @@ export function groupConnectorActivity(
   let current: Group | null = null;
 
   parts.forEach((part, index) => {
-    if (part.type === "step-start" || (part.type === "text" && !part.text.trim())) return;
-
     const entry = readEntry(part, streamEnded);
 
     if (!entry) {
-      current = null;
+      if (classifyMessagePart(part) === "breaker") current = null;
     } else if (current?.[0]?.connector.id === entry.connector.id) {
       current.push(entry);
       foldedIndices.add(index);

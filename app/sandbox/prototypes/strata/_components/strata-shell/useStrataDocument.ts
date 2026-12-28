@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { saveStrataChangesAction } from "../../actions";
 
 import { saveLocalStrataPage, setLocalOnlyMode } from "@/lib/strata/local-store";
+import { acceptStrataRevision } from "@/lib/strata/revision";
 import { createStrataSaveQueue } from "@/lib/strata/save-queue";
 import { encodeStrataChanges, StrataSaveTooLarge } from "@/lib/strata/save-payload";
 
@@ -15,7 +16,7 @@ const DEVICE_DELAY_MS = 500;
 const SYNC_DELAY_MS = 2_000;
 
 type Document = StrataPageWithSections;
-type SaveStatus = { state: SourceSaveState; message: string };
+type SaveStatus = { download?: () => void; state: SourceSaveState; message: string };
 
 export function useStrataDocument(initial: Document, initialLocalOnly: boolean) {
   const [queue] = useState(() => {
@@ -24,11 +25,13 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
       initialLocalOnly,
       {
         device: saveLocalStrataPage,
+        observe: (revision) => acceptStrataRevision(initial.page, revision),
         cloud: async (changes) => {
           const body = await encodeStrataChanges(changes);
 
           if (saves.localOnly) throw new Error("Sync paused");
-          await saveStrataChangesAction(body);
+
+          return saveStrataChangesAction(body);
         },
       }
     );
@@ -38,6 +41,7 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
   const [documentData, setDocumentData] = useState(initial);
   const [localOnly, setLocalOnly] = useState(initialLocalOnly);
   const [status, setStatus] = useState<SaveStatus>({ state: "idle", message: "" });
+  const recoveryKey = useRef<string | null>(null);
   const backupTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -56,6 +60,36 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
     const [, sync] = await Promise.allSettled([queue.backup(), queue.sync()]);
 
     if (saving !== queue.current) return false;
+    if (queue.conflict && !queue.localOnly) {
+      let message = "Sync conflict. Keep this tab open and download your draft before reloading.";
+
+      try {
+        recoveryKey.current ??= `strata:conflict:${saving.page.id}:${crypto.randomUUID()}`;
+        await saveLocalStrataPage(saving, recoveryKey.current);
+        message =
+          "Sync conflict. Draft backed up separately on this device. Download your draft before reloading.";
+      } catch {
+        // Never claim recovery succeeded if storage was unavailable.
+      }
+      if (saving === queue.current)
+        setStatus({
+          state: "error",
+          message,
+          download: () => {
+            const url = URL.createObjectURL(
+              new Blob([JSON.stringify(saving, null, 2)], { type: "application/json" })
+            );
+            const link = document.createElement("a");
+
+            link.href = url;
+            link.download = "strata-unsynced-draft.json";
+            link.click();
+            URL.revokeObjectURL(url);
+          },
+        });
+
+      return false;
+    }
     if (queue.devicePending || queue.cloudPending) {
       const message = queue.cloudPending
         ? queue.devicePending

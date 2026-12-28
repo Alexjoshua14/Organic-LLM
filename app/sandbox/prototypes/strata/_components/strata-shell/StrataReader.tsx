@@ -15,7 +15,7 @@ import { countStrataWords } from "@/lib/strata/text-sources";
 
 const Markdown = memo(function Markdown({ markdown }: { markdown: string }) {
   return (
-    <article className="prose prose-neutral mx-auto w-full max-w-prose break-words py-inset-lg leading-relaxed text-foreground select-text dark:prose-invert prose-headings:font-commissioner prose-headings:font-medium prose-headings:tracking-tight prose-h1:text-3xl prose-h2:text-2xl prose-a:break-all prose-pre:overflow-auto prose-table:block prose-table:overflow-auto">
+    <article className="prose prose-neutral mx-auto w-full max-w-prose break-words py-inset-lg leading-relaxed text-foreground select-text dark:prose-invert prose-headings:font-commissioner prose-headings:font-medium prose-headings:tracking-tight prose-h1:text-2xl prose-h2:text-xl @lg/reader:prose-h1:text-3xl @lg/reader:prose-h2:text-2xl prose-a:break-all prose-pre:overflow-auto prose-table:block prose-table:overflow-auto">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
