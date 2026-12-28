@@ -46,15 +46,18 @@ const Evidence = z.strictObject({
   occurrences: z.number().int().min(1).max(10),
 });
 
-const ExecutionMode = z.enum(["interactive", "queued", "worker"]);
+export const ExecutionMode = z.enum(["interactive", "queued", "worker"]);
+
+export const AppVersion = z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/);
+export const Surface = z.enum(["chat", ...CHAT_EXPERIENCES]);
 
 const Report = BugReportInput.extend({
   version: z.literal(1),
   reportId: z.uuidv4(),
   evidence: Evidence,
   system: z.strictObject({
-    appVersion: z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/),
-    surface: z.enum(["chat", ...CHAT_EXPERIENCES]),
+    appVersion: AppVersion,
+    surface: Surface,
     mode: ExecutionMode,
   }),
 });
@@ -80,6 +83,9 @@ export async function bugReportingEnabled(profileId: string) {
   return bugIntakeConfigured() && canReportOrganicBug(profileId);
 }
 
+/** `unconfirmed`: the request left Organic, and nothing proves whether it was filed. */
+export type Delivery = "sent" | "not_sent" | "unconfirmed";
+
 /** No arbitrary text, identity or provider response crosses the reporting boundary. */
 export async function submitBugReport(
   context: BugReportContext,
@@ -104,18 +110,31 @@ export async function submitBugReport(
   if (evidence.failure === "invalid_result" && input.operation !== "make_mermaid_diagram")
     return false;
 
+  return (await deliver(context.sbUserId, report.data, signal)) === "sent";
+}
+
+/** Callers validate the envelope. Consent, admin access and the credential are checked here. */
+export async function deliver(
+  profileId: string,
+  report: object,
+  signal?: AbortSignal
+): Promise<Delivery> {
+  let requested = false;
+
   try {
-    if (!(await allowBugReport(context.sbUserId))) return false;
+    if (!(await allowBugReport(profileId))) return "not_sent";
     // A tool can outlive an opt-in, an admin grant or a secret rotation.
-    if (!(await canReportOrganicBug(context.sbUserId))) return false;
+    if (!(await canReportOrganicBug(profileId))) return "not_sent";
     const token = intakeToken();
 
-    if (!token || signal?.aborted) return false;
+    if (!token || signal?.aborted) return "not_sent";
     const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
+
+    requested = true;
     const response = await fetch(BUG_INTAKE_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(report.data),
+      body: JSON.stringify(report),
       cache: "no-store",
       credentials: "omit",
       redirect: "error",
@@ -125,8 +144,11 @@ export async function submitBugReport(
     // An unconfirmed write is never retried, read back, logged or passed to the model.
     void response.body?.cancel().catch(() => {});
 
-    return response.status === 204;
+    if (response.status === 204) return "sent";
+
+    // Only a refusal proves that nothing was filed.
+    return response.status >= 400 && response.status < 500 ? "not_sent" : "unconfirmed";
   } catch {
-    return false;
+    return requested ? "unconfirmed" : "not_sent";
   }
 }

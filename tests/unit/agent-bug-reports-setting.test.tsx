@@ -66,6 +66,17 @@ test("chat confirms delivery only for a positive receipt", () => {
     expect(title(response)).toBe("Bug report unconfirmed");
 });
 
+test("chat states what happened to a display issue and never assumes delivery", () => {
+  const title = (output: unknown) =>
+    resolveOrganicToolVisualIdentity("report_display_issue", {}, output).completedTitle;
+
+  expect(title({ status: "sent" })).toBe("Display issue reported");
+  expect(title({ status: "already_sent" })).toBe("Display issue already reported");
+  expect(title({ status: "not_sent" })).toBe("Display issue not sent");
+  for (const response of [{ status: "unconfirmed" }, { status: true }, {}, undefined])
+    expect(title(response)).toBe("Display issue report unconfirmed");
+});
+
 describe("Preferences → Labs", () => {
   test("shows only the confirmed admin preference and sends just the boolean choice", async () => {
     send.mockImplementation(async (_url, init) =>

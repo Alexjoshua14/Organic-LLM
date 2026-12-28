@@ -179,6 +179,28 @@ Only one submission can be attempted per compiled tool set. The model sees only
 `{ sent: boolean }`. An unconfirmed write is never retried automatically.
 [Deployment and consent](./ergon/README.md#agent-bug-reports) describe the dedicated intake.
 
+### `report_display_issue` (opt-in product feedback)
+
+A glitch can be real when every tool succeeded, such as a diagram menu that shows a mark
+instead of a name. Under the same opt-in, the model can report a problem **the user described**
+in Organic's interface. It is offered in chat and queued turns, never to workers, which cannot
+see the screen.
+
+The model picks a component, symptom, trigger and impact from
+[fixed choices](../lib/bug-reports/display-issues.ts). There is no free text. The report is
+marked as a user observation. The server adds whether the related tool completed or failed in
+this run, or that it saw none. It cannot check that the model understood the user correctly.
+
+| Status | Meaning |
+|---|---|
+| `sent` | The receiver confirmed it |
+| `already_sent` | The same component and symptom were reported in the last seven days on this app version |
+| `not_sent` | Nothing was filed. It can be tried again in a later message |
+| `unconfirmed` | It left Organic without a clear answer, so it is not repeated |
+
+The repeat check is a short-lived key in the rate-limit store. If the store is unavailable,
+nothing is sent. Chat gets one short sentence, never the report itself.
+
 ### `manage_tasks` (durable Ergon todos)
 
 Always available in the main chat. Lets Aion manage the user's **durable** todo list (the `/ergon` page) via the Supabase data layer (RLS-scoped): `CREATE_TASKS`, `UPDATE_TASK`, `COMPLETE_TASK`, `LIST_TASKS`. Categories are passed by name (resolve-or-create). Returns a compact `{ kind: "ergon-tasks", action, tasks }` payload rendered by [`ErgonTaskResult`](../components/ergon/ErgonTaskResult.tsx) with a link to `/ergon`. Distinct from `kanban_board`: that is a client-side puppet board; `manage_tasks` writes through to the database.

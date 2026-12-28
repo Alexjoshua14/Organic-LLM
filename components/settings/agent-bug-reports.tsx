@@ -108,10 +108,10 @@ export function AgentBugReportsSetting({
         mainText={<span role="status">{status}</span>}
         subtext={
           <span id={descriptionId}>
-            Let agents report tool failures to Coalescence Labs’ private Ergon board. Reports
-            include the feature, failure type and count, impact on the task, app version and whether
-            the tool ran in the background. Chat text, files and account details stay out. Turning
-            this off stops future reports.
+            Let agents report tool failures, and display problems you point out, to Coalescence
+            Labs’ private Ergon board. Reports include the feature, type of problem, failure count,
+            impact on the task, app version and whether the tool ran in the background. Chat text,
+            files and account details stay out. Turning this off stops future reports.
           </span>
         }
         title="Agent bug reports"

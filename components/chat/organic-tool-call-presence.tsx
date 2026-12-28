@@ -239,6 +239,24 @@ export function resolveOrganicToolVisualIdentity(
     };
   }
 
+  if (key === "report_display_issue") {
+    const titles: Record<string, string> = {
+      sent: "Display issue reported",
+      already_sent: "Display issue already reported",
+      not_sent: "Display issue not sent",
+    };
+
+    return {
+      seed: "tool-organic-bug-report",
+      category: "Organic LLM",
+      inFlightTitle: "Reporting display issue…",
+      completedTitle: titles[String(outputRec?.status)] ?? "Display issue report unconfirmed",
+      subtitle: "Coalescence Labs",
+      specialistName: null,
+      intensity: 0.58,
+    };
+  }
+
   if (key === "web_search") {
     const query = firstNonEmptyString(inputRec?.query, inputRec?.q);
 

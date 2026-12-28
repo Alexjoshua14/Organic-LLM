@@ -17,6 +17,7 @@ import { withOrganicBugReporting } from "@/lib/llm/organic-bug-tool";
 import { LEDGER_UNAVAILABLE } from "@/lib/llm/subagents/research/ledger";
 import { prepareWorkerTools } from "@/lib/llm/subagents/worker/prepare-input";
 import { DEFAULT_ERGON_BASE_URL } from "@/lib/schemas/ergon-connection";
+import { redis } from "@/lib/redis/redis";
 import * as supabase from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 
@@ -284,6 +285,8 @@ describe("agent bug reporting tool", () => {
     });
 
     expect(worker.tools).toHaveProperty("report_organic_bug");
+    expect(worker.tools).not.toHaveProperty("report_display_issue");
+    expect(worker.instructions).not.toContain("report_display_issue");
     expect(worker.instructions).toContain("report_organic_bug");
     expect(worker.toolSchemaText).not.toContain(TOKEN);
     expect(send).not.toHaveBeenCalled();
@@ -476,5 +479,144 @@ describe("agent bug reporting tool", () => {
       expect(await turn.report()).toEqual({ sent: false });
     }
     expect(send).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("display issues the user points out", () => {
+  const issue = {
+    component: "diagram",
+    symptom: "missing_content",
+    trigger: "on_select",
+    impact: "partial",
+  } as const;
+  const claims = new Map<string, unknown>();
+  let storeDown: boolean;
+  const store = {
+    set: async (key: string, value: unknown, config?: { nx?: boolean; ex?: number }) => {
+      if (storeDown) throw new Error(PRIVATE);
+      if (config?.nx && claims.has(key)) return null;
+      expect(config?.ex).toBeGreaterThan(0);
+      claims.set(key, value);
+
+      return "OK";
+    },
+    get: async (key: string) => claims.get(key) ?? null,
+    del: async (key: string) => Number(claims.delete(key)),
+  };
+
+  beforeEach(() => {
+    choices.set(OWNER, true);
+    claims.clear();
+    storeDown = false;
+    Object.assign(redis, store);
+  });
+  afterEach(() => {
+    for (const name of Object.keys(store)) Reflect.deleteProperty(redis, name);
+  });
+
+  /** A new message compiles its tools again, so nothing in memory carries over. */
+  function turn(result?: unknown, sbUserId = OWNER) {
+    const { tools } = withOrganicBugReporting(
+      {
+        tools: {
+          make_mermaid_diagram: tool({ inputSchema: z.object({}), execute: async () => result }),
+        },
+        toolInstructions: "",
+      },
+      { ...context, sbUserId }
+    );
+
+    return {
+      draw: () => tools.make_mermaid_diagram.execute!({}, options),
+      report: (value: unknown = issue, signal?: AbortSignal) =>
+        tools.report_display_issue.execute!(value, { ...options, abortSignal: signal }),
+    };
+  }
+  const body = (call = 0) => JSON.parse(String(send.mock.calls[call][1]?.body));
+
+  test("reports a glitch beside a tool that succeeded, without claiming a failure", async () => {
+    const current = turn({ success: true, diagram: PRIVATE });
+
+    await current.draw();
+    expect(await current.report()).toEqual({ status: "sent" });
+    expect(body()).toEqual({
+      ...issue,
+      version: 3,
+      kind: "display_issue",
+      reportId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+      evidence: { source: "user_observation", toolOutcome: "completed" },
+      system: { appVersion: APP_VERSION, surface: "aion", mode: "queued" },
+    });
+    expect(String([...claims.keys()])).not.toContain(PRIVATE);
+  });
+
+  test("states only what the server saw the tool do in this message", async () => {
+    for (const [result, toolOutcome] of [
+      [{ success: true, validationError: PRIVATE }, "failed"],
+      [{ error: "Permission denied" }, "not_observed"],
+    ] as const) {
+      claims.clear();
+      const current = turn(result);
+
+      await current.draw();
+      await current.report();
+      expect(body(send.mock.calls.length - 1).evidence.toolOutcome).toBe(toolOutcome);
+    }
+    claims.clear();
+    // The user usually points it out in a later message, when no tool has run.
+    await turn().report();
+    expect(body(2).evidence.toolOutcome).toBe("not_observed");
+  });
+
+  test("files the same issue once, in one message and across later ones", async () => {
+    const current = turn();
+
+    expect(await Promise.all([current.report(), current.report()])).toEqual([
+      { status: "sent" },
+      { status: "not_sent" },
+    ]);
+    expect(await turn().report({ ...issue, trigger: "unknown" })).toEqual({
+      status: "already_sent",
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await turn().report({ ...issue, symptom: "stuck_loading" })).toEqual({ status: "sent" });
+    choices.set(OTHER, true);
+    expect(await turn(undefined, OTHER).report()).toEqual({ status: "sent" });
+  });
+
+  test("a refused report can be tried again, an unconfirmed one is never sent twice", async () => {
+    send.mockResolvedValueOnce(new Response(PRIVATE, { status: 400 }));
+    expect(await turn().report()).toEqual({ status: "not_sent" });
+    expect(await turn().report()).toEqual({ status: "sent" });
+
+    claims.clear();
+    send.mockRejectedValueOnce(new DOMException(PRIVATE, "TimeoutError"));
+    expect(await turn().report()).toEqual({ status: "unconfirmed" });
+    expect(await turn().report()).toEqual({ status: "unconfirmed" });
+    claims.clear();
+    send.mockResolvedValueOnce(new Response(PRIVATE, { status: 503 }));
+    expect(await turn().report()).toEqual({ status: "unconfirmed" });
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  test("sends nothing without consent, access, a valid choice or the repeat check", async () => {
+    for (const bad of [
+      { ...issue, note: PRIVATE },
+      { ...issue, symptom: PRIVATE },
+      { ...issue, toolOutcome: "failed" },
+      { component: "diagram" },
+    ])
+      expect(await turn().report(bad)).toEqual({ status: "not_sent" });
+    expect(await turn().report(issue, AbortSignal.abort())).toEqual({ status: "not_sent" });
+    storeDown = true;
+    expect(await turn().report()).toEqual({ status: "not_sent" });
+    storeDown = false;
+    choices.set(OWNER, false);
+    expect(await turn().report()).toEqual({ status: "not_sent" });
+    choices.set(OWNER, true);
+    admins.delete(OWNER);
+    expect(await turn().report()).toEqual({ status: "not_sent" });
+    expect(send).not.toHaveBeenCalled();
+    expect(claims.size).toBe(0);
   });
 });
