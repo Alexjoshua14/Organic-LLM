@@ -70,12 +70,13 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const result = await regenerateChatSummary(chatId);
 
-  if (result.error) {
-    const message = result.error;
-    const isNoMessages = message.toLowerCase().includes("no messages");
+  if (result.busy) {
+    return NextResponse.json({ status: "busy", error: result.error }, { status: 409 });
+  }
 
-    if (isNoMessages) {
-      return NextResponse.json({ error: message }, { status: 400 });
+  if (result.error) {
+    if (result.error === "No messages found for chat") {
+      return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
     logRouteError(logger, "POST", result.error);
@@ -85,5 +86,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   return NextResponse.json({
     data: result.data ?? "",
+    previewUpdated: result.previewUpdated,
   });
 }

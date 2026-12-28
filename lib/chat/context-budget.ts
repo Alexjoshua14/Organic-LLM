@@ -15,6 +15,12 @@ import {
   formatActivatedMemoriesBlock,
   readActivatedMemories,
 } from "@/lib/memory/activated-thread-memories";
+import { arcadiaIdleCompactOptions } from "@/lib/chat/arcadia-idle-compaction";
+import {
+  combineArcadiaCompactBoundaries,
+  isSummarizedMarkerLoaded,
+  summarizedCompactThroughMs,
+} from "@/lib/chat/arcadia-manual-compaction";
 import { selectArcadiaContextMessages } from "@/lib/chat/arcadia-token-context";
 import { approximateTokenCount } from "@/lib/chat/approximate-token-count";
 import {
@@ -145,6 +151,11 @@ export type ContextBudgetEstimate = {
   runtime?: RuntimeSnapshot;
   /** `server` when built from context assembly; `default` for new-thread baseline; `client` for local compose. */
   source?: "server" | "default" | "client";
+  /**
+   * Server-persisted sticky compact marker (`thread_summaries.last_summarized_message_id`).
+   * Opaque id from the server — client compose must not invent this.
+   */
+  lastSummarizedMessageId?: string | null;
 };
 
 export type ContextBudgetLastTurn = {
@@ -196,6 +207,11 @@ export type ContextBudgetScaffold = {
   activeToolNames: string[];
   /** Absent / undefined means pack the full thread (e.g. Arcadia). */
   contextMessageLimit?: number;
+  /**
+   * Server-persisted sticky compact marker. Client compose applies the same boundary the
+   * send path uses; never derived from client-authoritative message ids.
+   */
+  lastSummarizedMessageId?: string | null;
   source: "server";
 };
 
@@ -212,6 +228,7 @@ export type FinalizeContextBudgetParams = {
   memoriesInjected?: number;
   lastTurn?: ContextBudgetLastTurn;
   memoryContext?: ContextMemoryReference[];
+  lastSummarizedMessageId?: string | null;
   runtime?: RuntimeSnapshot;
   source?: ContextBudgetEstimate["source"];
 };
@@ -234,6 +251,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    lastSummarizedMessageId,
     runtime,
     source,
   } = params;
@@ -272,6 +290,7 @@ export function finalizeContextBudget(params: FinalizeContextBudgetParams): Cont
     memoriesInjected,
     lastTurn,
     memoryContext,
+    lastSummarizedMessageId,
     runtime,
     source,
   };
@@ -289,6 +308,7 @@ export function scaffoldFromStreamBudget(budget: ContextBudgetEstimate): Context
     memoryContext: budget.memoryContext,
     activeToolNames: budget.activeToolNames ?? [],
     contextMessageLimit: budget.contextMessageLimit,
+    lastSummarizedMessageId: budget.lastSummarizedMessageId,
     source: "server",
   };
 }
@@ -310,11 +330,19 @@ export function withLastTurnSnapshot(budget: ContextBudgetEstimate): ContextBudg
 
 /** Keep a measured last send when a later scaffold/poll omits it. */
 export function mergePreservedLastTurn<
-  T extends { lastTurn?: ContextBudgetLastTurn; memoryContext?: ContextMemoryReference[] },
+  T extends {
+    lastTurn?: ContextBudgetLastTurn;
+    memoryContext?: ContextMemoryReference[];
+    lastSummarizedMessageId?: string | null;
+  },
 >(
   incoming: T,
   previous:
-    | { lastTurn?: ContextBudgetLastTurn; memoryContext?: ContextMemoryReference[] }
+    | {
+        lastTurn?: ContextBudgetLastTurn;
+        memoryContext?: ContextMemoryReference[];
+        lastSummarizedMessageId?: string | null;
+      }
     | null
     | undefined
 ): T {
@@ -322,6 +350,10 @@ export function mergePreservedLastTurn<
     ...incoming,
     lastTurn: incoming.lastTurn ?? previous?.lastTurn,
     memoryContext: incoming.memoryContext ?? previous?.memoryContext,
+    lastSummarizedMessageId:
+      incoming.lastSummarizedMessageId !== undefined
+        ? incoming.lastSummarizedMessageId
+        : previous?.lastSummarizedMessageId,
   };
 }
 
@@ -389,15 +421,35 @@ export type ContextMessageCountInput = {
   experience?: ChatExperience;
   /** The scaffold's limit; absent packs the whole thread. */
   contextMessageLimit?: number;
+  /** Server-persisted sticky compact marker for Arcadia HUD packing. */
+  lastSummarizedMessageId?: string | null;
 };
 
 /** The messages {@link composeContextBudget} packs into the next send. */
 function packContextMessages(input: ContextMessageCountInput): UIMessage[] {
-  const { threadMessages, experience, contextMessageLimit: limit } = input;
+  const {
+    threadMessages,
+    experience,
+    contextMessageLimit: limit,
+    lastSummarizedMessageId = null,
+  } = input;
 
   if (experience === "arcadia") {
-    return selectArcadiaContextMessages(threadMessages, { countTokens: cachedMessageTextTokens })
-      .contextMessages;
+    const idleCompactOptions = arcadiaIdleCompactOptions({
+      messages: threadMessages,
+      nowMs: Date.now(),
+    });
+    const compactOptions = combineArcadiaCompactBoundaries({
+      ...idleCompactOptions,
+      summarizedThroughMs: summarizedCompactThroughMs(threadMessages, lastSummarizedMessageId),
+      hasSummarizedMarker: isSummarizedMarkerLoaded(threadMessages, lastSummarizedMessageId),
+    });
+
+    return selectArcadiaContextMessages(threadMessages, {
+      countTokens: cachedMessageTextTokens,
+      ...compactOptions,
+      summarizedThroughMessageId: lastSummarizedMessageId,
+    }).contextMessages;
   }
 
   return limit == null || limit <= 0 ? threadMessages : threadMessages.slice(-limit);
@@ -515,10 +567,12 @@ export function composeContextBudget(params: ComposeContextBudgetParams): Contex
   });
 
   const limit = scaffold.contextMessageLimit;
+  const lastSummarizedMessageId = scaffold.lastSummarizedMessageId ?? null;
   const packedMessages = packContextMessages({
     threadMessages,
     experience,
     contextMessageLimit: limit,
+    lastSummarizedMessageId,
   });
 
   let messagesTokens = 0;
@@ -595,6 +649,7 @@ export function composeContextBudget(params: ComposeContextBudgetParams): Contex
     memoriesInjected: scaffold.memoriesInjected,
     lastTurn: scaffold.lastTurn,
     memoryContext,
+    lastSummarizedMessageId,
     source: "client",
   });
 }

@@ -15,6 +15,7 @@ import {
   decryptFromStorage,
   encryptForStorage,
 } from "@/lib/crypto/message-encryption";
+import { stampTrustedMessageCreatedAt } from "@/lib/chat/arcadia-idle-compaction";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
 import { threadHrefFromRow, type ThreadListRow } from "@/lib/chat/thread-routing-candidates";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
@@ -84,9 +85,17 @@ function decryptMessageRowContent(message: Message, ownerId: string): Message {
   };
 }
 
+function rowCreatedAt(message: Message): unknown {
+  return (message as Message & { created_at?: string }).created_at;
+}
+
 function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[] {
   const uiMessages = messages
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null);
 
   if (uiMessages.length !== messages.length) {
@@ -99,13 +108,13 @@ function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[]
 /** Newest-first rows (as queried) → chronological `UIMessage`s, decrypted for `ownerId`. */
 function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] {
   return rows
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null)
     .reverse();
-}
-
-function encryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
-  return encryptForStorage(summaryText, buildThreadSummaryContext(ownerId, chatId));
 }
 
 function decryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
@@ -1385,7 +1394,8 @@ export async function getConversationSummary(chatId: string): Promise<Result<str
 
 export async function updateConversationSummary(
   chatId: string,
-  conversationSummary: string
+  conversationSummary: string,
+  expectedOwnerId?: string
 ): Promise<SimpleResult> {
   if (conversationSummary.trim().length === 0) {
     return {
@@ -1404,16 +1414,21 @@ export async function updateConversationSummary(
     };
   }
 
+  const ownerId = threadOwnerContext.data.ownerId;
+
+  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) {
+    return { ok: false, error: new Error("Thread owner changed") };
+  }
+
   const { error } = await sb
     .from("threads")
     .update({
-      conversation_summary: encryptConversationSummaryValue(
-        conversationSummary,
-        threadOwnerContext.data.ownerId,
-        chatId
-      ),
+      conversation_summary: encryptConversationSummaryValue(conversationSummary, ownerId, chatId),
     })
-    .eq("id", chatId);
+    .eq("id", chatId)
+    .eq("owner_id", ownerId)
+    .select("id")
+    .single();
 
   if (error) {
     return {

@@ -1,0 +1,5 @@
+/* While compacting, the row is the standard processing shimmer. Once settled it is a lasting
+   marker, not an activity label, so it takes the readable secondary text color. */
+.thread-compaction:not([data-compaction="running"]) .processing-text-burn {
+  --ptb-shine-dim: var(--muted-foreground);
+}
