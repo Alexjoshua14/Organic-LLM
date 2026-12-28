@@ -37,7 +37,9 @@ label.organic-focus-scope:has(
 .organic-focus:is(
     textarea,
     input:not([type="radio"], [type="checkbox"], [type="range"])
-  ):focus-visible {
+  ):focus-visible,
+.organic-focus-scope
+  :is(textarea, input:not([type="radio"], [type="checkbox"], [type="range"])):focus-visible {
   background-image: none;
 }
 
