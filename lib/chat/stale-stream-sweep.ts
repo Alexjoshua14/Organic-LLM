@@ -23,6 +23,8 @@ export type StreamLiveness = null | true | "DONE";
 export type StaleStreamSweepDeps = {
   listIdle: (idleBefore: Date, limit: number) => Promise<ActiveStreamMarker[]>;
   streamStatus: (streamId: string) => Promise<StreamLiveness>;
+  /** For a stream Redis still calls live: its producer is silent and holds no turn lease. */
+  abandoned: (threadId: string, streamId: string) => Promise<boolean>;
   clear: (threadId: string, streamId: string) => Promise<boolean>;
 };
 
@@ -46,7 +48,8 @@ export type StaleStreamSweepReport = {
  *
  * A marker is cleared only when all three hold:
  * 1. the thread row has been idle for {@link STALE_STREAM_IDLE_MS};
- * 2. Redis reports no live stream under that id (missing, expired, or done);
+ * 2. Redis reports no live stream under that id (missing, expired, or done), or still lists one
+ *    whose producer neither answers nor holds a turn lease (a killed server never writes DONE);
  * 3. the row still carries the same id when cleared (compare-and-set).
  *
  * When liveness cannot be checked, nothing is cleared. See `docs/thread-session-architecture.md`.
@@ -68,7 +71,10 @@ export async function sweepStaleActiveStreams(
 
   for (const marker of markers) {
     try {
-      if ((await deps.streamStatus(marker.streamId)) === true) {
+      if (
+        (await deps.streamStatus(marker.streamId)) === true &&
+        !(await deps.abandoned(marker.threadId, marker.streamId))
+      ) {
         report.live += 1;
         continue;
       }
@@ -95,9 +101,11 @@ async function defaultDeps(): Promise<StaleStreamSweepDeps> {
   const [
     { listIdleActiveStreams, clearActiveStreamIfUnchanged },
     { createChatResumableStreamContext },
+    { isStreamAbandoned },
   ] = await Promise.all([
     import("@/data/supabase/active-streams"),
     import("@/lib/chat/resumable-sse-stream"),
+    import("@/lib/chat/stream-liveness"),
   ]);
   let context: ReturnType<typeof createChatResumableStreamContext> | null = null;
 
@@ -106,6 +114,7 @@ async function defaultDeps(): Promise<StaleStreamSweepDeps> {
     // Throws without REDIS_URL, which the loop records as a failure rather than clearing blind.
     streamStatus: async (streamId) =>
       (await (context ??= createChatResumableStreamContext())).hasExistingStream(streamId),
+    abandoned: isStreamAbandoned,
     clear: clearActiveStreamIfUnchanged,
   };
 }

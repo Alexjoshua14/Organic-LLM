@@ -73,6 +73,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Turn persistence | `app/api/ai/speak/realtime/transcript/route.ts`, `lib/speak/persist-voice-turns.ts`, `lib/speak/voice-turns.ts` |
 | Tool compile | `lib/llm/compile-speak-tools.ts` |
 | Tool execution | `lib/speak/execute-speak-tool.ts` |
+| Tool-call trace (transcript line, arg issues) | `lib/speak/tool-trace.ts` |
 | Realtime instructions | `lib/system-prompt/speak-realtime.ts` |
 | Modality schema | `lib/schemas/speak-modalities.ts` |
 

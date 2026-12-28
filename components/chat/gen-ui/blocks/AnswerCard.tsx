@@ -4,6 +4,7 @@ import type { AnswerCardBlock } from "@/lib/schemas/gen-ui";
 
 import { useState } from "react";
 
+import { ErgonAwareLink } from "@/components/chat/ergon-aware-link";
 import { GenUIMarkdown } from "@/components/chat/gen-ui/GenUIMarkdown";
 import { GrowToggle } from "@/components/chat/gen-ui/GrowToggle";
 import { spacing } from "@/lib/design-tokens/spacing";
@@ -130,14 +131,14 @@ function AnswerCardCondensed({ block, partial }: Omit<AnswerCardProps, "condense
                       {sources.map((src, i) => (
                         <li key={i}>
                           {src.url ? (
-                            <a
+                            <ErgonAwareLink
                               href={src.url}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="organic-focus text-accent underline underline-offset-2"
                             >
                               {src.label}
-                            </a>
+                            </ErgonAwareLink>
                           ) : (
                             src.label
                           )}
@@ -240,14 +241,14 @@ export function AnswerCard({ block, partial, condensed = false }: AnswerCardProp
               <span key={i}>
                 {i > 0 ? ", " : null}
                 {src.url ? (
-                  <a
+                  <ErgonAwareLink
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-accent underline-offset-2 hover:underline max-sm:underline max-sm:decoration-accent/40 pointer-coarse:inline-block pointer-coarse:py-1.5"
                   >
                     {src.label}
-                  </a>
+                  </ErgonAwareLink>
                 ) : (
                   src.label
                 )}

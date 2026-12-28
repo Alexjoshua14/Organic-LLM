@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
 import { parseMermaidDiagramPayload } from "@/lib/mermaid/source";
 
@@ -10,7 +12,7 @@ type MermaidToolDiagramProps = {
 };
 
 /** Inline diagram from `make_mermaid_diagram` dual-source tool output. */
-export function MermaidToolDiagram({
+export const MermaidToolDiagram = memo(function MermaidToolDiagram({
   output,
   toolCallId,
   interactive = true,
@@ -31,4 +33,4 @@ export function MermaidToolDiagram({
       title={payload.title ?? undefined}
     />
   );
-}
+});
