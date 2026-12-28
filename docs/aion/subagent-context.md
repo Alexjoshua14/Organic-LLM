@@ -27,6 +27,37 @@ that quote. User quotes are verified against the owned source message. Live outp
 at dispatch time. Identical attached content from the same source is delivered once; the
 manifest records `duplicateOf` for repeated items.
 
+## Read-only by default
+
+`access` is `"read"` unless the orchestrator sets `"write"`, which it should do only when the user
+asked for the change. A read-only run isn't given the tools that change things (filing or updating
+a ticket, commenting, starting a coding agent), so the limit doesn't depend on the brief's wording
+or on the model obeying it. Naming one of those tools in a read-only dispatch is refused. The same
+rule applies when the assignment is sized and when it runs, and an assignment saved without
+`access` reads only.
+
+A message the user sends straight to a subagent has write access. A dispatch chosen by the
+fallback router is read-only. The dispatch card says "read-only" or "can make changes".
+
+`WORKER_READ_TOOLS` in `lib/llm/subagents/worker/tool-access.ts` and
+`lib/llm/ergon-read-tools.ts` list the tools a read-only run keeps. A tool in neither counts as a
+write, so a new read tool needs an entry.
+
+One tool that sends something out is allowed in a read-only run: `report_organic_bug`, the opt-in
+product feedback tool. It takes no free text, only reports a failure the server saw in that run,
+and exists only for accounts that turned it on. A dispatch that names its own tool list still gets
+only the tools on that list.
+
+## A run that ends without a report
+
+Some runs finish their tools and then stop with only thinking, or nothing. The worker then makes
+one more request with the same instructions and tools, tool use off, the collected results, and a
+closing user turn that asks for the report. For Claude models all thinking is left out, because
+Claude rejects thinking replayed in a changed conversation and any request that ends on the
+assistant's turn. If that request fails or returns nothing, the run is marked blocked and says
+which step failed. It never repeats a tool call. Code: `lib/llm/subagents/worker/deliverable.ts`
+and `replay.ts`.
+
 ## History and preflight
 
 `history: "continue"` is the default and preserves the recent worker-history prefix.

@@ -6,24 +6,31 @@ import {
   appendThreadMessagesWithAdmin,
   getSubagentThreadLink,
   readThreadMessagesWithAdmin,
+  saveSubagentActivity,
   setSubagentThreadStatus,
 } from "@/data/supabase/subagent-threads";
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
 import { subagentGoalBrief } from "@/lib/llm/subagents/threads/messages";
+import {
+  isOwnedSubagentRunHandoff,
+  SUBAGENT_HANDOFF_DETACHED,
+} from "@/lib/llm/subagents/worker/handoff";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
 import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 
 /** Queue stores only references; assignment text remains in the encrypted child thread. */
 export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: string) {
-  const run = item.payload.subagentRun!;
+  const queued = item.payload.subagentRun!;
+  const { modelId, effort, tools, goalId, agentId, assignedAt, orchestratorId } = queued;
+  const run = { goalId, agentId, assignedAt, orchestratorId };
   const threadId = item.thread_id;
   const link = await getSubagentThreadLink(threadId, ownerId);
 
-  if (!link || link.agentId !== run.agentId || link.parentThreadId !== run.orchestratorId) {
+  if (!isOwnedSubagentRunHandoff(link, run)) {
     return {
       ok: false as const,
-      error: "Subagent thread is no longer attached to this orchestrator",
+      error: SUBAGENT_HANDOFF_DETACHED,
     };
   }
   const [assignment] = await readThreadMessagesWithAdmin({
@@ -41,7 +48,9 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
     assignment,
     threadId,
     ownerId,
-    modelId: run.modelId,
+    modelId,
+    effort,
+    toolAllowlist: tools,
     zeroDataRetention: item.payload.zeroDataRetention === true,
     workerName: identity.name,
     workerRole: identity.role,
@@ -54,6 +63,8 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
       appendMessages: (id, messages) =>
         appendThreadMessagesWithAdmin({ threadId: id, ownerId, messages }),
       setStatus: (id, status) => setSubagentThreadStatus({ threadId: id, ownerId, status }),
+      saveActivity: (id, record, claim) =>
+        saveSubagentActivity({ threadId: id, ownerId, record, claim }),
     },
     recordUsage: (usage) =>
       recordGatewayCallUsage({

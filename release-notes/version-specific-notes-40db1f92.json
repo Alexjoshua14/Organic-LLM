@@ -1,0 +1,5 @@
+{
+  "title": "Release notes follow the build you’re using",
+  "detail": "Compare versions and see which revision is running. If the app can’t verify a change, it tells you when the notes are incomplete or unavailable.",
+  "path": "lib/release-notes/identity.ts"
+}

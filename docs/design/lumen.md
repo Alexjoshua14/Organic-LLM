@@ -24,6 +24,7 @@ directly.
 - Shared buttons, selectors and menu rows: `organic-lumen-interactive` in `lumen.css` (dark rim, light shadow). Menu navigation's neutral glass and contained rim stay in `styles/globals.css`.
 - Organic-only modifiers stay in `styles/globals.css`: the memory halo (`core-input-memory-lumen`) and the chips' glass fill.
 - Chips and actions: [`components/chat/composer-action-button.tsx`](../../components/chat/composer-action-button.tsx)
+- User messages: `UserMessageSurface` in [`components/chat/user-message-surface.tsx`](../../components/chat/user-message-surface.tsx), with its light and size in `styles/globals.css` (`user-message-lumen`).
 
 Every Lumen variable starts with `--cl-`. A change to a variable or class name, or to how a
 variant looks, is a breaking change for the package: bump its version (see its README).
@@ -71,7 +72,18 @@ Every Lumen surface is one of these. Use one before inventing another; add a new
 | **Shell rim**   | `HomeComposerLumenShell` (`home-composer-lumen-*`)                                            | The prompt shell; sized from its resting height so a growing composer keeps the same glow                                                                                        |
 | **Card rim**    | `chat-style-card-host` › `-stage` › `chat-style-lumen-rim`, the card itself `chat-style-card` | A selected or chosen card (style cards, Launchpad starters, active task rows). The card's own edge is Lumen's too: warm in dark, neutral in light; never set it in the component |
 | **Orb**         | `lumen-orb`, colour via `--cl-lumen-orb-color`                                                   | Lumen shown on its own, such as Kelvin swatches; dark surfaces only                                                                                                              |
+| **User message** | `UserMessageSurface` (`user-message-lumen` › `lumen-rim-backlight--on` + `user-message-surface`) | What the user said, in every thread. The engaged chip's rim and resting shadow at a fixed size: a measured rim would widen into a smudge on a long message. It doesn't react to hover |
 | **Panel focus** | `.core-input-options-panel:focus-visible`                                                     | A panel that takes focus: a faint glow in dark, the hover shadow in light, never a ring                                                                                          |
+| **Attention**   | `organic-lumen-attention` on an opaque surface                                                | A surface waiting on the person: an approval, a message to send again, an error to act on. Dark: the rim behind the surface at 0.36, breathing 0.26–0.36 on the chip rhythm. Light: the hover shadow, still. The surface must not start a stacking context, or the rim lands on its fill |
+| **Surface**     | `organic-lumen-surface`                                                                       | A surface that isn't pressable, such as a Stage piece: hover lifts it softly. Dark: the rim at `--cl-lumen-surface-hover` (0.18). Light: the resting shadow. Same stacking rule as Attention |
+| **Scope**       | `organic-lumen-scope` on an owned region; `useLumenPress`, `useLumenRequest`, `useLumenActivity` | Lumen in place of hover fills, as `organic-focus-scope` does for focus. Controls (the roles that take a pointer) lift at `--cl-lumen-control-hover` (0.36) in dark and the hover shadow in light. A press fades the light to the surface level and back over `--cl-lumen-pulse-duration` (twice the Lumen fade). A pending request breathes like an engaged chip; one that took longer than 2 seconds (the owner's threshold, `LUMEN_RESULT_AFTER_MS`) pulses to the engaged level once for success, twice for failure. Composer chips, prompt-shell controls, `organic-lumen-interactive` and links in running text keep their own treatment |
+
+Within a scope, hover changes light, not fill: a tool loses its hover background, and a pressed
+or open tool keeps the fill that marks its state. Reduced motion keeps the levels and drops the
+pulses, breathing and fades; `useLumenPress` then marks nothing, and its mark always clears
+within `LUMEN_PRESS_CLEAR_MS`. `useLumenRequest` follows one control's own request.
+`useLumenActivity` follows work a control stands for but didn't start, such as an agent's turn,
+and reports success only when the caller passes no error.
 
 ## Rules for a new lumen surface
 
@@ -87,8 +99,8 @@ Every Lumen surface is one of these. Use one before inventing another; add a new
 
 ## Not covered here
 
-- **Keyboard focus** is an ink and a wash, not a rim: see [Focus feedback](./focus-feedback.md).
-  Its light appearance keeps a deeper Lumen-family ink.
+- **Keyboard focus** is a soft fill inside this glow or shadow, not a rim: see
+  [Focus feedback](./focus-feedback.md).
 - **The auto-model pill** carries its own light handling.
 - **Admin index cards** still use a warm Lumen-tinted shadow in light mode. It predates this
   rule and should move to the shadow tokens.

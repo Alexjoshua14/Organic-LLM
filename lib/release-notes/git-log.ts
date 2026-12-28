@@ -65,7 +65,7 @@ export function formatCommitLogForPrompt(commits: GitCommitEntry[]): string {
           : "Paths: (none)";
       const body = c.body.trim() ? `\n${c.body.trim()}` : "";
 
-      return `- ${c.sha.slice(0, 12)} ${c.subject}${body}\n  ${paths}`;
+      return `- ${c.sha} ${c.subject}${body}\n  ${paths}`;
     })
     .join("\n\n");
 }

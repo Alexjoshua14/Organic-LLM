@@ -49,6 +49,7 @@ type TicketToolDeps = ErgonConfigDeps & {
   fetch?: Fetch;
   callTool?: typeof callErgonTool;
   readOnly?: boolean;
+  rollingWindows?: boolean;
   /** The browser's IANA zone, for reminder times. */
   userTimeZone?: string | null;
   now?: () => number;
@@ -115,6 +116,19 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
       description:
         "Search and list engineering tickets in the connected Ergon workspace. Find existing tickets before creating new work.",
       inputSchema: z.object({
+        ...(deps.rollingWindows
+          ? {
+              updatedWithinMinutes: z
+                .number()
+                .int()
+                .min(1)
+                .max(10080)
+                .optional()
+                .describe(
+                  "For a rolling window of recent updates, pass the exact requested number of minutes."
+                ),
+            }
+          : {}),
         query: z.string().optional().describe("Search identifier, title and description"),
         project: z.string().optional(),
         state: z.string().optional().describe("State name or type, e.g. In Progress or completed"),
@@ -122,10 +136,11 @@ export async function createErgonTicketTools(sbUserId: string, deps: TicketToolD
         limit: z.number().int().optional(),
         cursor: z.string().optional(),
       }),
-      execute: async ({ limit, ...input }) =>
+      execute: async ({ limit, updatedWithinMinutes, ...input }) =>
         call("list_issues", {
           ...input,
-          limit: Math.min(100, Math.max(1, limit ?? 25)),
+          ...(updatedWithinMinutes ? { updatedAt: `-PT${updatedWithinMinutes}M` } : {}),
+          limit: Math.min(updatedWithinMinutes ? 60 : 100, Math.max(1, limit ?? 25)),
         }),
     }),
     ergon_get_issue: tool({

@@ -1,5 +1,5 @@
 import type { AdminContext } from "@/lib/admin/require-admin";
-import type { AdminReleasePayload } from "@/lib/release-notes/preview-manifest";
+import type { AdminReleasePayload } from "@/lib/release-notes/identity";
 
 export function createAdminReleaseHandler(deps: {
   requireAdmin(): Promise<AdminContext | null>;

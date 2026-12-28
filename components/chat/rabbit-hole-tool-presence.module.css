@@ -251,9 +251,11 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--spacing-inline-sm);
-  width: 100%;
+  /* Bleeds past the text so the focus fill has room around it. */
+  width: calc(100% + 2 * var(--spacing-inset-sm));
   min-height: 44px;
-  padding: 6px 0;
+  margin-inline: calc(-1 * var(--spacing-inset-sm));
+  padding: var(--spacing-stack-sm) var(--spacing-inset-sm);
   border: 0;
   background: none;
   color: inherit;
@@ -444,7 +446,8 @@
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  padding: 0;
+  margin-inline: calc(-1 * var(--spacing-inset-sm));
+  padding: 0 var(--spacing-inset-sm);
   font-size: 0.6875rem;
   color: var(--muted-foreground);
   cursor: pointer;

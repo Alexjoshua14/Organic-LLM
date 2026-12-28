@@ -21,7 +21,8 @@ function marker(threadId: string, streamId = `stream-${threadId}`): ActiveStream
 /** Deps over an in-memory table: `status` per stream id, markers cleared by compare-and-set. */
 function fakeDeps(
   markers: ActiveStreamMarker[],
-  status: Record<string, StreamLiveness | Error>
+  status: Record<string, StreamLiveness | Error>,
+  abandoned: string[] = []
 ): StaleStreamSweepDeps & { calls: { idleBefore?: Date; limit?: number; cleared: string[] } } {
   const current = new Map(markers.map((m) => [m.threadId, m.streamId]));
   const calls: { idleBefore?: Date; limit?: number; cleared: string[] } = { cleared: [] };
@@ -41,6 +42,7 @@ function fakeDeps(
 
       return answer;
     },
+    abandoned: async (_threadId, streamId) => abandoned.includes(streamId),
     clear: async (threadId, streamId) => {
       if (current.get(threadId) !== streamId) return false;
       current.delete(threadId);
@@ -72,6 +74,19 @@ describe("sweepStaleActiveStreams", () => {
 
     expect(deps.calls.cleared).toEqual(["gone", "done"]);
     expect(report).toEqual({ checked: 3, cleared: 2, live: 1, changed: 0, failed: 0 });
+  });
+
+  test("clears a stream Redis still calls live once its producer is known to be gone", async () => {
+    const deps = fakeDeps(
+      [marker("killed"), marker("live")],
+      { "stream-killed": true, "stream-live": true },
+      ["stream-killed"]
+    );
+
+    const report = await sweepStaleActiveStreams({ now: NOW, deps });
+
+    expect(deps.calls.cleared).toEqual(["killed"]);
+    expect(report).toEqual({ checked: 2, cleared: 1, live: 1, changed: 0, failed: 0 });
   });
 
   test("leaves a thread alone when its marker changed after the read", async () => {

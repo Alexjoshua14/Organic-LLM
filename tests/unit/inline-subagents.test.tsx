@@ -19,6 +19,8 @@ import {
 } from "@/lib/arcadia/multitask/inline-dispatches";
 import { applyAssignedGoalsToRoster } from "@/lib/arcadia/multitask/apply-awareness";
 import { mergeSubagentBoard } from "@/lib/arcadia/multitask/board-sync";
+import { readGoalActivity } from "@/lib/llm/subagents/threads/activity";
+import { researchToolParts } from "@/lib/llm/subagents/worker/research-tool-parts";
 import { buildSubagentThreadSnapshot } from "@/lib/llm/subagents/threads/snapshot";
 import {
   buildSubagentGoalMessage,
@@ -51,6 +53,26 @@ const output = {
   name: agent.name,
   goalId: "goal-1",
   threadId: "child",
+  call: {
+    brief: agent.goal,
+    model: { id: "google/gemini-4-neon", name: "Gemini 4 Neon", named: false },
+    effort: "low",
+    tools: {
+      allowlist: ["research_search"],
+      effective: ["read_context_item", "research_search"],
+      withheld: [],
+      callable: true,
+    },
+    memories: [{ ref: "memory:m-42", added: "auto", chars: 24, text: "PRIVATE" }],
+    cost: { estimatedInputTokens: 900, estimatedColdCostUsd: 0.01, ceilingUsd: 0.25 },
+    reservation: {
+      status: "reserved",
+      ceilingUsd: 0.25,
+      reservationId: "hold-secret",
+      reservedUsd: 0.25,
+    },
+    omissions: [],
+  },
 };
 const part = {
   type: "tool-dispatch_subagent",
@@ -96,6 +118,87 @@ describe("inline subagent assignments", () => {
     );
     expect(next?.latestGoalId).toBe("goal-2");
     expect(next?.progress).not.toBe(agent.progress);
+  });
+
+  test("isolates recorded calls by thread and goal and refreshes unchanged statuses", () => {
+    const source = { title: "Map", url: "https://example.org/map" };
+    const reply = (goalId: string) =>
+      buildSubagentReplyMessage({
+        goalId,
+        text: "Checked",
+        modelId: "test-model",
+        toolParts: researchToolParts([
+          {
+            toolResults: ["child", "other", "child"].map((threadId, i) => ({
+              toolName: "research_search",
+              toolCallId: goalId + i,
+              input: { secret: true },
+              output: {
+                threadId,
+                success: i !== 2,
+                sources: [{ ...source, untrustedText: "private" }],
+              },
+            })),
+          },
+        ]),
+      });
+    const { calls } = readGoalActivity([reply("old"), reply("goal-1")], "child", "goal-1", "done");
+    expect(calls.map((c) => [c.id, c.failed])).toEqual([
+      ["goal-10", false],
+      ["goal-12", true],
+    ]);
+    expect(calls[0]?.sources).toEqual([source]);
+    expect(JSON.stringify(calls)).not.toContain("secret");
+    const entry = {
+      agentId: agent.id,
+      threadId: "child",
+      name: agent.name,
+      role: agent.role,
+      status: agent.status,
+      statusAt: null,
+      goal: agent.goal,
+      latestGoalId: "goal-1",
+      outcome: null,
+    };
+    const roster = mergeSubagentBoard([agent, { ...agent, id: "other" }], [entry]);
+    const updated = mergeSubagentBoard(roster, [{ ...entry, calls }]);
+    expect(updated[0]?.calls).toEqual(calls);
+    expect(updated[1]?.calls).toBeUndefined();
+    expect(
+      applyAssignedGoalsToRoster(updated, [{ agentId: agent.id, goal: "Next", goalId: "next" }])[0]
+        ?.calls
+    ).toBeUndefined();
+  });
+
+  test("only the matching inline assignment discloses its recorded result", () => {
+    const current = {
+      ...agent,
+      calls: [
+        {
+          id: "a",
+          tool: "research_search",
+          sources: [{ url: "https://example.org/map", title: "Map" }],
+        },
+      ],
+    };
+    const old = { ...dispatch, goalId: "old" };
+    const app = render(
+      <>
+        <InlineSubagentActivity
+          id="old"
+          dispatch={old}
+          agent={liveAgentForDispatch(old, [current])}
+        />
+        <InlineSubagentActivity
+          id="current"
+          dispatch={dispatch}
+          agent={liveAgentForDispatch(dispatch, [current])}
+        />
+      </>
+    );
+    fireEvent.click(app.getByRole("button", { name: "1 source · Activity trace for Reed" }));
+    fireEvent.click(app.getByRole("button", { name: "Result for Map" }));
+    expect(app.getByRole("dialog").textContent).toContain("https://example.org/map");
   });
 
   test("assignment identity survives persisted snapshots and board refreshes", () => {
@@ -152,11 +255,14 @@ describe("inline subagent assignments", () => {
       );
       expect(app.queryByRole("navigation", { name: "Active subagents" })).toBeNull();
       expect(details.open).toBe(true);
-      expect(app.getByText("Done")).toBeTruthy();
+      expect(app.getByText("Reported")).toBeTruthy();
       expect(app.getAllByText("All focus targets checked").length).toBeGreaterThan(0);
       expect(app.getByRole("link", { name: "Open conversation" }).getAttribute("href")).toBe(
         "/sandbox/arcadia/child"
       );
+      expect(app.getByText(/Gemini 4 Neon · effort low · 2 tools · 1 memory · held/)).toBeTruthy();
+      expect(app.queryByText("hold-secret")).toBeNull();
+      expect(app.queryByText("PRIVATE")).toBeNull();
     } finally {
       if (originalScroll) {
         Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll);
