@@ -1,0 +1,5 @@
+{
+  "title": "Choose the key that sends in Arcadia",
+  "detail": "Pick Shift+Enter, Enter, ⌘/Ctrl+Enter, or record your own shortcut in Settings → Chats. The Guide can also teach the composer’s skills one at a time, right where you type.",
+  "path": "components/settings/submit-key-setting.tsx"
+}

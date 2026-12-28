@@ -9,6 +9,7 @@ export default defineConfig({
     "composer-reflow.spec.ts",
     "core-input-selector-latency.spec.ts",
     "core-input-capture.spec.ts",
+    "submit-key-recorder.spec.ts",
     "platform-explorer.spec.ts",
     "core-input-lab.spec.ts",
   ],

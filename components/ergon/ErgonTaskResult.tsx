@@ -63,8 +63,9 @@ export function ErgonTaskResult({ output }: { output: unknown }) {
 
   if (!parsed.success) return null;
 
-  const { action, tasks, error } = parsed.data;
-  const label = ACTION_LABELS[action] ?? "Ergon";
+  const { action, tasks, error, receipts } = parsed.data;
+  const unconfirmed = receipts?.some((receipt) => receipt.status === "pending");
+  const label = unconfirmed ? "Not confirmed" : (ACTION_LABELS[action] ?? "Ergon");
 
   if (action === "error" || (error && tasks.length === 0)) {
     return (
@@ -96,7 +97,7 @@ export function ErgonTaskResult({ output }: { output: unknown }) {
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/40 px-3 py-2">
         <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-          {actionIcon(action)}
+          {actionIcon(unconfirmed ? "error" : action)}
           {label}
           <span className="text-muted-foreground">· {tasks.length}</span>
         </span>
