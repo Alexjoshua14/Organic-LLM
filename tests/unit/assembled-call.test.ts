@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseAssembledCall } from "@/lib/llm/subagents/orchestrator/assembled-call";
+import { accessLabel, parseAssembledCall } from "@/lib/llm/subagents/orchestrator/assembled-call";
 
 const call = {
   brief: "SECRET BRIEF BODY",
@@ -46,6 +46,16 @@ describe("assembled call view", () => {
     expect(JSON.stringify(view)).not.toContain("SECRET");
     expect(JSON.stringify(view)).not.toContain("PRIVATE");
     expect(JSON.stringify(view)).not.toContain("FULL ASSIGNMENT");
+  });
+
+  test("says whether the run could make changes, and nothing for calls saved without it", () => {
+    const label = (tools: Record<string, unknown>) =>
+      accessLabel(parseAssembledCall({ call: { ...call, tools: { ...call.tools, ...tools } } })!);
+
+    expect(label({ access: "read" })).toBe("read-only");
+    expect(label({ access: "write" })).toBe("can make changes");
+    expect(label({ access: "write", callable: false })).toBeNull();
+    expect(label({})).toBeNull();
   });
 
   test("drops a payload that isn't an assembled call", () => {

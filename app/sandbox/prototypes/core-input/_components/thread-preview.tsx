@@ -3,7 +3,9 @@ import { LAB_THREAD } from "../_lib/lab-messages";
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
-const THREAD_STACK_CLASS = "flex w-full flex-col gap-4 px-1 pb-4 pt-1 sm:gap-6 sm:pb-6 sm:pt-2";
+// `mt-auto` keeps a short thread beside the composer when the stage is taller than it.
+const THREAD_STACK_CLASS =
+  "mt-auto flex w-full flex-col gap-4 px-1 pb-4 pt-1 sm:gap-6 sm:pb-6 sm:pt-2";
 
 /** Placeholder thread so the composer sits under messages, as it does on a chat page. */
 export function ThreadPreview() {

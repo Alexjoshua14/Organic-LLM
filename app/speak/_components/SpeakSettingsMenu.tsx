@@ -41,7 +41,7 @@ export function SpeakSettingsMenu({
           aria-label="Call settings"
           className={cn(
             glass({ border: "all" }),
-            "flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            "flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground organic-focus"
           )}
           title="Call settings"
           type="button"

@@ -273,6 +273,9 @@ queued sends and its dispatched worker runs. They are never composer toggles. Ch
 owner-gated via env. Mira uses the user's Ergon MCP OAuth connection. Her toolkit combines the
 agent tools available with `agents` scope and ticket tools available with `read` or `write` scope.
 
+A dispatched worker run also needs the dispatch's `access` to change anything; the default is
+read-only. See [Read-only by default](aion/subagent-context.md#read-only-by-default).
+
 ### `chronos_list_repos` + `chronos_git` (Reed, `tools.chronos`)
 
 Read-only git over the owner's local repositories, through Chronos's MCP endpoint (Streamable HTTP,

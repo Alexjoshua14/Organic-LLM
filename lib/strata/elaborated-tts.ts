@@ -30,6 +30,7 @@ export const StrataElaboratedTtsPayloadSchema = z
     ttsInputWasTruncated: z.boolean().optional(),
     /** Exact plain text sent to TTS (summary script or clamped verbatim). Omitted on older payloads. */
     ttsPlainText: z.string().min(1).optional(),
+    ttsModel: z.string().min(1).optional(),
   })
   .refine((v) => Boolean(v.audioBase64 || v.remoteUrl), {
     message: "Strata elaborated TTS requires audioBase64 or remoteUrl",
@@ -38,6 +39,30 @@ export const StrataElaboratedTtsPayloadSchema = z
 export type StrataElaboratedTtsPayload = z.infer<typeof StrataElaboratedTtsPayloadSchema>;
 
 export const STRATA_ELABORATED_TTS_MAX_CHARS = 4000;
+export const INLINE_SECTION_BYTES = 512 * 1024;
+
+/** Keep individual requests bounded without silently dropping the rest of a long synthesis. */
+export function narrationParts(plain: string): string[] {
+  const parts: string[] = [];
+  const limit = STRATA_ELABORATED_TTS_MAX_CHARS;
+  let rest = plain.trim();
+
+  while (rest.length > limit) {
+    const prefix = rest.slice(0, limit);
+    const sentence =
+      Math.max(prefix.lastIndexOf(". "), prefix.lastIndexOf("? "), prefix.lastIndexOf("! ")) + 1;
+    const word = prefix.lastIndexOf(" ");
+    let boundary = sentence >= limit / 2 ? sentence : word >= limit / 2 ? word : limit;
+
+    // Avoid splitting a surrogate pair, including long sources without spaces.
+    if (/[\uD800-\uDBFF]/.test(prefix[boundary - 1]!)) boundary--;
+    parts.push(rest.slice(0, boundary).trimEnd());
+    rest = rest.slice(boundary).trimStart();
+  }
+  if (rest) parts.push(rest);
+
+  return parts;
+}
 
 /** Max characters of elaborated plain text sent to the speech-summary model. */
 export const STRATA_ELABORATED_SPEECH_SUMMARY_INPUT_MAX_CHARS = 12_000;
@@ -81,8 +106,9 @@ const STRATA_TTS_EST_GENERATION_CHARS_PER_SEC = 400;
 
 export function formatTtsDurationLabel(seconds: number): string | null {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.round(seconds % 60);
+  const rounded = Math.max(1, Math.round(seconds));
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
 
   if (mins === 0) return `${secs}s`;
 

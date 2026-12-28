@@ -214,6 +214,10 @@ export const RichComposer = memo(function RichComposer({
       dom.removeAttribute("aria-activedescendant");
     }
   }, [editor, slash, active, menuId]);
+  useEffect(() => {
+    if (slash)
+      document.getElementById(`${menuId}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [slash, active, menuId]);
 
   const switchMode = () => {
     if (!editor) return;
@@ -245,7 +249,12 @@ export const RichComposer = memo(function RichComposer({
   const empty = mode === "source" ? !source.trim() : editorState?.empty;
 
   const tools = (
-    <div className="flex flex-wrap items-center gap-inline-sm border-b border-border/40 p-inset-sm">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-inline-sm",
+        !toolsContainer && "border-b border-border/40 p-inset-sm"
+      )}
+    >
       <div aria-label="Text formatting" className="flex gap-inline-sm">
         <Button
           aria-label="Bold"
@@ -312,6 +321,7 @@ export const RichComposer = memo(function RichComposer({
   return (
     <form
       aria-label="Prototype composer"
+      className="relative"
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -321,7 +331,7 @@ export const RichComposer = memo(function RichComposer({
       {slash && !voice && mode === "formatted" ? (
         <div
           aria-label="Slash commands"
-          className="mx-inset-sm mb-stack-sm rounded-xl border border-border bg-background p-inset-sm shadow-sm"
+          className="absolute inset-x-0 bottom-full z-10 mx-inset-sm mb-stack-sm max-h-(--composer-draft-max) overflow-y-auto overscroll-contain rounded-xl border border-border bg-background p-inset-sm shadow-sm"
           id={menuId}
           role="listbox"
         >
