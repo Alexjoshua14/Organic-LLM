@@ -1,5 +1,7 @@
 /** Ergon ticket identifiers like `COA-902` or `ATLAS-4`. */
 
+import { DEFAULT_ERGON_BASE_URL } from "@/lib/schemas/ergon-connection";
+
 // API lookup accepts normalised keys. Automatic prose detection is deliberately
 // stricter so model names, dates, standards and URL paths stay as written.
 const TICKET_ID = /\b((?:[A-Z][A-Z0-9]+|[Cc][Oo][Aa])-\d+)\b/g;
@@ -18,6 +20,25 @@ export function parseErgonTicketId(raw: unknown): string | null {
   if (!TICKET_ID_EXACT.test(trimmed) || trimmed.length > 32) return null;
 
   return trimmed.toUpperCase();
+}
+
+/**
+ * Ticket id from a link to an Ergon issue: `<workspace>/issue/COA-902`, or the relative
+ * `/issue/COA-902` Ergon's own tools return. Null for every other address, including a
+ * ticket-looking path on another site.
+ */
+export function parseErgonIssueUrl(href: unknown): string | null {
+  if (typeof href !== "string") return null;
+
+  try {
+    const url = new URL(href.trim(), DEFAULT_ERGON_BASE_URL);
+
+    if (url.origin !== DEFAULT_ERGON_BASE_URL) return null;
+
+    return parseErgonTicketId(/^\/issue\/([^/]+)\/?$/.exec(url.pathname)?.[1]);
+  } catch {
+    return null;
+  }
 }
 
 export type TicketTextSegment = { kind: "text"; value: string } | { kind: "ticket"; id: string };

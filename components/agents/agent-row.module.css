@@ -1,0 +1,5 @@
+/* Radix portals the result outside the trace. Keep Select All on the visible content. */
+.trace:has([aria-haspopup="dialog"][aria-expanded="true"]) {
+  -webkit-user-select: none;
+  user-select: none;
+}

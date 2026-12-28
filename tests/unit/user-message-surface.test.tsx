@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 
 import { describe, expect, test } from "bun:test";
+import { fireEvent, render as mount } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ChatMessage } from "@/components/chat/chat-message";
@@ -32,6 +33,28 @@ describe("user messages on Lumen", () => {
 
     expect(outer).toBeDefined();
     expect(outer).not.toContain("overflow-hidden");
+  });
+
+  test("a long message fades out until it is expanded", () => {
+    const text = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join("\n");
+    const long: UIMessage = { ...user, parts: [{ type: "text", text }] };
+    const view = mount(
+      <TTSProvider>
+        <ChatMessage message={long} />
+      </TTSProvider>
+    );
+    const faded = () => view.container.querySelector(".user-message-faded");
+
+    expect(faded()).not.toBeNull();
+    const toggle = view.getByRole("button", { name: "Show more" });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(faded()).toBeNull();
+    expect(view.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe(
+      "true"
+    );
+    view.unmount();
   });
 
   test("an embedded message leaves the surface to its host", () => {

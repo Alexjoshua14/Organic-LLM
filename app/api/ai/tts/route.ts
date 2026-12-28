@@ -115,8 +115,10 @@ export async function POST(req: NextRequest) {
     const { audio } = await generateSpeech({
       model: speechModel,
       text: textForTTS,
-      voice: speechModel.provider === "elevenlabs.speech" ? resolvedElevenLabsVoice : "marin",
-      ...(speechModel.provider === "elevenlabs.speech" ? { speed: ELEVENLABS_SYNTHESIS_SPEED } : {}),
+      // AI SDK ElevenLabs provider maps `speed` → voice_settings.speed (range 0.7–1.2).
+      ...(speechModel.provider === "elevenlabs.speech"
+        ? { voice: resolvedElevenLabsVoice, speed: ELEVENLABS_SYNTHESIS_SPEED }
+        : { voice: "marin" }),
       ...(binary ? { abortSignal: req.signal, maxRetries: 1 } : {}),
     });
 
