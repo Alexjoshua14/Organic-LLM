@@ -11,7 +11,7 @@ import { getSettings, setSettings } from "@/lib/user-settings";
 
 /** Boolean settings that can appear in Labs. */
 type LabsSettingKey = {
-  [K in keyof UserSettings]: UserSettings[K] extends boolean ? K : never;
+  [K in keyof UserSettings]-?: UserSettings[K] extends boolean ? K : never;
 }[keyof UserSettings];
 
 export type LabsToggle = {
