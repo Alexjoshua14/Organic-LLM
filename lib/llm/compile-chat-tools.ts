@@ -20,7 +20,13 @@ import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createErgonDocumentTool } from "@/lib/llm/ergon-document-tool";
 import { ERGON_DOCUMENT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/ergon-documents";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
+import {
+  COMPOSER_LESSON_TOOL_INSTRUCTIONS,
+  createShowComposerLessonTool,
+} from "@/lib/llm/composer-lesson-tool";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import {
   ERGON_CHECKPOINT_INSTRUCTIONS,
   ERGON_RESUME_CHECKPOINT_INSTRUCTIONS,
@@ -193,6 +199,8 @@ async function compileBaseChatTools({
         "\nYou have read-only access to search_memories for personalization. Rabbit hole chat never writes to the user's memory store — recall only.\n";
     }
 
+    toolInstructions += `\n${writeReceiptInstructions()}`;
+
     const baseCompiled = { tools, toolInstructions };
 
     if (multitaskOrchestrator) {
@@ -248,6 +256,7 @@ async function compileBaseChatTools({
 
     Object.assign(tools, delphi.tools);
     toolInstructions += delphi.toolInstructions ? `${delphi.toolInstructions}\n` : "";
+    toolInstructions += writeReceiptInstructions();
 
     tools["render_gen_ui"] = createRenderGenUiTool("display-only");
     toolInstructions += `${DELPHI_GEN_UI_TOOL_INSTRUCTIONS}\n`;
@@ -315,6 +324,14 @@ async function compileBaseChatTools({
   if (jevAllows("task_management")) {
     tools["manage_tasks"] = createManageTasksTool();
     toolInstructions += `${MANAGE_TASKS_TOOL_INSTRUCTIONS}\n`;
+  }
+  // One rule covers every write tool in this path, connected tickets included.
+  toolInstructions += writeReceiptInstructions();
+
+  // Composer lessons exist on the surfaces whose composer runs them: main chat and Arcadia.
+  if (experience === undefined || experience === "arcadia") {
+    tools[SHOW_COMPOSER_LESSON_TOOL_NAME] = createShowComposerLessonTool();
+    toolInstructions += `${COMPOSER_LESSON_TOOL_INSTRUCTIONS}\n`;
   }
 
   // One read of the user's Ergon connection serves every Ergon gate below. Callers that already

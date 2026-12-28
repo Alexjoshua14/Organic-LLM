@@ -1,6 +1,26 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { placeholderError, placeholderField, writeReceiptsEnabled } from "@/lib/llm/write-receipts";
+
+/** The graph has no storage yet, so a "successful" stub write would be a false save. */
+const NOT_PERSISTED =
+  "Nothing was saved: knowledge graph persistence is not implemented. Do not say this was saved.";
+
+/** The honest result of a stub write, or null when receipts are off. */
+function refusedWrite(fields: Record<string, string | undefined>) {
+  if (!writeReceiptsEnabled()) return null;
+
+  const empty = placeholderField(fields);
+
+  return {
+    success: false,
+    stub: true,
+    persisted: false,
+    message: empty ? placeholderError(empty) : NOT_PERSISTED,
+  };
+}
+
 const KnowledgeNodeSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -58,6 +78,10 @@ export async function createKnowledgeNodeStub(
    * - Returns a placeholder stub response so Strata tooling can call this safely
    *   before the real graph backend is implemented.
    */
+  const refused = refusedWrite({ title: input.title, body: input.body });
+
+  if (refused) return refused;
+
   return {
     success: true,
     stub: true,
@@ -91,6 +115,10 @@ export async function updateKnowledgeNodeStub(
    * Current behavior:
    * - Returns a placeholder payload and does not mutate any persistent store.
    */
+  const refused = refusedWrite({ title: input.title, body: input.body });
+
+  if (refused) return refused;
+
   return {
     success: true,
     stub: true,

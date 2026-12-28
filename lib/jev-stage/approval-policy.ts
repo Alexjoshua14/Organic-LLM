@@ -14,7 +14,6 @@ const READ_TOOLS = new Set([
   "get_rabbit_hole_node",
   "get_rabbit_hole_node_section",
   "search_strata_pages",
-  "navigate_to_strata_page",
   "read_strata_page",
   "read_jev_stage",
   "fetch_recipe",

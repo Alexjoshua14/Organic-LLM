@@ -1,4 +1,5 @@
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
+import type { SubmitBinding } from "@/lib/core-input/submit-binding";
 import type { ReactNode } from "react";
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -13,6 +14,7 @@ import { ChatModels } from "@/lib/schemas/chat";
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
 import { coreInputScopes, type CoreInputScope } from "@/lib/core-input/scopes";
+import { resolveSubmitBinding } from "@/lib/core-input/submit-binding";
 import { ChatContext, type ChatContextValue } from "@/lib/context/chat-context";
 import { defaultUserSettings, type UserSettings } from "@/lib/schemas/userSettings";
 import { composerField, setComposerText } from "../helpers/composer";
@@ -209,11 +211,7 @@ const chatContextValue = {
 } satisfies ChatContextValue;
 
 function Providers({ children }: { children: ReactNode }) {
-  return (
-    <ChatContext.Provider value={chatContextValue}>
-      {children}
-    </ChatContext.Provider>
-  );
+  return <ChatContext.Provider value={chatContextValue}>{children}</ChatContext.Provider>;
 }
 
 async function renderLab() {
@@ -930,27 +928,27 @@ describe("CoreInput shared compact layout", () => {
   );
 });
 
+/** Pins the measured shell width: narrow is the compact layout, wide is the desktop footer. */
+function withShellWidth(width: number) {
+  return spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
+    width,
+    height: 60,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: 60,
+    x: 0,
+    y: 0,
+    toJSON() {},
+  }));
+}
+
 describe("CoreInput steer tab", () => {
   afterEach(() => {
     cleanup();
     document.body.innerHTML = "";
     localStorage.clear();
   });
-
-  /** Pins the measured shell width: narrow is the compact layout, wide is the desktop footer. */
-  function withShellWidth(width: number) {
-    return spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
-      width,
-      height: 60,
-      top: 0,
-      left: 0,
-      right: width,
-      bottom: 60,
-      x: 0,
-      y: 0,
-      toJSON() {},
-    }));
-  }
 
   function renderComposer(
     variant: "default" | "compact" | "stage-beta",
@@ -1092,6 +1090,100 @@ describe("CoreInput steer tab", () => {
       expect(steer.hasAttribute("disabled")).toBe(true);
       setComposerText(app.container, "Hello");
       await waitFor(() => expect(steer.hasAttribute("disabled")).toBe(false));
+    } finally {
+      rect.mockRestore();
+    }
+  });
+});
+
+describe("CoreInput send key", () => {
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    localStorage.clear();
+  });
+
+  const chord = (code: string, key: string) => ({
+    code,
+    key,
+    ctrl: true,
+    alt: false,
+    shift: false,
+    meta: false,
+  });
+
+  function renderWithBinding(
+    sendMessage: () => Promise<void>,
+    binding: SubmitBinding = resolveSubmitBinding(undefined)
+  ) {
+    return render(
+      <Providers>
+        <CoreInput
+          modelRef={{ current: DEFAULT_COMPOSER_MODEL }}
+          useWebSearchRef={{ current: false }}
+          useMemoriesRef={{ current: false }}
+          sendMessage={sendMessage}
+          stop={async () => {}}
+          status="ready"
+          featureHints={false}
+          showContextBudget={false}
+          submitBinding={binding}
+        />
+      </Providers>
+    );
+  }
+
+  test("with Arcadia's default, Enter adds a line and Shift+Enter sends", async () => {
+    const sendMessage = mock(async () => {});
+    const view = renderWithBinding(sendMessage);
+    const textarea = view.container.querySelector("textarea")!;
+    const user = userEvent.setup();
+
+    await user.type(textarea, "First line{Enter}second line");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("First line\nsecond line");
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+  });
+
+  test("the send button exposes the shortcut without a permanent footer hint", () => {
+    const rect = withShellWidth(900);
+
+    try {
+      const view = renderWithBinding(mock(async () => {}));
+      const submit = view.getByRole("button", { name: "Submit" });
+
+      expect(view.queryByText("Shift+Enter to send")).toBeNull();
+      expect(submit.getAttribute("aria-keyshortcuts")).toBe("Shift+Enter");
+      expect(submit.getAttribute("title")).toBe("Send (Shift+Enter)");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  test("a two-step sequence holds its first key and sends on the second", async () => {
+    const rect = withShellWidth(900);
+
+    try {
+      const sendMessage = mock(async () => {});
+      const binding = resolveSubmitBinding({
+        kind: "custom",
+        steps: [chord("KeyX", "x"), chord("KeyS", "s")],
+      });
+      const view = renderWithBinding(sendMessage, binding);
+      const textarea = view.container.querySelector("textarea")!;
+      const user = userEvent.setup();
+
+      expect(binding.userSet).toBe(true);
+      expect(view.queryByText("Ctrl+X then Ctrl+S to send")).toBeNull();
+      await user.type(textarea, "Ship it");
+      await user.keyboard("{Enter}");
+      expect(sendMessage).not.toHaveBeenCalled();
+      await user.keyboard("{Control>}x{/Control}");
+      expect(view.getByText("Ctrl+S to send")).toBeTruthy();
+      expect(sendMessage).not.toHaveBeenCalled();
+      await user.keyboard("{Control>}s{/Control}");
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
     } finally {
       rect.mockRestore();
     }
