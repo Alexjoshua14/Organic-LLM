@@ -138,14 +138,19 @@ jobs:
           --project ${{ matrix.browser }}
 
       - name: Conversation scrolling
-        # Chromium only: every project in this config runs in Chromium.
         # "explicitly disabled resize-following remains disabled" fails on develop and is tracked
         # in Ergon (COA-659); the rest of the suite gates. Remove the exclusion with that fix.
         if: matrix.browser == 'chromium'
         timeout-minutes: 4
         run: >-
           bunx playwright test -c tests/e2e/scroll.playwright.config.ts
+          --project desktop --project reduced-motion --project mobile --project short-viewport
           --grep-invert "explicitly disabled resize-following remains disabled"
+
+      - name: Conversation scrolling when zoomed (Safari's engine)
+        if: matrix.browser == 'webkit'
+        timeout-minutes: 3
+        run: bunx playwright test -c tests/e2e/scroll.playwright.config.ts --project webkit-zoom
 
       - name: Upload Playwright results on failure
         if: failure()

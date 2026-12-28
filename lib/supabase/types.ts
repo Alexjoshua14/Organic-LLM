@@ -2176,6 +2176,7 @@ export type Database = {
           research_ledger_rev: string | null
           subagent_agent_id: string | null
           subagent_heartbeat_at: string | null
+          subagent_activity: string | null
           subagent_heartbeat_baseline: string | null
           subagent_heartbeat_digest: string | null
           subagent_status: string | null
@@ -2208,6 +2209,7 @@ export type Database = {
           research_ledger_rev?: string | null
           subagent_agent_id?: string | null
           subagent_heartbeat_at?: string | null
+          subagent_activity?: string | null
           subagent_heartbeat_baseline?: string | null
           subagent_heartbeat_digest?: string | null
           subagent_status?: string | null
@@ -2240,6 +2242,7 @@ export type Database = {
           research_ledger_rev?: string | null
           subagent_agent_id?: string | null
           subagent_heartbeat_at?: string | null
+          subagent_activity?: string | null
           subagent_heartbeat_baseline?: string | null
           subagent_heartbeat_digest?: string | null
           subagent_status?: string | null
@@ -2366,6 +2369,42 @@ export type Database = {
           p_thread_id: string
           p_token: string
         }
+        Returns: string
+      }
+      admin_usage_analytics: {
+        Args: { p_owner: string | null; p_since: string; p_until: string }
+        Returns: {
+          cached: number
+          calls: number
+          cost_micros: number
+          day: string
+          input: number
+          model: string
+          operation: string
+          output: number
+          reasoning: number
+          surface: string
+          uncached: number
+          unknown: number
+        }[]
+      }
+      admin_usage_profiles: {
+        Args: {
+          p_model: string | null
+          p_since: string
+          p_surface: string | null
+          p_until: string
+        }
+        Returns: {
+          calls: number
+          cost_micros: number
+          input: number
+          output: number
+          owner_id: string
+        }[]
+      }
+      admin_usage_surface: {
+        Args: { p_operation: string | null; p_route: string | null; p_surface: string | null }
         Returns: string
       }
       admin_token_analytics: {

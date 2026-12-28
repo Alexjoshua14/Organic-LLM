@@ -1,0 +1,5 @@
+{
+  "title": "Long messages fade into a livelier Show more",
+  "detail": "Your long messages now fade out instead of cutting off. Show more ripples as you point at it and rolls over to Show less when you open the message.",
+  "path": "components/chat/chat-message.tsx"
+}

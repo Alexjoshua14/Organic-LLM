@@ -1,0 +1,5 @@
+{
+  "title": "Ergon links open in place",
+  "detail": "Links to Ergon tickets in answers and their Sources now appear as the ticket pill and open the ticket without leaving your chat. Other links work as before.",
+  "path": "components/chat/ergon-aware-link.tsx"
+}

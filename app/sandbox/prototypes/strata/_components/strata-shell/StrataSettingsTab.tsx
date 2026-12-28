@@ -1,12 +1,18 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
-import type { StrataPageWithSections, StrataSectionKey } from "@/lib/schemas/strata";
+import type { StrataPageWithSections } from "@/lib/schemas/strata";
+import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
+
+import { CloudOff } from "lucide-react";
 
 import { SectionCard } from "../SectionCard";
 
-import { NOTEBOOK_FOCUS_CLASS } from "./strata-shell-model";
+import { StrataSourceComposerOptions } from "./StrataSourceComposerOptions";
+import { getSectionLabels } from "./strata-shell-model";
 
+import { Textarea } from "@/components/third-party/ui/textarea";
+import { Switch } from "@/components/design-system/switch";
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
@@ -14,112 +20,68 @@ export function StrataSettingsTab({
   localOnlyMode,
   dbAvailable,
   onLocalOnlyChange,
-  labels,
   sections,
   setSections,
-  onSaveSection,
+  assistantSession,
 }: {
   localOnlyMode: boolean;
   dbAvailable: boolean;
   onLocalOnlyChange: (enabled: boolean) => void;
-  labels: {
-    design_instructions: { title: string; subtitle: string };
-    ai_instructions: { title: string; subtitle: string };
-  };
   sections: StrataPageWithSections["sections"];
   setSections: Dispatch<SetStateAction<StrataPageWithSections["sections"]>>;
-  onSaveSection: (key: StrataSectionKey, content: string) => void;
+  assistantSession: StrataPageAssistantSession;
 }) {
+  const labels = getSectionLabels();
+
   return (
-    <div className="space-y-6 pb-6">
-      <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-muted/10 p-4 text-sm">
-        <input
-          id="strata-local-only"
-          aria-describedby="strata-local-only-hint"
-          checked={localOnlyMode}
-          className="mt-1 shrink-0"
-          disabled={!dbAvailable}
-          type="checkbox"
-          onChange={(e) => onLocalOnlyChange(e.target.checked)}
-        />
-        <label className="flex min-w-0 cursor-pointer flex-col gap-1" htmlFor="strata-local-only">
-          <span className="font-medium text-foreground">Local-only for this page (ZDR)</span>
-          <span className="text-xs text-muted-foreground" id="strata-local-only-hint">
-            When enabled, this page stays on your device and is not written to Supabase.
+    <div className="min-h-0 space-y-stack-lg overflow-y-auto overscroll-y-contain pb-inset-lg">
+      <div
+        className={cn(
+          glass({ opaque: true }),
+          "flex items-start gap-inline-md rounded-2xl p-inset-lg sm:p-inset-xl"
+        )}
+      >
+        <CloudOff aria-hidden className="mt-stack-xs size-5 shrink-0 text-muted-foreground" />
+        <label className="flex min-w-0 flex-1 flex-col gap-stack-xs" htmlFor="strata-device">
+          <span className="font-medium">Save on this device only</span>
+          <span
+            className="max-w-prose text-sm leading-relaxed text-muted-foreground"
+            id="strata-storage"
+          >
+            {dbAvailable
+              ? "Pausing sync keeps the existing cloud copy. Resuming sync uploads your device edits."
+              : "Cloud sync is unavailable for this page."}{" "}
+            Generation and narration still send text for processing. Web imports and the assistant
+            need sync.
           </span>
         </label>
+        <Switch
+          id="strata-device"
+          aria-label="Save on this device only"
+          aria-describedby="strata-storage"
+          isDisabled={!dbAvailable}
+          isSelected={localOnlyMode}
+          onValueChange={onLocalOnlyChange}
+        />
       </div>
+      {!localOnlyMode && <StrataSourceComposerOptions assistantSession={assistantSession} />}
+      <div className="grid gap-inline-lg @3xl:grid-cols-2">
+        {(["design_instructions", "ai_instructions"] as const).map((key) => (
+          <SectionCard key={key} {...labels[key]}>
+            <Textarea
+              data-dim-background="full"
+              aria-label={labels[key].title}
+              className="min-h-60 flex-1 resize-y rounded-xl bg-muted/20 p-inset-md leading-relaxed"
+              value={sections[key].content}
+              onChange={(event) => {
+                const content = event.target.value;
 
-      <SectionCard
-        subtitle={labels.design_instructions.subtitle}
-        title={labels.design_instructions.title}
-        variant="system"
-      >
-        <div className="flex flex-col gap-3">
-          <textarea
-            data-dim-background="full"
-            className={cn(
-              "min-h-[22dvh] w-full resize-y rounded-lg border border-border/50 bg-muted/20 p-3 text-xs leading-6 text-muted-foreground",
-              NOTEBOOK_FOCUS_CLASS
-            )}
-            value={sections.design_instructions.content}
-            onChange={(e) =>
-              setSections((prev) => ({
-                ...prev,
-                design_instructions: {
-                  ...prev.design_instructions,
-                  content: e.target.value,
-                },
-              }))
-            }
-          />
-          <button
-            className={cn(
-              glass({ opaque: true }),
-              "w-fit rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted"
-            )}
-            type="button"
-            onClick={() =>
-              onSaveSection("design_instructions", sections.design_instructions.content)
-            }
-          >
-            Save design instructions
-          </button>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        subtitle={labels.ai_instructions.subtitle}
-        title={labels.ai_instructions.title}
-        variant="system"
-      >
-        <div className="flex flex-col gap-3">
-          <textarea
-            data-dim-background="full"
-            className={cn(
-              "min-h-[22dvh] w-full resize-y rounded-lg border border-border/50 bg-muted/20 p-3 text-xs leading-6 text-muted-foreground",
-              NOTEBOOK_FOCUS_CLASS
-            )}
-            value={sections.ai_instructions.content}
-            onChange={(e) =>
-              setSections((prev) => ({
-                ...prev,
-                ai_instructions: { ...prev.ai_instructions, content: e.target.value },
-              }))
-            }
-          />
-          <button
-            className={cn(
-              glass({ opaque: true }),
-              "w-fit rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted"
-            )}
-            type="button"
-            onClick={() => onSaveSection("ai_instructions", sections.ai_instructions.content)}
-          >
-            Save AI instructions
-          </button>
-        </div>
-      </SectionCard>
+                setSections((prev) => ({ ...prev, [key]: { ...prev[key], content } }));
+              }}
+            />
+          </SectionCard>
+        ))}
+      </div>
     </div>
   );
 }

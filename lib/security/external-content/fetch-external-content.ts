@@ -57,6 +57,7 @@ async function fetchViaExa(
     finalUrl: safe.href,
     source: "exa",
     truncated: extracted.truncated,
+    title: contents[0]?.title ?? undefined,
   };
 }
 

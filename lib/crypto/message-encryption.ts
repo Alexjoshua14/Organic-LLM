@@ -27,6 +27,7 @@ export type EncryptionFieldName =
   | "threads.introspection_config"
   | "threads.introspection_guided_state"
   | "threads.subagent_heartbeat_baseline"
+  | "threads.subagent_activity"
   | "threads.subagent_worktable"
   | "user_connectors.profile"
   | "ergon_connection.token"
