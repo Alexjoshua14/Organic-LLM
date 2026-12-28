@@ -1,0 +1,5 @@
+{
+  "title": "Text fields glow when focused",
+  "detail": "Text fields now share one soft glow when you focus them with the keyboard, including fields with icons or buttons inside. The Platform Explorer sandbox page is also rebuilt, with a table of models.",
+  "path": "styles/FocusFeedback.css"
+}

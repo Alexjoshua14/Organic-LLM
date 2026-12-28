@@ -17,9 +17,13 @@ priority is preserving the reader's place and allowing immediate interruption.
 - Jump-to-latest respects reduced motion and has the accessible name **Scroll to latest
   message**. Callers can override its accessible name through the button props.
 
-- Following stops one pixel above the library's own end position. Browsers round
-  `scrollHeight` and `clientHeight`, so at a fractional zoom the exact end can be unreachable
-  and the follower would write a scroll position on every frame while the thread is idle.
+- Following counts as arrived within one pixel of the end, so an idle thread writes no scroll
+  positions.
+- The follower reads back the position it last asked for, not the browser's rounded copy
+  ([`rememberScrollTop`](../../lib/dom/remember-scroll-top.ts)). Safari cuts the fraction off
+  `scrollTop` on every read and write, so away from 100% zoom each animation step lost a pixel
+  and the thread bounced for as long as a reply was streaming. It also covers an end that
+  rounding puts just past the furthest position the browser can reach.
 
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
@@ -44,6 +48,7 @@ The desktop, reduced-motion, mobile-viewport, and short-viewport projects check:
 - Named jump-to-latest behavior and interruption by upward input.
 - Nested scrolling, late layout growth, collapsing earlier content, and composer resizing.
 - Keyboard PageUp and instant arrival under reduced motion.
+- Following at 85% zoom, which also runs in Safari's engine (`--project webkit-zoom`).
 
 The fixture uses its own minimal layout styles. These checks cover the shared component's
 scrolling contract; they do not establish full Arcadia layout, Safari/iOS touch behavior,

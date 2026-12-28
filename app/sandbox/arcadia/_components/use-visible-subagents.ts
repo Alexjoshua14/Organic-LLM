@@ -8,7 +8,7 @@ import {
   isSubagentVisible,
   subagentVisibilityDeadline,
 } from "@/lib/arcadia/multitask/agent-visibility";
-import { isArcadiaSubagentRunning } from "@/lib/arcadia/multitask/layout-mode";
+import { isArcadiaSubagentActive } from "@/lib/arcadia/multitask/layout-mode";
 
 export function useVisibleSubagents(
   agents: ReadonlyArray<ArcadiaSubagent>,
@@ -18,7 +18,7 @@ export function useVisibleSubagents(
   const now = Date.now();
   const nextDeadline = Math.min(
     ...agents
-      .filter((agent) => !isArcadiaSubagentRunning(agent) && !pinnedIds.includes(agent.id))
+      .filter((agent) => !isArcadiaSubagentActive(agent) && !pinnedIds.includes(agent.id))
       .map(subagentVisibilityDeadline)
       .filter((deadline) => deadline > now)
   );

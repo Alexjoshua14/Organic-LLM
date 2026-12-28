@@ -120,7 +120,10 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
       .evaluate((node) => getComputedStyle(node).color);
 
   await page.mouse.move(0, 0);
-  await expect.poll(async () => color("Composer options")).toBe(await color("Add files"));
+  // Read both each time: either one may still be fading when the pointer leaves.
+  await expect
+    .poll(async () => (await color("Composer options")) === (await color("Add files")))
+    .toBe(true);
   await toggle();
   await expect(panel).toBeVisible();
   await page.mouse.move(0, 0);

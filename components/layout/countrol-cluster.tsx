@@ -11,6 +11,7 @@ import { glass } from "../design-system/primitives";
 import { useSidebar } from "../third-party/ui/sidebar";
 
 import { cn } from "@/lib/utils";
+import { workspaceChromeHeight, workspaceChromeTop } from "@/lib/layout/nav-chrome";
 
 type ControlClusterProps = {
   className?: string;
@@ -26,7 +27,9 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
       <div
         className={cn(
           "control-cluster",
-          `${glass()} absolute top-[env(safe-area-inset-top,0px)] ${open ? "md:translate-y-4" : ""} md:top-0 right-0 w-auto px-inset-sm h-14 flex items-center justify-center gap-inline-xs z-[215] rounded-bl-lg transition-all duration-200`,
+          `${glass()} absolute ${open ? "md:translate-y-4" : ""} right-0 z-215 flex w-auto items-center justify-center gap-inline-xs rounded-bl-lg px-inset-sm transition-all duration-200`,
+          workspaceChromeHeight,
+          workspaceChromeTop,
           className
         )}
       >

@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { getStrataPageById } from "@/data/supabase/strata";
+import { ownsStrataPage } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { generateStrataClipboardSourceTitle } from "@/lib/llm/strata-clipboard-source-title";
 import { createLogger } from "@/lib/logger";
@@ -62,9 +62,7 @@ export async function POST(req: Request) {
   const { pageId, excerpt } = parsed.data;
 
   if (!isLocalStrataPageId(pageId)) {
-    const pageBundle = await getStrataPageById(pageId);
-
-    if (!pageBundle || pageBundle.page.owner_id !== sbUserId) {
+    if (!(await ownsStrataPage(pageId, sbUserId))) {
       return NextResponse.json({ error: "Strata page not found" }, { status: 404 });
     }
   }
@@ -76,6 +74,8 @@ export async function POST(req: Request) {
   }
 
   const titleResult = await generateStrataClipboardSourceTitle({
+    ownerId: sbUserId,
+    signal: req.signal,
     excerpt,
     contextId: pageId,
   });
@@ -84,7 +84,7 @@ export async function POST(req: Request) {
     logger.error("POST", "Clipboard source title generation failed");
 
     return NextResponse.json(
-      { error: titleResult.error?.message ?? "Failed to generate title" },
+      { error: "Couldn’t generate a title. Try again or name it yourself." },
       { status: 500 }
     );
   }
