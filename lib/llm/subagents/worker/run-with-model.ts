@@ -6,6 +6,8 @@ import { randomUUID } from "crypto";
 
 import { generateText } from "ai";
 
+import { requireReport } from "./deliverable";
+
 import { DEFAULT_CHAT_MODEL } from "@/lib/schemas/chat";
 import {
   defaultOrchestratorAwarenessBus,
@@ -105,7 +107,7 @@ export async function runWorkerGoalWithModel(
       prompt: input.goal.goal,
     });
 
-    const summary = summarizeOutcome(result.text);
+    const summary = summarizeOutcome(requireReport(result.text));
     const milestoneLabel = milestoneFromOutcome(summary);
 
     publish({

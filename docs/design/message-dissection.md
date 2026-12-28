@@ -13,6 +13,9 @@ into a card showing what went into it. The card covers:
 - memories
 - the tools that were armed and called
 - any other models it delegated to
+- **admins only:** assembled subagent calls (model, effort, tool and memory counts, refs,
+  reservation status). Never assignment bodies, memory text or other private context. Closed when
+  the card opens, like the other drill-downs. Hidden for everyone else.
 
 ## Layout and layers
 
@@ -24,6 +27,9 @@ into a card showing what went into it. The card covers:
 - Shell chrome (sidebar trigger, control cluster, composer) does not move. The column uses
   `triggerInsetY` from `lib/layout/nav-chrome.ts` for the phone safe area and keeps the full
   `md:pt-16` band on desktop so a narrow card clears both corners and Arcadia's Multiagent button.
+  The chrome is stacked above the card, so clearance has to come from layout: a card that starts
+  higher puts its close button under the sidebar trigger. `tests/e2e/dissection.spec.ts` hit-tests
+  the whole target from 320 to 1280 px and with a notch, in Chromium and WebKit.
 - Closing restores the scroll position recorded when the card opened, before the card springs
   back, so it lands on its reply. Sending a message also closes it. On touch, a downward swipe
   on the header also dismisses (`DISSECTION_DISMISS_SWIPE_DISTANCE`).

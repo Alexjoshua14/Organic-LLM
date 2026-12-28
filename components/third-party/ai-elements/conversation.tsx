@@ -27,6 +27,13 @@ function useConversationReducedMotion() {
   return useSyncExternalStore(subscribeToReducedMotion, readReducedMotion, () => false);
 }
 
+/**
+ * Follow to one pixel above the library's target. `scrollHeight` and `clientHeight` are rounded,
+ * so at a fractional browser zoom that target can sit a fraction past the furthest position the
+ * browser can scroll to, and the follower would chase it on every frame without ever settling.
+ */
+const reachableEnd = (target: number) => target - 1;
+
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
 export const Conversation = ({
@@ -43,6 +50,7 @@ export const Conversation = ({
       initial={reduceMotion && initial !== false ? "instant" : initial}
       resize={reduceMotion ? "instant" : resize}
       role="log"
+      targetScrollTop={reachableEnd}
       {...props}
     />
   );

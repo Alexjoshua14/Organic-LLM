@@ -1,3 +1,4 @@
+import { readGoalActivity } from "@/lib/llm/subagents/threads/activity";
 import type { SubagentBoardPayload } from "@/lib/arcadia/multitask/board-sync";
 
 import { NextResponse } from "next/server";
@@ -35,16 +36,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const now = Date.now();
   const subagents = await Promise.all(
     rows.map(async (row) => {
-      const snapshot = buildSubagentThreadSnapshot(
-        row,
-        await readThreadMessagesWithAdmin({
-          threadId: row.threadId,
-          ownerId,
-          limit: SUBAGENT_SNAPSHOT_MESSAGE_WINDOW,
-        }),
-        now
-      );
-
+      const messages = await readThreadMessagesWithAdmin({
+        threadId: row.threadId,
+        ownerId,
+        limit: SUBAGENT_SNAPSHOT_MESSAGE_WINDOW,
+      });
+      const snapshot = buildSubagentThreadSnapshot(row, messages, now);
+      const activity = snapshot.latestGoalId
+        ? readGoalActivity(messages, row.threadId, snapshot.latestGoalId, snapshot.status)
+        : null;
       return {
         agentId: snapshot.agentId,
         threadId: snapshot.threadId,
@@ -54,6 +54,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         statusAt: snapshot.statusAt,
         goal: snapshot.lastGoal,
         latestGoalId: snapshot.latestGoalId ?? null,
+        calls: activity?.calls,
         outcome: snapshot.lastOutcome,
         modelId: snapshot.modelId ?? null,
       };
