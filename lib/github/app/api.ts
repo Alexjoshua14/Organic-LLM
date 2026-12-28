@@ -20,6 +20,8 @@ export type GithubUserTokens = {
 
 export type GithubInstallation = {
   installationId: number;
+  /** The account's numeric id. Logins can be renamed and reused; this can't. */
+  accountId: number | null;
   accountLogin: string;
   accountType: "User" | "Organization";
   suspended: boolean;
@@ -30,6 +32,8 @@ export type GithubAppErrorCode =
   | "reconnect"
   | "denied"
   | "not_found"
+  /** The user disconnected while this was in flight. */
+  | "disconnected"
   /** The installation is fine, but the repository isn't among the ones chosen for it. */
   | "not_selected"
   | "rate_limited"
@@ -117,12 +121,21 @@ async function tokenRequest(
     }),
   });
 
-  if (!response.ok && response.status !== 400) throw errorFromStatus(response);
+  if (!response.ok && response.status !== 400) {
+    // A 401 or 404 here is about the App's own credentials, which no user sign-in can fix.
+    throw new GithubAppError(response.status === 429 ? "rate_limited" : "unavailable", response.status);
+  }
   const body = await json(response);
 
-  // GitHub answers a bad code or a spent refresh token with 200 and an `error` field.
+  // GitHub answers a bad code or a spent refresh token with 200 and an `error` field. Any other
+  // error, such as `incorrect_client_credentials`, says nothing about the user's sign-in.
   if (typeof body.access_token !== "string" || !body.access_token) {
-    throw new GithubAppError("reconnect", response.status);
+    throw new GithubAppError(
+      body.error === "bad_refresh_token" || body.error === "bad_verification_code"
+        ? "reconnect"
+        : "unavailable",
+      response.status
+    );
   }
 
   return {
@@ -214,6 +227,7 @@ export async function listGithubUserInstallations(
       }
       found.push({
         installationId: entry.id,
+        accountId: typeof account.id === "number" ? account.id : null,
         accountLogin: account.login,
         accountType: type,
         suspended: Boolean(entry.suspended_at),
@@ -280,13 +294,21 @@ export async function mintGithubInstallationToken(
   fetchImpl: FetchLike,
   now = Date.now()
 ): Promise<{ token: string; expiresAt: number }> {
+  let jwt: string;
+
+  try {
+    jwt = createGithubAppJwt(config.appId, config.privateKey, now);
+  } catch {
+    // A malformed private key is this deployment's fault. The original error may quote the key.
+    throw new GithubAppError("unavailable");
+  }
   const response = await call(
     fetchImpl,
     `${API}/app/installations/${installationId}/access_tokens`,
     {
       method: "POST",
       headers: {
-        ...apiHeaders(createGithubAppJwt(config.appId, config.privateKey, now)),
+        ...apiHeaders(jwt),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ repositories: [repo], permissions: GITHUB_APP_PERMISSIONS }),
@@ -308,30 +330,37 @@ export async function mintGithubInstallationToken(
   return { token: body.token, expiresAt: Number.isFinite(expires) ? expires : now + 50 * 60_000 };
 }
 
-/** Ends the user's authorization of the App. Installations stay on GitHub. */
-export async function revokeGithubGrant(
+/**
+ * Asks GitHub to end a sign-in: `grant` ends every token this GitHub user has for the App,
+ * `token` only the one given. Installations stay on GitHub either way.
+ *
+ * True only when GitHub confirms with a 204. GitHub needs a live token here, so a 404 or 422 means
+ * "that token is no good", not "the grant is gone".
+ */
+export async function revokeGithubAccess(
   config: GithubAppConfig,
+  scope: "grant" | "token",
   accessToken: string,
   fetchImpl: FetchLike
-): Promise<void> {
+): Promise<boolean> {
   const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString("base64");
   const response = await call(
     fetchImpl,
-    `${API}/applications/${encodeURIComponent(config.clientId)}/grant`,
+    `${API}/applications/${encodeURIComponent(config.clientId)}/${scope}`,
     {
       method: "DELETE",
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: `Basic ${basic}`,
         "Content-Type": "application/json",
+        "User-Agent": "organic-llm",
         "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify({ access_token: accessToken }),
     }
   );
 
-  // 404/422: the grant is already gone, which is the outcome we wanted.
-  if (!response.ok && response.status !== 404 && response.status !== 422) {
-    throw errorFromStatus(response);
-  }
+  if (response.status === 204) return true;
+  if (response.status === 404 || response.status === 422) return false;
+  throw errorFromStatus(response);
 }

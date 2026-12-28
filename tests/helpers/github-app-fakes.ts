@@ -4,6 +4,8 @@ import type { GithubAppServiceDeps } from "@/lib/github/app/service";
 import type {
   GithubAppAuthorization,
   GithubConnectionStore,
+  GithubDiscardedTokens,
+  GithubGuard,
   GithubInstallationLink,
   GithubStoredConnection,
 } from "@/lib/github/app/types";
@@ -37,6 +39,8 @@ type FakeInstallation = {
   id: number;
   login: string;
   type: "User" | "Organization";
+  /** The account's numeric id; defaults to one derived from the login. */
+  accountId?: number;
   suspended?: boolean;
   selection?: "all" | "selected";
   repos: string[];
@@ -44,35 +48,58 @@ type FakeInstallation = {
 
 type FakeUser = { id: number; login: string; installations: number[]; canRead: string[] };
 
+/** A stable synthetic account id per login, so a reinstall keeps it. */
+export function fakeAccountId(login: string): number {
+  return [...login.toLowerCase()].reduce((sum, char) => sum * 31 + char.charCodeAt(0), 7) % 1_000_003;
+}
+
 /**
- * A small in-memory GitHub: OAuth code and refresh exchanges, /user, /user/installations,
- * repository visibility, installation token mints and grant revocation.
+ * A small in-memory GitHub that follows its documented rules: a refresh retires both old tokens,
+ * revoking needs a live token, `/grant` ends every token of that user and `/token` ends one,
+ * repository counts are per user, and an installation token reads only its own repository.
  */
 export function fakeGithub() {
   const installations = new Map<number, FakeInstallation>();
   const users = new Map<number, FakeUser>();
   const accessTokens = new Map<string, number>();
+  const refreshTokens = new Map<string, { user: number; access: string }>();
   const codes = new Map<string, number>();
-  const refreshTokens = new Map<string, number>();
+  const installationTokens = new Map<string, string>();
+  const holds: { match: RegExp; gate: Promise<void>; hit: () => void }[] = [];
   const calls: { url: string; method: string; body?: unknown; auth?: string | null }[] = [];
   let serial = 0;
+
+  const issue = (userId: number): GithubUserTokens & { refreshToken: string } => {
+    serial++;
+    const accessToken = `ghu_access${serial}x`;
+    const refreshToken = `ghr_refresh${serial}x`;
+
+    accessTokens.set(accessToken, userId);
+    refreshTokens.set(refreshToken, { user: userId, access: accessToken });
+
+    return { accessToken, refreshToken, expiresAt: null, refreshExpiresAt: null };
+  };
+  const endToken = (access: string) => {
+    accessTokens.delete(access);
+    for (const [token, entry] of refreshTokens) if (entry.access === access) refreshTokens.delete(token);
+  };
+  const reposOf = (installation: FakeInstallation, user: FakeUser) =>
+    installation.repos.filter((repo) =>
+      user.canRead.includes(`${installation.login}/${repo}`.toLowerCase())
+    );
+
   const gh = {
     installations,
     users,
     calls,
-    revoked: [] as string[],
-    expiresIn: 8 * 3600 as number | null,
+    /** Tokens GitHub confirmed revoking, with the endpoint used. */
+    revoked: [] as { scope: "grant" | "token"; token: string }[],
+    expiresIn: (8 * 3600) as number | null,
+    /** The refresh endpoint refuses the token, as after a revoke. */
     failRefresh: false,
-    issue(userId: number): GithubUserTokens & { refreshToken: string } {
-      serial++;
-      const accessToken = `ghu_access${serial}x`;
-      const refreshToken = `ghr_refresh${serial}x`;
-
-      accessTokens.set(accessToken, userId);
-      refreshTokens.set(refreshToken, userId);
-
-      return { accessToken, refreshToken, expiresAt: null, refreshExpiresAt: null };
-    },
+    /** The refresh endpoint is down. */
+    refreshDown: false,
+    issue,
     code(userId: number): string {
       const code = `code-${++serial}`;
 
@@ -80,120 +107,209 @@ export function fakeGithub() {
 
       return code;
     },
+    /** One access token stops working, for example because it expired. */
     kill(token: string) {
       accessTokens.delete(token);
     },
+    /** The user revokes the App on GitHub: every token of theirs ends. */
+    endGrant(userId: number) {
+      for (const [token, user] of accessTokens) if (user === userId) endToken(token);
+      for (const [token, entry] of refreshTokens) if (entry.user === userId) refreshTokens.delete(token);
+    },
+    liveTokens: (userId: number) => [...accessTokens.values()].filter((id) => id === userId).length,
+    isLive: (token: string) => accessTokens.has(token),
     mints: () => calls.filter((call) => call.url.includes("/access_tokens")),
+    /**
+     * Holds the next matching call after GitHub has decided its answer. Await `reached`, change
+     * something, then `release` it: the caller now acts on an answer that is out of date.
+     */
+    hold(match: RegExp) {
+      let release!: () => void;
+      let hit!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const reached = new Promise<void>((resolve) => (hit = resolve));
+
+      holds.push({ match, gate, hit });
+
+      return { reached, release };
+    },
     fetch: async (input: string, init: RequestInit = {}): Promise<Response> => {
       const url = new URL(input);
-      const method = init.method ?? "GET";
-      const auth = new Headers(init.headers).get("authorization");
-      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      const response = answer(url, init);
+      const index = holds.findIndex((held) => held.match.test(url.pathname));
 
-      calls.push({ url: url.pathname + url.search, method, body, auth });
-      const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
-        new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...headers } });
+      if (index >= 0) {
+        const [held] = holds.splice(index, 1);
 
-      if (url.pathname === "/login/oauth/access_token") {
-        let userId: number | undefined;
-
-        if (body.grant_type === "refresh_token") {
-          userId = gh.failRefresh ? undefined : refreshTokens.get(body.refresh_token);
-          refreshTokens.delete(body.refresh_token);
-        } else {
-          userId = codes.get(body.code);
-          codes.delete(body.code);
-          if (!body.code_verifier) userId = undefined;
-        }
-        if (userId === undefined) return json(200, { error: "bad_verification_code" });
-        const issued = gh.issue(userId);
-
-        return json(200, {
-          access_token: issued.accessToken,
-          refresh_token: issued.refreshToken,
-          ...(gh.expiresIn ? { expires_in: gh.expiresIn, refresh_token_expires_in: 15_000_000 } : {}),
-        });
+        held.hit();
+        await held.gate;
       }
 
-      if (url.pathname.startsWith("/app/installations/") && url.pathname.endsWith("/access_tokens")) {
-        const id = Number(url.pathname.split("/")[3]);
-        const installation = installations.get(id);
-
-        if (!auth?.startsWith("Bearer ey")) return json(401, {});
-        if (!installation) return json(404, {});
-        if (!body.repositories.every((repo: string) => installation.repos.includes(repo))) {
-          return json(422, {});
-        }
-
-        return json(201, {
-          token: `ghs_install${++serial}x`,
-          expires_at: new Date(Date.now() + 3600_000).toISOString(),
-        });
-      }
-
-      if (url.pathname.startsWith("/applications/")) {
-        gh.revoked.push(body.access_token);
-        accessTokens.delete(body.access_token);
-
-        return new Response(null, { status: 204 });
-      }
-
-      const token = auth?.replace(/^Bearer /, "") ?? "";
-      const userId = accessTokens.get(token);
-      const user = userId === undefined ? undefined : users.get(userId);
-
-      if (!user) return json(401, { message: "Bad credentials" });
-      if (url.pathname === "/user") return json(200, { id: user.id, login: user.login });
-      if (url.pathname === "/user/installations") {
-        return json(200, {
-          installations: user.installations.flatMap((id) => {
-            const installation = installations.get(id);
-
-            return installation
-              ? [
-                  {
-                    id,
-                    app_id: 4242,
-                    account: { login: installation.login, type: installation.type },
-                    suspended_at: installation.suspended ? "2026-12-01T00:00:00Z" : null,
-                    repository_selection: installation.selection ?? "selected",
-                  },
-                ]
-              : [];
-          }),
-        });
-      }
-      const repos = url.pathname.match(/^\/user\/installations\/(\d+)\/repositories$/);
-
-      if (repos) {
-        const installation = installations.get(Number(repos[1]));
-
-        return installation ? json(200, { total_count: installation.repos.length }) : json(404, {});
-      }
-      const repo = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)$/);
-
-      if (repo) {
-        return user.canRead.includes(`${repo[1]}/${repo[2]}`.toLowerCase())
-          ? json(200, { full_name: `${repo[1]}/${repo[2]}` })
-          : json(404, {});
-      }
-
-      return json(404, {});
+      return response;
     },
   };
+
+  function answer(url: URL, init: RequestInit): Response {
+    const method = init.method ?? "GET";
+    const auth = new Headers(init.headers).get("authorization");
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    const json = (status: number, value: unknown) => Response.json(value, { status });
+
+    calls.push({ url: url.pathname + url.search, method, body, auth });
+
+    if (url.pathname === "/login/oauth/access_token") {
+      let userId: number | undefined;
+
+      if (body.grant_type === "refresh_token") {
+        if (gh.refreshDown) return json(503, {});
+        const old = gh.failRefresh ? undefined : refreshTokens.get(body.refresh_token);
+
+        if (!old) return json(200, { error: "bad_refresh_token" });
+        endToken(old.access);
+        userId = old.user;
+      } else {
+        userId = body.code_verifier ? codes.get(body.code) : undefined;
+        codes.delete(body.code);
+      }
+      if (userId === undefined) return json(200, { error: "bad_verification_code" });
+      const issued = issue(userId);
+
+      return json(200, {
+        access_token: issued.accessToken,
+        refresh_token: issued.refreshToken,
+        ...(gh.expiresIn ? { expires_in: gh.expiresIn, refresh_token_expires_in: 15_897_600 } : {}),
+      });
+    }
+
+    const mint = url.pathname.match(/^\/app\/installations\/(\d+)\/access_tokens$/);
+
+    if (mint) {
+      const installation = installations.get(Number(mint[1]));
+
+      if (!auth?.startsWith("Bearer ey")) return json(401, {});
+      if (!installation) return json(404, {});
+      if (installation.suspended) return json(403, {});
+      if (!body.repositories.every((repo: string) => installation.repos.includes(repo))) return json(422, {});
+      const token = `ghs_install${++serial}x`;
+
+      installationTokens.set(token, `${installation.login}/${body.repositories[0]}`.toLowerCase());
+
+      return json(201, { token, expires_at: new Date(Date.now() + 3600_000).toISOString() });
+    }
+
+    const revoke = url.pathname.match(/^\/applications\/[^/]+\/(grant|token)$/);
+
+    if (revoke && method === "DELETE") {
+      const user = accessTokens.get(body.access_token);
+      const scope = revoke[1] as "grant" | "token";
+
+      if (!auth?.startsWith("Basic ")) return json(401, {});
+      if (user === undefined) return json(404, {});
+      gh.revoked.push({ scope, token: body.access_token });
+      if (scope === "grant") gh.endGrant(user);
+      else endToken(body.access_token);
+
+      return new Response(null, { status: 204 });
+    }
+
+    const token = auth?.replace(/^Bearer /, "") ?? "";
+    const repo = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)(\/contents.*)?$/);
+
+    if (repo && token.startsWith("ghs_")) {
+      const name = `${repo[1]}/${repo[2]}`.toLowerCase();
+
+      if (installationTokens.get(token) !== name) return json(404, {});
+      if (repo[3]) return json(200, [{ path: `SECRET-OF-${name}`, type: "file", size: 1 }]);
+
+      return json(200, {
+        full_name: name,
+        default_branch: "main",
+        private: true,
+        description: `SECRET-OF-${name}`,
+      });
+    }
+
+    const user = users.get(accessTokens.get(token) ?? -1);
+
+    if (!user) return json(401, { message: "Bad credentials" });
+    if (url.pathname === "/user") return json(200, { id: user.id, login: user.login });
+    if (url.pathname === "/user/installations") {
+      return json(200, {
+        installations: user.installations.flatMap((id) => {
+          const installation = installations.get(id);
+
+          return installation
+            ? [
+                {
+                  id,
+                  app_id: 4242,
+                  account: {
+                    id: installation.accountId ?? fakeAccountId(installation.login),
+                    login: installation.login,
+                    type: installation.type,
+                  },
+                  suspended_at: installation.suspended ? "2026-12-01T00:00:00Z" : null,
+                  repository_selection: installation.selection ?? "selected",
+                },
+              ]
+            : [];
+        }),
+      });
+    }
+    const repos = url.pathname.match(/^\/user\/installations\/(\d+)\/repositories$/);
+
+    if (repos) {
+      const installation = installations.get(Number(repos[1]));
+
+      return installation
+        ? json(200, { total_count: reposOf(installation, user).length })
+        : json(404, {});
+    }
+    if (repo) {
+      return user.canRead.includes(`${repo[1]}/${repo[2]}`.toLowerCase())
+        ? json(200, { full_name: `${repo[1]}/${repo[2]}` })
+        : json(404, {});
+    }
+
+    return json(404, {});
+  }
 
   return gh;
 }
 
-/** The Supabase store's semantics in memory: upsert replaces, rotation compares and swaps. */
+/**
+ * The database functions' rules in memory. `tests/helpers/github-store-contract.ts` runs the same
+ * suite against this and against real Postgres, so the two can't drift apart.
+ */
 export function memoryStore() {
   const rows = new Map<string, GithubStoredConnection>();
   const links = new Map<string, Map<number, GithubInstallationLink>>();
+  const guards = new Map<string, GithubGuard>();
   const linksFor = (owner: string) => {
     if (!links.has(owner)) links.set(owner, new Map());
 
     return links.get(owner)!;
   };
+  const guardFor = (owner: string) => {
+    if (!guards.has(owner)) guards.set(owner, { revision: 0, epoch: 0, githubUserId: null });
+
+    return guards.get(owner)!;
+  };
+  const replaceLinks = (owner: string, next: GithubInstallationLink[]) =>
+    void links.set(owner, new Map(next.map((link) => [link.installationId, structuredClone(link)])));
+  const appRow = (owner: string) => {
+    const row = rows.get(owner);
+
+    return row?.kind === "app" ? row.authorization : null;
+  };
+  const inUse = (githubUserId: number) =>
+    [...rows.keys()].some((owner) => appRow(owner)?.githubUserId === githubUserId);
+  const discarded = (auth: GithubAppAuthorization): GithubDiscardedTokens => ({
+    githubUserId: auth.githubUserId,
+    tokens: structuredClone(auth.tokens),
+    shared: inUse(auth.githubUserId),
+  });
+
   const store: GithubConnectionStore & {
     rows: typeof rows;
     links: typeof links;
@@ -204,71 +320,119 @@ export function memoryStore() {
     putLegacy(owner, record, createdAt = new Date().toISOString()) {
       rows.set(owner, { kind: "pat", legacy: { owner, createdAt, record } });
     },
+    async guard(owner) {
+      return { ...guardFor(owner) };
+    },
     async load(owner) {
       return structuredClone(rows.get(owner) ?? null);
-    },
-    async saveAuthorization(owner, value) {
-      const authorization: GithubAppAuthorization = {
-        owner,
-        ...value,
-        connectionId: randomUUID(),
-        generation: 0,
-        pendingOrgRequestAt: null,
-      };
-
-      rows.set(owner, { kind: "app", authorization });
-
-      return structuredClone(authorization);
-    },
-    async rotateTokens(owner, expected, tokens) {
-      const row = rows.get(owner);
-
-      if (
-        row?.kind !== "app" ||
-        row.authorization.connectionId !== expected.connectionId ||
-        row.authorization.generation !== expected.generation
-      ) {
-        return null;
-      }
-      row.authorization = { ...row.authorization, tokens, generation: expected.generation + 1 };
-
-      return structuredClone(row.authorization);
-    },
-    async setPendingOrgRequest(owner, at) {
-      const row = rows.get(owner);
-
-      if (row?.kind === "app") row.authorization.pendingOrgRequestAt = at;
-    },
-    async removeConnection(owner) {
-      rows.delete(owner);
     },
     async listLinks(owner) {
       return structuredClone([...linksFor(owner).values()]);
     },
-    async saveLinks(owner, next) {
-      for (const link of next) linksFor(owner).set(link.installationId, structuredClone(link));
+    async commitLinks(owner, expected, next, options) {
+      const guard = guardFor(owner);
+      const auth = appRow(owner);
+
+      if (guard.revision !== expected.revision || auth?.connectionId !== expected.connectionId) return false;
+      replaceLinks(owner, next);
+      if (options?.clearPendingOrgRequest) auth.pendingOrgRequestAt = null;
+      guard.revision++;
+
+      return true;
     },
-    async removeLinks(owner) {
+    async commitSignIn(owner, expected, value, next, options) {
+      const guard = guardFor(owner);
+
+      if (guard.epoch !== expected.epoch) return { result: "superseded", shared: inUse(value.githubUserId) };
+      if (guard.revision !== expected.revision) return { result: "conflict" };
+      const prior = appRow(owner);
+      const same = prior?.githubUserId === value.githubUserId;
+      const authorization: GithubAppAuthorization = {
+        owner,
+        ...structuredClone(value),
+        connectionId: randomUUID(),
+        generation: 0,
+        pendingOrgRequestAt:
+          prior && same && !options?.clearPendingOrgRequest ? prior.pendingOrgRequestAt : null,
+      };
+
+      rows.set(owner, { kind: "app", authorization });
+      replaceLinks(owner, next);
+      guard.revision++;
+      guard.githubUserId = value.githubUserId;
+
+      return {
+        result: "ok",
+        authorization: structuredClone(authorization),
+        replaced: prior && !same ? discarded(prior) : null,
+      };
+    },
+    async rotateTokens(owner, expected, tokens) {
+      const auth = appRow(owner);
+
+      if (auth?.connectionId !== expected.connectionId || auth.generation !== expected.generation) return null;
+      Object.assign(auth, { tokens: structuredClone(tokens), generation: expected.generation + 1 });
+
+      return structuredClone(auth);
+    },
+    async setPendingOrgRequest(owner, at) {
+      const auth = appRow(owner);
+
+      if (auth) auth.pendingOrgRequestAt = at;
+    },
+    async unlink(owner, installationId) {
+      const link = linksFor(owner).get(installationId);
+
+      if (!link) return false;
+      link.status = "unlinked";
+      guardFor(owner).revision++;
+
+      return true;
+    },
+    async disconnectAll(owner) {
+      const guard = guardFor(owner);
+      const prior = rows.get(owner);
+
+      rows.delete(owner);
       links.delete(owner);
+      Object.assign(guard, {
+        revision: guard.revision + 1,
+        epoch: guard.epoch + 1,
+        githubUserId: null,
+      });
+      if (!prior) return null;
+
+      return prior.kind === "pat" ? { kind: "pat" } : { kind: "app", ...discarded(prior.authorization) };
+    },
+    async dropConnection(owner, expected) {
+      const auth = appRow(owner);
+
+      if (auth?.connectionId !== expected.connectionId || auth.generation !== expected.generation) return false;
+      rows.delete(owner);
+      guardFor(owner).revision++;
+
+      return true;
     },
     async setStatusForInstallation(installationId, status, only) {
-      for (const map of links.values()) {
+      for (const [owner, map] of links) {
         const link = map.get(installationId);
 
-        if (link && (!only || only.includes(link.status))) link.status = status;
+        if (!link || !only.includes(link.status)) continue;
+        link.status = status;
+        guardFor(owner).revision++;
       }
     },
     async setRepoCountForInstallation(installationId, repoSelection, repoCount) {
-      for (const map of links.values()) {
+      for (const [owner, map] of links) {
         const link = map.get(installationId);
 
-        if (link) Object.assign(link, { repoSelection, repoCount });
+        if (!link) continue;
+        Object.assign(link, { repoSelection, repoCount });
+        guardFor(owner).revision++;
       }
     },
     async ownersForGithubUser(githubUserId) {
-      return [...rows.values()].flatMap((row) =>
-        row.kind === "app" && row.authorization.githubUserId === githubUserId ? [row.authorization.owner] : []
-      );
+      return [...rows.keys()].filter((owner) => appRow(owner)?.githubUserId === githubUserId);
     },
   };
 
@@ -277,8 +441,15 @@ export function memoryStore() {
 
 export function serviceDeps(
   gh: ReturnType<typeof fakeGithub>,
-  store: ReturnType<typeof memoryStore>,
+  store: GithubConnectionStore,
   now?: () => number
 ): GithubAppServiceDeps {
-  return { config: testAppConfig(), store, fetch: gh.fetch, ...(now ? { now } : {}) };
+  return {
+    config: testAppConfig(),
+    store,
+    fetch: gh.fetch,
+    // Yields to other work, so races still interleave, without the real wait.
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    ...(now ? { now } : {}),
+  };
 }

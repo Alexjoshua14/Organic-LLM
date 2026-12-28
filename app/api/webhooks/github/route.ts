@@ -1,5 +1,4 @@
-import { githubConnectionStore } from "@/lib/connectors/github-connection-store";
-import { githubAppConfig } from "@/lib/github/app/config";
+import { githubAppDeps } from "@/lib/github/app/runtime";
 import { applyGithubWebhook, verifyGithubWebhookSignature } from "@/lib/github/app/webhook";
 import { createLogger } from "@/lib/logger";
 
@@ -14,9 +13,9 @@ const MAX_BODY_BYTES = 1024 * 1024;
  * `X-Hub-Signature-256` for GITHUB_APP_WEBHOOK_SECRET. Payloads are never logged.
  */
 export async function POST(req: Request) {
-  const config = githubAppConfig();
+  const service = githubAppDeps();
 
-  if (!config) return Response.json({ error: "Not configured" }, { status: 503 });
+  if (!service) return Response.json({ error: "Not configured" }, { status: 503 });
   if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) {
     return Response.json({ error: "Too large" }, { status: 413 });
   }
@@ -25,7 +24,11 @@ export async function POST(req: Request) {
 
   if (raw.length > MAX_BODY_BYTES) return Response.json({ error: "Too large" }, { status: 413 });
   if (
-    !verifyGithubWebhookSignature(config.webhookSecret, raw, req.headers.get("x-hub-signature-256"))
+    !verifyGithubWebhookSignature(
+      service.config.webhookSecret,
+      raw,
+      req.headers.get("x-hub-signature-256")
+    )
   ) {
     return Response.json({ error: "Invalid signature" }, { status: 401 });
   }
@@ -33,7 +36,7 @@ export async function POST(req: Request) {
   const event = req.headers.get("x-github-event") ?? "";
 
   try {
-    const outcome = await applyGithubWebhook(githubConnectionStore, event, JSON.parse(raw));
+    const outcome = await applyGithubWebhook(service, event, JSON.parse(raw));
 
     logger.log("POST", "GitHub webhook", { event: event.slice(0, 40), outcome });
 

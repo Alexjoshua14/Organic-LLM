@@ -89,12 +89,13 @@ function world() {
   return { gh, store, deps: serviceDeps(gh, store) };
 }
 
-async function connect(w: ReturnType<typeof world>, owner = ALICE, userId = 7, explicit = true) {
+async function connect(w: ReturnType<typeof world>, owner = ALICE, userId = 7, relink?: number) {
   return completeGithubAuthorization(w.deps, owner, {
     code: w.gh.code(userId),
     redirectUri: CALLBACK,
     verifier: VERIFIER,
-    explicit,
+    epoch: (await w.store.guard(owner)).epoch,
+    relink,
   });
 }
 
@@ -118,6 +119,15 @@ function handlers(w: ReturnType<typeof world>, owner = ALICE) {
 }
 
 const get = (path: string) => new Request("https://app.example.test" + path);
+const callbackWith = (query: string) => get(`/api/profile/connectors/github/callback?${query}`);
+const post = (body: unknown = {}, headers: Record<string, string> = {}) =>
+  new Request("https://app.example.test/api/profile/connectors/github/connect", {
+    method: "POST",
+    headers: { host: "app.example.test", origin: "https://app.example.test", ...headers },
+    body: JSON.stringify(body),
+  });
+/** The GitHub page a connect answer opens. */
+const opened = async (res: Response) => new URL(((await res.json()) as { url: string }).url);
 
 describe("GitHub App: encryption at rest", () => {
   test("user tokens are sealed per owner and never stored as plaintext", () => {
@@ -145,7 +155,10 @@ describe("GitHub App: encryption at rest", () => {
   });
 
   test("the connect state cookie is sealed, bound to owner, state and stage, and expires", () => {
-    const state = createGithubConnectState(ALICE, "authorize", CALLBACK, 1_000_000);
+    const state = createGithubConnectState(ALICE, "authorize", CALLBACK, {
+      epoch: 3,
+      now: 1_000_000,
+    });
     const cookie = sealGithubConnectState(state);
 
     expect(cookie).toStartWith("enc:");
@@ -155,6 +168,13 @@ describe("GitHub App: encryption at rest", () => {
     expect(openGithubConnectState(cookie, ALICE, "x".repeat(43), "authorize", 1_000_000)).toBeNull();
     expect(openGithubConnectState(cookie, ALICE, state.state, "install", 1_000_000)).toBeNull();
     expect(openGithubConnectState(cookie, ALICE, state.state, "authorize", 1_000_000 + 601_000)).toBeNull();
+    expect(openGithubConnectState(cookie, ALICE, null, "authorize", 1_000_000)).toBeNull();
+    // Only a return that grants nothing may omit the state, and a wrong one still fails.
+    const lenient = { allowMissingState: true };
+
+    expect(openGithubConnectState(cookie, ALICE, null, "authorize", 1_000_000, lenient)).toEqual(state);
+    expect(openGithubConnectState(cookie, ALICE, "", "authorize", 1_000_000, lenient)).toBeNull();
+    expect(openGithubConnectState(cookie, BOB, null, "authorize", 1_000_000, lenient)).toBeNull();
     expect(openGithubConnectState("plain:" + JSON.stringify(state), ALICE, state.state, "authorize")).toBeNull();
   });
 });
@@ -201,7 +221,7 @@ describe("GitHub App: migration from token connections", () => {
     const w = world();
 
     w.store.putLegacy(ALICE, legacyRecord);
-    expect(await disconnectGithub(w.deps, ALICE)).toEqual({ ok: true, revoked: false, legacy: true });
+    expect(await disconnectGithub(w.deps, ALICE)).toEqual({ ok: true, revocation: "legacy" });
     expect(await w.store.load(ALICE)).toBeNull();
     expect(w.gh.revoked).toEqual([]);
   });
@@ -211,8 +231,7 @@ describe("GitHub App: sign in, don't install", () => {
   test("connect links every installation the user can reach, without the install page", async () => {
     const w = world();
     const { jar, routes } = handlers(w);
-    const start = await routes.connect(get("/api/profile/connectors/github/connect"));
-    const location = new URL(start.headers.get("location")!);
+    const location = await opened(await routes.connect(post()));
 
     expect(location.origin + location.pathname).toBe("https://github.com/login/oauth/authorize");
     expect(location.searchParams.get("code_challenge_method")).toBe("S256");
@@ -253,8 +272,7 @@ describe("GitHub App: sign in, don't install", () => {
 
     w.gh.users.get(7)!.installations = [];
     const { jar, routes } = handlers(w);
-    const start = await routes.connect(get("/api/profile/connectors/github/connect"));
-    const state = new URL(start.headers.get("location")!).searchParams.get("state");
+    const state = (await opened(await routes.connect(post()))).searchParams.get("state");
     const done = await routes.callback(
       get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=${state}`)
     );
@@ -265,21 +283,24 @@ describe("GitHub App: sign in, don't install", () => {
     expect(jar.get(GITHUB_CONNECT_COOKIE)).toStartWith("enc:");
   });
 
-  test("a forged installation_id is never linked; the setup return only restarts sign-in", async () => {
+  test("a forged installation_id is never linked, and a link from outside starts nothing", async () => {
     const w = world();
-    const { routes } = handlers(w);
+    const { jar, routes } = handlers(w);
 
     for (const query of [
       "installation_id=999&setup_action=install",
       "installation_id=999&setup_action=update&state=forged",
       "installation_id=999",
     ]) {
-      const res = await routes.callback(get(`/api/profile/connectors/github/callback?${query}`));
+      const res = await routes.callback(callbackWith(query));
 
-      expect(res.headers.get("location")).toStartWith("https://github.com/login/oauth/authorize");
+      expect(res.headers.get("location")).toContain("github=returned");
     }
+    expect(jar.size).toBe(0);
+    expect(w.gh.calls).toEqual([]);
     expect(await w.store.listLinks(ALICE)).toEqual([]);
-    const result = await connect(w);
+    // Even inside an install Organic started, an id GitHub doesn't list for this user links nothing.
+    const result = await connect(w, ALICE, 7, 999);
 
     expect(result.links.map((l) => l.installationId)).not.toContain(999);
   });
@@ -288,7 +309,7 @@ describe("GitHub App: sign in, don't install", () => {
     const w = world();
     const { routes } = handlers(w);
 
-    await routes.connect(get("/api/profile/connectors/github/connect"));
+    await routes.connect(post());
     const res = await routes.callback(
       get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=forged`)
     );
@@ -300,9 +321,9 @@ describe("GitHub App: sign in, don't install", () => {
   test("Add organization opens GitHub's install screen", async () => {
     const w = world();
     const { routes } = handlers(w);
-    const res = await routes.connect(get("/api/profile/connectors/github/connect?intent=add-org"));
+    const url = await opened(await routes.connect(post({ intent: "add-org" })));
 
-    expect(res.headers.get("location")).toStartWith(
+    expect(url.href).toStartWith(
       "https://github.com/apps/organic-test/installations/new?state="
     );
   });
@@ -315,7 +336,13 @@ describe("GitHub App: organizations", () => {
     w.gh.users.get(7)!.installations = [11];
     await connect(w);
     const { routes } = handlers(w);
-    const res = await routes.callback(get("/api/profile/connectors/github/callback?setup_action=request"));
+
+    // Without the cookie from Add organization, a link to this address marks nothing.
+    await routes.callback(callbackWith("setup_action=request"));
+    expect((await githubConnectionStatus(w.deps, ALICE)).pendingOrgRequest).toBe(false);
+
+    await routes.connect(post({ intent: "add-org" }));
+    const res = await routes.callback(callbackWith("setup_action=request"));
 
     expect(res.headers.get("location")).toContain("github=pending");
     expect((await githubConnectionStatus(w.deps, ALICE)).pendingOrgRequest).toBe(true);
@@ -384,11 +411,11 @@ describe("GitHub App: organizations", () => {
     await disconnectGithub(w.deps, ALICE, 22);
     const status = await githubConnectionStatus(w.deps, ALICE);
 
-    expect(status.accounts.map((a) => a.login)).toEqual(["alice-gh"]);
+    expect(status.accounts.map((a) => [a.login, a.status])).toEqual([
+      ["alice-gh", "active"],
+      ["Coalescence-Labs", "unlinked"],
+    ]);
     expect(await resolveGithubRepoAccess(w.deps, ALICE, "coalescence-labs", "organic")).toBeNull();
-    // An explicit Connect relinks it instantly; it stayed installed on GitHub.
-    await connect(w);
-    expect((await githubConnectionStatus(w.deps, ALICE)).accounts).toHaveLength(2);
   });
 
   test("saving Change repos on GitHub doesn't relink an account the user disconnected", async () => {
@@ -398,31 +425,23 @@ describe("GitHub App: organizations", () => {
     await disconnectGithub(w.deps, ALICE, 22);
     const { routes } = handlers(w);
     // GitHub's Setup URL fires on update, with no state of Organic's.
-    const restart = await routes.callback(
-      get("/api/profile/connectors/github/callback?installation_id=22&setup_action=update")
-    );
-    const state = new URL(restart.headers.get("location")!).searchParams.get("state");
-    const done = await routes.callback(
-      get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=${state}`)
-    );
+    const back = await routes.callback(callbackWith("installation_id=22&setup_action=update"));
 
-    expect(done.headers.get("location")).toContain("github=connected");
-    expect((await githubConnectionStatus(w.deps, ALICE)).accounts.map((a) => a.login)).toEqual([
-      "alice-gh",
-    ]);
+    expect(back.headers.get("location")).toContain("github=returned");
+    await githubConnectionStatus(w.deps, ALICE);
     expect((await w.store.listLinks(ALICE)).find((l) => l.installationId === 22)?.status).toBe(
       "unlinked"
     );
   });
 
-  test("returning from an install Organic started is explicit and relinks", async () => {
+  test("returning from an install Organic started reconnects that account", async () => {
     const w = world();
 
     await connect(w);
     await disconnectGithub(w.deps, ALICE, 22);
     const { routes } = handlers(w);
-    const start = await routes.connect(get("/api/profile/connectors/github/connect?intent=add-org"));
-    const installState = new URL(start.headers.get("location")!).searchParams.get("state");
+    const start = await opened(await routes.connect(post({ intent: "add-org" })));
+    const installState = start.searchParams.get("state");
     const restart = await routes.callback(
       get(
         `/api/profile/connectors/github/callback?installation_id=22&setup_action=install&state=${installState}`
@@ -433,7 +452,10 @@ describe("GitHub App: organizations", () => {
     await routes.callback(
       get(`/api/profile/connectors/github/callback?code=${w.gh.code(7)}&state=${state}`)
     );
-    expect((await githubConnectionStatus(w.deps, ALICE)).accounts).toHaveLength(2);
+    expect((await githubConnectionStatus(w.deps, ALICE)).accounts.map((a) => a.status)).toEqual([
+      "active",
+      "active",
+    ]);
   });
 });
 
@@ -539,7 +561,7 @@ describe("GitHub App: webhooks", () => {
     await connect(w);
     await connect(w, BOB, 7);
     expect(
-      await applyGithubWebhook(w.store, "installation", { action: "deleted", installation: { id: 22 } })
+      await applyGithubWebhook(w.deps, "installation", { action: "deleted", installation: { id: 22 } })
     ).toBe("applied");
     for (const owner of [ALICE, BOB]) {
       expect((await w.store.listLinks(owner)).find((l) => l.installationId === 22)?.status).toBe("removed");
@@ -551,18 +573,20 @@ describe("GitHub App: webhooks", () => {
 
     w.gh.users.get(7)!.installations = [11];
     await connect(w);
-    await applyGithubWebhook(w.store, "installation", {
+    w.gh.users.get(7)!.installations = [11, 22];
+    await applyGithubWebhook(w.deps, "installation", {
       action: "created",
-      installation: { id: 33, account: { login: "new-org", type: "Organization" }, repository_selection: "selected" },
-      repositories: [{}, {}],
+      // The payload is only a hint: what gets linked is what GitHub lists for the sender.
+      installation: { id: 999, account: { login: "mallory-co", type: "Organization" } },
       sender: { id: 7 },
     });
-    expect((await w.store.listLinks(ALICE)).find((l) => l.installationId === 33)).toMatchObject({
-      status: "active",
-      repoCount: 2,
-    });
+    expect((await w.store.listLinks(ALICE)).map((l) => [l.installationId, l.status, l.repoCount])).toEqual([
+      [11, "active", 2],
+      [22, "active", 1],
+    ]);
 
-    await applyGithubWebhook(w.store, "github_app_authorization", { action: "revoked", sender: { id: 7 } });
+    w.gh.endGrant(7);
+    await applyGithubWebhook(w.deps, "github_app_authorization", { action: "revoked", sender: { id: 7 } });
     const status = await githubConnectionStatus(w.deps, ALICE);
 
     expect(status.state).toBe("reconnect");
@@ -577,8 +601,8 @@ describe("GitHub App: disconnect", () => {
     const stored = await w.store.load(ALICE);
     const token = stored?.kind === "app" ? stored.authorization.tokens.accessToken : "";
 
-    expect(await disconnectGithub(w.deps, ALICE)).toEqual({ ok: true, revoked: true });
-    expect(w.gh.revoked).toEqual([token]);
+    expect(await disconnectGithub(w.deps, ALICE)).toEqual({ ok: true, revocation: "revoked" });
+    expect(w.gh.revoked).toEqual([{ scope: "grant", token }]);
     const revoke = w.gh.calls.find((c) => c.method === "DELETE")!;
 
     expect(revoke.url).toBe("/applications/Iv1.testclient/grant");
@@ -590,21 +614,24 @@ describe("GitHub App: disconnect", () => {
     expect((await connect(w)).needsInstall).toBe(false);
   });
 
-  test("the disconnect route is same-origin POST only", async () => {
+  test("connect and disconnect are same-origin POST only", async () => {
     const w = world();
     const { routes } = handlers(w);
-    const post = (headers: Record<string, string>) =>
-      routes.disconnect(
-        new Request("https://app.example.test/api/profile/connectors/github/disconnect", {
-          method: "POST",
-          headers: { host: "app.example.test", ...headers },
-          body: "{}",
-        })
-      );
 
-    expect((await post({ origin: "https://evil.example" })).status).toBe(403);
-    expect((await post({ origin: "https://app.example.test", "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect((await post({ origin: "https://app.example.test" })).status).toBe(200);
+    await connect(w);
+    for (const route of [routes.disconnect, routes.connect]) {
+      expect((await route(post({}, { origin: "https://evil.example" }))).status).toBe(403);
+      expect((await route(post({}, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
+      expect((await route(get("/api/profile/connectors/github/connect"))).status).toBe(403);
+    }
+    // A malformed id is refused, never read as "everything".
+    for (const installationId of [null, "22", -1, 1.5]) {
+      expect((await routes.disconnect(post({ installationId }))).status).toBe(400);
+    }
+    expect((await routes.disconnect(post([]))).status).toBe(400);
+    expect(await w.store.load(ALICE)).not.toBeNull();
+    expect((await routes.disconnect(post())).status).toBe(200);
+    expect(await w.store.load(ALICE)).toBeNull();
   });
 });
 
@@ -869,7 +896,8 @@ describe("GitHub App: read errors and lazy reconcile", () => {
     const w = world();
 
     await connect(w);
-    await applyGithubWebhook(w.store, "github_app_authorization", { action: "revoked", sender: { id: 7 } });
+    w.gh.endGrant(7);
+    await applyGithubWebhook(w.deps, "github_app_authorization", { action: "revoked", sender: { id: 7 } });
     await expect(resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "notes")).rejects.toMatchObject({
       code: "reconnect",
     });

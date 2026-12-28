@@ -25,8 +25,10 @@ const stateSchema = z
     stage: z.enum(["authorize", "install"]),
     redirectUri: z.string().url(),
     createdAt: z.number(),
-    /** A Connect, Reconnect or Add organization click: relink accounts the user had unlinked. */
-    explicit: z.boolean(),
+    /** The owner's epoch at the click. Disconnect all bumps it, which voids this sign-in. */
+    epoch: z.number().int().nonnegative(),
+    /** The installation the user just made from Organic. Checked against GitHub's own list. */
+    relink: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -42,8 +44,7 @@ export function createGithubConnectState(
   owner: string,
   stage: GithubConnectState["stage"],
   redirectUri: string,
-  now = Date.now(),
-  explicit = false
+  options: { epoch: number; relink?: number; now?: number }
 ): GithubConnectState {
   return {
     state: randomBytes(32).toString("base64url"),
@@ -51,8 +52,9 @@ export function createGithubConnectState(
     owner,
     stage,
     redirectUri,
-    createdAt: now,
-    explicit,
+    createdAt: options.now ?? Date.now(),
+    epoch: options.epoch,
+    ...(options.relink ? { relink: options.relink } : {}),
   };
 }
 
@@ -73,16 +75,19 @@ export function sealGithubConnectState(
 
 /**
  * Opens and checks the cookie against the signed-in owner, the returned `state` and the stage.
- * Returns null on any mismatch, expiry or tampering.
+ * Returns null on any mismatch, expiry or tampering. `allowMissingState` is only for a return that
+ * GitHub doesn't document as carrying `state` and that grants nothing; a wrong one still fails.
  */
 export function openGithubConnectState(
   cookie: string | undefined,
   owner: string,
   returnedState: string | null,
   stage: GithubConnectState["stage"],
-  now = Date.now()
+  now = Date.now(),
+  options: { allowMissingState?: boolean } = {}
 ): GithubConnectState | null {
-  if (!cookie?.startsWith("enc:") || !returnedState) return null;
+  if (!cookie?.startsWith("enc:")) return null;
+  if (returnedState === null && !options.allowMissingState) return null;
   let raw: string | null;
 
   try {
@@ -102,10 +107,12 @@ export function openGithubConnectState(
     return null;
   }
 
-  const a = new TextEncoder().encode(value.state);
-  const b = new TextEncoder().encode(returnedState);
+  if (returnedState !== null) {
+    const a = new TextEncoder().encode(value.state);
+    const b = new TextEncoder().encode(returnedState);
 
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  }
   if (value.owner !== owner || value.stage !== stage) return null;
   if (now - value.createdAt > GITHUB_CONNECT_TTL_SECONDS * 1000 || value.createdAt > now + 60_000) {
     return null;
@@ -114,7 +121,15 @@ export function openGithubConnectState(
   return value;
 }
 
-export function githubAuthorizeUrl(clientId: string, value: GithubConnectState): string {
+/**
+ * `login` suggests the account already connected here. Without one, GitHub shows its account
+ * picker, so a shared browser never connects whoever happens to be signed in to GitHub.
+ */
+export function githubAuthorizeUrl(
+  clientId: string,
+  value: GithubConnectState,
+  login: string | null
+): string {
   const url = new URL("https://github.com/login/oauth/authorize");
 
   url.searchParams.set("client_id", clientId);
@@ -122,6 +137,8 @@ export function githubAuthorizeUrl(clientId: string, value: GithubConnectState):
   url.searchParams.set("state", value.state);
   url.searchParams.set("code_challenge", codeChallenge(value.verifier));
   url.searchParams.set("code_challenge_method", "S256");
+  if (login) url.searchParams.set("login", login);
+  else url.searchParams.set("prompt", "select_account");
 
   return url.toString();
 }

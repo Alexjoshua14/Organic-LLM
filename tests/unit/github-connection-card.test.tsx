@@ -56,9 +56,7 @@ test("disconnected: one Connect GitHub button that starts sign-in, and no token 
   const { fetchImpl } = fetchWith({ "/status": () => ({ ok: true, status: status({ state: "disconnected", login: null, accounts: [] }) }) });
   const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
 
-  const connect = await view.findByRole("link", { name: "Connect GitHub" });
-
-  expect(connect.getAttribute("href")).toBe("/api/profile/connectors/github/connect");
+  expect(await view.findByRole("button", { name: "Connect GitHub" })).toBeTruthy();
   expect(view.getByText("Not connected")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
   expect(view.container.querySelector("input[type=password], textarea")).toBeNull();
@@ -93,7 +91,7 @@ test("organizations: one row each, waiting for approval, Add organization and Di
         ],
       }),
     }),
-    "/disconnect": () => ({ ok: true, revoked: false, status: status() }),
+    "/disconnect": () => ({ ok: true, revocation: "none", status: status() }),
   });
   const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
 
@@ -101,9 +99,7 @@ test("organizations: one row each, waiting for approval, Add organization and Di
   fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
   expect(view.getByText("@Example-Org")).toBeTruthy();
   expect(view.getByText("Waiting for approval")).toBeTruthy();
-  expect(view.getByRole("link", { name: /Add organization/ }).getAttribute("href")).toBe(
-    "/api/profile/connectors/github/connect?intent=add-org"
-  );
+  expect(view.getByRole("button", { name: /Add organization/ })).toBeTruthy();
   expect(view.getByRole("link", { name: "Change repos for @Example-Org on GitHub" }).getAttribute("href")).toBe(
     "https://github.com/organizations/Example-Org/settings/installations/22"
   );
@@ -126,9 +122,7 @@ test("a legacy token connection asks to reconnect", async () => {
   const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
 
   expect(await view.findByText("@reader · Reconnect needed")).toBeTruthy();
-  expect(view.getByRole("link", { name: "Reconnect" }).getAttribute("href")).toBe(
-    "/api/profile/connectors/github/connect"
-  );
+  expect(view.getByRole("button", { name: "Reconnect" })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
   expect(view.getByText(/Token connections are retired/)).toBeTruthy();
 });
@@ -159,7 +153,7 @@ test("a ?github= result survives mount and Strict Mode, and the query is dropped
   }
 });
 
-test("the result stays while sign-in resolves, and clears on a real account switch", async () => {
+test("the result stays while the account resolves, and clears on a real account switch", async () => {
   returnFromGithub("connected");
   const { fetchImpl } = fetchWith({ "/status": () => ({ ok: true, status: status() }) });
   const view = render(<GithubConnection accountId={null} fetchImpl={fetchImpl} />);
@@ -176,5 +170,158 @@ test("a failed check never implies a disconnected account", async () => {
   const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} profileHandle="octo-user" />);
 
   expect(await view.findByText("@octo-user · Status unknown")).toBeTruthy();
-  expect(view.queryByRole("link", { name: "Connect GitHub" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Connect GitHub" })).toBeNull();
+});
+
+const org = (overrides: Partial<GithubStatus["accounts"][number]> = {}) =>
+  account({
+    installationId: 22,
+    login: "Example-Org",
+    type: "Organization",
+    manageUrl: "https://github.com/organizations/Example-Org/settings/installations/22",
+    ...overrides,
+  });
+const bodyOf = (calls: { url: string; init?: RequestInit }[], path: string) =>
+  JSON.parse(String(calls.find((call) => call.url.endsWith(path))?.init?.body));
+
+test("Connect posts, opens only a GitHub address, and says where code goes first", async () => {
+  for (const [url, leaves] of [
+    ["https://github.com/login/oauth/authorize?state=x", true],
+    ["https://evil.example/login", false],
+  ] as const) {
+    const { fetchImpl, calls } = fetchWith({
+      "/status": () => ({ ok: true, status: status({ state: "disconnected", login: null, accounts: [] }) }),
+      "/connect": () => ({ ok: true, url }),
+    });
+    const left: string[] = [];
+    const view = render(
+      <GithubConnection accountId="a" fetchImpl={fetchImpl} navigate={(to) => void left.push(to)} />
+    );
+    const button = await view.findByRole("button", { name: "Connect GitHub" });
+
+    expect(view.getByText(/including private code, goes to the AI models/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(bodyOf(calls, "/connect")).toEqual({ intent: "connect" });
+    expect(left).toEqual(leaves ? [url] : []);
+    if (leaves) expect(view.getByRole("button", { name: "Opening GitHub…" })).toBeTruthy();
+    else expect(view.getByText("Couldn’t connect GitHub. Try again.")).toBeTruthy();
+    cleanup();
+  }
+});
+
+test("a disconnected account keeps its row and reconnects by itself, without leaving", async () => {
+  const { fetchImpl, calls } = fetchWith({
+    "/status": () => ({ ok: true, status: status({ accounts: [account(), org({ status: "unlinked" })] }) }),
+    "/connect": () => ({ ok: true, status: status({ accounts: [account(), org()] }) }),
+  });
+  const left: string[] = [];
+  const view = render(
+    <GithubConnection accountId="a" fetchImpl={fetchImpl} navigate={(to) => void left.push(to)} />
+  );
+
+  expect(await view.findByText("@octo-user · 3 repos")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
+  expect(view.getByText("Disconnected in Organic")).toBeTruthy();
+  expect(view.queryByRole("link", { name: "Change repos for @Example-Org on GitHub" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Reconnect @Example-Org" }));
+  });
+  expect(bodyOf(calls, "/connect")).toEqual({ intent: "relink", installationId: 22 });
+  expect(await view.findByRole("button", { name: "Disconnect @Example-Org" })).toBeTruthy();
+  expect(view.getByText("Reconnected.")).toBeTruthy();
+  expect(left).toEqual([]);
+});
+
+test("Disconnect all says what GitHub confirmed, and no more", async () => {
+  for (const [revocation, text] of [
+    ["revoked", /revoked on GitHub/],
+    ["shared", /another Organic account uses the same GitHub account/],
+    ["unconfirmed", /GitHub didn’t confirm it/],
+    ["something-new", /GitHub didn’t confirm it/],
+  ] as const) {
+    const { fetchImpl } = fetchWith({
+      "/status": () => ({ ok: true, status: status() }),
+      "/disconnect": () => ({
+        ok: true,
+        revocation,
+        status: status({ state: "disconnected", login: null, accounts: [] }),
+      }),
+    });
+    const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+    await view.findByText("@octo-user · 3 repos");
+    fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Disconnect GitHub" }));
+    });
+    const message = await view.findByRole("status");
+
+    expect(message.textContent).toMatch(text);
+    if (revocation !== "revoked") expect(message.textContent).not.toMatch(/and revoked/);
+    if (revocation === "unconfirmed") {
+      expect(view.getByRole("link", { name: "authorized apps" }).getAttribute("href")).toBe(
+        "https://github.com/settings/apps/authorizations"
+      );
+    }
+    cleanup();
+  }
+});
+
+test("with every account disconnected, the card offers their Reconnect, not a new install", async () => {
+  const { fetchImpl } = fetchWith({
+    "/status": () => ({ ok: true, status: status({ accounts: [org({ status: "unlinked" })] }) }),
+  });
+  const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+  expect(await view.findByText("@octo-user · No repos yet")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Choose repos" })).toBeNull();
+});
+
+test("a deployment without the App still lets a leftover connection be deleted", async () => {
+  for (const login of ["reader", null]) {
+    const { fetchImpl } = fetchWith({
+      "/status": () => ({
+        ok: true,
+        status: status({ state: "unconfigured", login, legacy: Boolean(login), accounts: [] }),
+      }),
+    });
+    const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+    await view.findByText("Not available here");
+    fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
+    expect(Boolean(view.queryByRole("button", { name: "Disconnect GitHub" }))).toBe(Boolean(login));
+    cleanup();
+  }
+});
+
+test("people sharing a browser tab never see each other's status, even before the account is known", async () => {
+  const cache = new Map();
+  const show = (accountId: string | null, login: string) => {
+    const { fetchImpl, calls } = fetchWith({ "/status": () => ({ ok: true, status: status({ login }) }) });
+    const view = baseRender(
+      <SWRConfig value={{ provider: () => cache }}>
+        <GithubConnection accountId={accountId} fetchImpl={fetchImpl} />
+      </SWRConfig>
+    );
+
+    return { view, calls };
+  };
+  const unknown = show(null, "alice-gh");
+
+  await act(async () => {});
+  expect(unknown.calls).toEqual([]);
+  cleanup();
+  const alice = show("alice", "alice-gh");
+
+  await alice.view.findByText(/@alice-gh/);
+  cleanup();
+  for (const id of [null, "bob"]) {
+    const next = show(id, "bob-gh");
+
+    expect(next.view.queryByText(/alice-gh/)).toBeNull();
+    if (id) await next.view.findByText(/@bob-gh/);
+    cleanup();
+  }
 });

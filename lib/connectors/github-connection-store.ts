@@ -4,6 +4,7 @@ import type { GithubUserTokens } from "@/lib/github/app/api";
 import type {
   GithubAppAuthorization,
   GithubConnectionStore,
+  GithubDiscardedTokens,
   GithubInstallationLink,
   GithubInstallationStatus,
   GithubStoredConnection,
@@ -24,6 +25,7 @@ import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 
 const TABLE = "github_connections";
 const LINKS = "github_installation_links";
+const GUARDS = "github_connection_guards";
 
 function unavailable(): never {
   throw new Error("GitHub connection storage unavailable");
@@ -167,6 +169,7 @@ export function connectionFromRow(
 
 type LinkRow = {
   installation_id: number;
+  account_id: number | null;
   account_login: string;
   account_type: "User" | "Organization";
   status: GithubInstallationStatus;
@@ -176,17 +179,31 @@ type LinkRow = {
 };
 
 const LINK_COLUMNS =
-  "installation_id,account_login,account_type,status,repo_selection,repo_count,linked_at";
+  "installation_id,account_id,account_login,account_type,status,repo_selection,repo_count,linked_at";
 
 function linkFromRow(row: LinkRow): GithubInstallationLink {
   return {
     installationId: Number(row.installation_id),
+    accountId: row.account_id === null ? null : Number(row.account_id),
     accountLogin: row.account_login,
     accountType: row.account_type,
     status: row.status,
     repoSelection: row.repo_selection,
     repoCount: row.repo_count,
     linkedAt: row.linked_at,
+  };
+}
+
+function linkToRow(link: GithubInstallationLink): LinkRow {
+  return {
+    installation_id: link.installationId,
+    account_id: link.accountId,
+    account_login: link.accountLogin,
+    account_type: link.accountType,
+    status: link.status,
+    repo_selection: link.repoSelection,
+    repo_count: link.repoCount,
+    linked_at: link.linkedAt,
   };
 }
 
@@ -198,7 +215,53 @@ function authorizationFromRow(row: ConnectionRow): GithubAppAuthorization {
   return connection.authorization;
 }
 
+type DiscardedRow = { github_user_id: number; ciphertext: string; shared: boolean };
+
+/** The row is already deleted, so a copy that can't be opened must not turn into a failure. */
+function discardedFromRow(owner: string, row: DiscardedRow): GithubDiscardedTokens {
+  let tokens: GithubUserTokens | null = null;
+
+  try {
+    tokens = openGithubTokens(owner, row.ciphertext);
+  } catch {
+    // Reported to the user as an unconfirmed revoke.
+  }
+
+  return { githubUserId: Number(row.github_user_id), tokens, shared: row.shared === true };
+}
+
+/**
+ * Multi-step writes run as one database function each (docs/migrations/github_app_connections.sql),
+ * so they hold across servers. Errors never carry the database's message.
+ */
+async function call(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await supabaseAdmin.rpc(name, args);
+
+  if (error) unavailable();
+
+  return data;
+}
+
 export const githubConnectionStore: GithubConnectionStore = {
+  async guard(owner) {
+    ownerContext(owner, APP_FIELD);
+    const { data, error } = await supabaseAdmin
+      .from(GUARDS)
+      .select("revision,epoch,github_user_id")
+      .eq("owner_id", owner)
+      .maybeSingle<{ revision: number; epoch: number; github_user_id: number | null }>();
+
+    if (error) unavailable();
+    // No row yet reads as zero, which is what the first write creates.
+    if (!data) return { revision: 0, epoch: 0, githubUserId: null };
+
+    return {
+      revision: Number(data.revision),
+      epoch: Number(data.epoch),
+      githubUserId: data.github_user_id === null ? null : Number(data.github_user_id),
+    };
+  },
+
   async load(owner) {
     ownerContext(owner, APP_FIELD);
     const { data, error } = await supabaseAdmin
@@ -219,28 +282,62 @@ export const githubConnectionStore: GithubConnectionStore = {
     return connection;
   },
 
-  async saveAuthorization(owner, value) {
-    const row = {
-      owner_id: owner,
-      ciphertext: sealGithubTokens(owner, value.tokens),
-      kind: "app" as const,
-      created_at: new Date().toISOString(),
-      github_user_id: value.githubUserId,
-      login: value.login,
-      connection_id: randomUUID(),
-      generation: 0,
-      pending_org_request_at: null,
-    };
-    // Upsert replaces a legacy token row, which is the "purge on reconnect".
+  async listLinks(owner) {
+    ownerContext(owner, APP_FIELD);
     const { data, error } = await supabaseAdmin
-      .from(TABLE)
-      .upsert(row, { onConflict: "owner_id" })
-      .select(ROW_COLUMNS)
-      .single<ConnectionRow>();
+      .from(LINKS)
+      .select(LINK_COLUMNS)
+      .eq("owner_id", owner)
+      .order("linked_at", { ascending: true })
+      .returns<LinkRow[]>();
 
-    if (error || data?.connection_id !== row.connection_id) unavailable();
+    if (error) unavailable();
 
-    return authorizationFromRow(data);
+    return (data ?? []).map(linkFromRow);
+  },
+
+  async commitLinks(owner, expected, links, options) {
+    ownerContext(owner, APP_FIELD);
+
+    return (
+      (await call("github_commit_links", {
+        p_owner: owner,
+        p_revision: expected.revision,
+        p_connection_id: expected.connectionId,
+        p_links: links.map(linkToRow),
+        p_clear_pending: options?.clearPendingOrgRequest === true,
+      })) === true
+    );
+  },
+
+  async commitSignIn(owner, expected, value, links, options) {
+    const connectionId = randomUUID();
+    const data = (await call("github_commit_sign_in", {
+      p_owner: owner,
+      p_revision: expected.revision,
+      p_epoch: expected.epoch,
+      p_connection_id: connectionId,
+      p_github_user_id: value.githubUserId,
+      p_login: value.login,
+      p_ciphertext: sealGithubTokens(owner, value.tokens),
+      p_links: links.map(linkToRow),
+      p_clear_pending: options?.clearPendingOrgRequest === true,
+    })) as {
+      result?: string;
+      shared?: boolean;
+      row?: ConnectionRow;
+      replaced?: DiscardedRow | null;
+    } | null;
+
+    if (data?.result === "conflict") return { result: "conflict" };
+    if (data?.result === "superseded") return { result: "superseded", shared: data.shared === true };
+    if (data?.result !== "ok" || data.row?.connection_id !== connectionId) unavailable();
+
+    return {
+      result: "ok",
+      authorization: authorizationFromRow(data.row),
+      replaced: data.replaced ? discardedFromRow(owner, data.replaced) : null,
+    };
   },
 
   async rotateTokens(owner, expected, tokens) {
@@ -273,85 +370,56 @@ export const githubConnectionStore: GithubConnectionStore = {
     if (error) unavailable();
   },
 
-  async removeConnection(owner) {
+  async unlink(owner, installationId) {
     ownerContext(owner, APP_FIELD);
-    const { error } = await supabaseAdmin.from(TABLE).delete().eq("owner_id", owner);
 
-    if (error) unavailable();
-    const readBack = await supabaseAdmin
-      .from(TABLE)
-      .select("owner_id")
-      .eq("owner_id", owner)
-      .maybeSingle();
-
-    if (readBack.error || readBack.data) unavailable();
-  },
-
-  async listLinks(owner) {
-    ownerContext(owner, APP_FIELD);
-    const { data, error } = await supabaseAdmin
-      .from(LINKS)
-      .select(LINK_COLUMNS)
-      .eq("owner_id", owner)
-      .order("linked_at", { ascending: true })
-      .returns<LinkRow[]>();
-
-    if (error) unavailable();
-
-    return (data ?? []).map(linkFromRow);
-  },
-
-  async saveLinks(owner, links) {
-    ownerContext(owner, APP_FIELD);
-    if (!links.length) return;
-    const { error } = await supabaseAdmin.from(LINKS).upsert(
-      links.map((link) => ({
-        owner_id: owner,
-        installation_id: link.installationId,
-        account_login: link.accountLogin,
-        account_type: link.accountType,
-        status: link.status,
-        repo_selection: link.repoSelection,
-        repo_count: link.repoCount,
-        linked_at: link.linkedAt,
-        updated_at: new Date().toISOString(),
-      })),
-      { onConflict: "owner_id,installation_id" }
+    return (
+      (await call("github_unlink_installation", {
+        p_owner: owner,
+        p_installation: installationId,
+      })) === true
     );
-
-    if (error) unavailable();
   },
 
-  async removeLinks(owner) {
+  async disconnectAll(owner) {
     ownerContext(owner, APP_FIELD);
-    const { error } = await supabaseAdmin.from(LINKS).delete().eq("owner_id", owner);
+    const data = (await call("github_disconnect_all", { p_owner: owner })) as
+      | (DiscardedRow & { kind: "pat" | "app" })
+      | null;
 
-    if (error) unavailable();
+    if (!data) return null;
+
+    return data.kind === "app"
+      ? { kind: "app", ...discardedFromRow(owner, data) }
+      : { kind: "pat" };
+  },
+
+  async dropConnection(owner, expected) {
+    ownerContext(owner, APP_FIELD);
+
+    return (
+      (await call("github_drop_connection", {
+        p_owner: owner,
+        p_connection_id: expected.connectionId,
+        p_generation: expected.generation,
+      })) === true
+    );
   },
 
   async setStatusForInstallation(installationId, status, only) {
-    let query = supabaseAdmin
-      .from(LINKS)
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("installation_id", installationId);
-
-    if (only?.length) query = query.in("status", only);
-    const { error } = await query;
-
-    if (error) unavailable();
+    await call("github_set_installation_status", {
+      p_installation: installationId,
+      p_status: status,
+      p_only: only,
+    });
   },
 
   async setRepoCountForInstallation(installationId, repoSelection, repoCount) {
-    const { error } = await supabaseAdmin
-      .from(LINKS)
-      .update({
-        repo_selection: repoSelection,
-        repo_count: repoCount,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("installation_id", installationId);
-
-    if (error) unavailable();
+    await call("github_set_installation_repos", {
+      p_installation: installationId,
+      p_repo_selection: repoSelection,
+      p_repo_count: repoCount,
+    });
   },
 
   async ownersForGithubUser(githubUserId) {

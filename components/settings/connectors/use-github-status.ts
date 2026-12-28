@@ -3,8 +3,7 @@
 import useSWR from "swr";
 
 export const GITHUB_STATUS_ENDPOINT = "/api/profile/connectors/github/status";
-export const GITHUB_CONNECT_HREF = "/api/profile/connectors/github/connect";
-export const GITHUB_ADD_ORG_HREF = "/api/profile/connectors/github/connect?intent=add-org";
+export const GITHUB_CONNECT_ENDPOINT = "/api/profile/connectors/github/connect";
 export const GITHUB_DISCONNECT_ENDPOINT = "/api/profile/connectors/github/disconnect";
 
 /**
@@ -19,7 +18,8 @@ export type GithubAccountStatus = {
   installationId: number;
   login: string;
   type: "User" | "Organization";
-  status: "active" | "suspended" | "removed";
+  /** `unlinked`: disconnected in Organic, still installed on GitHub. */
+  status: "active" | "suspended" | "removed" | "unlinked";
   repoSelection: "all" | "selected" | null;
   repoCount: number | null;
   since: string;
@@ -33,6 +33,13 @@ export type GithubStatus = {
   pendingOrgRequest: boolean;
   accounts: GithubAccountStatus[];
 };
+
+const ACCOUNT_STATUSES = new Set<GithubAccountStatus["status"]>([
+  "active",
+  "suspended",
+  "removed",
+  "unlinked",
+]);
 
 const STATES = new Set<GithubStatus["state"]>([
   "unconfigured",
@@ -50,7 +57,8 @@ function parseAccount(value: unknown): GithubAccountStatus | null {
     typeof a.installationId !== "number" ||
     typeof a.login !== "string" ||
     (a.type !== "User" && a.type !== "Organization") ||
-    (a.status !== "active" && a.status !== "suspended" && a.status !== "removed") ||
+    !a.status ||
+    !ACCOUNT_STATUSES.has(a.status) ||
     typeof a.since !== "string" ||
     typeof a.manageUrl !== "string" ||
     !a.manageUrl.startsWith("https://github.com/")
@@ -92,11 +100,12 @@ type StatusKey = readonly ["github-status", string];
 /**
  * The account's GitHub connection, checked once when the Connectors tab mounts and cached per
  * account. A failed refresh keeps the last known answer; with no answer yet, `error` is set and
- * `status` stays undefined so the card never implies a disconnected account.
+ * `status` stays undefined so the card never implies a disconnected account. Nothing is fetched
+ * or cached until the account is known, so people sharing a browser never see each other's.
  */
 export function useGithubStatus(accountId: string | null, fetchImpl: typeof fetch) {
-  const key: StatusKey = ["github-status", accountId ?? "signed-out"];
-  const { data, error, mutate } = useSWR<GithubStatus, Error, StatusKey>(
+  const key: StatusKey | null = accountId ? ["github-status", accountId] : null;
+  const { data, error, mutate } = useSWR<GithubStatus, Error, StatusKey | null>(
     key,
     async () => {
       const res = await fetchImpl(GITHUB_STATUS_ENDPOINT, {

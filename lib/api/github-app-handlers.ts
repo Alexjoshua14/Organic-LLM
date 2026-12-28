@@ -20,6 +20,8 @@ import {
   disconnectGithub,
   githubConnectionStatus,
   markGithubOrgRequest,
+  relinkGithubInstallation,
+  unconfiguredGithubStatus,
 } from "@/lib/github/app/service";
 
 export type GithubCookieJar = {
@@ -39,6 +41,11 @@ export type GithubRouteDeps = {
   settingsUrl: (result: string) => string;
   now?: () => number;
 };
+
+/** A safe positive integer, or null. */
+function installationIdFrom(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
 
 const noStore = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 
@@ -65,68 +72,137 @@ function sameOrigin(req: Request): boolean {
   );
 }
 
+function reply(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: noStore });
+}
+
+async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await req.text();
+    const body = raw ? (JSON.parse(raw) as unknown) : {};
+
+    return body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createGithubAppHandlers(deps: GithubRouteDeps) {
   const now = () => (deps.now ?? Date.now)();
 
+  /** Seals a new state cookie and returns the GitHub page to open. */
   async function startStage(
     req: Request,
     owner: string,
     service: GithubAppServiceDeps,
     stage: GithubConnectState["stage"],
-    explicit: boolean
-  ): Promise<Response> {
-    const state = createGithubConnectState(owner, stage, deps.callbackUrl(req), now(), explicit);
+    from: { epoch: number; relink?: number }
+  ): Promise<string> {
+    // An unreadable old connection must not block signing in again.
+    const stored =
+      stage === "authorize" ? await service.store.load(owner).catch(() => null) : null;
+    const login =
+      stored?.kind === "app"
+        ? stored.authorization.login
+        : stored?.kind === "pat"
+          ? stored.legacy.record.login
+          : null;
+    const state = createGithubConnectState(owner, stage, deps.callbackUrl(req), {
+      ...from,
+      now: now(),
+    });
     const jar = await deps.cookies();
 
     jar.set(GITHUB_CONNECT_COOKIE, sealGithubConnectState(state), {
       maxAge: GITHUB_CONNECT_TTL_SECONDS,
     });
 
-    return redirect(
-      stage === "install"
-        ? githubInstallUrl(service.config.slug, state.state)
-        : githubAuthorizeUrl(service.config.clientId, state)
-    );
+    return stage === "install"
+      ? githubInstallUrl(service.config.slug, state.state)
+      : githubAuthorizeUrl(service.config.clientId, state, login);
   }
 
   /**
-   * GET …/connect — "Connect GitHub" and "Reconnect" sign in with the App's user OAuth, which
-   * returns at once when Organic is still authorized. `?intent=add-org` opens GitHub's install
-   * screen instead, where the user picks an organization and its repos.
+   * POST …/connect — same-origin only, so no other site can start it. The body's `intent`:
+   * - `connect` (default): answers `{ url }` for the App's user sign-in.
+   * - `add-org`: answers `{ url }` for GitHub's install screen.
+   * - `relink` with `installationId`: reconnects one account the user had disconnected, without
+   *   leaving Settings, and answers the new status.
    */
   async function connect(req: Request): Promise<Response> {
+    if (req.method !== "POST" || !sameOrigin(req)) {
+      return reply({ ok: false, code: "not_permitted" }, 403);
+    }
     const who = await deps.actor();
 
     if ("error" in who) return who.error;
     const service = deps.service();
 
-    if (!service) return redirect(deps.settingsUrl("unconfigured"));
-    if (!(await deps.limit(who.owner)).success) {
-      return redirect(deps.settingsUrl("rate-limited"));
+    if (!service) return reply({ ok: false, code: "unconfigured" }, 503);
+    const body = await readBody(req);
+    const intent = body?.intent ?? "connect";
+    const installationId = installationIdFrom(body?.installationId);
+
+    if (
+      !body ||
+      !["connect", "add-org", "relink"].includes(String(intent)) ||
+      (intent === "relink" && !installationId)
+    ) {
+      return reply({ ok: false, code: "invalid" }, 400);
     }
-    const intent = new URL(req.url).searchParams.get("intent");
 
     try {
-      return await startStage(
+      if (!(await deps.limit(who.owner)).success) {
+        return reply({ ok: false, code: "rate_limited" }, 429);
+      }
+      if (intent === "relink") {
+        const result = await relinkGithubInstallation(service, who.owner, installationId!);
+
+        if (!result.ok) return reply(result, result.code === "not_installed" ? 404 : 503);
+
+        return reply({ ok: true, status: await safeStatus(service, who.owner) });
+      }
+      const { epoch } = await service.store.guard(who.owner);
+      const url = await startStage(
         req,
         who.owner,
         service,
         intent === "add-org" ? "install" : "authorize",
-        true
+        { epoch }
       );
+
+      return reply({ ok: true, url });
+    } catch (error) {
+      const code = error instanceof GithubAppError ? error.code : "unavailable";
+
+      return reply({ ok: false, code }, code === "rate_limited" ? 429 : 503);
+    }
+  }
+
+  /** The change already happened, so a failed re-check answers null instead of an error. */
+  async function safeStatus(service: GithubAppServiceDeps, owner: string) {
+    try {
+      const status = await githubConnectionStatus(service, owner);
+
+      assertNoGithubSecrets(status);
+
+      return status;
     } catch {
-      return redirect(deps.settingsUrl("error"));
+      return null;
     }
   }
 
   /**
-   * GET …/callback — both the OAuth callback and the App's Setup URL.
-   * - `code`: finish sign-in, link every installation in /user/installations, and open the
-   *   install screen only when there are none.
+   * GET …/callback — both the OAuth callback and the App's Setup URL. Anyone can link to it, so
+   * without this user's own sealed state it changes nothing.
+   * - `code`: finish sign-in, and open the install screen only when GitHub lists no installation.
    * - `setup_action=request`: an organization owner must approve; mark it waiting.
-   * - Any other setup return (install, update, with or without state): its installation_id is
-   *   never trusted. It restarts sign-in, and the installation is linked only if GitHub lists it
-   *   for this user.
+   * - Back from an install Organic started: sign in again, and reconnect that one installation if
+   *   GitHub lists it for this user. Its id is never trusted on its own.
+   * - Any other setup return, such as saving "Change repos": back to Settings, whose background
+   *   check picks up what changed.
    */
   async function callback(req: Request): Promise<Response> {
     const who = await deps.actor();
@@ -167,20 +243,27 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
           code,
           redirectUri: pending.redirectUri,
           verifier: pending.verifier,
-          explicit: pending.explicit,
+          epoch: pending.epoch,
+          relink: pending.relink,
         });
 
         if (result.needsInstall) {
-          return await startStage(req, who.owner, service, "install", pending.explicit);
+          return redirect(
+            await startStage(req, who.owner, service, "install", { epoch: pending.epoch })
+          );
         }
 
         return redirect(deps.settingsUrl("connected"));
       } catch (error) {
+        const code = error instanceof GithubAppError ? error.code : null;
+
         return redirect(
           deps.settingsUrl(
-            error instanceof GithubAppError && error.code === "rate_limited"
+            code === "rate_limited"
               ? "rate-limited"
-              : "error"
+              : code === "disconnected"
+                ? "superseded"
+                : "error"
           )
         );
       }
@@ -188,27 +271,32 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
 
     const setup = params.get("setup_action");
 
-    if (setup === "request") {
-      jar.delete(GITHUB_CONNECT_COOKIE);
-      await markGithubOrgRequest(service, who.owner).catch(() => undefined);
-
-      return redirect(deps.settingsUrl("pending"));
-    }
-
     if (setup || params.has("installation_id")) {
-      // Back from an install Organic started (Connect with no installation, or Add organization):
-      // that click was explicit. Any other return, such as saving "Change repos" on GitHub,
-      // relinks nothing the user disconnected.
       const started = openGithubConnectState(
         cookie,
         who.owner,
         params.get("state"),
         "install",
-        now()
+        now(),
+        // GitHub doesn't document whether a request return carries `state`. It only sets a label.
+        { allowMissingState: setup === "request" }
       );
 
+      if (!started) return redirect(deps.settingsUrl("returned"));
+      jar.delete(GITHUB_CONNECT_COOKIE);
+      if (setup === "request") {
+        await markGithubOrgRequest(service, who.owner).catch(() => undefined);
+
+        return redirect(deps.settingsUrl("pending"));
+      }
+
       try {
-        return await startStage(req, who.owner, service, "authorize", started?.explicit === true);
+        return redirect(
+          await startStage(req, who.owner, service, "authorize", {
+            epoch: started.epoch,
+            relink: installationIdFrom(Number(params.get("installation_id"))) ?? undefined,
+          })
+        );
       } catch {
         return redirect(deps.settingsUrl("error"));
       }
@@ -227,22 +315,10 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     const service = deps.service();
 
     if (!service) {
-      return Response.json(
-        {
-          ok: true,
-          status: {
-            state: "unconfigured",
-            login: null,
-            legacy: false,
-            pendingOrgRequest: false,
-            accounts: [],
-          },
-        },
-        { headers: noStore }
-      );
+      return reply({ ok: true, status: await unconfiguredGithubStatus(deps.store, who.owner) });
     }
     if (!(await deps.limit(who.owner)).success) {
-      return Response.json({ ok: false, code: "rate_limited" }, { status: 429, headers: noStore });
+      return reply({ ok: false, code: "rate_limited" }, 429);
     }
 
     try {
@@ -250,9 +326,9 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
 
       assertNoGithubSecrets(body);
 
-      return Response.json(body, { headers: noStore });
+      return reply(body);
     } catch {
-      return Response.json({ ok: false, code: "unavailable" }, { status: 503, headers: noStore });
+      return reply({ ok: false, code: "unavailable" }, 503);
     }
   }
 
@@ -263,49 +339,38 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
    */
   async function disconnect(req: Request): Promise<Response> {
     if (req.method !== "POST" || !sameOrigin(req)) {
-      return Response.json({ ok: false, code: "not_permitted" }, { status: 403, headers: noStore });
+      return reply({ ok: false, code: "not_permitted" }, 403);
     }
     const who = await deps.actor();
 
     if ("error" in who) return who.error;
     const service = deps.service();
-    let installationId: number | undefined;
+    const body = await readBody(req);
+    const one = body?.installationId !== undefined;
+    const installationId = installationIdFrom(body?.installationId);
+
+    // A malformed id must never widen into "disconnect everything".
+    if (!body || (one && !installationId)) return reply({ ok: false, code: "invalid" }, 400);
 
     try {
-      const raw = await req.text();
-      const body = raw ? (JSON.parse(raw) as { installationId?: unknown }) : {};
-
-      if (body.installationId !== undefined) {
-        if (!Number.isSafeInteger(body.installationId) || (body.installationId as number) <= 0) {
-          throw new Error("invalid");
-        }
-        installationId = body.installationId as number;
-      }
-    } catch {
-      return Response.json({ ok: false, code: "invalid" }, { status: 400, headers: noStore });
-    }
-
-    try {
-      // Without an App there is nothing to revoke, but stored rows must still be deletable.
+      // Without an App nothing can be revoked, but stored rows must still be deletable.
       if (!service) {
-        if (installationId !== undefined) throw new Error("unconfigured");
-        await deps.store.removeLinks(who.owner);
-        await deps.store.removeConnection(who.owner);
+        if (one) throw new Error("unconfigured");
+        const removed = await deps.store.disconnectAll(who.owner);
 
-        return Response.json({ ok: true, revoked: false }, { headers: noStore });
+        return reply({
+          ok: true,
+          revocation: !removed ? "none" : removed.kind === "pat" ? "legacy" : "unconfirmed",
+          status: await unconfiguredGithubStatus(deps.store, who.owner),
+        });
       }
-      const result = await disconnectGithub(service, who.owner, installationId);
+      const result = await disconnectGithub(service, who.owner, installationId ?? undefined);
 
-      if (!result.ok) return Response.json(result, { status: 404, headers: noStore });
+      if (!result.ok) return reply(result, 404);
 
-      return Response.json(
-        { ...result, status: await githubConnectionStatus(service, who.owner) },
-        {
-          headers: noStore,
-        }
-      );
+      return reply({ ...result, status: await safeStatus(service, who.owner) });
     } catch {
-      return Response.json({ ok: false, code: "unavailable" }, { status: 503, headers: noStore });
+      return reply({ ok: false, code: "unavailable" }, 503);
     }
   }
 

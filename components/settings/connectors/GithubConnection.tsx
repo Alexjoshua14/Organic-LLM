@@ -5,8 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronDown, ExternalLink, GitBranch, Info, Link2, Plus, Unplug } from "lucide-react";
 
 import {
-  GITHUB_ADD_ORG_HREF,
-  GITHUB_CONNECT_HREF,
+  GITHUB_CONNECT_ENDPOINT,
   GITHUB_DISCONNECT_ENDPOINT,
   parseGithubStatus,
   useGithubStatus,
@@ -24,7 +23,9 @@ import { cn } from "@/lib/utils";
 export type { GithubAccountStatus, GithubStatus } from "./use-github-status";
 
 const PAT_MANAGE_URL = "https://github.com/settings/personal-access-tokens";
+/** Organic's sign-in on GitHub, and the App's installations: two different pages. */
 const AUTHORIZATIONS_URL = "https://github.com/settings/apps/authorizations";
+const INSTALLATIONS_URL = "https://github.com/settings/installations";
 
 const SECONDARY_BUTTON =
   "inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50";
@@ -36,6 +37,8 @@ const QUIET_LINK =
 export type GithubConnectionProps = {
   /** Same-origin fetch override for tests. */
   fetchImpl?: typeof fetch;
+  /** Leaves for GitHub. Overridden in tests. */
+  navigate?: (url: string) => void;
   /** Scopes the cached status when the signed-in account changes. */
   accountId?: string | null;
   /** Public profile handle, shown in the summary when GitHub isn't connected. */
@@ -44,15 +47,48 @@ export type GithubConnectionProps = {
   profile?: ReactNode;
 };
 
-/** `?github=` results from connect, callback and disconnect. */
-const RESULT_COPY: Record<string, { text: string; error?: boolean }> = {
+type Message = { text: string; error?: boolean; link?: { href: string; label: string } };
+
+const inlineLink = "rounded-sm text-foreground organic-focus hover:opacity-90";
+
+/** `?github=` results from the callback. */
+const RESULT_COPY: Record<string, Message> = {
   connected: { text: "GitHub connected." },
   pending: { text: "Requested. It appears here once an organization owner approves." },
+  returned: { text: "Back from GitHub. If it isn’t connected here yet, choose Connect GitHub." },
+  superseded: { text: "You disconnected GitHub while signing in, so nothing was connected." },
   denied: { text: "Cancelled on GitHub. Nothing changed." },
   "rate-limited": { text: "Too many attempts. Try again shortly.", error: true },
   unconfigured: { text: "GitHub isn’t available on this deployment yet.", error: true },
   error: { text: "Couldn’t connect GitHub. Try again.", error: true },
 };
+
+/** What GitHub confirmed after Disconnect all. */
+const REVOCATION_COPY: Record<string, Message> = {
+  revoked: { text: "Disconnected and revoked on GitHub. Installations stay on GitHub." },
+  shared: {
+    text: "Disconnected. GitHub still lists Organic, because another Organic account uses the same GitHub account.",
+  },
+  legacy: {
+    text: "Disconnected. Revoke the old token on GitHub too:",
+    link: { href: PAT_MANAGE_URL, label: "personal access tokens" },
+  },
+  unconfirmed: {
+    text: "Disconnected here, but GitHub didn’t confirm it. Revoke Organic on GitHub:",
+    link: { href: AUTHORIZATIONS_URL, label: "authorized apps" },
+  },
+  none: { text: "Disconnected." },
+};
+
+const START_ERROR_COPY: Record<string, string> = {
+  rate_limited: RESULT_COPY["rate-limited"].text,
+  unconfigured: RESULT_COPY.unconfigured.text,
+  not_installed: "Organic is no longer installed there. Use Add organization to install it again.",
+};
+
+function openGithub(url: string) {
+  window.location.assign(url);
+}
 
 type SummaryState = "checking" | "unknown" | GithubStatus["state"];
 
@@ -102,7 +138,9 @@ function summaryText(
 }
 
 function accountMeta(account: GithubAccountStatus): string {
-  if (account.status === "removed") return "Removed on GitHub";
+  // GitHub looks the same to us when access is lost, for example to an expired SSO session.
+  if (account.status === "removed") return "Removed on GitHub, or you no longer have access";
+  if (account.status === "unlinked") return "Disconnected in Organic";
   if (account.status === "suspended") return "Suspended on GitHub";
   const repos =
     account.repoCount === null
@@ -121,6 +159,7 @@ function accountMeta(account: GithubAccountStatus): string {
  */
 export function GithubConnection({
   fetchImpl,
+  navigate = openGithub,
   accountId = null,
   profileHandle = null,
   profile,
@@ -131,8 +170,8 @@ export function GithubConnection({
   const { status, error: statusError, setStatus, refresh } = useGithubStatus(accountId, doFetch);
 
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState<number | "all" | null>(null);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [busy, setBusy] = useState<number | "all" | "connect" | "add-org" | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Back from GitHub: show the result, re-check now, and drop the query so a reload is quiet.
@@ -170,8 +209,77 @@ export function GithubConnection({
     return () => abortRef.current?.abort();
   }, [accountId]);
 
+  /** Connect and Add organization leave for GitHub; relink finishes here. */
+  const start = useCallback(
+    async (intent: "connect" | "add-org" | "relink", installationId?: number) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+
+      abortRef.current = controller;
+      setBusy(intent === "relink" ? (installationId ?? null) : intent);
+      setMessage(null);
+      let leaving = false;
+
+      try {
+        const res = await doFetch(GITHUB_CONNECT_ENDPOINT, {
+          method: "POST",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ intent, ...(installationId ? { installationId } : {}) }),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          url?: string;
+          code?: string;
+        } | null;
+
+        if (controller.signal.aborted) return;
+        if (!res.ok || !payload?.ok) {
+          setMessage({
+            text: START_ERROR_COPY[payload?.code ?? ""] ?? RESULT_COPY.error.text,
+            error: true,
+          });
+
+          return;
+        }
+        if (intent === "relink") {
+          const next = parseGithubStatus(payload);
+
+          void (next ? setStatus(next) : refresh());
+          setMessage({ text: "Reconnected." });
+
+          return;
+        }
+        if (!payload.url?.startsWith("https://github.com/")) throw new Error("connect");
+        leaving = true;
+        navigate(payload.url);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setMessage(RESULT_COPY.error);
+      } finally {
+        // Stay busy while the browser leaves for GitHub.
+        if (abortRef.current === controller && !leaving) setBusy(null);
+      }
+    },
+    [doFetch, navigate, refresh, setStatus]
+  );
+
+  // Coming back with the browser's Back button restores this page as it was: busy.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(null);
+    };
+
+    window.addEventListener("pageshow", restored);
+
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+
   const disconnect = useCallback(
-    async (installationId?: number) => {
+    async (account?: GithubAccountStatus) => {
+      const installationId = account?.installationId;
+
       abortRef.current?.abort();
       const controller = new AbortController();
 
@@ -189,23 +297,20 @@ export function GithubConnection({
         });
         const payload = (await res.json().catch(() => null)) as {
           ok?: boolean;
-          revoked?: boolean;
-          legacy?: boolean;
+          revocation?: string;
         } | null;
 
         if (!res.ok || !payload?.ok) throw new Error("disconnect");
         const next = parseGithubStatus(payload);
 
-        if (next) void setStatus(next);
-        setMessage({
-          text: installationId
-            ? "Disconnected. It stays installed on GitHub; Connect relinks it."
-            : payload.legacy
-              ? "Disconnected. Revoke the old token on GitHub too."
-              : payload.revoked
-                ? "Disconnected and revoked on GitHub. Installations stay on GitHub."
-                : "Disconnected. GitHub didn’t confirm the revoke; revoke Organic in GitHub settings.",
-        });
+        void (next ? setStatus(next) : refresh());
+        setMessage(
+          !account
+            ? (REVOCATION_COPY[payload.revocation ?? ""] ?? REVOCATION_COPY.unconfirmed)
+            : account.status === "removed"
+              ? { text: "Dismissed. If it comes back, it stays disconnected until you reconnect it." }
+              : { text: "Disconnected. It stays installed on GitHub, and you can reconnect it here." }
+        );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setMessage({ text: "Couldn’t disconnect. Try again.", error: true });
@@ -213,13 +318,15 @@ export function GithubConnection({
         if (abortRef.current === controller) setBusy(null);
       }
     },
-    [doFetch, setStatus]
+    [doFetch, refresh, setStatus]
   );
 
   const state: SummaryState = status ? status.state : statusError ? "unknown" : "checking";
   const accounts = status?.accounts ?? [];
   const active = accounts.filter((account) => account.status === "active");
   const linked = state === "connected" || state === "unavailable";
+  // Without an App nothing new can connect, but an older connection can still be deleted.
+  const leftover = state === "unconfigured" && Boolean(status?.login || accounts.length);
   const fade = {
     initial: reduceMotion ? false : { opacity: 0 },
     animate: {
@@ -236,24 +343,43 @@ export function GithubConnection({
 
   if (state === "disconnected") {
     action = (
-      <a className={PRIMARY_BUTTON} href={GITHUB_CONNECT_HREF}>
+      <button
+        className={PRIMARY_BUTTON}
+        disabled={busy !== null}
+        type="button"
+        onClick={() => void start("connect")}
+      >
         <Link2 aria-hidden="true" className="size-3.5" />
-        Connect GitHub
-      </a>
+        {busy === "connect" ? "Opening GitHub…" : "Connect GitHub"}
+      </button>
     );
   } else if (state === "reconnect") {
     action = (
-      <a className={PRIMARY_BUTTON} href={GITHUB_CONNECT_HREF}>
+      <button
+        className={PRIMARY_BUTTON}
+        disabled={busy !== null}
+        type="button"
+        onClick={() => void start("connect")}
+      >
         <Link2 aria-hidden="true" className="size-3.5" />
-        Reconnect
-      </a>
+        {busy === "connect" ? "Opening GitHub…" : "Reconnect"}
+      </button>
     );
-  } else if (state === "connected" && active.length === 0) {
+  } else if (
+    state === "connected" &&
+    active.length === 0 &&
+    !accounts.some((account) => account.status === "unlinked")
+  ) {
     action = (
-      <a className={PRIMARY_BUTTON} href={GITHUB_ADD_ORG_HREF}>
+      <button
+        className={PRIMARY_BUTTON}
+        disabled={busy !== null}
+        type="button"
+        onClick={() => void start("add-org")}
+      >
         <Plus aria-hidden="true" className="size-3.5" />
-        Choose repos
-      </a>
+        {busy === "add-org" ? "Opening GitHub…" : "Choose repos"}
+      </button>
     );
   } else if (state === "connected" && active.length === 1) {
     action = (
@@ -314,8 +440,31 @@ export function GithubConnection({
           role={message.error ? "alert" : "status"}
         >
           <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          <p>{message.text}</p>
+          <p>
+            {message.text}
+            {message.link && (
+              <>
+                {" "}
+                <a
+                  className={inlineLink}
+                  href={message.link.href}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  {message.link.label}
+                </a>
+                .
+              </>
+            )}
+          </p>
         </div>
+      )}
+
+      {state === "disconnected" && (
+        <p className="text-xs text-muted-foreground">
+          Read-only. What Organic reads, including private code, goes to the AI models that answer
+          you.
+        </p>
       )}
 
       {expanded && (
@@ -340,7 +489,7 @@ export function GithubConnection({
             {state === "reconnect" && (
               <p className="text-xs text-muted-foreground">
                 {status?.legacy
-                  ? "Token connections are retired. Reconnect with GitHub; the saved token is deleted then, or after 14 days."
+                  ? "Token connections are retired. Reconnect with GitHub to replace the saved token. Organic stops using it after 14 days."
                   : "GitHub needs you to sign in again. Your repo choices are kept."}
               </p>
             )}
@@ -357,7 +506,7 @@ export function GithubConnection({
                       <p className="text-xs text-muted-foreground">{accountMeta(account)}</p>
                     </div>
                     <div className="flex items-center gap-inline-xs">
-                      {account.status !== "removed" && (
+                      {(account.status === "active" || account.status === "suspended") && (
                         <a
                           aria-label={`Change repos for @${account.login} on GitHub`}
                           className={QUIET_LINK}
@@ -368,19 +517,31 @@ export function GithubConnection({
                           Change repos <ExternalLink aria-hidden="true" className="size-3" />
                         </a>
                       )}
-                      <button
-                        aria-label={`Disconnect @${account.login}`}
-                        className={QUIET_LINK}
-                        disabled={busy !== null}
-                        type="button"
-                        onClick={() => void disconnect(account.installationId)}
-                      >
-                        {busy === account.installationId
-                          ? "Disconnecting…"
-                          : account.status === "removed"
+                      {account.status === "unlinked" ? (
+                        <button
+                          aria-label={`Reconnect @${account.login}`}
+                          className={QUIET_LINK}
+                          disabled={busy !== null}
+                          type="button"
+                          onClick={() => void start("relink", account.installationId)}
+                        >
+                          {busy === account.installationId ? "Reconnecting…" : "Reconnect"}
+                        </button>
+                      ) : (
+                        <button
+                          aria-label={`${account.status === "removed" ? "Dismiss" : "Disconnect"} @${account.login}`}
+                          className={QUIET_LINK}
+                          disabled={busy !== null}
+                          type="button"
+                          onClick={() => void disconnect(account)}
+                        >
+                          {account.status === "removed"
                             ? "Dismiss"
-                            : "Disconnect"}
-                      </button>
+                            : busy === account.installationId
+                              ? "Disconnecting…"
+                              : "Disconnect"}
+                        </button>
+                      )}
                     </div>
                   </li>
                 ))}
@@ -393,13 +554,18 @@ export function GithubConnection({
               </ul>
             )}
 
-            {(linked || state === "reconnect" || state === "unknown") && (
+            {(linked || leftover || state === "reconnect" || state === "unknown") && (
               <div className="flex flex-wrap items-center gap-inline-sm">
                 {linked && (
-                  <a className={SECONDARY_BUTTON} href={GITHUB_ADD_ORG_HREF}>
+                  <button
+                    className={SECONDARY_BUTTON}
+                    disabled={busy !== null}
+                    type="button"
+                    onClick={() => void start("add-org")}
+                  >
                     <Plus aria-hidden="true" className="size-3.5" />
-                    Add organization
-                  </a>
+                    {busy === "add-org" ? "Opening GitHub…" : "Add organization"}
+                  </button>
                 )}
                 <button
                   className={SECONDARY_BUTTON}
@@ -412,7 +578,7 @@ export function GithubConnection({
                     ? "Disconnecting…"
                     : accounts.length > 1
                       ? "Disconnect all"
-                      : "Disconnect"}
+                      : "Disconnect GitHub"}
                 </button>
               </div>
             )}
@@ -422,22 +588,32 @@ export function GithubConnection({
                 Read-only: contents, metadata, pull requests, checks and commit statuses. Organic
                 can’t push, comment or merge.
               </p>
-              <p>Only the repos you choose on GitHub. Change them there any time.</p>
+              <p>
+                Connecting links every account and organization you can see where Organic is
+                installed, including ones an organization owner set up. Organic reads only the repos
+                allowed there. Disconnect any you don’t want, and they stay disconnected until you
+                reconnect them.
+              </p>
+              <p>
+                When you ask about a repo, what Organic reads, including private code, is sent to
+                the AI models that answer you.
+              </p>
               <p>
                 Each read uses a token that lasts under an hour and covers one repo, checked against
                 your own access. Your GitHub sign-in is encrypted on the server and never reaches
                 the browser or the model.
               </p>
               <p>
-                Disconnect revokes Organic’s sign-in on GitHub. Installations stay on GitHub; remove
-                them in{" "}
+                Disconnecting one account only stops Organic using it. Disconnecting everything also
+                ends Organic’s sign-in on GitHub. Organic stays installed there until you remove it
+                in{" "}
                 <a
-                  className="rounded-sm text-foreground organic-focus hover:opacity-90"
-                  href={AUTHORIZATIONS_URL}
+                  className={inlineLink}
+                  href={INSTALLATIONS_URL}
                   rel="noreferrer"
                   target="_blank"
                 >
-                  GitHub settings
+                  GitHub’s installed apps
                 </a>
                 .
               </p>
@@ -445,7 +621,7 @@ export function GithubConnection({
                 <p>
                   Revoke the old token in{" "}
                   <a
-                    className="rounded-sm text-foreground organic-focus hover:opacity-90"
+                    className={inlineLink}
                     href={PAT_MANAGE_URL}
                     rel="noreferrer"
                     target="_blank"

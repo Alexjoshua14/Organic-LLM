@@ -2,8 +2,11 @@ import type { GithubAppConfig } from "@/lib/github/app/config";
 import type {
   GithubAppAuthorization,
   GithubConnectionStore,
+  GithubDiscardedTokens,
+  GithubGuard,
   GithubInstallationLink,
   GithubInstallationStatus,
+  GithubStoredConnection,
 } from "@/lib/github/app/types";
 
 import { createHmac, randomBytes } from "node:crypto";
@@ -17,19 +20,22 @@ import {
   mintGithubInstallationToken,
   readGithubUser,
   refreshGithubUserToken,
-  revokeGithubGrant,
+  revokeGithubAccess,
   type FetchLike,
   type GithubInstallation,
+  type GithubUserTokens,
 } from "@/lib/github/app/api";
 import { githubInstallationSettingsUrl } from "@/lib/github/app/config";
 
 /**
  * The GitHub App connection (COA-506): link, self-heal, read and disconnect.
  *
- * Self-healing rules:
  * - An installation is linked only when it appears in the user's own `GET /user/installations`.
  * - Reconcile runs on connect, on the background status check and lazily when a read fails, and
  *   fixes drift both ways: new installations are linked, missing ones marked removed.
+ * - Asking GitHub takes time, and the user may disconnect or switch accounts meanwhile. So every
+ *   flow reads the owner's guard first and its save is refused if anything changed since.
+ * - An account the user disconnected stays disconnected until they reconnect that account.
  * - The user token is refreshed before "Reconnect" is ever shown.
  */
 
@@ -38,6 +44,8 @@ export type GithubAppServiceDeps = {
   store: GithubConnectionStore;
   fetch: FetchLike;
   now?: () => number;
+  /** Test seam for the short waits below. */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 /** Refresh a user token this long before it expires. */
@@ -45,6 +53,16 @@ export const GITHUB_REFRESH_LEEWAY_MS = 60_000;
 /** Installation tokens live an hour; reuse one for at most this long. */
 export const GITHUB_INSTALLATION_TOKEN_TTL_MS = 55 * 60_000;
 
+/** Waits between tries to save refreshed tokens. GitHub has already retired the old ones. */
+export const GITHUB_SAVE_RETRY_MS = [150, 500];
+/** How often, and how long, to look for tokens another server refreshed but hasn't saved yet. */
+export const GITHUB_SUCCESSOR_WAIT_MS = [250, 500, 750];
+/** Tries for something the user clicked; a background check settles for fewer. */
+const CLICK_ATTEMPTS = 5;
+const CHECK_ATTEMPTS = 2;
+
+const pause = (deps: GithubAppServiceDeps, ms: number) =>
+  (deps.sleep ?? ((wait) => new Promise<void>((resolve) => setTimeout(resolve, wait))))(ms);
 const now = (deps: GithubAppServiceDeps) => (deps.now ?? Date.now)();
 const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -95,6 +113,45 @@ function successor(
   return expires === null || expires > at + GITHUB_REFRESH_LEEWAY_MS ? reloaded : null;
 }
 
+/**
+ * Refresh tokens are single-use, so a refusal may only mean another server got there first and is
+ * still saving. Look again briefly before calling the sign-in dead.
+ */
+async function awaitSuccessor(
+  deps: GithubAppServiceDeps,
+  auth: GithubAppAuthorization,
+  at: number
+): Promise<GithubAppAuthorization | null> {
+  for (const wait of [0, ...GITHUB_SUCCESSOR_WAIT_MS]) {
+    if (wait) await pause(deps, wait);
+    const reloaded = await reloadAuthorization(deps, auth.owner);
+    const found = successor(auth, reloaded, at);
+
+    if (found) return found;
+    // Disconnected, or replaced by a new sign-in: no successor is coming.
+    if (reloaded?.connectionId !== auth.connectionId) return null;
+  }
+
+  return null;
+}
+
+/** A storage failure here would lose the only working tokens, so the save is retried. */
+async function saveRotation(
+  deps: GithubAppServiceDeps,
+  auth: GithubAppAuthorization,
+  tokens: GithubUserTokens
+): Promise<GithubAppAuthorization | null> {
+  for (const wait of GITHUB_SAVE_RETRY_MS) {
+    try {
+      return await deps.store.rotateTokens(auth.owner, auth, tokens);
+    } catch {
+      await pause(deps, wait);
+    }
+  }
+
+  return deps.store.rotateTokens(auth.owner, auth, tokens);
+}
+
 async function rotate(
   deps: GithubAppServiceDeps,
   auth: GithubAppAuthorization
@@ -112,28 +169,69 @@ async function rotate(
     throw new GithubAppError("reconnect");
   }
 
-  let tokens;
+  let tokens: GithubUserTokens;
 
   try {
     tokens = await refreshGithubUserToken(deps.config, refreshToken, deps.fetch, at);
   } catch (error) {
-    // Refresh tokens are single-use: another instance may already have rotated this one.
     if (error instanceof GithubAppError && error.code === "reconnect") {
-      const elsewhere = successor(auth, await reloadAuthorization(deps, auth.owner), at);
+      const elsewhere = await awaitSuccessor(deps, auth, at);
 
       if (elsewhere) return elsewhere;
     }
     throw error;
   }
 
-  const saved = await deps.store.rotateTokens(auth.owner, auth, tokens);
+  const saved = await saveRotation(deps, auth, tokens);
 
   if (saved) return saved;
-  // Lost the race, or the user disconnected meanwhile: never write into a later connection.
+  // An earlier try may have been saved even though its answer was lost.
   const elsewhere = successor(auth, await reloadAuthorization(deps, auth.owner), at);
 
   if (elsewhere) return elsewhere;
+  // The user disconnected or signed in again meanwhile. These tokens belong to nobody now, and
+  // the disconnect could only revoke the ones they replaced.
+  const users = await deps.store.ownersForGithubUser(auth.githubUserId).catch(() => null);
+
+  await releaseGithubTokens(deps, {
+    githubUserId: auth.githubUserId,
+    tokens,
+    // Unknown counts as shared: ending the whole grant could cut off someone else.
+    shared: users === null || users.length > 0,
+  });
   throw new GithubAppError("reconnect");
+}
+
+/**
+ * Revoke tokens Organic no longer stores. When another Organic user is connected to the same
+ * GitHub account only this sign-in is ended, because GitHub's grant covers all of them.
+ * True only when GitHub confirmed it.
+ */
+async function releaseGithubTokens(
+  deps: GithubAppServiceDeps,
+  discarded: GithubDiscardedTokens
+): Promise<boolean> {
+  const { tokens, shared } = discarded;
+
+  if (!tokens) return false;
+  const scope = shared ? "token" : "grant";
+  const at = now(deps);
+
+  try {
+    if (
+      (tokens.expiresAt === null || tokens.expiresAt > at) &&
+      (await revokeGithubAccess(deps.config, scope, tokens.accessToken, deps.fetch))
+    ) {
+      return true;
+    }
+    // GitHub only accepts a live token here, so an expired one is refreshed to be revoked.
+    if (!tokens.refreshToken) return false;
+    const fresh = await refreshGithubUserToken(deps.config, tokens.refreshToken, deps.fetch, at);
+
+    return await revokeGithubAccess(deps.config, scope, fresh.accessToken, deps.fetch);
+  } catch {
+    return false;
+  }
 }
 
 /** The authorization with a usable access token, refreshing when it is near expiry or `force`d. */
@@ -176,76 +274,245 @@ async function withUserToken<T>(
 
 // --- Reconcile ---------------------------------------------------------------------------
 
-/**
- * Bring stored links in line with what GitHub says this user can reach. `explicit` (a Connect
- * or Add organization click) also relinks installations the user had disconnected in Organic.
- */
-export async function reconcileInstallations(
+type Snapshot = {
+  guard: GithubGuard;
+  connection: GithubStoredConnection | null;
+  links: GithubInstallationLink[];
+};
+
+/** The guard is read first: anything that changes after it makes a later save fail. */
+async function snapshot(deps: GithubAppServiceDeps, owner: string): Promise<Snapshot> {
+  const guard = await deps.store.guard(owner);
+  const [connection, links] = await Promise.all([
+    deps.store.load(owner),
+    deps.store.listLinks(owner),
+  ]);
+
+  return { guard, connection, links };
+}
+
+type CountedInstallation = GithubInstallation & { repoCount: number | null };
+
+/** Counts are for display, so one that fails or times out is unknown, not a failed check. */
+function countRepos(
   deps: GithubAppServiceDeps,
-  auth: GithubAppAuthorization,
-  installations: GithubInstallation[],
-  options: { explicit?: boolean } = {}
-): Promise<GithubInstallationLink[]> {
-  const existing = await deps.store.listLinks(auth.owner);
+  token: string,
+  installations: GithubInstallation[]
+): Promise<CountedInstallation[]> {
+  const unique = [...new Map(installations.map((entry) => [entry.installationId, entry])).values()];
+
+  return mapLimit(unique, 4, async (installation) => ({
+    ...installation,
+    repoCount: installation.suspended
+      ? null
+      : await countGithubInstallationRepos(token, installation.installationId, deps.fetch).catch(
+          () => null
+        ),
+  }));
+}
+
+/** A link from before a reinstall, which gives the same account a new installation id. */
+function isSameAccount(link: GithubInstallationLink, installation: GithubInstallation): boolean {
+  if (link.accountId !== null && installation.accountId !== null) {
+    return link.accountId === installation.accountId;
+  }
+
+  // Rows from before account ids were stored. A login can change hands, so it may only keep
+  // something disconnected, never link it.
+  return link.status === "unlinked" && sameLogin(link.accountLogin, installation.accountLogin);
+}
+
+/**
+ * What the links should be, given what GitHub lists for this user. Pure. `relink` is the one
+ * installation the user asked to reconnect; every other disconnected account stays so.
+ */
+export function mergeInstallationLinks(
+  existing: GithubInstallationLink[],
+  installations: CountedInstallation[],
+  options: { at: string; relink?: number }
+): { links: GithubInstallationLink[]; newOrganization: boolean } {
   const byId = new Map(existing.map((link) => [link.installationId, link]));
-  const seen = new Set<number>();
-  const at = new Date(now(deps)).toISOString();
-  const counts = await mapLimit(installations, 4, (installation) =>
-    installation.suspended
-      ? Promise.resolve(null)
-      : countGithubInstallationRepos(
-          auth.tokens.accessToken,
-          installation.installationId,
-          deps.fetch
-        )
-  );
-  const next: GithubInstallationLink[] = [];
+  const listed = new Set(installations.map((installation) => installation.installationId));
+  const reinstalled = new Set<number>();
   let newOrganization = false;
 
-  installations.forEach((installation, index) => {
-    seen.add(installation.installationId);
-    const previous = byId.get(installation.installationId);
-    const keepUnlinked = previous?.status === "unlinked" && !options.explicit;
-    const status: GithubInstallationStatus = keepUnlinked
-      ? "unlinked"
-      : installation.suspended
-        ? "suspended"
-        : "active";
+  const links = installations.map((installation): GithubInstallationLink => {
+    const id = installation.installationId;
+    const same = byId.get(id);
+    const previous =
+      same ??
+      existing.find((link) => !listed.has(link.installationId) && isSameAccount(link, installation));
 
-    if (!previous && installation.accountType === "Organization") newOrganization = true;
-    next.push({
-      installationId: installation.installationId,
+    if (!same) {
+      if (previous) reinstalled.add(previous.installationId);
+      if (installation.accountType === "Organization") newOrganization = true;
+    }
+    const status: GithubInstallationStatus =
+      previous?.status === "unlinked" && options.relink !== id
+        ? "unlinked"
+        : installation.suspended
+          ? "suspended"
+          : "active";
+    const continues =
+      previous !== undefined &&
+      previous.status !== "removed" &&
+      (previous.status === "unlinked") === (status === "unlinked");
+
+    return {
+      installationId: id,
+      accountId: installation.accountId ?? previous?.accountId ?? null,
       accountLogin: installation.accountLogin,
       accountType: installation.accountType,
       status,
       repoSelection: installation.repoSelection,
-      repoCount: counts[index] ?? previous?.repoCount ?? null,
-      linkedAt:
-        previous && previous.status !== "removed" && previous.status !== "unlinked"
-          ? previous.linkedAt
-          : at,
-    });
+      repoCount: installation.repoCount ?? previous?.repoCount ?? null,
+      linkedAt: continues ? previous.linkedAt : options.at,
+    };
   });
 
   for (const link of existing) {
-    if (seen.has(link.installationId)) continue;
-    // Gone from GitHub, or this user lost access to it.
-    if (link.status !== "removed" && link.status !== "unlinked") {
-      next.push({ ...link, status: "removed" });
-    } else {
-      next.push(link);
-    }
+    if (listed.has(link.installationId) || reinstalled.has(link.installationId)) continue;
+    // Gone from GitHub, or this user can no longer see it.
+    links.push(link.status === "unlinked" ? link : { ...link, status: "removed" });
   }
 
-  await deps.store.saveLinks(auth.owner, next);
-  // An organization request is settled once a new organization installation shows up.
-  if (auth.pendingOrgRequestAt && newOrganization) {
-    await deps.store.setPendingOrgRequest(auth.owner, null);
-  }
+  return { links, newOrganization };
+}
 
-  return next.sort(
+function sameLinks(a: GithubInstallationLink[], b: GithubInstallationLink[]): boolean {
+  const key = (links: GithubInstallationLink[]) =>
+    links
+      .map((link) =>
+        JSON.stringify([
+          link.installationId,
+          link.accountId,
+          link.accountLogin,
+          link.accountType,
+          link.status,
+          link.repoSelection,
+          link.repoCount,
+          link.linkedAt,
+        ])
+      )
+      .sort()
+      .join();
+
+  return key(a) === key(b);
+}
+
+function sortLinks(links: GithubInstallationLink[]): GithubInstallationLink[] {
+  return [...links].sort(
     (a, b) => a.linkedAt.localeCompare(b.linkedAt) || a.installationId - b.installationId
   );
+}
+
+/** Save what GitHub listed. Null when something changed since `from` was read: nothing is saved. */
+async function saveReconciled(
+  deps: GithubAppServiceDeps,
+  owner: string,
+  from: Snapshot,
+  auth: GithubAppAuthorization,
+  installations: GithubInstallation[],
+  relink?: number
+): Promise<GithubInstallationLink[] | null> {
+  const counted = await countRepos(deps, auth.tokens.accessToken, installations);
+  const { links, newOrganization } = mergeInstallationLinks(from.links, counted, {
+    at: new Date(now(deps)).toISOString(),
+    relink,
+  });
+  // An organization request is settled once a new organization installation shows up.
+  const clearPendingOrgRequest = Boolean(auth.pendingOrgRequestAt) && newOrganization;
+
+  if (!clearPendingOrgRequest && sameLinks(from.links, links)) {
+    // Nothing to write, but the answer must still be about the current state.
+    const current = await deps.store.guard(owner);
+
+    return current.revision === from.guard.revision ? sortLinks(links) : null;
+  }
+  const saved = await deps.store.commitLinks(
+    owner,
+    { revision: from.guard.revision, connectionId: auth.connectionId },
+    links,
+    { clearPendingOrgRequest }
+  );
+
+  return saved ? sortLinks(links) : null;
+}
+
+type Reconciled =
+  | { ok: true; links: GithubInstallationLink[]; listed: Set<number> }
+  /** `gone`: no App connection. `not_installed`: GitHub no longer lists the one to relink. */
+  | { ok: false; code: "gone" | "not_installed" | "conflict" };
+
+/** Ask GitHub what this user can reach and store it, starting over if something changed. */
+async function reconcile(
+  deps: GithubAppServiceDeps,
+  owner: string,
+  options: { attempts: number; relink?: number }
+): Promise<Reconciled> {
+  for (let attempt = 1; attempt <= options.attempts; attempt++) {
+    const from = await snapshot(deps, owner);
+
+    if (from.connection?.kind !== "app") return { ok: false, code: "gone" };
+    const tried = from.connection.authorization;
+    let listed;
+
+    try {
+      listed = await withUserToken(deps, tried, (token) =>
+        listGithubUserInstallations(deps.config, token, deps.fetch)
+      );
+    } catch (error) {
+      // A sign-in that finished meanwhile replaced this one, so its failure says nothing now.
+      const current = await reloadAuthorization(deps, owner);
+
+      if (current?.connectionId === tried.connectionId || attempt === options.attempts) throw error;
+      continue;
+    }
+
+    const ids = new Set(listed.value.map((entry) => entry.installationId));
+
+    if (options.relink !== undefined && !ids.has(options.relink)) {
+      return { ok: false, code: "not_installed" };
+    }
+    const links = await saveReconciled(
+      deps,
+      owner,
+      from,
+      listed.auth,
+      listed.value,
+      options.relink
+    );
+
+    if (links) return { ok: true, links, listed: ids };
+  }
+
+  return { ok: false, code: "conflict" };
+}
+
+/** The background reconcile a webhook asks for. Links nothing the user disconnected. */
+export async function refreshGithubLinks(
+  deps: GithubAppServiceDeps,
+  owner: string
+): Promise<void> {
+  await reconcile(deps, owner, { attempts: CHECK_ATTEMPTS });
+}
+
+export type GithubRelinkResult = { ok: true } | { ok: false; code: "not_installed" | "unavailable" };
+
+/** Reconnect one account the user had disconnected, if GitHub still lists it for them. */
+export async function relinkGithubInstallation(
+  deps: GithubAppServiceDeps,
+  owner: string,
+  installationId: number
+): Promise<GithubRelinkResult> {
+  const result = await reconcile(deps, owner, {
+    attempts: CLICK_ATTEMPTS,
+    relink: installationId,
+  });
+
+  if (result.ok) return { ok: true };
+
+  return { ok: false, code: result.code === "not_installed" ? "not_installed" : "unavailable" };
 }
 
 // --- Connect -----------------------------------------------------------------------------
@@ -253,42 +520,74 @@ export async function reconcileInstallations(
 export type GithubConnectResult = { links: GithubInstallationLink[]; needsInstall: boolean };
 
 /**
- * Finish the App's user OAuth: verify the user, list their installations of this App, save the
- * sealed tokens (replacing any legacy token row) and link everything they can reach.
+ * Finish the App's user OAuth: verify the user, list their installations of this App, and save
+ * the sealed tokens and links together. `epoch` is from when the user clicked: if they chose
+ * Disconnect all since, the sign-in is thrown away. `relink` is the installation they just made
+ * from Organic, which counts only if GitHub lists it for them.
  */
 export async function completeGithubAuthorization(
   deps: GithubAppServiceDeps,
   owner: string,
-  input: { code: string; redirectUri: string; verifier: string; explicit?: boolean }
+  input: { code: string; redirectUri: string; verifier: string; epoch: number; relink?: number }
 ): Promise<GithubConnectResult> {
   const tokens = await exchangeGithubCode(deps.config, input, deps.fetch, now(deps));
-  const user = await readGithubUser(tokens.accessToken, deps.fetch);
-  const installations = await listGithubUserInstallations(
-    deps.config,
-    tokens.accessToken,
-    deps.fetch
-  );
-  const previous = await deps.store.load(owner).catch(() => null);
+  let saved: GithubConnectResult | null = null;
+  let replaced: GithubDiscardedTokens | null = null;
+  let mayBeSaved = false;
+  /** What to end on GitHub if this sign-in isn't kept: by default only itself. */
+  let unused: GithubDiscardedTokens = { githubUserId: 0, tokens, shared: true };
 
-  // A different GitHub account starts from a clean slate.
-  if (previous?.kind === "app" && previous.authorization.githubUserId !== user.githubUserId) {
-    await deps.store.removeLinks(owner);
+  try {
+    const user = await readGithubUser(tokens.accessToken, deps.fetch);
+
+    for (let attempt = 0; attempt < CLICK_ATTEMPTS && !saved; attempt++) {
+      // The guard comes before GitHub's list, so a change during the listing starts it over. The
+      // code is spent, but its tokens are good for another try.
+      const guard = await deps.store.guard(owner);
+      const installations = await listGithubUserInstallations(
+        deps.config,
+        tokens.accessToken,
+        deps.fetch
+      );
+      const counted = await countRepos(deps, tokens.accessToken, installations);
+      // A different GitHub account starts from a clean slate.
+      const switched = guard.githubUserId !== null && guard.githubUserId !== user.githubUserId;
+      const { links, newOrganization } = mergeInstallationLinks(
+        switched ? [] : await deps.store.listLinks(owner),
+        counted,
+        { at: new Date(now(deps)).toISOString(), relink: input.relink }
+      );
+
+      mayBeSaved = true;
+      const commit = await deps.store.commitSignIn(
+        owner,
+        { revision: guard.revision, epoch: input.epoch },
+        { ...user, tokens },
+        links,
+        { clearPendingOrgRequest: newOrganization }
+      );
+
+      if (commit.result === "ok") {
+        saved = { links: sortLinks(links), needsInstall: installations.length === 0 };
+        replaced = commit.replaced;
+        break;
+      }
+      mayBeSaved = false;
+      if (commit.result === "superseded") {
+        unused = { githubUserId: user.githubUserId, tokens, shared: commit.shared };
+        throw new GithubAppError("disconnected");
+      }
+    }
+    if (!saved) throw new GithubAppError("unavailable");
+  } catch (error) {
+    // A storage error can hide a save that worked; revoking then would break a good connection.
+    if (!mayBeSaved) await releaseGithubTokens(deps, unused);
+    throw error;
   }
-  const saved = await deps.store.saveAuthorization(owner, { ...user, tokens });
-  const auth =
-    previous?.kind === "app" && previous.authorization.pendingOrgRequestAt
-      ? { ...saved, pendingOrgRequestAt: previous.authorization.pendingOrgRequestAt }
-      : saved;
+  // Switching GitHub accounts signs Organic out of the old one.
+  if (replaced) await releaseGithubTokens(deps, replaced);
 
-  if (auth.pendingOrgRequestAt)
-    await deps.store.setPendingOrgRequest(owner, auth.pendingOrgRequestAt);
-  // Only a Connect, Reconnect or Add organization click relinks accounts the user unlinked; a
-  // return from GitHub's repo settings ("Change repos") must not.
-  const links = await reconcileInstallations(deps, auth, installations, {
-    explicit: input.explicit === true,
-  });
-
-  return { links, needsInstall: !links.some((link) => link.status === "active") };
+  return saved;
 }
 
 export async function markGithubOrgRequest(deps: GithubAppServiceDeps, owner: string) {
@@ -305,7 +604,8 @@ export type GithubAccountStatus = {
   installationId: number;
   login: string;
   type: "User" | "Organization";
-  status: Exclude<GithubInstallationStatus, "unlinked">;
+  /** `unlinked`: disconnected in Organic, still installed on GitHub. */
+  status: GithubInstallationStatus;
   repoSelection: "all" | "selected" | null;
   repoCount: number | null;
   since: string;
@@ -322,23 +622,26 @@ export type GithubPublicStatus = {
   accounts: GithubAccountStatus[];
 };
 
-function publicAccounts(links: GithubInstallationLink[]): GithubAccountStatus[] {
-  return links.flatMap((link) =>
-    link.status === "unlinked"
-      ? []
-      : [
-          {
-            installationId: link.installationId,
-            login: link.accountLogin,
-            type: link.accountType,
-            status: link.status,
-            repoSelection: link.repoSelection,
-            repoCount: link.repoCount,
-            since: link.linkedAt,
-            manageUrl: githubInstallationSettingsUrl(link),
-          },
-        ]
-  );
+/**
+ * `listed` is what GitHub shows this user right now. A disconnected account appears only while it
+ * is there to reconnect; without an answer from GitHub it stays hidden.
+ */
+function publicAccounts(
+  links: GithubInstallationLink[],
+  listed?: Set<number>
+): GithubAccountStatus[] {
+  return links
+    .filter((link) => link.status !== "unlinked" || listed?.has(link.installationId))
+    .map((link) => ({
+      installationId: link.installationId,
+      login: link.accountLogin,
+      type: link.accountType,
+      status: link.status,
+      repoSelection: link.repoSelection,
+      repoCount: link.repoCount,
+      since: link.linkedAt,
+      manageUrl: githubInstallationSettingsUrl(link),
+    }));
 }
 
 /** Fails if a status body could carry a credential. */
@@ -350,63 +653,87 @@ export function assertNoGithubSecrets(body: unknown): void {
   }
 }
 
+/** The status as stored, without asking GitHub. `state` applies to a live App connection. */
+function storedStatus(
+  from: Pick<Snapshot, "connection" | "links">,
+  state: GithubPublicStatus["state"],
+  listed?: Set<number>
+): GithubPublicStatus {
+  const { connection } = from;
+
+  if (connection?.kind === "pat") {
+    return {
+      state: "reconnect",
+      login: connection.legacy.record.login,
+      legacy: true,
+      pendingOrgRequest: false,
+      accounts: [],
+    };
+  }
+  const accounts = publicAccounts(from.links, listed);
+
+  if (!connection) {
+    // The grant was revoked on GitHub while links remain: the user must sign in again.
+    return {
+      state: accounts.length ? "reconnect" : "disconnected",
+      login: null,
+      legacy: false,
+      pendingOrgRequest: false,
+      accounts,
+    };
+  }
+
+  return {
+    state,
+    login: connection.authorization.login,
+    legacy: false,
+    pendingOrgRequest: Boolean(connection.authorization.pendingOrgRequestAt),
+    accounts,
+  };
+}
+
 /**
  * The background check behind the Settings card. Re-checks the user's installations live and
- * fixes drift; with GitHub unreachable it answers from the stored links as `unavailable`.
+ * fixes drift; with GitHub unreachable it answers from the stored links as `unavailable`. The
+ * answer is always derived from what is stored when it returns, so a disconnect made while it ran
+ * is what the user sees.
  */
 export async function githubConnectionStatus(
   deps: GithubAppServiceDeps,
   owner: string
 ): Promise<GithubPublicStatus> {
-  const stored = await deps.store.load(owner);
-  const base = { login: null, legacy: false, pendingOrgRequest: false };
-
-  if (!stored) {
-    // Tokens revoked on GitHub (webhook) while links remain: the user must sign in again.
-    const links = publicAccounts(await deps.store.listLinks(owner));
-
-    return { ...base, state: links.length ? "reconnect" : "disconnected", accounts: links };
-  }
-  if (stored.kind === "pat") {
-    return {
-      ...base,
-      state: "reconnect",
-      login: stored.legacy.record.login,
-      legacy: true,
-      accounts: [],
-    };
-  }
-
-  let auth = stored.authorization;
-  const summary = (state: GithubPublicStatus["state"], links: GithubInstallationLink[]) => ({
-    state,
-    login: auth.login,
-    legacy: false,
-    pendingOrgRequest: Boolean(auth.pendingOrgRequestAt),
-    accounts: publicAccounts(links),
-  });
+  let state: GithubPublicStatus["state"] = "connected";
+  let listed: Set<number> | undefined;
 
   try {
-    const listed = await withUserToken(deps, auth, (token) =>
-      listGithubUserInstallations(deps.config, token, deps.fetch)
-    );
+    const result = await reconcile(deps, owner, { attempts: CHECK_ATTEMPTS });
 
-    auth = listed.auth;
-    const links = await reconcileInstallations(deps, auth, listed.value);
-    const fresh = await reloadAuthorization(deps, owner);
-
-    if (fresh) auth = fresh;
-
-    return summary("connected", links);
+    if (result.ok) listed = result.listed;
   } catch (error) {
-    const links = await deps.store.listLinks(owner).catch(() => []);
-
-    if (error instanceof GithubAppError && error.code === "reconnect") {
-      return summary("reconnect", links);
-    }
-
-    return summary("unavailable", links);
+    // Anything but GitHub's own answer is a storage failure, and the read below reports it.
+    state =
+      error instanceof GithubAppError && error.code === "reconnect" ? "reconnect" : "unavailable";
   }
+  const [connection, links] = await Promise.all([
+    deps.store.load(owner),
+    deps.store.listLinks(owner),
+  ]);
+
+  return storedStatus({ connection, links: sortLinks(links) }, state, listed);
+}
+
+/**
+ * With no App configured nothing can be checked or revoked, but a connection saved earlier can
+ * still be shown and deleted.
+ */
+export async function unconfiguredGithubStatus(
+  store: GithubConnectionStore,
+  owner: string
+): Promise<GithubPublicStatus> {
+  const connection = await store.load(owner).catch(() => null);
+  const links = connection ? [] : await store.listLinks(owner).catch(() => []);
+
+  return { ...storedStatus({ connection, links }, "unconfigured"), state: "unconfigured" };
 }
 
 // --- Reads -------------------------------------------------------------------------------
@@ -468,6 +795,25 @@ export type GithubRepoAccess = {
   installationId: number;
 };
 
+/** Minting takes a moment. If the user disconnected during it, the read must not go ahead. */
+async function assertStillLinked(
+  deps: GithubAppServiceDeps,
+  auth: GithubAppAuthorization,
+  installationId: number
+): Promise<void> {
+  const [current, links] = await Promise.all([
+    reloadAuthorization(deps, auth.owner),
+    deps.store.listLinks(auth.owner),
+  ]);
+
+  if (
+    current?.connectionId !== auth.connectionId ||
+    !links.some((link) => link.installationId === installationId && link.status === "active")
+  ) {
+    throw new GithubAppError("disconnected");
+  }
+}
+
 async function tryRepoAccess(
   deps: GithubAppServiceDeps,
   auth: GithubAppAuthorization,
@@ -478,12 +824,12 @@ async function tryRepoAccess(
   const checked = await withUserToken(deps, auth, (token) =>
     assertGithubUserCanRead(token, owner, repo, deps.fetch)
   );
+  const token = await mintCached(deps, checked.auth, link.installationId, repo);
 
-  return {
-    token: await mintCached(deps, checked.auth, link.installationId, repo),
-    login: checked.auth.login,
-    installationId: link.installationId,
-  };
+  // Never null here: "no connection" would let an admin's read fall back to another token.
+  await assertStillLinked(deps, checked.auth, link.installationId);
+
+  return { token, login: checked.auth.login, installationId: link.installationId };
 }
 
 /**
@@ -496,6 +842,8 @@ async function tryRepoAccess(
  *   when the owner now resolves to a different installation; the same one would fail the same way.
  * - An owner with no link still costs one installation list, so a newly approved organization
  *   is found, but it is only recounted and saved when that list actually contains the owner.
+ * - An account the user disconnected answers null at once; GitHub is not asked.
+ * - A disconnect while the read was in flight throws `disconnected`.
  * - Links left behind by a grant revoked on GitHub throw `reconnect`: a broken connection is not
  *   "no connection", so the caller must not fall back.
  */
@@ -505,23 +853,23 @@ export async function resolveGithubRepoAccess(
   owner: string,
   repo: string
 ): Promise<GithubRepoAccess | null> {
-  const stored = await deps.store.load(profileId);
-  const pick = (links: GithubInstallationLink[]) =>
-    links.find((link) => link.status === "active" && sameLogin(link.accountLogin, owner));
+  const from = await snapshot(deps, profileId);
+  const stored = from.connection;
+  const pick = (links: GithubInstallationLink[], status: GithubInstallationStatus = "active") =>
+    links.find((link) => link.status === status && sameLogin(link.accountLogin, owner));
 
   if (!stored) {
-    if (pick(await deps.store.listLinks(profileId))) throw new GithubAppError("reconnect");
+    if (pick(from.links)) throw new GithubAppError("reconnect");
 
     return null;
   }
   if (stored.kind !== "app") return null;
-  let auth = stored.authorization;
-  const link = pick(await deps.store.listLinks(profileId));
+  const link = pick(from.links);
   let failed: { installationId: number; error: GithubAppError } | null = null;
 
   if (link) {
     try {
-      return await tryRepoAccess(deps, auth, link, owner, repo);
+      return await tryRepoAccess(deps, stored.authorization, link, owner, repo);
     } catch (error) {
       if (
         !(error instanceof GithubAppError) ||
@@ -531,22 +879,30 @@ export async function resolveGithubRepoAccess(
       }
       failed = { installationId: link.installationId, error };
     }
+  } else if (pick(from.links, "unlinked")) {
+    return null;
   }
 
   // Lazy reconcile: the installation may be new, removed or moved since the last check.
-  const listed = await withUserToken(deps, auth, (token) =>
+  const listed = await withUserToken(deps, stored.authorization, (token) =>
     listGithubUserInstallations(deps.config, token, deps.fetch)
   );
 
-  auth = listed.auth;
   // No link and nothing on GitHub for this owner: skip the per-installation recount and save.
   if (!link && !listed.value.some((entry) => sameLogin(entry.accountLogin, owner))) return null;
-  const next = pick(await reconcileInstallations(deps, auth, listed.value));
+  const saved = await saveReconciled(deps, profileId, from, listed.auth, listed.value);
+  // Something changed meanwhile, such as a disconnect: that wins over this read's older view.
+  const next = pick(saved ?? (await deps.store.listLinks(profileId)));
 
-  if (!next) return null;
+  if (!next) {
+    // The link this read started from was disconnected under it.
+    if (link && !saved) throw new GithubAppError("disconnected");
+
+    return null;
+  }
   if (failed && next.installationId === failed.installationId) throw failed.error;
 
-  return tryRepoAccess(deps, auth, next, owner, repo);
+  return tryRepoAccess(deps, listed.auth, next, owner, repo);
 }
 
 /** The read-time view of a connection, for the main-chat gate. Database only, no GitHub call. */
@@ -564,16 +920,54 @@ export async function githubAppAccounts(
   return accounts.length ? { login: stored.authorization.login, accounts } : null;
 }
 
+// --- GitHub's own notices ------------------------------------------------------------------
+
+/**
+ * GitHub says this user revoked the App. A notice can arrive late, after they connected again, so
+ * ask GitHub about the stored sign-in and delete exactly that one, only if GitHub refuses it.
+ * With no clear answer it is kept: reads fail and Settings asks to reconnect anyway.
+ */
+export async function confirmGithubRevocation(
+  deps: GithubAppServiceDeps,
+  owner: string
+): Promise<"dropped" | "kept"> {
+  const auth = await reloadAuthorization(deps, owner);
+
+  if (!auth) return "kept";
+
+  try {
+    // An expired access token is refreshed first, so age alone never looks like a revoke.
+    await withUserToken(deps, auth, (token) => readGithubUser(token, deps.fetch));
+
+    return "kept";
+  } catch (error) {
+    if (!(error instanceof GithubAppError) || error.code !== "reconnect") throw error;
+
+    return (await deps.store.dropConnection(owner, auth)) ? "dropped" : "kept";
+  }
+}
+
 // --- Disconnect --------------------------------------------------------------------------
 
+/**
+ * What happened to Organic's sign-in on GitHub.
+ * - revoked: GitHub confirmed it is gone.
+ * - shared: only this user's sign-in was ended; another Organic user has the same GitHub account.
+ * - unconfirmed: everything is deleted here, but GitHub didn't confirm.
+ * - legacy: a pasted token, which only the user can revoke.
+ * - none: there was nothing to revoke.
+ */
+export type GithubRevocation = "revoked" | "shared" | "unconfirmed" | "legacy" | "none";
+
 export type GithubDisconnectResult =
-  | { ok: true; revoked: boolean; legacy?: boolean }
+  | { ok: true; revocation: GithubRevocation }
   | { ok: false; code: "not_found" };
 
 /**
- * One installation: unlink it in Organic only (it stays on GitHub; Connect relinks it).
- * Everything: delete the sealed tokens and links first, so no read can use them, then revoke
- * the user's grant on GitHub. Installations are never uninstalled.
+ * One installation: unlink it in Organic only (it stays on GitHub, and disconnected here until the
+ * user reconnects it). Everything: delete the sealed tokens and links in one step, so no read can
+ * use them and nothing in flight can put them back, then revoke on GitHub. Installations are never
+ * uninstalled.
  */
 export async function disconnectGithub(
   deps: GithubAppServiceDeps,
@@ -581,37 +975,15 @@ export async function disconnectGithub(
   installationId?: number
 ): Promise<GithubDisconnectResult> {
   if (installationId !== undefined) {
-    const links = await deps.store.listLinks(owner);
-    const link = links.find((entry) => entry.installationId === installationId);
-
-    if (!link) return { ok: false, code: "not_found" };
-    await deps.store.saveLinks(owner, [{ ...link, status: "unlinked" }]);
-
-    return { ok: true, revoked: false };
+    return (await deps.store.unlink(owner, installationId))
+      ? { ok: true, revocation: "none" }
+      : { ok: false, code: "not_found" };
   }
+  const removed = await deps.store.disconnectAll(owner);
 
-  const stored = await deps.store.load(owner).catch(() => null);
-  let token: string | null = null;
+  if (!removed) return { ok: true, revocation: "none" };
+  if (removed.kind === "pat") return { ok: true, revocation: "legacy" };
+  const confirmed = await releaseGithubTokens(deps, removed);
 
-  if (stored?.kind === "app") {
-    try {
-      token = (await activeAuthorization(deps, stored.authorization)).tokens.accessToken;
-    } catch {
-      token = stored.authorization.tokens.accessToken;
-    }
-  }
-
-  await deps.store.removeLinks(owner);
-  await deps.store.removeConnection(owner);
-
-  if (stored?.kind === "pat") return { ok: true, revoked: false, legacy: true };
-  if (!token) return { ok: true, revoked: false };
-
-  try {
-    await revokeGithubGrant(deps.config, token, deps.fetch);
-
-    return { ok: true, revoked: true };
-  } catch {
-    return { ok: true, revoked: false };
-  }
+  return { ok: true, revocation: !confirmed ? "unconfirmed" : removed.shared ? "shared" : "revoked" };
 }
