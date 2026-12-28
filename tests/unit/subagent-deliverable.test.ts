@@ -1,4 +1,4 @@
-import type { LanguageModelUsage, UIMessage } from "ai";
+import type { JSONValue, LanguageModelUsage, ModelMessage, UIMessage } from "ai";
 
 import { describe, expect, mock, test } from "bun:test";
 import { planReportRecovery } from "@/lib/llm/subagents/worker/deliverable";
@@ -18,17 +18,40 @@ const input = {
   modelId: models.anthropic.haiku.id,
   research: false,
   instructions: "Only use verified sources.",
+  toolSchemaText: "[]",
   messages: [{ role: "user" as const, content: goal.goal }],
 };
 const step = {
   toolResults: [{ toolCallId: "lookup" }],
   usage: { inputTokens: 2500, outputTokens: 250 } as LanguageModelUsage,
 };
+const lookup = (value: unknown): ModelMessage[] => [
+  {
+    role: "assistant",
+    content: [
+      { type: "reasoning", text: "" },
+      { type: "text", text: "I am checking." },
+      { type: "tool-call", toolCallId: "lookup", toolName: "lookup", input: {} },
+    ],
+  },
+  {
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "lookup",
+        toolName: "lookup",
+        output: { type: "json", value: value as JSONValue },
+      },
+    ],
+  },
+];
+const silence: ModelMessage = { role: "assistant", content: [{ type: "reasoning", text: "" }] };
 const attempt = {
   text: "",
   finishReason: "stop",
   steps: [step],
-  responseMessages: [{ role: "assistant" as const, content: "I am checking." }],
+  responseMessages: [...lookup("Found one."), silence],
   content: [{ type: "tool-call", toolCallId: "lookup" }],
 };
 
@@ -83,29 +106,37 @@ describe("worker deliverables", () => {
 
   for (const count of [1, 5, 20]) {
     test("one text-only synthesis is possible after reading " + count + " tickets", () => {
-      const stepCount = count === 20 ? 3 : 1;
+      const tickets = Array.from({ length: count }, (_, i) => ({ key: "TEST-" + i }));
       const plan = planReportRecovery(
         {
           ...attempt,
-          steps: Array(stepCount).fill(step),
-          responseMessages: [
-            {
-              role: "assistant",
-              content: JSON.stringify(
-                Array.from({ length: count }, (_, i) => ({ key: "TEST-" + i }))
-              ),
-            },
-          ],
+          steps: Array(count === 20 ? 3 : 1).fill(step),
+          responseMessages: [...lookup(tickets), silence],
         },
         input
-      );
-      expect(plan?.instructions).toContain(input.instructions);
-      expect(plan?.instructions).toContain("cannot call tools");
-      expect(plan?.messages).toHaveLength(2);
-      expect(plan?.maxOutputTokens).toBeLessThanOrEqual(1200);
-      expect(plan).not.toHaveProperty("tools");
+      )!;
+
+      expect(plan.messages.map(({ role }) => role)).toEqual(["user", "assistant", "tool", "user"]);
+      expect(plan.messages.at(-1)!.content).toContain("cannot call tools");
+      expect(JSON.stringify(plan.messages)).toContain("TEST-" + (count - 1));
+      expect(JSON.stringify(plan.messages)).not.toContain('"reasoning"');
+      // The caller keeps the run's own instructions and tools, so the plan carries neither.
+      expect(Object.keys(plan).sort()).toEqual(["maxOutputTokens", "messages"]);
     });
   }
+
+  test("the report gets a full step, a short one near the spending limit, then none", () => {
+    const after = (cost: string) => () =>
+      planReportRecovery(
+        { ...attempt, steps: [{ ...step, providerMetadata: { gateway: { cost } } }] },
+        { ...input, modelId: models.anthropic.sonnet.id }
+      )?.maxOutputTokens;
+
+    expect(after("0.01")()).toBe(subagentRunLimits(false).maxOutputTokens);
+    expect(after("0.23")()).toBe(1_200);
+    expect(after("0.249")).toThrow("spending limit");
+  });
+
   test("unresolved tools, denied approvals, provider stops and exhausted allowances never repeat", () => {
     for (const change of [
       { content: [{ type: "tool-approval-request" }] },

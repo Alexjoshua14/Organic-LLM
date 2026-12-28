@@ -2,16 +2,12 @@ import { supabaseServer } from "@/lib/supabase/server";
 import {
   STRATA_DEFAULT_UNTITLED_TITLE,
   STRATA_SECTION_ORDER,
-  type StrataGenerationContext,
   type StrataPage,
   type StrataPageWithSections,
   type StrataSection,
   type StrataSectionKey,
 } from "@/lib/schemas/strata";
-import {
-  buildDefaultStrataSectionRows,
-  buildGeneratedSectionUpserts,
-} from "@/lib/strata/section-utils";
+import { buildDefaultStrataSectionRows } from "@/lib/strata/section-utils";
 import {
   decryptStrataSectionContent,
   encryptStrataSectionContent,
@@ -24,6 +20,13 @@ type StrataPageRow = {
   created_at: string;
   updated_at: string;
 };
+
+function lastEdit(page: StrataPageRow, sections: { updated_at: string }[]) {
+  return sections.reduce(
+    (latest, row) => (Date.parse(row.updated_at) > Date.parse(latest) ? row.updated_at : latest),
+    page.updated_at
+  );
+}
 
 type StrataSectionRow = {
   id: string;
@@ -57,31 +60,46 @@ function mapRowsToSectionRecord(
   return mapped;
 }
 
-export async function listStrataPages(options?: { ownerId?: string }): Promise<StrataPage[]> {
-  const sb = (await supabaseServer()) as any;
-  const baseQuery = sb
-    .from("strata_pages")
-    .select("id, title, owner_id, created_at, updated_at")
-    .order("updated_at", { ascending: false });
+const LIBRARY_BATCH_SIZE = 1000;
 
-  const { data, error } = options?.ownerId
-    ? await baseQuery.eq("owner_id", options.ownerId)
-    : await baseQuery;
+export async function listStrataPages(options?: {
+  ownerId?: string;
+  wholeLibrary?: boolean;
+}): Promise<StrataPage[]> {
+  const sb = await supabaseServer();
+  const pages: StrataPage[] = [];
+  let cursor: string | undefined;
 
-  if (error) throw new Error(error.message);
+  // The library searches locally. Fetch metadata past PostgREST's default cap in a
+  // stable order. Keep the launcher and assistant on their single recent-page read.
+  do {
+    const query = sb
+      .from("strata_pages")
+      .select("id, title, owner_id, created_at, updated_at, strata_sections(updated_at)")
+      .order(options?.wholeLibrary ? "id" : "updated_at", { ascending: false })
+      .limit(LIBRARY_BATCH_SIZE);
 
-  return ((data ?? []) as StrataPageRow[]).map((row) => ({
-    id: row.id,
-    title: row.title,
-    owner_id: row.owner_id,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
+    if (options?.ownerId) query.eq("owner_id", options.ownerId);
+    if (cursor) query.lt("id", cursor);
+
+    const { data, error } = await query;
+
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+
+    for (const { strata_sections, ...page } of rows) {
+      pages.push({ ...page, updated_at: lastEdit(page, strata_sections ?? []) });
+    }
+    if (!options?.wholeLibrary || rows.length < LIBRARY_BATCH_SIZE) break;
+    cursor = rows.at(-1)?.id;
+  } while (cursor);
+
+  return pages.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 }
 
 /** Avoid `unstable_cache` here — it runs without Clerk/Next request context (`auth()` / `cookies()`). */
 export async function listStrataPagesCached(ownerId: string): Promise<StrataPage[]> {
-  return listStrataPages({ ownerId });
+  return listStrataPages({ ownerId, wholeLibrary: true });
 }
 
 /**
@@ -173,6 +191,19 @@ export async function listStrataPagesWithRoutingExcerpts(
   }));
 }
 
+/** Imports and note sync need an ownership check, never the decrypted document. */
+export async function ownsStrataPage(pageId: string, ownerId: string): Promise<boolean> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("strata_pages")
+    .select("id")
+    .eq("id", pageId)
+    .eq("owner_id", ownerId)
+    .maybeSingle();
+
+  return !error && data?.id === pageId;
+}
+
 export async function getStrataPageById(pageId: string): Promise<StrataPageWithSections | null> {
   const sb = (await supabaseServer()) as any;
 
@@ -201,7 +232,7 @@ export async function getStrataPageById(pageId: string): Promise<StrataPageWithS
       title: page.title,
       owner_id: page.owner_id,
       created_at: page.created_at,
-      updated_at: page.updated_at,
+      updated_at: lastEdit(page, rows),
     },
     sections: mapRowsToSectionRecord(rows, page.id, page.owner_id),
   };
@@ -234,9 +265,17 @@ export async function createStrataPage(input?: { title?: string }): Promise<Stra
   return data as StrataPage;
 }
 
-export async function renameStrataPage(pageId: string, title: string): Promise<void> {
-  const sb = (await supabaseServer()) as any;
-  const { error } = await sb.from("strata_pages").update({ title }).eq("id", pageId);
+export async function renameStrataPage(
+  pageId: string,
+  title: string,
+  previousTitle?: string
+): Promise<void> {
+  const sb = await supabaseServer();
+  const update = sb.from("strata_pages").update({ title }).eq("id", pageId);
+
+  // A title suggestion must not overwrite a manual rename made during generation.
+  if (previousTitle !== undefined) update.eq("title", previousTitle);
+  const { error } = await update.select("id").single();
 
   if (error) throw new Error(error.message);
 }
@@ -248,68 +287,28 @@ export async function upsertStrataSection(params: {
   content: string;
   contentJson?: Record<string, unknown> | null;
 }): Promise<void> {
-  const sb = (await supabaseServer()) as any;
-  const stored = encryptStrataSectionContent(
-    params.content,
-    params.ownerId,
-    params.pageId,
-    params.sectionKey
-  );
-  const { error } = await sb.from("strata_sections").upsert(
-    {
-      page_id: params.pageId,
-      section_key: params.sectionKey,
-      content: stored,
-      content_json: params.contentJson ?? null,
-    },
-    { onConflict: "page_id,section_key" }
-  );
-
-  if (error) throw new Error(error.message);
+  return upsertStrataSections(params.pageId, params.ownerId, [
+    { key: params.sectionKey, content: params.content, contentJson: params.contentJson ?? null },
+  ]);
 }
 
-export async function upsertStrataGeneratedSections(params: {
-  pageId: string;
-  ownerId: string;
-  existing: Record<StrataSectionKey, StrataSection>;
-  refinedTitle: string;
-  refinedText: string;
-  elaborated: string;
-  elaboratedArtifacts?: Record<string, unknown>;
-  overwriteElaborated?: boolean;
-  rawGenerationContext?: StrataGenerationContext;
-}): Promise<void> {
-  const updates = buildGeneratedSectionUpserts({
-    existing: params.existing,
-    refinedTitle: params.refinedTitle,
-    refinedText: params.refinedText,
-    elaborated: params.elaborated,
-    elaboratedArtifacts: params.elaboratedArtifacts,
-    overwriteElaborated: params.overwriteElaborated,
-  });
+/** One statement keeps the source baseline and all generated layers in step. */
+export async function upsertStrataSections(
+  pageId: string,
+  ownerId: string,
+  sections: StrataSection[]
+): Promise<void> {
+  if (!sections.length) return;
+  const sb = await supabaseServer();
+  const rows = sections.map(({ key, content, contentJson }) => ({
+    page_id: pageId,
+    section_key: key,
+    content: encryptStrataSectionContent(content, ownerId, pageId, key),
+    content_json: contentJson,
+  }));
+  const { error } = await sb
+    .from("strata_sections")
+    .upsert(rows, { onConflict: "page_id,section_key" });
 
-  for (const update of updates) {
-    await upsertStrataSection({
-      pageId: params.pageId,
-      ownerId: params.ownerId,
-      sectionKey: update.sectionKey,
-      content: update.content,
-      contentJson: update.contentJson ?? null,
-    });
-  }
-
-  if (params.rawGenerationContext) {
-    const rawContentJson = (params.existing.raw_text.contentJson ?? {}) as Record<string, unknown>;
-
-    await upsertStrataSection({
-      pageId: params.pageId,
-      ownerId: params.ownerId,
-      sectionKey: "raw_text",
-      content: params.existing.raw_text.content,
-      contentJson: {
-        ...rawContentJson,
-        generationContext: params.rawGenerationContext,
-      },
-    });
-  }
+  if (error) throw new Error(error.message);
 }

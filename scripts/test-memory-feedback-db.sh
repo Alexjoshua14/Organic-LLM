@@ -3,19 +3,28 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 feedback_container="organic-feedback-test-$$"
-feedback_image="public.ecr.aws/supabase/postgres:15.8.1.085"
+# The same image from two registries. The digest guarantees either one gives identical bytes.
+feedback_tag="15.8.1.085@sha256:af083ef64d0408c8f098ee6f5c364a59b26f36fbc0f3a334a62c5c1d57362e9b"
+feedback_images=(
+  "public.ecr.aws/supabase/postgres:$feedback_tag"
+  "docker.io/supabase/postgres:$feedback_tag"
+)
+feedback_image=""
 trap 'docker rm -f "$feedback_container" >/dev/null 2>&1 || true' EXIT
-# CI occasionally hits ECR "Data limit exceeded" on the first pull; retry before starting.
-pull_ok=0
-for attempt in 1 2 3 4 5; do
-  if docker pull "$feedback_image"; then
-    pull_ok=1
-    break
-  fi
-  sleep $((attempt * 5))
+# AWS limits anonymous downloads and often refuses CI runners with "Data limit exceeded".
+# Waiting rarely clears that, so try the other registry before retrying.
+for attempt in 1 2 3; do
+  for candidate in "${feedback_images[@]}"; do
+    if docker pull "$candidate"; then
+      feedback_image="$candidate"
+      break 2
+    fi
+    echo "Could not pull $candidate (attempt $attempt)" >&2
+  done
+  if [[ "$attempt" -lt 3 ]]; then sleep $((attempt * 5)); fi
 done
-if [[ "$pull_ok" -ne 1 ]]; then
-  echo "Failed to pull $feedback_image after retries" >&2
+if [[ -z "$feedback_image" ]]; then
+  echo "Failed to pull the Postgres test image from every registry" >&2
   exit 125
 fi
 docker run --rm -d --name "$feedback_container" --network none \

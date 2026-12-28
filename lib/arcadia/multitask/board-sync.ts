@@ -1,3 +1,4 @@
+import type { Activity } from "./activity";
 import type { ArcadiaSubagent, ArcadiaSubagentStatus } from "@/lib/arcadia/multitask/types";
 
 import { createSubagentActivitySeed } from "./activity-seed";
@@ -15,6 +16,8 @@ export type SubagentBoardEntry = {
   statusAt: string | null;
   goal: string | null;
   latestGoalId?: string | null;
+  calls?: Activity["calls"];
+  earlierCalls?: number;
   outcome: string | null;
   modelId?: string | null;
 };
@@ -91,6 +94,8 @@ function mergeEntry(
   if (
     agent.threadId === entry.threadId &&
     (agent.latestGoalId ?? null) === (entry.latestGoalId ?? null) &&
+    JSON.stringify(agent.calls) === JSON.stringify(entry.calls) &&
+    agent.earlierCalls === entry.earlierCalls &&
     agent.activitySeed === activitySeed &&
     agent.status === entry.status &&
     agent.statusAt === statusAt &&
@@ -108,6 +113,8 @@ function mergeEntry(
     activitySeed,
     threadId: entry.threadId,
     latestGoalId: entry.latestGoalId ?? null,
+    calls: entry.calls,
+    earlierCalls: entry.earlierCalls,
     status: entry.status,
     statusAt,
     goal,
