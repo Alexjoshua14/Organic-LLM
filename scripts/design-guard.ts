@@ -327,7 +327,11 @@ function auditAddedLine(
   }
 
   // 4. Focus feedback and shadows.
-  if (FOCUS_RING.test(s)) {
+  // Organic controls can reset a third-party ring while retaining visible focus.
+  const focusClasses = /\borganic-focus\b/.test(s)
+    ? s.replace(/\bring-(?:offset-)?0(?![\w./-])/g, "")
+    : s;
+  if (FOCUS_RING.test(focusClasses)) {
     push({ rule: "focus-ring", severity: "error", hint: "keyboard focus is Lumen or a surface/text change, not a ring: use the shared control or `organic-focus` (docs/design/focus-feedback.md)" });
   }
   if (OUTLINE_OFF.test(s) && !/organic-focus/.test(s)) {
