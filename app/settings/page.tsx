@@ -39,6 +39,7 @@ import {
   SettingsTabsList,
   SettingsTabsTrigger,
 } from "@/components/settings/settings-shell";
+import { SubmitKeySetting } from "@/components/settings/submit-key-setting";
 import { ThemeSwitch } from "@/components/shared/theme-switch";
 import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
@@ -199,9 +200,10 @@ export default function SettingsPage() {
               <SettingsTabsContent value="chats">
                 <SettingsPanel className="flex flex-col gap-stack-2xl" measure="narrow">
                   <SettingsSectionHeading
-                    description="Your chat threads: filter by archive state, open a row for summary and actions."
+                    description="How you send, and your chat threads: filter by archive state, open a row for summary and actions."
                     title="Chats"
                   />
+                  <SubmitKeySetting />
                   <ChatsSettings />
                 </SettingsPanel>
               </SettingsTabsContent>
