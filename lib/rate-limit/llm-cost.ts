@@ -40,7 +40,8 @@ const DEFAULT_COST: ModelCost = {
 };
 
 /**
- * Cost per million tokens (USD). Sourced from provider pricing; update periodically.
+ * Base prices per million tokens (USD). Gateway estimates exclude provider-specific
+ * surcharges and long-context tiers.
  * Keys match concrete gateway ids (catalog `ChatModel.id` and retired SKUs).
  */
 const MODEL_COSTS: Record<string, ModelCost> = {
@@ -96,17 +97,26 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   "openai/gpt-5.2": { inputPerMillion: 1.25, outputPerMillion: 10.0 },
   "openai/gpt-5": { inputPerMillion: 1.25, outputPerMillion: 10.0 },
   "openai/gpt-4o": { inputPerMillion: 2.5, outputPerMillion: 10.0 },
-  "openai/gpt-4o-mini": { inputPerMillion: 0.15, outputPerMillion: 0.6 },
+  "openai/gpt-4o-mini": {
+    inputPerMillion: 0.15,
+    outputPerMillion: 0.6,
+    cachedInputPerMillion: 0.075,
+  },
   "openai/gpt-4-turbo": { inputPerMillion: 10.0, outputPerMillion: 30.0 },
   "google/gemini-4-argon": {
-    inputPerMillion: 2.0,
-    outputPerMillion: 10.0,
-    cachedInputPerMillion: 0.1,
+    inputPerMillion: 4.0,
+    outputPerMillion: 20.0,
+    cachedInputPerMillion: 0.2,
   },
   "google/gemini-4-carbon": {
-    inputPerMillion: 2.0,
-    outputPerMillion: 10.0,
-    cachedInputPerMillion: 0.1,
+    inputPerMillion: 4.0,
+    outputPerMillion: 20.0,
+    cachedInputPerMillion: 0.2,
+  },
+  "google/gemini-helium": {
+    inputPerMillion: 1.5,
+    outputPerMillion: 7.5,
+    cachedInputPerMillion: 0.075,
   },
   "google/gemini-4-hydrogen": {
     inputPerMillion: 1.5,
@@ -119,14 +129,34 @@ const MODEL_COSTS: Record<string, ModelCost> = {
     cachedInputPerMillion: 0.15,
   },
   "google/gemini-3.1-pro-preview": { inputPerMillion: 2.0, outputPerMillion: 12.0 },
-  "google/gemini-3.8-flash": { inputPerMillion: 0.75, outputPerMillion: 3.75 },
+  "google/gemini-3.8-flash": {
+    inputPerMillion: 0.75,
+    outputPerMillion: 3.75,
+    cachedInputPerMillion: 0.075,
+  },
   "google/gemini-3.7-flash": { inputPerMillion: 0.75, outputPerMillion: 3.75 },
   "google/gemini-3.6-flash": { inputPerMillion: 1.5, outputPerMillion: 7.5 },
   "google/gemini-3.5-flash": { inputPerMillion: 1.5, outputPerMillion: 9.0 },
-  "google/gemini-3-flash": { inputPerMillion: 0.5, outputPerMillion: 3.0 },
-  "google/gemini-3.5-flash-lite": { inputPerMillion: 0.3, outputPerMillion: 2.5 },
-  "google/gemini-3.1-flash-lite": { inputPerMillion: 0.25, outputPerMillion: 1.5 },
-  "google/gemini-2.5-flash-lite": { inputPerMillion: 0.1, outputPerMillion: 0.4 },
+  "google/gemini-3-flash": {
+    inputPerMillion: 0.5,
+    outputPerMillion: 3.0,
+    cachedInputPerMillion: 0.05,
+  },
+  "google/gemini-3.5-flash-lite": {
+    inputPerMillion: 0.3,
+    outputPerMillion: 2.5,
+    cachedInputPerMillion: 0.03,
+  },
+  "google/gemini-3.1-flash-lite": {
+    inputPerMillion: 0.25,
+    outputPerMillion: 1.5,
+    cachedInputPerMillion: 0.03,
+  },
+  "google/gemini-2.5-flash-lite": {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.4,
+    cachedInputPerMillion: 0.01,
+  },
   "anthropic/claude-opus-5.6": {
     inputPerMillion: 4.0,
     outputPerMillion: 20.0,
@@ -153,21 +183,26 @@ const MODEL_COSTS: Record<string, ModelCost> = {
     cachedInputPerMillion: 0.1,
   },
   "anthropic/claude-sonnet-5.5": {
-    inputPerMillion: 3.0,
-    outputPerMillion: 15.0,
-    cachedInputPerMillion: 0.3,
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+    cachedInputPerMillion: 0.1,
   },
   "anthropic/claude-sonnet-5": { inputPerMillion: 2.0, outputPerMillion: 10.0 },
   "anthropic/claude-sonnet-4.6": { inputPerMillion: 3.0, outputPerMillion: 15.0 },
   "anthropic/claude-haiku-5.5": {
-    inputPerMillion: 0.8,
-    outputPerMillion: 4.0,
-    cachedInputPerMillion: 0.08,
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.5,
+    cachedInputPerMillion: 0.01,
   },
   "anthropic/claude-haiku-4.5": { inputPerMillion: 1.0, outputPerMillion: 5.0 },
   "perplexity/sonar": { inputPerMillion: 0.25, outputPerMillion: 2.5 },
   "perplexity/sonar-pro": { inputPerMillion: 1.0, outputPerMillion: 1.0 },
   "perplexity/sonar-reasoning-pro": { inputPerMillion: 3.0, outputPerMillion: 15.0 },
+  "moonshotai/kimi-k3.2-flash": {
+    inputPerMillion: 0.3,
+    outputPerMillion: 1.2,
+    cachedInputPerMillion: 0.006,
+  },
   "moonshotai/kimi-k3.1-pro": {
     inputPerMillion: 2.0,
     outputPerMillion: 10.0,
@@ -175,13 +210,34 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   },
   "moonshotai/kimi-k3": { inputPerMillion: 3.0, outputPerMillion: 15.0 },
   "moonshotai/kimi-k2.7-code": { inputPerMillion: 0.95, outputPerMillion: 4.0 },
-  "moonshotai/kimi-k2.6": { inputPerMillion: 0.95, outputPerMillion: 4.0 },
-  "deepseek/deepseek-v4-pro": { inputPerMillion: 0.66, outputPerMillion: 1.98 },
-  "deepseek/deepseek-v4.1-flash": { inputPerMillion: 0.3, outputPerMillion: 1.2 },
+  "moonshotai/kimi-k2.6": {
+    inputPerMillion: 0.95,
+    outputPerMillion: 4.0,
+    cachedInputPerMillion: 0.19,
+  },
+  "deepseek/deepseek-v4-pro": {
+    inputPerMillion: 1.32,
+    outputPerMillion: 3.96,
+    cachedInputPerMillion: 0.132,
+  },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    inputPerMillion: 0.25,
+    outputPerMillion: 1.0,
+    cachedInputPerMillion: 0.005,
+  },
+  "deepseek/deepseek-v4.1-flash": {
+    inputPerMillion: 0.3,
+    outputPerMillion: 1.2,
+    cachedInputPerMillion: 0.007,
+  },
   "deepseek/deepseek-v4-flash": { inputPerMillion: 0.13, outputPerMillion: 0.26 },
   "deepseek/deepseek-v3.2": { inputPerMillion: 0.28, outputPerMillion: 0.42 },
-  "openai/gpt-oss-120b": { inputPerMillion: 0.1, outputPerMillion: 0.5 },
-  "openai/gpt-oss-20b": { inputPerMillion: 0.05, outputPerMillion: 0.2 },
+  "openai/gpt-oss-120b": {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.5,
+    cachedInputPerMillion: 0.1,
+  },
+  "openai/gpt-oss-20b": { inputPerMillion: 0.03, outputPerMillion: 0.14 },
   // OpenAI Realtime (audio + text). Prefer mini while developing.
   "openai/gpt-realtime-mini": {
     inputPerMillion: 0.6,
@@ -323,4 +379,4 @@ export function costUnitsFromUsd(usd: number): number {
 }
 
 /** When the MODEL_COSTS table was last reviewed (update with pricing changes). */
-export const MODEL_PRICING_AS_OF = "2026-09-24";
+export const MODEL_PRICING_AS_OF = "2026-12-28";
