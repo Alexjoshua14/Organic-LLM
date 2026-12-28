@@ -43,6 +43,9 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
   const [coalescenceMode, setCoalescenceMode] = useState<boolean>(
     () => getSettings().coalescenceMode
   );
+  const [arcadiaMultiagentDefault, setArcadiaMultiagentDefault] = useState<boolean>(
+    () => getSettings().arcadiaMultiagentDefault
+  );
   const [experimentalContextEffort, setExperimentalContextEffort] = useState(
     () => getSettings().experimentalContextEffort
   );
@@ -64,6 +67,7 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
       const s = getSettings();
 
       setCoalescenceMode(s.coalescenceMode);
+      setArcadiaMultiagentDefault(s.arcadiaMultiagentDefault);
       setExperimentalContextEffort(s.experimentalContextEffort);
       setExperimentalThreadTuning(s.experimentalThreadTuning);
       setErgonLiquidChrome(s.ergonLiquidChrome);
@@ -140,6 +144,21 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
                     onValueChange={(enabled) => {
                       setCoalescenceMode(enabled);
                       setSettings({ coalescenceMode: enabled });
+                      if (userId) void persistUserSettingsToSupabase(userId, getSettings());
+                    }}
+                  />
+                </QuickSettingRow>
+
+                <QuickSettingRow
+                  caption="When on, Arcadia opens in multiagent by default. Turn off for ordinary chat; you can still open Multiagent per thread."
+                  label="Arcadia multiagent"
+                >
+                  <Switch
+                    aria-label="Arcadia multiagent"
+                    isSelected={arcadiaMultiagentDefault}
+                    onValueChange={(enabled) => {
+                      setArcadiaMultiagentDefault(enabled);
+                      setSettings({ arcadiaMultiagentDefault: enabled });
                       if (userId) void persistUserSettingsToSupabase(userId, getSettings());
                     }}
                   />

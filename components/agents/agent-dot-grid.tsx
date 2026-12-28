@@ -16,6 +16,8 @@ type AgentDotGridProps = {
   intensity?: number;
   /** Multiplies every dot's radius before blur; 1 is the original size. */
   dotWeight?: number;
+  /** Ink for the dots, as a text-colour class; defaults to `text-foreground`. */
+  dotClassName?: string;
 };
 
 /** Decorative SVG layer; owns motion while leaving stacking and sizing to its container. */
@@ -25,6 +27,7 @@ export function AgentDotGrid({
   seed = "organic-agent-dots",
   intensity,
   dotWeight = 1,
+  dotClassName,
 }: AgentDotGridProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dotsRef = useRef<Array<SVGGElement | null>>([]);
@@ -126,6 +129,7 @@ export function AgentDotGrid({
       aria-hidden
       className={cn(
         "organic-agent-dot-grid pointer-events-none size-full text-foreground",
+        dotClassName,
         className
       )}
       focusable="false"
@@ -134,6 +138,7 @@ export function AgentDotGrid({
       viewBox="0 0 40 40"
       width="100%"
       data-dot-renderer="v0"
+      data-dot-tone={dotClassName ? "" : undefined}
     >
       {AGENT_DOTS.map(({ x, y }, index) => (
         <g key={`${x}-${y}`} transform={`translate(${x} ${y})`}>
