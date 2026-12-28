@@ -146,6 +146,37 @@ test("follows streamed output when the reader remains at the bottom", async ({ p
   await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "true");
 });
 
+test("following streamed output at 85% zoom never steps back and comes to rest", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = "0.85";
+  });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollFixture.stream());
+  // Where the first paragraph is drawn, so the check doesn't rely on the scroll position itself.
+  const tops = await page.evaluate(async () => {
+    const first = document.querySelector("[data-paragraph]")!;
+    const samples: { at: number; top: number }[] = [];
+    const start = performance.now();
+
+    while (performance.now() - start < 4000) {
+      await new Promise(requestAnimationFrame);
+      samples.push({ at: performance.now() - start, top: first.getBoundingClientRect().top });
+    }
+
+    return samples;
+  });
+  const backward = tops.filter(
+    (sample, index) => index > 0 && sample.top > tops[index - 1].top + 0.5
+  );
+  const resting = new Set(tops.filter(({ at }) => at > 3500).map(({ top }) => Math.round(top)));
+
+  await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "true");
+  expect(backward).toEqual([]);
+  expect(resting.size).toBe(1);
+});
+
 test("the named jump control returns to the bottom and resumes following", async ({ page }) => {
   await startReading(page);
   await page.getByRole("button", { name: "Scroll to latest message" }).click();

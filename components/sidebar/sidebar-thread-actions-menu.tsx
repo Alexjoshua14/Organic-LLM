@@ -1,7 +1,7 @@
 "use client";
 
 import { useDisclosure } from "@heroui/modal";
-import { Copy, Pencil, Pin, PinOff, Sparkles, Trash2 } from "lucide-react";
+import { ChartNoAxesColumn, Copy, Pencil, Pin, PinOff, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cloneElement, useCallback, useState, type ReactElement, type HTMLAttributes } from "react";
 import { useRouter, usePathname } from "next/navigation";
@@ -20,6 +20,8 @@ import { createLogger } from "@/lib/logger";
 import { useTitleRegenSession } from "@/lib/chat/title-regen-store";
 import { useSharedChatContext } from "@/lib/context/chat-context";
 import { copyThreadToClipboard } from "@/lib/clipboard/thread-clipboard";
+import { downloadThreadMetrics } from "@/lib/thread-metrics/download";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 
 const logger = createLogger("components/sidebar/sidebar-thread-actions-menu.tsx");
 
@@ -47,6 +49,7 @@ export function SidebarThreadActionsMenu({
   const pathname = usePathname();
   const router = useRouter();
   const { removeSidebarChat, isTitleRegenerating } = useSharedChatContext();
+  const isAdmin = useIsAdmin();
   const titleOwnedByExperience = thread.feature === "rabbit_hole";
   const titleRegenInFlight = useTitleRegenSession(thread.id) != null;
 
@@ -150,6 +153,21 @@ export function SidebarThreadActionsMenu({
               </>
             )}
           </DropdownMenuItem>
+          {isAdmin && (
+            <DropdownMenuItem
+              onSelect={() => {
+                toast.promise(downloadThreadMetrics(thread.id), {
+                  loading: "Exporting metrics…",
+                  success: "Metrics exported",
+                  error: (error: unknown) =>
+                    error instanceof Error ? error.message : "Couldn’t export metrics",
+                });
+              }}
+            >
+              <ChartNoAxesColumn className="size-4" />
+              Export metrics
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             className="text-destructive focus:text-destructive [&_svg]:text-destructive"

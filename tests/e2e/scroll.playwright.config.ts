@@ -25,5 +25,17 @@ export default defineConfig({
     },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
     { name: "short-viewport", use: { viewport: { width: 844, height: 390 } } },
+    {
+      // Safari rounds scroll positions its own way when zoomed; the rest of the suite is Chromium's.
+      name: "webkit-zoom",
+      grep: /% zoom/,
+      use: {
+        browserName: "webkit",
+        viewport: { width: 1280, height: 800 },
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_WEBKIT_EXECUTABLE_PATH || undefined,
+        },
+      },
+    },
   ],
 });

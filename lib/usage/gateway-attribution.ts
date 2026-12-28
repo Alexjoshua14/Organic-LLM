@@ -26,3 +26,15 @@ export function readGatewayBilledCostUsd(providerMetadata: unknown): number | un
 
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
+
+/** The provider the Gateway finally routed one call to (e.g. "bedrock"), when it says. */
+export function readGatewayProvider(providerMetadata: unknown): string | undefined {
+  const gateway = (providerMetadata as { gateway?: { routing?: unknown } } | null | undefined)
+    ?.gateway;
+  const provider = (gateway?.routing as { finalProvider?: unknown } | null | undefined)
+    ?.finalProvider;
+
+  return typeof provider === "string" && provider.length > 0 && provider.length <= 64
+    ? provider
+    : undefined;
+}
