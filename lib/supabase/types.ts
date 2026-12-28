@@ -2220,6 +2220,7 @@ export type Database = {
           research_ledger_rev: string | null
           subagent_agent_id: string | null
           subagent_heartbeat_at: string | null
+          subagent_activity: string | null
           subagent_heartbeat_baseline: string | null
           subagent_heartbeat_digest: string | null
           subagent_status: string | null
@@ -2252,6 +2253,7 @@ export type Database = {
           research_ledger_rev?: string | null
           subagent_agent_id?: string | null
           subagent_heartbeat_at?: string | null
+          subagent_activity?: string | null
           subagent_heartbeat_baseline?: string | null
           subagent_heartbeat_digest?: string | null
           subagent_status?: string | null
@@ -2284,6 +2286,7 @@ export type Database = {
           research_ledger_rev?: string | null
           subagent_agent_id?: string | null
           subagent_heartbeat_at?: string | null
+          subagent_activity?: string | null
           subagent_heartbeat_baseline?: string | null
           subagent_heartbeat_digest?: string | null
           subagent_status?: string | null

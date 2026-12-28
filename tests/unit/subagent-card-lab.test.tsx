@@ -155,6 +155,48 @@ test("an agent without recorded calls shows its status and no empty trace", () =
   expect(row.queryByRole("button")).toBeNull();
 });
 
+test("connected agents show git and ticket results in their own form", () => {
+  const lab = within(
+    render(<SubagentCardLab />).getByRole("region", { name: "Next connected agents" })
+  );
+
+  expect(lab.getByText("Reading")).toBeTruthy();
+  fireEvent.click(lab.getByRole("button", { name: "Trace for Reed" }));
+  expect(lab.getByText("git log · transit-map")).toBeTruthy();
+  expect(lab.getByText("main · 4f2a91c")).toBeTruthy();
+  expect(lab.getByText("Pending")).toBeTruthy();
+  fireEvent.click(lab.getByRole("button", { name: "Trace for Mira" }));
+  expect(lab.getByText("MAP-12").textContent).toBe("MAP-12 · Show step-free routes");
+  expect(lab.getByText("Failed")).toBeTruthy();
+  expect(lab.queryByText(/sources?$/)).toBeNull();
+});
+
+test("a finished run marks unanswered calls and counts the ones it dropped", () => {
+  const row = render(
+    <AgentRow
+      compact
+      activity={{
+        ...demoActivity(0),
+        status: "done",
+        earlierCalls: 3,
+        calls: [
+          {
+            id: "a",
+            tool: "ergon_save_issue",
+            label: "Updating MAP-1",
+            unfinished: true,
+            sources: [],
+          },
+        ],
+      }}
+    />
+  );
+  fireEvent.click(row.getByRole("button", { name: "Trace for Lyra" }));
+  expect(row.getByText("Unfinished")).toBeTruthy();
+  expect(row.queryByText("Pending")).toBeNull();
+  expect(row.getByText("3 earlier calls not kept")).toBeTruthy();
+});
+
 test("replay keeps exactly one animated verb on each search and clears it on receipt", () => {
   jest.useFakeTimers();
   const lab = render(<SubagentCardLab />).getByRole("region", { name: "Next living agent" });

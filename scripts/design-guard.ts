@@ -335,8 +335,9 @@ function auditAddedLine(
   if (FOCUS_RING.test(focusClasses)) {
     push({ rule: "focus-ring", severity: "error", hint: "keyboard focus is Lumen or a surface/text change, not a ring: choose the compact, field, or shell treatment in docs/design/focus-feedback.md" });
   }
-  if (OUTLINE_OFF.test(s) && !FIELD_FOCUS.test(s)) {
-    push({ rule: "focus-removed", severity: "warn", hint: "removing an outline needs a visible replacement on the same element (`organic-focus`, `organic-lumen-field`, or a clear surface/text cue)" });
+  // A text field's glow (`organic-lumen-field`) is its focus replacement (focus-feedback.md).
+  if (OUTLINE_OFF.test(s) && !/organic-focus|organic-lumen-field/.test(s)) {
+    push({ rule: "focus-removed", severity: "warn", hint: "removing an outline needs a visible replacement on the same element (`organic-focus` or a clear surface/text cue)" });
   }
   if (/box-shadow\s*:[^;]*\d(?:px|rem|em)|\bshadow-\[|drop-shadow\([^)]*\d/.test(s) && !/--cl-lumen/.test(s)) {
     push({ rule: "shadow-literal", severity: "warn", hint: "light-mode Lumen is `--cl-lumen-shadow-rest`/`-hover`; a new depth step needs the owner's decision (docs/design/lumen.md rule 4)", ask: true });
@@ -406,10 +407,10 @@ export function audit(files: FileDiff[], ctx: Ctx, options: AuditOptions = {}): 
     // Feedback treatments that were removed and not replaced.
     const removedKeep = new Set(f.removed.flatMap((l) => l.match(KEEP_FEEDBACK) ?? []));
     const addedKeep = new Set(f.added.flatMap((a) => a.text.match(KEEP_FEEDBACK) ?? []));
+    // A text field that trades the control cue for the field glow is a replacement, not a removal.
+    const fieldGlowAdded = addedKeep.has("organic-lumen-field");
     for (const k of removedKeep) {
-      const fieldTreatment = k === "organic-focus" && addedKeep.has("organic-lumen-field");
-
-      if (!addedKeep.has(k) && !fieldTreatment) {
+      if (!addedKeep.has(k) && !(k.startsWith("organic-focus") && fieldGlowAdded)) {
         findings.push({ rule: "interaction-removed", severity: "warn", file: f.file, line: 0, text: k, hint: "a Lumen or focus treatment was removed and not replaced in this file: confirm that was requested" });
       }
     }
