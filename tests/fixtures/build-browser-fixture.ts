@@ -62,7 +62,9 @@ const result = await Bun.build({
           ].map((match) => match[1]);
 
           return {
-            contents: names.map((name) => `export const ${name} = async () => undefined;`).join("\n"),
+            contents: names
+              .map((name) => `export const ${name} = async () => undefined;`)
+              .join("\n"),
             loader: "js",
           };
         });
@@ -89,7 +91,7 @@ const result = await Bun.build({
                 "export const useClerk = () => ({});\n" +
                 "export const ClerkProvider = ({ children }) => children;\n" +
                 "export const SignedIn = () => null;\nexport const SignedOut = ({ children }) => children;\n" +
-                "export const UserButton = () => null;",
+                "export const UserButton = () => null;\nexport const SignOutButton = ({ children }) => children;",
           loader: "js",
         }));
       },

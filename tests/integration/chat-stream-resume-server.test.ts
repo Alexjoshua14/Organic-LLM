@@ -20,6 +20,7 @@ import * as redis from "redis";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 import { createResumableRedisFixture } from "../helpers/resumable-redis";
 
+import * as activeStreams from "@/data/supabase/active-streams";
 import * as chatStore from "@/lib/chat/chat-store";
 import * as threadStreamState from "@/lib/chat/thread-stream-state";
 import * as chatData from "@/data/supabase/chat";
@@ -682,5 +683,71 @@ describe("server-backed chat stream resumption", () => {
     expect((await resumeRequest()).status).toBe(204);
     expect(fixture.clients).toHaveLength(4);
     expect(fixture.clients.slice(2).every((client) => client.isOpen)).toBe(true);
+  });
+
+  // A server killed mid-stream leaves its Redis key saying "live", with nobody to answer.
+  describe("when the producer is gone", () => {
+    let leased: boolean;
+    const clear = mock(async (_threadId: string, streamId: string) => {
+      if (activeStreamId !== streamId) return false;
+      activeStreamId = null;
+
+      return true;
+    });
+
+    beforeEach(() => {
+      leased = false;
+      clear.mockClear();
+      activeStreamId = "killed-test";
+      fixture.values.set("resumable-stream:rs:sentinel:killed-test", "1");
+      restore.push(
+        mockModulePreservingReal("@/lib/chat/stream-admission", streamAdmission, {
+          hasLiveStreamLease: async () => leased,
+        }),
+        mockModulePreservingReal("@/data/supabase/active-streams", activeStreams, {
+          clearActiveStreamIfUnchanged: clear,
+        })
+      );
+    });
+
+    test("reports the reply as interrupted, once its turn lease is gone, and heals the thread", async () => {
+      const first = await resumeRequest();
+
+      expect(first.status).toBe(204);
+      expect(first.headers.get("x-chat-stream-state")).toBe("interrupted");
+      expect(first.headers.get("cache-control")).toBe("no-store");
+      expect(activeStreamId).toBeNull();
+
+      const reload = await resumeRequest();
+
+      expect(reload.status).toBe(204);
+      expect(reload.headers.get("x-chat-stream-state")).toBeNull();
+    });
+
+    test("does not clear or claim anything while the turn's lease is current", async () => {
+      leased = true;
+      const response = await resumeRequest();
+
+      expect(response.status).toBe(503);
+      expect(clear).not.toHaveBeenCalled();
+      expect(activeStreamId).toBe("killed-test");
+    });
+
+    test("leaves a newer turn's marker alone", async () => {
+      clear.mockImplementationOnce(async () => {
+        activeStreamId = "newer-test";
+
+        return false;
+      });
+      expect((await resumeRequest()).status).toBe(503);
+      expect(activeStreamId).toBe("newer-test");
+    });
+
+    test("an unreachable Redis is reported as unknown, never as interrupted", async () => {
+      fixture.failConnections(new Error("Connection unavailable"));
+      expect((await resumeRequest()).status).toBe(503);
+      expect(clear).not.toHaveBeenCalled();
+      expect(activeStreamId).toBe("killed-test");
+    });
   });
 });

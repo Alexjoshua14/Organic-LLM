@@ -6,8 +6,10 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
 import { RabbitHoleToolPresence, isRabbitHoleToolName } from "./rabbit-hole-tool-presence";
 
+import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
 import { OrganicActivityMark } from "@/components/chat/organic-activity-mark";
 import { glass } from "@/components/design-system/primitives";
+import { parseAssembledCall } from "@/lib/llm/subagents/orchestrator/assembled-call";
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
 import { SHOW_TOOL_DETAILS } from "@/lib/chat/tool-details-visibility";
 import { extractMermaidCode } from "@/lib/mermaid/source";
@@ -370,6 +372,10 @@ export const OrganicToolCallPresence = memo(function OrganicToolCallPresence({
   }
 
   const identity = resolveOrganicToolVisualIdentity(toolName, input, output, inFlightLabel);
+  const assembledCall =
+    toolName === "dispatch_subagent" || toolName === "delegate_subagent"
+      ? parseAssembledCall(output)
+      : null;
   const isInFlight = state === "in-flight";
   const isError = state === "error";
   const markState = isInFlight ? "working" : isError ? "blocked" : "complete";
@@ -386,15 +392,16 @@ export const OrganicToolCallPresence = memo(function OrganicToolCallPresence({
       data-organic-tool-presence={toolName}
       data-tool-state={state}
       className={cn(
-        "not-prose group/tool-presence inline-flex max-w-full flex-col rounded-xl border transition-colors",
+        "not-prose group/tool-presence inline-flex max-w-full flex-col rounded-xl border border-border/40 transition-colors",
         glass(),
+        // State lives in the surface and the mark, never in a coloured outline.
         isError
-          ? "border-destructive/40 bg-destructive/5"
+          ? "bg-destructive/5"
           : isInFlight
-            ? "border-accent/35 bg-accent/5"
+            ? "bg-accent/5"
             : cn(
-                "border-border/40 bg-background-secondary/25",
-                hasDetailPayload && "hover:border-border/65 hover:bg-background-secondary/40"
+                "bg-background-secondary/25",
+                hasDetailPayload && "hover:bg-background-secondary/40"
               ),
         className
       )}
@@ -418,6 +425,9 @@ export const OrganicToolCallPresence = memo(function OrganicToolCallPresence({
           </div>
           {identity.subtitle ? (
             <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{identity.subtitle}</p>
+          ) : null}
+          {assembledCall && !isInFlight ? (
+            <AssembledCallSummary call={assembledCall} className="pt-stack-xs" />
           ) : null}
         </div>
 

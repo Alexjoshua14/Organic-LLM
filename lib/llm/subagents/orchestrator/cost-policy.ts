@@ -139,7 +139,8 @@ export type SubagentBudgetPolicy = {
   hardLimitUsd: number;
   snapshot(): SubagentBudgetSnapshot;
   checkDispatch(args: {
-    tier: SubagentModelTier;
+    /** Absent for a model the user named: no cheaper model is suggested in its place. */
+    tier?: SubagentModelTier;
     modelId?: string;
     estimatedInputTokens: number;
     maxOutputTokens?: number;
@@ -289,12 +290,14 @@ export function createSubagentBudgetPolicy(options?: {
       }
 
       if (projectedTurnSpendUsd > effectiveHardLimitUsd) {
-        const suggestedTier = suggestCheaperTier({
-          currentTier: tier,
-          estimatedInputTokens,
-          maxOutputTokens,
-          remainingUsd: remainingBefore,
-        });
+        const suggestedTier = tier
+          ? suggestCheaperTier({
+              currentTier: tier,
+              estimatedInputTokens,
+              maxOutputTokens,
+              remainingUsd: remainingBefore,
+            })
+          : null;
         const downshiftHint = suggestedTier
           ? `Downshift modelTier to "${suggestedTier}" or trim context bundles.`
           : 'Trim context bundles, use history="fresh", or handle the remaining synthesis inline.';
@@ -308,7 +311,7 @@ export function createSubagentBudgetPolicy(options?: {
           remainingUsd: remainingBefore,
           suggestedTier,
           zeroDataRetention,
-          error: `Estimated worker cost ($${estimatedCostUsd.toFixed(4)} on ${tier}) would push turn spend to $${projectedTurnSpendUsd.toFixed(4)}, exceeding the $${effectiveHardLimitUsd.toFixed(4)} hard budget limit ($${remainingBefore.toFixed(4)} remaining). ${downshiftHint}`,
+          error: `Estimated worker cost ($${estimatedCostUsd.toFixed(4)} on ${tier ?? modelId}) would push turn spend to $${projectedTurnSpendUsd.toFixed(4)}, exceeding the $${effectiveHardLimitUsd.toFixed(4)} hard budget limit ($${remainingBefore.toFixed(4)} remaining). ${downshiftHint}`,
         };
       }
 

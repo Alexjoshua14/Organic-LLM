@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { UI_MESSAGE_STREAM_HEADERS, type UIMessageChunk } from "ai";
+import { UI_MESSAGE_STREAM_HEADERS, type UIMessage, type UIMessageChunk } from "ai";
 import { StrictMode, type ComponentProps } from "react";
 
 import { mockModulePreservingReal } from "../helpers/module-mock";
@@ -13,6 +13,7 @@ import * as threadStyle from "@/components/chat/chat-thread-style-overlay";
 import * as diagramShell from "@/components/mermaid/diagram-takeover-shell";
 import * as conversation from "@/components/third-party/ai-elements/conversation";
 import { Chat } from "@/components/chat/chat";
+import { resolveThreadLiveAiAction } from "@/lib/chat/optimistic-ai-action";
 import { ChatContext, type ChatContextValue } from "@/lib/context/chat-context";
 
 const THREAD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -24,7 +25,7 @@ beforeEach(() => {
   // Keep the real Chat and AI SDK transport; isolate presentation and composer budget requests.
   restore = [
     mockModulePreservingReal("@/components/chat/core-input", coreInput, {
-      CoreInput: ({ status, sendMessage, disabled }) => (
+      CoreInput: ({ status, sendMessage, stop, disabled }) => (
         <>
           <output data-testid="chat-status">{status}</output>
           <button
@@ -37,12 +38,27 @@ beforeEach(() => {
           <button type="button" onClick={() => void sendMessage({ text: "Diagnostic" })}>
             Force diagnostic send
           </button>
+          <button type="button" onClick={() => void stop()}>
+            Stop
+          </button>
         </>
       ),
     }),
     mockModulePreservingReal("@/components/chat/chat-thread", chatThread, {
-      ChatThread: ({ messages }) => (
-        <section data-testid="chat-messages">
+      ChatThread: ({ messages, aiActionPayload, turnNotice, status }) => (
+        <section
+          data-live={
+            resolveThreadLiveAiAction({
+              lastMessageRole: messages.at(-1)?.role,
+              status,
+              aiActionPayload,
+            }).payload
+              ? "live"
+              : "idle"
+          }
+          data-notice={turnNotice ?? ""}
+          data-testid="chat-messages"
+        >
           {messages.map((message) => (
             <div key={message.id} data-message-id={message.id}>
               {message.parts.map((part) => (part.type === "text" ? part.text : "")).join("")}
@@ -79,7 +95,9 @@ function App({
   threadId = THREAD_ID,
   experience,
   initialMessage,
+  messages = [],
 }: {
+  messages?: UIMessage[];
   activeStreamId?: string | null;
   threadId?: string;
   experience?: "arcadia";
@@ -92,7 +110,7 @@ function App({
       created_at: "2026-10-09T00:00:00.000Z",
       updated_at: "2026-10-09T00:00:00.000Z",
     },
-    messages: [],
+    messages,
   };
 
   return (
@@ -339,49 +357,138 @@ describe("Chat stream resumption on navigation", () => {
   test.each([
     ["Chat", undefined],
     ["Arcadia", "arcadia"],
-  ] as const)("leaving and returning to an active %s thread reconnects with a cached null snapshot", async (_label, experience) => {
-    const first = liveStream("First part");
-    const resumed = liveStream("First part, generated while away");
+  ] as const)(
+    "leaving and returning to an active %s thread reconnects with a cached null snapshot",
+    async (_label, experience) => {
+      const first = liveStream("First part");
+      const resumed = liveStream("First part, generated while away");
 
-    fetchSpy
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(first.response)
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(resumed.response);
-    const view = render(
-      <App threadId={OTHER_THREAD_ID} activeStreamId={null} experience={experience} />
+      fetchSpy
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(first.response)
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(resumed.response);
+      const view = render(
+        <App threadId={OTHER_THREAD_ID} activeStreamId={null} experience={experience} />
+      );
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+      view.rerender(<App activeStreamId={null} experience={experience} />);
+      await waitFor(() => expect(view.getByTestId("chat-messages").textContent).toBe("First part"));
+      const firstSignal = fetchSpy.mock.calls[1]?.[1]?.signal;
+
+      view.rerender(
+        <App threadId={OTHER_THREAD_ID} activeStreamId={null} experience={experience} />
+      );
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+      expect(firstSignal?.aborted).toBe(true);
+      expect(view.getByTestId("chat-messages").textContent).toBe("");
+
+      view.rerender(<App activeStreamId={null} experience={experience} />);
+      await waitFor(() =>
+        expect(view.getByTestId("chat-messages").textContent).toBe(
+          "First part, generated while away"
+        )
+      );
+      expect(view.getByTestId("chat-status").textContent).toBe("streaming");
+      expect(view.getByTestId("chat-messages").children).toHaveLength(1);
+      await act(async () => resumed.append(", and after returning"));
+      await waitFor(() =>
+        expect(view.getByTestId("chat-messages").textContent).toBe(
+          "First part, generated while away, and after returning"
+        )
+      );
+      await act(async () => resumed.finish());
+      await waitFor(() => expect(view.getByTestId("chat-status").textContent).toBe("ready"));
+      expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+        "/api/chat/" + OTHER_THREAD_ID + "/stream",
+        "/api/chat/" + THREAD_ID + "/stream",
+        "/api/chat/" + OTHER_THREAD_ID + "/stream",
+        "/api/chat/" + THREAD_ID + "/stream",
+      ]);
+    }
+  );
+
+  describe("when a reply cannot be followed", () => {
+    const waiting: UIMessage[] = [
+      { id: "user-waiting", role: "user", parts: [{ type: "text", text: "Waiting" }] },
+    ];
+    const posts = () => fetchSpy.mock.calls.filter(([, options]) => options?.method === "POST");
+
+    test.each([
+      ["a server error", async () => new Response(null, { status: 503 }), "unreachable"],
+      [
+        "a dropped connection",
+        async () => {
+          throw new TypeError("Load failed");
+        },
+        "unreachable",
+      ],
+      [
+        "a reply that died",
+        async () =>
+          new Response(null, { status: 204, headers: { "x-chat-stream-state": "interrupted" } }),
+        "interrupted",
+      ],
+    ] as const)(
+      "%s on reload says so, never Thinking, and keeps the composer usable",
+      async (_label, respond, notice) => {
+        fetchSpy.mockImplementation(respond as unknown as typeof fetch);
+        const view = render(<App experience="arcadia" messages={waiting} />);
+        const thread = () => view.getByTestId("chat-messages");
+
+        await waitFor(() => expect(thread().dataset.notice).toBe(notice));
+        expect(thread().dataset.live).toBe("idle");
+        expect(view.getByTestId("chat-status").textContent).toBe("ready");
+        expect(thread().textContent).toBe("Waiting");
+        expect(posts()).toHaveLength(0); // Nothing is resent on the user's behalf.
+
+        const next = liveStream("Fresh answer");
+
+        fetchSpy.mockImplementation((async () => next.response) as unknown as typeof fetch);
+        fireEvent.click(view.getByRole("button", { name: "Send diagnostic" }));
+        await waitFor(() => expect(thread().textContent).toBe("WaitingDiagnosticFresh answer"));
+        expect(thread().dataset.notice).toBe("");
+        await act(async () => next.finish());
+        expect(posts()).toHaveLength(1);
+      }
     );
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    test("a failed check on a finished conversation stays quiet", async () => {
+      fetchSpy.mockResolvedValue(new Response(null, { status: 503 }));
+      const view = render(
+        <App
+          messages={[
+            ...waiting,
+            { id: "done", role: "assistant", parts: [{ type: "text", text: " Done" }] },
+          ]}
+        />
+      );
 
-    view.rerender(<App activeStreamId={null} experience={experience} />);
-    await waitFor(() => expect(view.getByTestId("chat-messages").textContent).toBe("First part"));
-    const firstSignal = fetchSpy.mock.calls[1]?.[1]?.signal;
+      await waitFor(() =>
+        expect(
+          (view.getByRole("button", { name: "Send diagnostic" }) as HTMLButtonElement).disabled
+        ).toBe(false)
+      );
+      expect(view.getByTestId("chat-messages").dataset.notice).toBe("");
+    });
 
-    view.rerender(<App threadId={OTHER_THREAD_ID} activeStreamId={null} experience={experience} />);
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
-    expect(firstSignal?.aborted).toBe(true);
-    expect(view.getByTestId("chat-messages").textContent).toBe("");
+    test("stop frees the composer, keeps the partial reply, and says the server may continue", async () => {
+      const stream = liveStream("Partial");
 
-    view.rerender(<App activeStreamId={null} experience={experience} />);
-    await waitFor(() =>
-      expect(view.getByTestId("chat-messages").textContent).toBe("First part, generated while away")
-    );
-    expect(view.getByTestId("chat-status").textContent).toBe("streaming");
-    expect(view.getByTestId("chat-messages").children).toHaveLength(1);
-    await act(async () => resumed.append(", and after returning"));
-    await waitFor(() =>
-      expect(view.getByTestId("chat-messages").textContent).toBe(
-        "First part, generated while away, and after returning"
-      )
-    );
-    await act(async () => resumed.finish());
-    await waitFor(() => expect(view.getByTestId("chat-status").textContent).toBe("ready"));
-    expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
-      "/api/chat/" + OTHER_THREAD_ID + "/stream",
-      "/api/chat/" + THREAD_ID + "/stream",
-      "/api/chat/" + OTHER_THREAD_ID + "/stream",
-      "/api/chat/" + THREAD_ID + "/stream",
-    ]);
+      fetchSpy.mockResolvedValueOnce(stream.response);
+      const view = render(<App messages={waiting} />);
+
+      await waitFor(() => expect(view.getByTestId("chat-status").textContent).toBe("streaming"));
+      fireEvent.click(view.getByRole("button", { name: "Stop" }));
+      await waitFor(() => expect(view.getByTestId("chat-status").textContent).toBe("ready"));
+      const thread = view.getByTestId("chat-messages");
+
+      expect(thread.dataset.notice).toBe("detached");
+      expect(thread.dataset.live).toBe("idle");
+      expect(thread.textContent).toBe("WaitingPartial");
+      expect(posts()).toHaveLength(0);
+    });
   });
 });

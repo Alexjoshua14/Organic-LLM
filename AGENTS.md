@@ -32,6 +32,7 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Product hub maintenance: [organic-llm-hub](.agents/skills/organic-llm-hub/SKILL.md).
 - Subagent card or card lab changes: [subagent-card-lab](.agents/skills/subagent-card-lab/SKILL.md).
 - App versioning: [app-semver](.agents/skills/app-semver/SKILL.md).
+- Release note for every shipped change: [release-notes](.agents/skills/release-notes/SKILL.md).
 - Code walkthrough domain maps: [code-walkthrough-domains](.agents/skills/code-walkthrough-domains/SKILL.md).
 - Spring-driven layout morphs: [nebulae-morph-physics](.agents/skills/nebulae-morph-physics/SKILL.md).
 - Preview branch integration: [preview-branch](.agents/skills/preview-branch/SKILL.md).
@@ -45,9 +46,11 @@ When a task matches a skill below, read its `SKILL.md` before working:
 - Know which other agents are running and claim paths and ports: [agent-radar](.agents/skills/agent-radar/SKILL.md).
 - Compact a long thread into a durable handoff, then finish with the host's real compact command: [organic-compact](.agents/skills/organic-compact/SKILL.md).
 
-For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md) or
-[subagent-card-lab](.agents/rules/subagent-card-lab.md), read and follow the matching rules before editing. `.agents/rules/` is routed here explicitly; do not
-assume tools automatically discover it.
+For files matching the `paths` in [design-backbone](.agents/rules/design-backbone.md),
+[subagent-card-lab](.agents/rules/subagent-card-lab.md) or [release-notes](.agents/rules/release-notes.md),
+read and follow the matching rules before editing. Always follow
+[host-preview-services](.agents/rules/host-preview-services.md) (systemd `:3000` / auto-update).
+`.agents/rules/` is routed here explicitly; do not assume tools automatically discover it.
 
 ## Commands
 
@@ -141,6 +144,8 @@ run; `-t "name"` filters by test name.
 - Write guides you produce for the user (lab guides, implementation walkthroughs, how-tos) to
   the private hub (`organic-llm-hub/`, e.g. `organic-llm-hub/design/`), not this repo, unless
   the user says otherwise. Refer to code there by repo path, not relative link.
+- Add a release note file with every change to shipped code, in the same PR and without being
+  asked. The owner never writes them. See [release-notes](.agents/skills/release-notes/SKILL.md).
 
 **Ask first**
 
@@ -161,6 +166,11 @@ run; `-t "name"` filters by test name.
 
 **Never**
 
+- Stop, disable, restart, mask, kill, or rewrite `organic-llm.service`,
+  `organic-llm-update.timer` / `organic-llm-update.service`, or any other process that owns
+  **:3000**, without **two** explicit confirmations from the owner in the same thread. One
+  request is not enough — ask again and wait. See
+  [host-preview-services](.agents/rules/host-preview-services.md).
 - Commit secrets, or anything from `.handover/`, `.context/`, `.private/`, `.local-profile.md`.
   All are gitignored and hold material that must not reach a public repo.
 - Put strategy, roadmap, or competitive analysis in `docs/`. That belongs in `organic-llm-hub/`.
