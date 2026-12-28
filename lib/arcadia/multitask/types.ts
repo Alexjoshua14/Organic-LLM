@@ -44,6 +44,7 @@ export type ArcadiaSubagent = {
   /** Assignment whose live status is represented; prevents relabeling older dispatches. */
   latestGoalId?: string | null;
   calls?: Activity["calls"];
+  earlierCalls?: number;
   /** Model recorded for the latest assignment or reply, never inferred from composer defaults. */
   modelId?: string | null;
 };

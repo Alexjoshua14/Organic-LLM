@@ -30,6 +30,18 @@ async function openRecorder(page: Page) {
   await expect(page.getByText("Listening. Press your key combination.")).toBeVisible();
 }
 
+test("the recorder holds a Lumen glow only while it listens", async ({ page }) => {
+  await openRecorder(page);
+  const shadow = () =>
+    page.locator("button[aria-pressed]").evaluate((button) => getComputedStyle(button).boxShadow);
+
+  // The light theme's Lumen: the soft shadow of the dark surface, blurred, never a line.
+  expect(await shadow()).toContain("0px 2px 8px -2px");
+  await page.keyboard.press("Tab");
+  await page.mouse.move(0, 0);
+  await expect.poll(shadow).not.toContain("0px 2px 8px -2px");
+});
+
 test("records Ctrl+X then Ctrl+S after a click that leaves the button unfocused", async ({
   page,
 }) => {

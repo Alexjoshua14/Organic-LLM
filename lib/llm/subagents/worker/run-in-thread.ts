@@ -7,6 +7,10 @@ import type { RunWorkerGoalResult } from "@/lib/llm/subagents/worker/run";
 import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
 import type { ChatEffortLevel, EffortProviderOptions } from "@/lib/schemas/chat-effort";
+import type {
+  SaveSubagentActivity,
+  SubagentToolHooks,
+} from "@/lib/llm/subagents/threads/activity-record";
 
 import { randomUUID } from "crypto";
 
@@ -27,6 +31,7 @@ import {
   defaultOrchestratorAwarenessBus,
   type OrchestratorAwarenessBus,
 } from "@/lib/llm/subagents/orchestrator/awareness";
+import { createActivityRecorder } from "@/lib/llm/subagents/threads/activity-record";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
 import { readSubagentContext } from "@/lib/llm/subagents/threads/context-items";
 import { summarizeContextBudgetUsage } from "@/lib/chat/context-budget-usage";
@@ -52,6 +57,11 @@ export type SubagentThreadStore = {
   loadMessage?(threadId: string, messageId: string): Promise<UIMessage | null>;
   appendMessages(threadId: string, messages: UIMessage[]): Promise<boolean>;
   setStatus(threadId: string, status: SubagentThreadStatus): Promise<void>;
+  /** Omit to run without recording tool activity for the board. */
+  saveActivity?(
+    threadId: string,
+    ...args: Parameters<SaveSubagentActivity>
+  ): ReturnType<SaveSubagentActivity>;
 };
 
 export type SubagentTurnGenerate = (args: {
@@ -66,6 +76,7 @@ export type SubagentTurnGenerate = (args: {
   messages: ModelMessage[];
   assignment?: UIMessage;
   toolAllowlist?: ReadonlyArray<string>;
+  toolHooks?: SubagentToolHooks;
   providerOptions: EffortProviderOptions & {
     gateway: Pick<GatewayProviderOptions, "zeroDataRetention" | "user" | "tags">;
   };
@@ -117,6 +128,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     assignment,
     tools: toolPolicy,
     toolAllowlist,
+    toolHooks,
     ...options
   } = args;
   const research = toolPolicy?.research === true;
@@ -190,6 +202,8 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const abortSignal = AbortSignal.timeout(180_000);
   const result = await generateText({
     ...options,
+    onToolExecutionStart: toolHooks?.onToolExecutionStart,
+    onToolExecutionEnd: toolHooks?.onToolExecutionEnd,
     messages,
     ...withSubagentCostLimits(budgetHooks, {
       instructions,
@@ -257,6 +271,13 @@ export async function runSubagentThreadTurn(
   };
 
   await store.setStatus(threadId, "working").catch(() => undefined);
+  const activity = store.saveActivity
+    ? createActivityRecorder({
+        goalId: goal.goalId,
+        save: (record, claim) => store.saveActivity!(threadId, record, claim),
+      })
+    : null;
+
   publish({
     kind: "progress",
     goalId: goal.goalId,
@@ -308,6 +329,7 @@ export async function runSubagentThreadTurn(
       ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
       messages: await workerModelMessages(history, assignment),
       ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
+      ...(activity ? { toolHooks: activity } : {}),
       providerOptions: {
         ...buildEffortProviderOptions(input.modelId, input.effort),
         gateway: {
@@ -346,6 +368,7 @@ export async function runSubagentThreadTurn(
     ]);
 
     if (!saved) throw new Error("Could not save subagent result");
+    await activity?.flush();
     await store.setStatus(threadId, "done");
 
     const summary = summarizeOutcome(text);
@@ -373,6 +396,7 @@ export async function runSubagentThreadTurn(
         }),
       ])
       .catch(() => false);
+    await activity?.flush();
     await store.setStatus(threadId, "blocked").catch(() => undefined);
     publish({ kind: "failure", goalId: goal.goalId, agentId: goal.agentId, error, at: now() });
 
