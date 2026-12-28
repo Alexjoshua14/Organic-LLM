@@ -4,16 +4,19 @@ import { MockLanguageModelV4 } from "ai/test";
 
 import { strataCallOptions } from "@/lib/llm/strata-call";
 import { StrataRefinementSchema } from "@/lib/schemas/strata";
+import { spendGuard } from "@/lib/spend-guard";
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 
 const ownerId = "00000000-0000-4000-8000-000000000065";
 const route = "/api/prototypes/strata";
+// The spend guard refuses a model it cannot price, so this must be a listed one.
+const modelId = "google/gemini-3.1-flash-lite";
 const prompt = "Synthetic note, never stored in telemetry.";
 const response = { refinedTitle: "Synthetic", refinedText: "A short note." };
 
 function makeModel(text: string) {
   return new MockLanguageModelV4({
-    modelId: "test/test-strata",
+    modelId,
     doGenerate: {
       content: [{ type: "text", text }],
       finishReason: { unified: "stop", raw: "stop" },
@@ -37,6 +40,14 @@ for (const [kind, text] of [
     async () => {
       const insert = mock(async (_row: unknown) => ({ error: null }));
       const db = spyOn(supabaseAdmin, "from").mockImplementation(() => ({ insert }) as never);
+      const reserve = spyOn(spendGuard, "reserveSpend").mockResolvedValue({
+        holdId: "hold",
+        maxOutputTokens: 512,
+      } as never);
+      const settle = spyOn(spendGuard, "settleSpend").mockResolvedValue({
+        settled: true,
+        chargedMicros: 1_234,
+      });
       const operation = kind === "text" ? "strata.title" : "strata.refine";
       try {
         const model = makeModel(text);
@@ -62,11 +73,16 @@ for (const [kind, text] of [
           user: ownerId,
           tags: ["op:" + operation],
         });
+        expect(reserve).toHaveBeenCalledTimes(1);
+        expect(reserve.mock.calls[0][0]).toBe(ownerId);
+        expect(settle.mock.calls).toEqual([
+          [ownerId, "hold", { kind: "completed", actualMicros: 1_234 }],
+        ]);
         expect(db).toHaveBeenCalledWith("llm_usage_events");
         expect(insert).toHaveBeenCalledTimes(1);
         expect(insert.mock.calls[0][0]).toMatchObject({
           owner_id: ownerId,
-          model_id: "test/test-strata",
+          model_id: modelId,
           operation,
           route,
           surface: "stage",
@@ -80,6 +96,8 @@ for (const [kind, text] of [
         expect(JSON.stringify(insert.mock.calls)).not.toContain(prompt);
       } finally {
         db.mockRestore();
+        reserve.mockRestore();
+        settle.mockRestore();
       }
     }
   );
