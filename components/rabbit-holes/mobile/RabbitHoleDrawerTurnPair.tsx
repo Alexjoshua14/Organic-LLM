@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef } from "react";
 
 import { ChatMessage } from "@/components/chat/chat-message";
+import { UserMessageSurface } from "@/components/chat/user-message-surface";
 import { ChatReasoning, ChatThinking } from "@/components/chat/chat-loading";
 import { glass } from "@/components/design-system/primitives";
 import { useDrawerTurnSwipe } from "@/hooks/use-drawer-turn-swipe";
@@ -99,14 +100,12 @@ export function RabbitHoleDrawerTurnPair({
           {turn ? (
             <>
               <div className="flex justify-end">
-                <div
-                  className={cn(
-                    "max-w-[92%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm",
-                    glass({ opaque: true })
-                  )}
+                <UserMessageSurface
+                  className="max-w-[92%] text-sm [--cl-lumen-chip-radius:var(--radius-2xl)_var(--radius-2xl)_var(--radius-md)]"
+                  surfaceClassName="rounded-2xl rounded-br-md px-3.5 py-2.5"
                 >
                   <ChatMessage chatId={chatId} embedded message={turn.user} />
-                </div>
+                </UserMessageSurface>
               </div>
               <div
                 ref={aiScrollRef}

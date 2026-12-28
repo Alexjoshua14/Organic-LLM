@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { render } from "../helpers/render";
+import { waitForElement } from "../helpers/wait";
 
 /**
  * Mermaid's real `render()` needs browser-only globals (CSSStyleSheet) that
@@ -31,6 +32,7 @@ mock.module("@heroui/modal", () => ({
 }));
 
 const { MermaidDiagram } = await import("@/components/blog/mermaid-diagram");
+const { DiagramNodeLinksProvider } = await import("@/lib/mermaid/diagram-node-links-context");
 
 beforeEach(() => {
   mermaidMock.initialize = () => {};
@@ -111,11 +113,11 @@ describe("MermaidDiagram", () => {
       return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>Complete</text></svg>' };
     };
 
-    const { container, findByRole, rerender } = render(
+    const { container, queryByRole, rerender } = render(
       <MermaidDiagram code={'flowchart LR\n  Q1["'} />
     );
 
-    await findByRole("alert");
+    await waitForElement(() => queryByRole("alert"));
 
     sourceIsPartial = false;
     rerender(<MermaidDiagram code={'flowchart LR\n  Q1["User query"]'} />);
@@ -171,10 +173,48 @@ describe("MermaidDiagram", () => {
       throw new Error("Parse error on line 1");
     };
 
-    const { container, findByRole } = render(<MermaidDiagram code="flowchart TD\n  A -->" />);
+    const { container, queryByRole } = render(<MermaidDiagram code="flowchart TD\n  A -->" />);
 
-    const alert = await findByRole("alert");
+    const alert = await waitForElement(() => queryByRole("alert"));
     expect(alert.textContent).toContain("Diagram could not be rendered");
     expect(container.querySelector("svg")).toBeNull();
+  });
+
+  // Reported 2026-12-27: clicking In Progress opened a menu headed by a stray "*".
+  test("heads the node menu with the name drawn on the node", async () => {
+    const row = (text: string) => `<tspan class="text-outer-tspan">${text}</tspan>`;
+    const node = (id: string, text: string) =>
+      `<g class="node" id="mermaid-r1-1-state-${id}"><text>${text}</text></g>`;
+
+    mermaidMock.render = async () => ({
+      svg:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        node("InProgress-2", row("In Progress")) +
+        node("Review-3", row("Waiting for") + row("review")) +
+        node("root_start-1", "") +
+        "</svg>",
+    });
+
+    const { container, getByRole } = render(
+      <DiagramNodeLinksProvider>
+        <MermaidDiagram
+          interactive
+          code={"stateDiagram-v2\n  Triaged --> InProgress\n  [*] --> Triaged"}
+        />
+      </DiagramNodeLinksProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("[data-mermaid-node-id]").length).toBe(3);
+    });
+
+    for (const [id, name] of [
+      ["InProgress", "In Progress"],
+      ["Review", "Waiting for review"],
+      ["root_start", "Start"],
+    ]) {
+      fireEvent.click(container.querySelector(`[data-mermaid-node-id="${id}"]`)!);
+      expect(getByRole("menu").querySelector("p")?.textContent).toBe(name);
+    }
   });
 });

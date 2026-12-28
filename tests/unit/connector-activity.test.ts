@@ -135,6 +135,63 @@ describe("connector activity", () => {
       expect(resolveConnectorActivity({ toolName, state: "input-available" })).toBeNull();
     }
   });
+
+  test("summarizes reminders and checkpoints, including an unconfirmed write", () => {
+    expect(
+      resolveConnectorActivity({
+        toolName: "ergon_set_reminder",
+        state: "output-available",
+        input: { issue: "COA-914", at: "2026-12-14T16:00" },
+        output: {
+          ok: true,
+          reminderId: "rem-1",
+          remindAtLocal: "Mon, Dec 14, 2026, 4:00 PM PST",
+        },
+      })
+    ).toMatchObject({
+      write: true,
+      status: "done",
+      summary: "Set a reminder on COA-914",
+      details: ["Mon, Dec 14, 2026, 4:00 PM PST"],
+    });
+    expect(
+      resolveConnectorActivity({
+        toolName: "ergon_save_checkpoint",
+        state: "output-available",
+        input: { issue: "COA-916", done: ["one"] },
+        output: { ok: false, unconfirmed: true, error: "timeout" },
+      })
+    ).toMatchObject({
+      write: true,
+      status: "unconfirmed",
+      summary: expect.stringContaining("COA-916"),
+    });
+    expect(
+      resolveConnectorActivity({
+        toolName: "ergon_resume_checkpoint",
+        state: "output-available",
+        input: { issue: "COA-916" },
+        output: { ok: true, issue: "COA-916", checkpoint: null },
+      })
+    ).toMatchObject({
+      write: false,
+      status: "done",
+      summary: "Read COA-916",
+      ticket: { id: "COA-916" },
+    });
+    expect(
+      resolveConnectorActivity({
+        toolName: "ergon_list_reminders",
+        state: "output-available",
+        input: { issue: "COA-914" },
+        output: { ok: true, reminders: [{ reminderId: "rem-1" }] },
+      })
+    ).toMatchObject({
+      write: false,
+      status: "done",
+      summary: "Listed 1 reminder",
+    });
+  });
 });
 
 describe("connector grouping", () => {

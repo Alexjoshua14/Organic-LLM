@@ -78,6 +78,7 @@ type ProductPanelProps = {
   state: ProductLabState;
   patch: (patch: Partial<ProductLabState>) => void;
   chat: SimulatedChat;
+  labPreview: boolean;
   contextEffortBeta: boolean;
   onContextEffortBetaChange: (enabled: boolean) => void;
   onRemount: () => void;
@@ -89,6 +90,7 @@ export function ProductPanel({
   state,
   patch,
   chat,
+  labPreview,
   contextEffortBeta,
   onContextEffortBetaChange,
   onRemount,
@@ -98,15 +100,25 @@ export function ProductPanel({
   return (
     <LabPanel>
       <PanelSection
-        hint="Width is the shell's max width; the readout under the stage shows what it measured."
+        hint={
+          labPreview
+            ? "Width limits the shell only. Links and reloads restore the original story."
+            : "Width is the shell’s max width. The readout shows its measured width."
+        }
         title="Stage"
       >
+        <ToggleRow
+          checked={state.presentation === "next"}
+          hint="Switch off to compare Classic at this width."
+          label="Next presentation"
+          onCheckedChange={(next) => patch({ presentation: next ? "next" : "classic" })}
+        />
         <RangeRow
           format={(value) => `${value}px`}
           label="Width"
           max={STAGE_WIDTH_RANGE.max}
           min={STAGE_WIDTH_RANGE.min}
-          step={STAGE_WIDTH_RANGE.step}
+          step={labPreview ? 1 : STAGE_WIDTH_RANGE.step}
           value={state.stageWidthPx}
           onChange={(stageWidthPx) => patch({ stageWidthPx })}
         />
@@ -226,36 +238,46 @@ export function ProductPanel({
           label="disabled"
           onCheckedChange={(disabled) => patch({ disabled })}
         />
-        <ToggleRow
-          checked={state.featureHints}
-          hint="Search and Memory feature tip (opt-in; the tip layer decides when it shows)"
-          label="featureHints"
-          onCheckedChange={(featureHints) => patch({ featureHints })}
-        />
+        {!labPreview ? (
+          <ToggleRow
+            checked={state.featureHints}
+            hint="Search and Memory feature tip (opt-in; the tip layer decides when it shows)"
+            label="featureHints"
+            onCheckedChange={(featureHints) => patch({ featureHints })}
+          />
+        ) : null}
       </PanelSection>
 
-      <PanelSection
-        hint="Same switch as Settings → Advanced. Writes the real user setting."
-        title="Beta flags"
-      >
-        <ToggleRow
-          checked={contextEffortBeta}
-          hint="Slider shows for Arcadia with Memory on"
-          label="Context effort slider"
-          onCheckedChange={onContextEffortBetaChange}
-        />
-      </PanelSection>
+      {!labPreview ? (
+        <PanelSection
+          hint="Same switch as Settings → Advanced. Writes the real user setting."
+          title="Beta flags"
+        >
+          <ToggleRow
+            checked={contextEffortBeta}
+            hint="Slider shows for Arcadia with Memory on"
+            label="Context effort slider"
+            onCheckedChange={onContextEffortBetaChange}
+          />
+        </PanelSection>
+      ) : null}
 
       <PanelSection title="Actions">
         <PanelButton onClick={onRemount}>Remount composer</PanelButton>
-        <PanelButton onClick={onResetComposerPrefs}>Reset composer prefs</PanelButton>
-        <PanelButton tone="danger" onClick={onResetLab}>
-          Reset lab
-        </PanelButton>
-        <PanelNote>
-          Model, effort, and memory persist under lab-only keys. Web search and speech-friendly
-          share the real chat&apos;s keys, so those toggles carry over.
-        </PanelNote>
+        {labPreview ? (
+          <PanelNote>Remount clears the composer and keeps your stage controls.</PanelNote>
+        ) : (
+          <>
+            <PanelButton onClick={onResetComposerPrefs}>Reset composer prefs</PanelButton>
+            <PanelButton tone="danger" onClick={onResetLab}>
+              Reset lab
+            </PanelButton>
+            <PanelNote>
+              Model, effort, and memory persist under lab-only keys. Web search and speech-friendly
+              share the real chat&apos;s keys, so those toggles carry over.
+            </PanelNote>
+          </>
+        )}
       </PanelSection>
     </LabPanel>
   );

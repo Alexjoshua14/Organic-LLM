@@ -1,0 +1,5 @@
+{
+  "title": "A Stage prototype that routes each request",
+  "detail": "The Jev Stage prototype decides how to handle each request by voice or text, and an insight panel shows why. Live voice in Speak also matches its answers to the question: brief when you’re brief, fuller when you ask for an explanation.",
+  "path": "lib/system-prompt/speak-voice-shared.ts"
+}

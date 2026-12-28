@@ -28,7 +28,7 @@ export function HomeComposerActionButton({
         <button
           type="button"
           className={cn(
-            "w-full cursor-pointer border-0 bg-transparent px-4 py-2.5 shadow-none outline-none",
+            "w-full cursor-pointer rounded-xl border-0 bg-transparent px-4 py-2.5 shadow-none outline-none",
             "text-sm font-medium tracking-tight text-foreground",
             "transition-opacity duration-200",
             "organic-focus",

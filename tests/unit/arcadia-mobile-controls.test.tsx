@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { memo, useState } from "react";
 import { SendTargetPicker } from "@/app/sandbox/arcadia/_components/send-target-picker";
 import { SubagentSwipeRow } from "@/app/sandbox/arcadia/_components/subagent-swipe-row";
@@ -140,10 +140,15 @@ describe("mobile multiagent controls", () => {
         const layout = draft.closest("section")!.parentElement!;
         const columns = layout.style.gridTemplateColumns;
         // Unused roster slots stay hidden; choosing a recipient makes it available.
+        await waitFor(() => app.getByRole("button", { name: "Orchestrator", exact: true }));
+        // Unused roster slots stay hidden; choosing a recipient makes it available.
         expect(app.queryByRole("button", { name: /^View / })).toBeNull();
         fireEvent.click(app.getByRole("button", { name: "Orchestrator", exact: true }));
         fireEvent.click(app.getByRole("button", { name: "Lyra", exact: true }));
-        const select = app.getByRole("button", { name: "View Lyra", exact: true });
+        // SubagentCard loads through next/dynamic once the board is enabled.
+        const select = await waitFor(() =>
+          app.getByRole("button", { name: "View Lyra", exact: true })
+        );
         fireEvent.pointerDown(select);
         fireEvent.focusIn(select);
         fireEvent.click(select);
@@ -233,7 +238,17 @@ describe("mobile multiagent controls", () => {
     const app = render(
       <SubagentSwipeRow
         collapsible
-        agents={agents}
+        agents={agents.map((agent) => ({
+          ...agent,
+          latestGoalId: "goal",
+          calls: [
+            {
+              id: "search",
+              tool: "research_search",
+              sources: [{ title: "Station", url: "https://example.org/station" }],
+            },
+          ],
+        }))}
         targetedAgentId={null}
         speakPhaseFor={() => "idle"}
         speakDisabled={false}
@@ -249,11 +264,37 @@ describe("mobile multiagent controls", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(app.getByRole("list", { name: "Subagents" })).toBeTruthy();
     expect(Boolean(app.getByTitle("anthropic/claude-sonnet-4.6"))).toBe(true);
+    const trace = app.getByRole("button", { name: "1 source · Activity trace for Lyra" });
+    fireEvent.click(trace);
+    expect(app.getByRole("link", { name: "Station" }).getAttribute("href")).toBe(
+      "https://example.org/station"
+    );
+    expect(target).not.toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+    fireEvent.click(trace);
     fireEvent.click(app.getByRole("button", { name: "Address Lyra" }));
     expect(target).toHaveBeenCalledWith("lyra");
     fireEvent.click(app.getByRole("button", { name: "Speak to Lyra" }));
     expect(speak).toHaveBeenCalledWith("lyra");
     fireEvent.click(toggle);
     expect(app.queryByRole("list", { name: "Subagents" })).toBeNull();
+  });
+  test("a stopped agent reads as needing attention on the collapsed tray, not as running", () => {
+    const app = render(
+      <SubagentSwipeRow
+        collapsible
+        agents={[{ ...agents[0]!, status: "blocked" }]}
+        targetedAgentId={null}
+        speakPhaseFor={() => "idle"}
+        speakDisabled={false}
+        onTarget={() => {}}
+        onSpeakTo={() => {}}
+        onEndSpeak={() => {}}
+      />
+    );
+    const tray = app.getByRole("button", { name: /Agents · 1/ });
+
+    expect(tray.textContent).toContain("1 needs attention");
+    expect(tray.textContent).not.toContain("running");
   });
 });

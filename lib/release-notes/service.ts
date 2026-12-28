@@ -1,7 +1,5 @@
 import "server-only";
 
-import type { ReleaseNotesCachePayload } from "@/lib/schemas/release-notes";
-
 import {
   getCachedReleaseNotes,
   upsertCachedReleaseNotes,
@@ -11,142 +9,94 @@ import {
   generateReleaseNotesWithLlm,
   type ReleaseNotesGenerator,
 } from "@/lib/release-notes/generate";
-import { formatCommitLogForPrompt, listCommitsBetween } from "@/lib/release-notes/git-log";
+import { formatCommitLogForPrompt, type GitCommitEntry } from "@/lib/release-notes/git-log";
 import { createSingleFlight } from "@/lib/release-notes/single-flight";
-import { createLogger } from "@/lib/logger";
+import type { selectRange } from "@/lib/release-notes/versions";
+import { ReleaseNotesSchema, type ReleaseNotesCachePayload } from "@/lib/schemas/release-notes";
 
-const logger = createLogger("lib/release-notes/service.ts");
-
+type Range = NonNullable<ReturnType<typeof selectRange>>;
 const flight = createSingleFlight<ReleaseNotesServiceResult>();
 
-export type ReleaseNotesServiceResult =
-  | {
-      status: "ok";
-      cached: boolean;
-      payload: ReleaseNotesCachePayload;
-    }
-  | {
-      status: "empty";
-      reason: "no_commits" | "git_failed" | "same_sha" | "generation_failed";
-      message: string;
-      fromSha: string;
-      toSha: string;
-      commitCount: number;
-    };
+type ReleaseNotesServiceResult =
+  | { status: "ok"; cached: boolean; payload: ReleaseNotesCachePayload }
+  | { status: "empty"; reason: string; message: string };
 
-export type ReleaseNotesServiceDeps = {
+type ReleaseNotesServiceDeps = {
   getCached?: typeof getCachedReleaseNotes;
   upsertCached?: typeof upsertCachedReleaseNotes;
-  listCommits?: typeof listCommitsBetween;
   generate?: ReleaseNotesGenerator;
-  /** Exposed for tests — process-local single-flight map. */
   singleFlight?: typeof flight;
 };
 
-/**
- * Load or generate release notes for a SHA pair.
- * Does not generate until called (lazy). Cache key is the SHA pair.
- * Concurrent callers for the same pair share one LLM call (single-flight).
- */
+function supported(notes: unknown, commits: GitCommitEntry[]) {
+  const parsed = ReleaseNotesSchema.safeParse(notes);
+
+  if (!parsed.success) return false;
+
+  const sources = new Map(commits.map((commit) => [commit.sha, commit]));
+  const citations = [...parsed.data.evidence, ...parsed.data.highlights.map((h) => h.evidence)];
+
+  return citations.every(({ sha, quote }) => {
+    const commit = sources.get(sha);
+
+    return commit && (commit.subject.includes(quote) || commit.body.includes(quote));
+  });
+}
+
+/** Historical comparisons without authored notes retain lazy, SHA-pair generation. */
 export async function getOrGenerateReleaseNotes(
-  args: {
-    fromSha: string;
-    toSha: string;
-    fromVersion: string | null;
-    toVersion: string | null;
-  },
+  range: Range,
   deps: ReleaseNotesServiceDeps = {}
 ): Promise<ReleaseNotesServiceResult> {
   const getCached = deps.getCached ?? getCachedReleaseNotes;
   const upsertCached = deps.upsertCached ?? upsertCachedReleaseNotes;
-  const listCommits = deps.listCommits ?? listCommitsBetween;
   const generate = deps.generate ?? generateReleaseNotesWithLlm;
   const singleFlight = deps.singleFlight ?? flight;
+  const { fromSha, toSha, fromVersion, toVersion, commits } = range;
+  const labels = { fromSha, toSha, fromVersion, toVersion };
+  const commitCount = commits.length;
+  const unavailable = {
+    status: "empty" as const,
+    reason: "unverified",
+    message:
+      "Release notes are unavailable for this comparison. The summary could not be verified.",
+  };
 
-  const fromSha = args.fromSha.trim();
-  const toSha = args.toSha.trim();
-  const key = releaseNotesCacheKey({ fromSha, toSha });
+  if (
+    fromSha === toSha ||
+    !commitCount ||
+    commitCount > 200 ||
+    commits[0].sha !== toSha ||
+    commits.some((c) => c.sha === fromSha)
+  )
+    return unavailable;
 
-  if (!fromSha || !toSha) {
-    return {
-      status: "empty",
-      reason: "git_failed",
-      message: "Missing git SHAs for this comparison.",
-      fromSha,
-      toSha,
-      commitCount: 0,
-    };
-  }
-
-  if (fromSha === toSha) {
-    return {
-      status: "empty",
-      reason: "same_sha",
-      message: "These versions point at the same commit — there is nothing to compare.",
-      fromSha,
-      toSha,
-      commitCount: 0,
-    };
-  }
-
-  const cached = await getCached({ fromSha, toSha });
-
-  if (cached) {
-    return { status: "ok", cached: true, payload: cached };
-  }
-
-  return singleFlight.run(key, async () => {
-    // Re-check cache inside the flight in case another process finished first.
-    const again = await getCached({ fromSha, toSha });
-
-    if (again) {
-      return { status: "ok", cached: true, payload: again };
-    }
-
-    const logResult = await listCommits({ fromSha, toSha });
-
-    if (!logResult.ok) {
-      logger.error("getOrGenerateReleaseNotes", logResult.error ?? "git failed");
-
-      return {
-        status: "empty",
-        reason: "git_failed",
-        message:
-          "Could not read git history for this range. Release notes are only generated from real public commits.",
-        fromSha,
-        toSha,
-        commitCount: 0,
-      };
-    }
-
-    if (logResult.commits.length === 0) {
-      return {
-        status: "empty",
-        reason: "no_commits",
-        message: "No commits were found between these versions.",
-        fromSha,
-        toSha,
-        commitCount: 0,
-      };
-    }
-
-    const commitLog = formatCommitLogForPrompt(logResult.commits);
-
+  return singleFlight.run(releaseNotesCacheKey(labels), async () => {
     try {
+      const cached = await getCached({ fromSha, toSha });
+
+      if (
+        cached &&
+        cached.fromSha === fromSha &&
+        cached.toSha === toSha &&
+        cached.fromVersion === fromVersion &&
+        cached.toVersion === toVersion &&
+        cached.commitCount === commitCount &&
+        supported(cached.notes, commits)
+      ) {
+        return { status: "ok", cached: true, payload: cached };
+      }
+
       const { notes, model } = await generate({
-        fromSha,
-        toSha,
-        fromVersion: args.fromVersion,
-        toVersion: args.toVersion,
-        commitLog,
+        ...labels,
+        commitLog: formatCommitLogForPrompt(commits),
       });
 
-      const payload: ReleaseNotesCachePayload = {
-        fromSha,
-        toSha,
-        fromVersion: args.fromVersion,
-        toVersion: args.toVersion,
-        commitCount: logResult.commits.length,
+      if (!supported(notes, commits)) return unavailable;
+
+      const payload = {
+        ...labels,
+        commitCount,
         notes,
         model,
         generatedAt: new Date().toISOString(),
@@ -155,22 +105,42 @@ export async function getOrGenerateReleaseNotes(
       await upsertCached(payload);
 
       return { status: "ok", cached: false, payload };
-    } catch (err) {
-      logger.error("getOrGenerateReleaseNotes", err instanceof Error ? err.message : String(err));
-
-      return {
-        status: "empty",
-        reason: "generation_failed",
-        message: "Could not generate release notes right now. Try again in a moment.",
-        fromSha,
-        toSha,
-        commitCount: logResult.commits.length,
-      };
+    } catch {
+      return unavailable;
     }
   });
 }
 
-/** Test helper — access the default single-flight instance. */
-export function getReleaseNotesSingleFlight() {
-  return flight;
+/** Authored public copy takes precedence. Never send preview inventory to the model. */
+export async function notesForRange(range: Range) {
+  const { fromSha, toSha, fromVersion, toVersion, fragments, commits } = range;
+
+  if (fromSha === toSha) {
+    return {
+      status: "empty",
+      reason: "same_sha",
+      message: "Choose two different versions to compare.",
+    };
+  }
+  if (!fragments.length) return getOrGenerateReleaseNotes(range);
+
+  return {
+    status: "ok",
+    cached: false,
+    incomplete: range.incomplete,
+    payload: {
+      fromSha,
+      toSha,
+      fromVersion,
+      toVersion,
+      commitCount: commits.length,
+      notes: {
+        headline: `Changes in v${toVersion}`,
+        summary: range.incomplete
+          ? "These notes cover only part of the selected range."
+          : `What's changed since v${fromVersion}.`,
+        highlights: fragments.map(({ title, detail }) => ({ title, detail })),
+      },
+    },
+  };
 }

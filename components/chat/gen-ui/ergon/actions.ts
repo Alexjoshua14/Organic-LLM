@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import type { ErgonChange, ErgonStateType, ErgonWorkItem } from "@/lib/schemas/gen-ui";
 
@@ -10,6 +10,11 @@ export type ErgonAction =
   | { type: "open"; item: ErgonWorkItem }
   | { type: "approve"; source: "todo" | "ticket"; changes: ErgonChange[] }
   | { type: "dismiss" };
+
+/** A host with a connected workspace can show the details it read for this ticket. */
+export const ErgonTicketDetailsContext = createContext<((item: ErgonWorkItem) => ReactNode) | null>(
+  null
+);
 
 export const ErgonActionsContext = createContext<(action: ErgonAction) => void>(() => {});
 

@@ -9,6 +9,7 @@ import { SignedIn, SignOutButton, useAuth, useUser } from "@clerk/nextjs";
 import { CaptionTipScope } from "./caption-tip-scope";
 import { QuickSettingRow } from "./quick-setting-row";
 import { LightweightModeSetting } from "./lightweight-mode-setting";
+import { ReleaseDialog } from "./release-dialog";
 
 import { Switch } from "@/components/design-system/switch";
 import { glass } from "@/components/design-system/primitives";
@@ -19,6 +20,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/third
 import { ThemeSwitch } from "@/components/shared/theme-switch";
 import { getSettings, setSettings } from "@/lib/user-settings";
 import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 import { persistUserSettingsToSupabase } from "@/data/supabase/user-settings";
 
@@ -30,11 +32,14 @@ type SettingsOverlayProps = {
 
 export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlayProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const versionButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const onErgonPage = pathname === "/ergon" || pathname.startsWith("/ergon/");
   const { userId } = useAuth();
   const { user } = useUser();
+  const isAdmin = useIsAdmin();
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const [coalescenceMode, setCoalescenceMode] = useState<boolean>(
     () => getSettings().coalescenceMode
   );
@@ -72,6 +77,14 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
         open={knowledgeOpen}
         onOpenChange={setKnowledgeOpen}
       />
+      {isAdmin === true ? (
+        <ReleaseDialog
+          open={releaseOpen}
+          returnFocusRef={versionButtonRef}
+          onNavigate={() => onOpenChange(false)}
+          onOpenChange={setReleaseOpen}
+        />
+      ) : null}
       <Sheet open={open} onOpenChange={onOpenChange}>
         {trigger}
         <SheetContent
@@ -225,14 +238,26 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
                 </button>
               </SignOutButton>
             </SignedIn>
-            <Link
-              aria-label={`App version ${APP_VERSION_LABEL}. Open release notes.`}
-              className="organic-focus organic-lumen-interactive ml-auto flex min-h-11 items-center rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground"
-              href="/release-notes"
-              onClick={() => onOpenChange(false)}
-            >
-              {APP_VERSION_LABEL}
-            </Link>
+            {isAdmin === true ? (
+              <button
+                aria-label={`App version ${APP_VERSION_LABEL}. Open running preview brief.`}
+                className="organic-focus organic-lumen-interactive ml-auto flex min-h-11 items-center rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground"
+                ref={versionButtonRef}
+                type="button"
+                onClick={() => setReleaseOpen(true)}
+              >
+                {APP_VERSION_LABEL}
+              </button>
+            ) : (
+              <Link
+                aria-label={`App version ${APP_VERSION_LABEL}. Open release notes.`}
+                className="organic-focus organic-lumen-interactive ml-auto flex min-h-11 items-center rounded-md px-inset-sm text-xs text-muted-foreground hover:text-foreground"
+                href="/release-notes"
+                onClick={() => onOpenChange(false)}
+              >
+                {APP_VERSION_LABEL}
+              </Link>
+            )}
           </footer>
         </SheetContent>
       </Sheet>

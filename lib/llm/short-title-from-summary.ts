@@ -8,8 +8,9 @@ import { CHAT_TITLE_SYSTEM } from "@/lib/llm/chat-title-system";
 import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { strataCallOptions } from "@/lib/llm/strata-call";
 import { recordLlmCall } from "@/lib/llm/metrics";
-import { TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
+import { BROWSER_TAB_TITLE_MODEL, TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
 
 export { CHAT_TITLE_SYSTEM } from "@/lib/llm/chat-title-system";
 
@@ -34,6 +35,7 @@ export async function generateShortTitleFromSummary(
     ownerId: string;
     operation: string;
     subject: "chat" | "strata";
+    signal?: AbortSignal;
   }
 ): Promise<Result<string>> {
   const trimmedSummary = summary.trim();
@@ -44,23 +46,35 @@ export async function generateShortTitleFromSummary(
 
   const system = options.subject === "chat" ? CHAT_TITLE_SYSTEM : STRATA_TITLE_SYSTEM;
 
+  const model =
+    options.subject === "strata" ? BROWSER_TAB_TITLE_MODEL : TITLE_PIPELINE_SHORT_TITLE_MODEL;
+
   try {
     const titleStart = performance.now();
     const titleResult = await generateText({
-      model: TITLE_PIPELINE_SHORT_TITLE_MODEL,
-      ...createLlmBudgetHooks({
-        ownerId: options.ownerId,
-        modelId: TITLE_PIPELINE_SHORT_TITLE_MODEL as string,
-        operation: options.operation,
-      }),
+      model,
+      ...(options.subject === "strata"
+        ? strataCallOptions({
+            ownerId: options.ownerId,
+            model,
+            operation: options.operation,
+            route: "/api/prototypes/strata/[id]/generate-title",
+            signal: options.signal,
+          })
+        : createLlmBudgetHooks({
+            ownerId: options.ownerId,
+            modelId: model as string,
+            operation: options.operation,
+          })),
       instructions: system,
       prompt: trimmedSummary,
-      maxOutputTokens: GUARDRAIL_MAX_OUTPUT_TOKENS,
+      maxOutputTokens: options.subject === "strata" ? 96 : GUARDRAIL_MAX_OUTPUT_TOKENS,
     });
     const titleDuration = performance.now() - titleStart;
 
     recordLlmCall({
-      model: TITLE_PIPELINE_SHORT_TITLE_MODEL as string,
+      persist: false,
+      model: model as string,
       usage: titleResult.usage,
       durationMs: titleDuration,
       metadata: { operation: options.operation, contextId: options.contextId },
@@ -75,7 +89,7 @@ export async function generateShortTitleFromSummary(
   } catch (err) {
     logger.error(
       "generateShortTitleFromSummary",
-      `Error generating title: ${err instanceof Error ? err.message : String(err)}`
+      err instanceof Error ? err.name : "Title generation failed"
     );
 
     return {

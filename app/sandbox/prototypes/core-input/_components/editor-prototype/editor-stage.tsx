@@ -1,41 +1,46 @@
 "use client";
 
+import type { SandboxStage } from "@/components/sandbox/SandboxWorkspace";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Mic, X } from "lucide-react";
 
 import { LabPanel, PanelSection, SegmentedRow } from "../lab-panel";
+import { ThreadPreview } from "../thread-preview";
 
-import { EDITOR_FIXTURES } from "@/components/chat/core-input/editor/editor-model";
 import { RichComposer } from "./rich-composer";
-import "@/components/chat/core-input/editor/composer-editor.css";
 
+import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import {
   CoreInputControlsProvider,
   type CoreInputControlsValue,
   type InputMarkdownMode,
 } from "@/components/chat/core-input/core-input-context";
-import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { ComposerAddFilesButton } from "@/components/chat/core-input/controls/add-files-button";
+import { CoreInputOptions } from "@/components/chat/core-input/core-input-options";
+import "@/components/chat/core-input/compact.css";
+import { EDITOR_FIXTURES } from "@/components/chat/core-input/editor/editor-model";
+import "@/components/chat/core-input/editor/composer-editor.css";
+import { resolveFooterPlacement } from "@/components/chat/core-input/footer/footer-placement";
+import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
+import { homeComposerGlassSurface } from "@/components/design-system/primitives";
+import { SandboxWorkspace } from "@/components/sandbox/SandboxWorkspace";
 import {
   PromptInputAttachment,
   PromptInputAttachments,
   PromptInputProvider,
   usePromptInputController,
 } from "@/components/third-party/ai-elements/prompt-input";
-import { CoreInputOptions } from "@/components/chat/core-input/core-input-options";
-import { resolveFooterPlacement } from "@/components/chat/core-input/footer/footer-placement";
-import "@/components/chat/core-input/compact.css";
+import { Button } from "@/components/third-party/ui/button";
 import { DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
+import { DEFAULT_CONTEXT_EFFORT, type ContextEffortLevel } from "@/lib/memory/context-effort";
 import { getSelectableChatModels } from "@/lib/schemas/chat";
 import {
   CHAT_EFFORT_LEVELS,
   DEFAULT_CHAT_EFFORT,
   type ChatEffortLevel,
 } from "@/lib/schemas/chat-effort";
-import { DEFAULT_CONTEXT_EFFORT, type ContextEffortLevel } from "@/lib/memory/context-effort";
-import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
-import { homeComposerGlassSurface } from "@/components/design-system/primitives";
-import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
 
 const SIMULATED_REPLY_MS = 1800;
@@ -58,18 +63,33 @@ const optionsPlacement = resolveFooterPlacement({
   hasAttachments: true,
 });
 
+type EditorStageProps = {
+  sidebar?: SandboxStage["sidebar"];
+  /** Where the page shows the local-only notice; above the stage when there is no page. */
+  noticeSlot?: HTMLElement | null;
+};
+
+/** Outside the lab's shell there is no button to open the controls, so they stay open. */
+const STANDALONE_SIDEBAR = { id: "editor-stage-controls", label: "Lab controls", open: true };
+
 type SubmittedDraft = { markdown: string; model: string; memory: boolean; files: string[] };
 
 /** The product's attachment state and `+` menu need a PromptInput provider above them. */
-export default function EditorStage() {
+export default function EditorStage({
+  sidebar = STANDALONE_SIDEBAR,
+  noticeSlot,
+}: EditorStageProps) {
   return (
     <PromptInputProvider>
-      <EditorStageBody />
+      <EditorStageBody noticeSlot={noticeSlot} sidebar={sidebar} />
     </PromptInputProvider>
   );
 }
 
-function EditorStageBody() {
+function EditorStageBody({
+  sidebar,
+  noticeSlot,
+}: EditorStageProps & { sidebar: SandboxStage["sidebar"] }) {
   const [width, setWidth] = useState("768");
   const [fixture, setFixture] = useState<keyof typeof EDITOR_FIXTURES>("empty");
   const [revision, setRevision] = useState(0);
@@ -91,6 +111,7 @@ function EditorStageBody() {
     () => attachments.files.map((file) => file.filename ?? "file"),
     [attachments.files]
   );
+  const submittedRef = useRef<HTMLElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The product's `+` menu opens the file dialog through the provider; point it at our input.
@@ -103,6 +124,10 @@ function EditorStageBody() {
     },
     []
   );
+  // A send lands at the end of the thread, so show it even after scrolling back.
+  useEffect(() => {
+    submittedRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [submitted]);
   const stop = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     setBusy(false);
@@ -155,101 +180,91 @@ function EditorStageBody() {
     [webSearch, memory, speechFriendly, inputMode, model, effort, contextEffort]
   );
 
+  const notice = (
+    <p className="flex flex-wrap items-baseline gap-x-inline-sm text-xs text-muted-foreground">
+      <span data-core-input-lab-next="">Next</span>
+      <span aria-live="polite">{status}</span>
+    </p>
+  );
+
   return (
     <CoreInputControlsProvider value={controls}>
-      {/* design-guard: allow-next-line prototype one-off (owner, 2026-11-18): lab side panel width */}
-      <div className="organic-composer grid min-w-0 gap-stack-2xl lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
-        <section aria-label="Editor prototype stage" className="min-w-0">
-          <div className="mb-stack-lg flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
-            <span>Editor prototype</span>
-            <span>Local only · no model calls or microphone</span>
-          </div>
-          <div className="mx-auto w-full min-w-0 py-inset-lg" style={{ maxWidth: Number(width) }}>
-            <HomeComposerLumenShell className="editor-focus-lumen">
-              <div
-                data-prompt-input-shell
-                className={cn(homeComposerGlassSurface, "editor-shell border border-border/60")}
-              >
-                <PromptInputAttachments>
-                  {(attachment) => <PromptInputAttachment data={attachment} />}
-                </PromptInputAttachments>
-                <RichComposer
-                  key={revision}
-                  busy={busy}
-                  toolsOpen={Boolean(toolsContainer)}
-                  toolsContainer={toolsContainer}
-                  leading={
-                    <CoreInputOptions placement={optionsPlacement} ready={!busy && !voice} />
-                  }
-                  trailing={
-                    <div className="flex gap-inline-sm">
-                      <input
-                        ref={fileInput}
-                        aria-label="Attach prototype files"
-                        className="hidden"
-                        multiple
-                        type="file"
-                        onChange={(event) => {
-                          if (event.target.files) attachments.add(event.target.files);
-                          event.target.value = "";
-                        }}
+      {noticeSlot === undefined ? notice : noticeSlot ? createPortal(notice, noticeSlot) : null}
+      <SandboxWorkspace
+        composer={
+          <div className="organic-composer relative z-40" data-core-input-root="">
+            {/* Settings open upwards over the thread, as they do on a chat page. */}
+            <div className="contents" data-core-input-panel-slot="" />
+            <div className="relative z-10">
+              <HomeComposerLumenShell className="editor-focus-lumen">
+                <div
+                  data-prompt-input-shell
+                  className={cn(homeComposerGlassSurface, "editor-shell border border-border/60")}
+                >
+                  <PromptInputAttachments>
+                    {(attachment) => <PromptInputAttachment data={attachment} />}
+                  </PromptInputAttachments>
+                  <RichComposer
+                    key={revision}
+                    busy={busy}
+                    toolsOpen={Boolean(toolsContainer)}
+                    toolsContainer={toolsContainer}
+                    leading={
+                      <CoreInputOptions
+                        presentation="next"
+                        placement={optionsPlacement}
+                        ready={!busy && !voice}
                       />
-                      <ComposerAddFilesButton />
-                      <ComposerActionButton
-                        aria-label={voice ? "Return to draft" : "Simulate Speak live bar"}
-                        aria-pressed={voice}
-                        disabled={busy}
-                        engaged={voice}
-                        rimPulse={voice}
-                        type="button"
-                        onClick={() => setVoice((live) => !live)}
-                      >
-                        {voice ? (
-                          <X aria-hidden className="size-4" />
-                        ) : (
-                          <Mic aria-hidden className="size-4" />
-                        )}
-                      </ComposerActionButton>
-                    </div>
-                  }
-                  initialMarkdown={EDITOR_FIXTURES[fixture]}
-                  voice={voice}
-                  onSend={send}
-                  onStop={stop}
-                />
-              </div>
-            </HomeComposerLumenShell>
-            <p
-              aria-live="polite"
-              className="mt-stack-sm px-inset-sm text-xs leading-relaxed text-muted-foreground"
-            >
-              {status}
-            </p>
+                    }
+                    trailing={
+                      <div className="flex gap-inline-sm">
+                        <input
+                          ref={fileInput}
+                          aria-label="Attach prototype files"
+                          className="hidden"
+                          multiple
+                          type="file"
+                          onChange={(event) => {
+                            if (event.target.files) attachments.add(event.target.files);
+                            event.target.value = "";
+                          }}
+                        />
+                        <ComposerAddFilesButton />
+                        <ComposerActionButton
+                          aria-label={voice ? "Return to draft" : "Simulate Speak live bar"}
+                          aria-pressed={voice}
+                          disabled={busy}
+                          engaged={voice}
+                          rimPulse={voice}
+                          type="button"
+                          onClick={() => setVoice((live) => !live)}
+                        >
+                          {voice ? (
+                            <X aria-hidden className="size-4" />
+                          ) : (
+                            <Mic aria-hidden className="size-4" />
+                          )}
+                        </ComposerActionButton>
+                      </div>
+                    }
+                    initialMarkdown={EDITOR_FIXTURES[fixture]}
+                    voice={voice}
+                    onSend={send}
+                    onStop={stop}
+                  />
+                </div>
+              </HomeComposerLumenShell>
+            </div>
           </div>
-          {submitted ? (
-            <section
-              aria-label="Last submitted Markdown"
-              className="mt-stack-lg min-w-0 rounded-xl border border-border/60 p-inset-md"
-            >
-              <h2 className="text-sm font-medium">Last submitted Markdown</h2>
-              <p className="mt-stack-xs text-xs text-muted-foreground">
-                {submitted.model} · memory {submitted.memory ? "on" : "off"} ·{" "}
-                {submitted.files.length} local attachment(s)
-              </p>
-              <pre className="mt-stack-md max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">
-                {submitted.markdown}
-              </pre>
-            </section>
-          ) : null}
-        </section>
-        <aside className="lg:sticky lg:top-2">
+        }
+        sidebar={
           <LabPanel>
             <PanelSection title="Editing">
               <div ref={setToolsContainer} />
             </PanelSection>
             <PanelSection
               title="Viewport"
-              hint="Presets cap the stage width; the actual screen can make it narrower."
+              hint="Stage width presets; the screen can still narrow them."
             >
               <SegmentedRow
                 label="Stage width"
@@ -258,10 +273,7 @@ function EditorStageBody() {
                 onChange={setWidth}
               />
             </PanelSection>
-            <PanelSection
-              title="Draft fixtures"
-              hint="Loading a fixture replaces the draft and resets editor history."
-            >
+            <PanelSection title="Draft fixtures" hint="Replaces the draft and resets history.">
               <div className="flex flex-wrap gap-inline-sm">
                 {(Object.keys(EDITOR_FIXTURES) as Array<keyof typeof EDITOR_FIXTURES>).map(
                   (name) => (
@@ -284,37 +296,48 @@ function EditorStageBody() {
               </div>
             </PanelSection>
             <PanelSection title="Try it">
-              <ul className="list-inside list-disc space-y-stack-sm text-xs leading-relaxed text-muted-foreground">
+              <ul className="list-disc space-y-stack-xs pl-4 text-xs leading-relaxed text-muted-foreground">
+                <li>/code, /list, /quote, /heading — arrows + Enter, or tap.</li>
                 <li>
-                  Type /code, /list, /quote, or /heading. Use arrows and Enter, or tap a result.
+                  Editing panel for format / Markdown source; <code>```ts</code> then Enter for a
+                  code block.
                 </li>
+                <li>Open settings or change width with a selection held.</li>
+                <li>Mic simulates a live bar; draft is held, no mic connected.</li>
                 <li>
-                  Use the lab’s Editing controls to format or inspect Markdown source. Type ```ts
-                  then Enter for a multiline code block.
-                </li>
-                <li>Open settings or change width while holding a selection.</li>
-                <li>Use the mic button to simulate a live bar, then return to your draft.</li>
-                <li>
-                  Enter sends on desktop; Shift+Enter adds a line. Code blocks and touch keyboards
-                  keep Enter for editing.
+                  Enter sends on desktop; Shift+Enter breaks. Code / touch keep Enter for editing.
                 </li>
               </ul>
             </PanelSection>
-            <PanelSection title="Prototype boundaries">
+            <PanelSection title="Boundaries">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Tiptap Markdown is beta. Source is preserved until you edit the formatted document;
-                subsequent serialization can normalize syntax. A source snapshot can be restored
-                after switching modes. Tables, embedded HTML, and custom Markdown are outside this
-                first prototype.
-              </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Attachments stay in the browser and are never uploaded. Send, model selection,
-                memory, and voice are simulations. No drafts are persisted.
+                Local only — no model calls, uploads, or persistence. Production CoreInput is
+                unchanged. Tiptap Markdown is beta; restore a source snapshot if serialization
+                shifts.
               </p>
             </PanelSection>
           </LabPanel>
-        </aside>
-      </div>
+        }
+        stage={{ label: "Sample thread", maxWidthPx: Number(width), startAtEnd: true, sidebar }}
+      >
+        <ThreadPreview />
+        {submitted ? (
+          <section
+            ref={submittedRef}
+            aria-label="Last submitted Markdown"
+            className="mb-stack-lg scroll-mb-stack-lg min-w-0 rounded-xl border border-border/60 p-inset-md"
+          >
+            <h2 className="text-sm font-medium">Last submitted Markdown</h2>
+            <p className="mt-stack-xs text-xs text-muted-foreground">
+              {submitted.model} · memory {submitted.memory ? "on" : "off"} ·{" "}
+              {submitted.files.length} local attachment(s)
+            </p>
+            <pre className="mt-stack-md whitespace-pre-wrap break-words text-xs leading-relaxed">
+              {submitted.markdown}
+            </pre>
+          </section>
+        ) : null}
+      </SandboxWorkspace>
     </CoreInputControlsProvider>
   );
 }
