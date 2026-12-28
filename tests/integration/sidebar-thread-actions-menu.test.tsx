@@ -27,6 +27,10 @@ mock.module("next/navigation", () => ({
   usePathname: () => currentPathname,
 }));
 
+let isAdmin = false;
+
+mock.module("@/hooks/use-is-admin", () => ({ useIsAdmin: () => isAdmin }));
+
 const originalFetch = globalThis.fetch;
 
 mock.module("@/components/third-party/ui/dropdown-menu", () => ({
@@ -112,6 +116,7 @@ describe("SidebarThreadActionsMenu", () => {
     resetTitleRegenStore();
     mockIsTitleRegenerating.mockImplementation(() => false);
     currentPathname = "/";
+    isAdmin = false;
     fetchImpl = async () =>
       new Response(JSON.stringify({ data: "Fresh Title" }), {
         status: 200,
@@ -221,5 +226,21 @@ describe("SidebarThreadActionsMenu", () => {
     expect(button?.disabled).toBe(true);
     fireEvent.click(label);
     expect(mockBeginTitleRegen).not.toHaveBeenCalled();
+  });
+
+  test("only admins are offered the metrics export, which asks for the whole thread", async () => {
+    expect(renderMenu().queryByText("Export metrics")).toBeNull();
+    cleanup();
+
+    const requested: string[] = [];
+
+    isAdmin = true;
+    fetchImpl = async (input) => {
+      requested.push(String(input));
+
+      return Response.json({ error: "Thread not found" }, { status: 404 });
+    };
+    fireEvent.click(renderMenu().getByText("Export metrics"));
+    await waitFor(() => expect(requested).toEqual(["/api/admin/threads/thread-1/metrics"]));
   });
 });

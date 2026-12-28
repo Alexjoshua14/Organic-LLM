@@ -47,7 +47,7 @@ export function SpeakTranscript({
 function TranscriptTurn({ entry }: { entry: RealtimeTranscriptEntry }) {
   if (entry.role === "system") {
     return (
-      <p className="self-center px-inset-sm text-center text-2xs text-muted-foreground">
+      <p className="self-center px-inset-sm text-center text-xs text-foreground/75">
         {entry.text}
       </p>
     );

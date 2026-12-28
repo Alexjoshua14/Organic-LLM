@@ -1,11 +1,13 @@
 "use client";
 
 import type { ComponentProps } from "react";
+import type { GetTargetScrollTop } from "use-stick-to-bottom";
 
 import { ArrowDownIcon } from "lucide-react";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
+import { rememberScrollTop } from "@/lib/dom/remember-scroll-top";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/third-party/ui/button";
 
@@ -28,11 +30,14 @@ function useConversationReducedMotion() {
 }
 
 /**
- * Follow to one pixel above the library's target. `scrollHeight` and `clientHeight` are rounded,
- * so at a fractional browser zoom that target can sit a fraction past the furthest position the
- * browser can scroll to, and the follower would chase it on every frame without ever settling.
+ * Within a pixel of the end, following has arrived. Easing gets ever closer without reaching the
+ * end, so it would otherwise keep writing a scroll position while the thread is idle.
  */
-const reachableEnd = (target: number) => target - 1;
+const settledEnd: GetTargetScrollTop = (end, { scrollElement }) => {
+  const position = scrollElement.scrollTop;
+
+  return position < end && end - position < 1 ? position : end;
+};
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
@@ -50,7 +55,7 @@ export const Conversation = ({
       initial={reduceMotion && initial !== false ? "instant" : initial}
       resize={reduceMotion ? "instant" : resize}
       role="log"
-      targetScrollTop={reachableEnd}
+      targetScrollTop={settledEnd}
       {...props}
     />
   );
@@ -62,13 +67,24 @@ export const ConversationContent = ({
   className,
   scrollClassName,
   ...props
-}: ConversationContentProps) => (
-  <StickToBottom.Content
-    className={cn("flex flex-col gap-8 p-4 w-full", className)}
-    scrollClassName={cn("conversation-scroll", scrollClassName)}
-    {...props}
-  />
-);
+}: ConversationContentProps) => {
+  const { scrollRef } = useStickToBottomContext();
+
+  // The follower steps from the position it reads, so that has to be the one it last asked for.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+
+    return scroller ? rememberScrollTop(scroller) : undefined;
+  }, [scrollRef]);
+
+  return (
+    <StickToBottom.Content
+      className={cn("flex flex-col gap-8 p-4 w-full", className)}
+      scrollClassName={cn("conversation-scroll", scrollClassName)}
+      {...props}
+    />
+  );
+};
 
 export type ConversationEmptyStateProps = ComponentProps<"div"> & {
   title?: string;

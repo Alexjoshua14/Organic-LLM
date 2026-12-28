@@ -1,0 +1,5 @@
+{
+  "title": "Chat holds still while Organic works",
+  "detail": "In Safari at zoom levels other than 100%, the conversation could bounce by a few pixels while a reply or an action was in progress. It now follows smoothly and comes to rest.",
+  "path": "components/third-party/ai-elements/conversation.tsx"
+}

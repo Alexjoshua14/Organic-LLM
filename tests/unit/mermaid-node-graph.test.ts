@@ -4,7 +4,9 @@ import { augmentUserMessageWithDiagramLinks } from "@/lib/mermaid/augment-messag
 import {
   buildNodeNeighborhood,
   extractMermaidNodeIds,
+  extractNodeLabel,
   formatDiagramNodeContext,
+  readRenderedNodeId,
   validateSharedNodeIds,
 } from "@/lib/mermaid/node-graph";
 
@@ -15,6 +17,64 @@ describe("extractMermaidNodeIds", () => {
 
     expect(ids).toContain("A");
     expect(ids).toContain("B");
+  });
+});
+
+describe("extractNodeLabel", () => {
+  test("does not take the start marker on the next line as a name", () => {
+    const source = "stateDiagram-v2\n  Triaged --> InProgress\n  [*] --> Triaged";
+
+    expect(extractNodeLabel(source, "InProgress")).toBe("InProgress");
+    expect(extractNodeLabel("stateDiagram-v2\n  A --> B\n  B --> [*]", "B")).toBe("B");
+  });
+
+  test("reads state aliases and descriptions", () => {
+    const source = [
+      "stateDiagram-v2",
+      '  state "In Progress" as InProgress',
+      "  Review : Waiting for review",
+      "  InProgress --> Review : ready",
+    ].join("\n");
+
+    expect(extractNodeLabel(source, "InProgress")).toBe("In Progress");
+    expect(extractNodeLabel(source, "Review")).toBe("Waiting for review");
+    expect(extractMermaidNodeIds(source)).not.toContain("state");
+    expect(buildNodeNeighborhood(source, "Review").neighbors).toEqual([
+      { id: "InProgress", label: "In Progress" },
+    ]);
+  });
+
+  test("reads every flowchart bracket shape and hyphenated ids", () => {
+    const source =
+      'flowchart TD\n  my-node["In Progress"] --> B(Round) --> C{Pick one}\n  C --> node\n  C --> D[("Store")]\n  E["see F (old)"] --> F[Real]';
+
+    expect(extractNodeLabel(source, "my-node")).toBe("In Progress");
+    expect(extractNodeLabel(source, "node")).toBe("node");
+    expect(extractNodeLabel(source, "B")).toBe("Round");
+    expect(extractNodeLabel(source, "C")).toBe("Pick one");
+    expect(extractNodeLabel(source, "D")).toBe("Store");
+    expect(extractNodeLabel(source, "F")).toBe("Real");
+  });
+
+  test("does not read a class or entity body as a name", () => {
+    expect(extractNodeLabel("classDiagram\n  class Duck { +quack() }", "Duck")).toBe("Duck");
+    expect(extractNodeLabel("classDiagram\n  Duck : +int age", "Duck")).toBe("Duck");
+  });
+});
+
+describe("readRenderedNodeId", () => {
+  // Ids as Mermaid 11 writes them into the SVG.
+  test.each([
+    ["mermaid-r1-1-state-InProgress-2", "InProgress"],
+    ["mermaid-r1-1-state-root_start-1", "root_start"],
+    ["mermaid-r1-1-flowchart-my-node-0", "my-node"],
+    ["mermaid-r1-1-flowchart-D-1-4", "D-1"],
+    ["flowchart-A-0", "A"],
+    ["mermaid-r1-1-classId-Duck-1", "Duck"],
+    ["mermaid-r1-1-entity-ORDER-0", "ORDER"],
+    ["mermaid-r1-1-node_0", "node_0"],
+  ])("%s → %s", (svgId, nodeId) => {
+    expect(readRenderedNodeId(svgId)).toBe(nodeId);
   });
 });
 

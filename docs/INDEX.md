@@ -45,6 +45,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 - [Arcadia sandbox](./arcadia.md)
 - [Arcadia showcase progress](./architecture/decisions/20261009-arcadia-showcase-progress.md) — scripted replay isolated from live worker progress
 - [Chat LLM transparency](./chat-llm-transparency.md)
+- [Thread metrics export](./thread-metrics-export.md) — admin download of a thread's cost, cache and timing
 - [Export prompt presets](./export-prompt-presets.md)
 - [Speak page architecture](./speak-page-architecture.md) — ⚠️ **legacy** (pre-Realtime TTS pipeline); current Speak lives in [`docs/speak/`](./speak/README.md)
 
