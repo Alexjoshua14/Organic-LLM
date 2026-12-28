@@ -1,16 +1,28 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { isToolUIPart, readUIMessageStream, streamText } from "ai";
+import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 
 import { render } from "../helpers/render";
+import {
+  makeRetrievalSession,
+  RETRIEVAL_NODE_ID,
+  RETRIEVAL_SECTION_ID,
+  RETRIEVAL_SESSION_ID,
+  SUPPORT_QUOTE,
+  SUPPORT_URL,
+} from "../fixtures/rabbit-hole-retrieval";
 
 import {
   OrganicToolCallPresence,
   RABBIT_HOLE_OPEN_NODE_EVENT,
 } from "@/components/chat/organic-tool-call-presence";
+import { ChatMessage } from "@/components/chat/chat-message";
 import {
   RabbitHoleToolPresence,
   isRabbitHoleToolName,
 } from "@/components/chat/rabbit-hole-tool-presence";
+import { createRabbitHoleReadTools } from "@/lib/llm/rabbit-hole-toolset/read-tools";
 
 const output = {
   ok: true,
@@ -76,6 +88,88 @@ function status(view: ReturnType<typeof render>) {
 }
 
 describe("Rabbit hole tool presence", () => {
+  for (const outcome of ["success", "failure"] as const) {
+    test(`shows truthful progress throughout a deliberately blocked section read ending in ${outcome}`, async () => {
+      const fixture = makeRetrievalSession("supported");
+      const load = Promise.withResolvers<{ data: typeof fixture | null; error: Error | null }>();
+      const started = Promise.withResolvers<void>();
+      const { get_rabbit_hole_node_section } = createRabbitHoleReadTools({
+        sbUserId: "synthetic-owner",
+        deps: {
+          getSessionOwnerId: async () => "synthetic-owner",
+          getSession: async () => ({ data: fixture, error: null }),
+          getReadSession: async () => {
+            started.resolve();
+            return load.promise;
+          },
+          listSessions: async () => ({ data: [], error: null }),
+          getNodeSearchRows: async () => ({ data: [], error: null }),
+          checkSpend: async () => ({ ok: true }),
+          scheduleGeneration: async () => {},
+          newId: () => crypto.randomUUID(),
+          now: () => fixture.createdAt,
+        },
+      });
+      const model = new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            {
+              type: "tool-call",
+              toolCallId: "slow-section",
+              toolName: "get_rabbit_hole_node_section",
+              input: JSON.stringify({
+                sessionId: RETRIEVAL_SESSION_ID,
+                nodeId: RETRIEVAL_NODE_ID,
+                sectionId: RETRIEVAL_SECTION_ID,
+              }),
+            },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool_calls" },
+              usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+            },
+          ]),
+        },
+      });
+      const result = streamText({
+        model,
+        prompt: "Read the saved section.",
+        tools: { get_rabbit_hole_node_section },
+      });
+      const view = render(<div />);
+
+      for await (const message of readUIMessageStream({ stream: result.toUIMessageStream() })) {
+        const part = message.parts.find(isToolUIPart);
+        if (!part) continue;
+        view.rerender(<ChatMessage message={message} showActions={false} />);
+        if (part.state === "input-available") {
+          await started.promise;
+          expect(view.getByText("Reading a section…")).toBeTruthy();
+          expect(view.queryByText("Section read")).toBeNull();
+          expect(view.queryByRole("link")).toBeNull();
+          load.resolve(
+            outcome === "success"
+              ? { data: fixture, error: null }
+              : { data: null, error: new Error("Synthetic read failed") }
+          );
+        }
+      }
+
+      expect(status(view)).toContain(
+        outcome === "success" ? "Section read" : "Rabbit hole action failed"
+      );
+      if (outcome === "success") {
+        await openDisclosure(view, "Read full section");
+        expect(view.getByRole("link", { name: "Larkspur pilot log" }).getAttribute("href")).toBe(
+          SUPPORT_URL
+        );
+        expect(view.getByText(SUPPORT_QUOTE)).toBeTruthy();
+      } else {
+        expect(view.queryByRole("link")).toBeNull();
+      }
+    });
+  }
+
   test("creation is visible while inputs stream, without premature navigation or success", () => {
     const view = render(
       <OrganicToolCallPresence

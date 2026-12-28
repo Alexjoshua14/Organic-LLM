@@ -3,18 +3,15 @@
 import { useState } from "react";
 import useSWR from "swr";
 
+import { HeartbeatSelectors } from "./HeartbeatSelectors";
 import { HeartbeatSummary } from "./HeartbeatSummary";
 import { formatDuration as ms, formatNumber as number, formatUsd as usd } from "./heartbeat-format";
 
 import { Button } from "@/components/third-party/ui/button";
 import {
   HEARTBEAT_PAGE_SIZE,
-  HEARTBEAT_STATUSES,
   type HeartbeatDashboardResponse,
 } from "@/lib/admin/heartbeat-telemetry";
-
-const inputClass =
-  "h-9 rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 async function fetchTelemetry(url: string): Promise<HeartbeatDashboardResponse> {
   const response = await fetch(url, { cache: "no-store", credentials: "same-origin" });
@@ -47,59 +44,35 @@ export function HeartbeatDashboard() {
     if (query.offset || query.until) setQuery({ ...query, offset: 0, until: "" });
     else void mutate();
   };
+  const setHours = (hours: string) => setQuery({ ...query, hours, offset: 0, until: "" });
+  const setStatus = (status: string) => setQuery({ ...query, status, offset: 0, until: "" });
+
+  const individual = data?.history?.individual ?? data?.summary.runs ?? 0;
+  const since = data?.history?.since;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-stack-lg">
       <div className="space-y-1">
-        <h2 className="text-lg font-medium">Multiagent heartbeats</h2>
+        <h2 className="font-commissioner text-2xl font-medium tracking-tight">
+          Multiagent heartbeats
+        </h2>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Observed heartbeat polls across all accounts. Best-effort telemetry; snapshot contents and
-          account identifiers are excluded.
+          Polls across all accounts. Snapshot content and account identifiers stay private.
         </p>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="block">Time window</span>
-          <select
-            className={inputClass}
-            value={query.hours}
-            onChange={(event) =>
-              setQuery({ ...query, hours: event.target.value, offset: 0, until: "" })
-            }
-          >
-            <option value="1">Last hour</option>
-            <option value="24">Last 24 hours</option>
-            <option value="168">Last 7 days</option>
-          </select>
-        </label>
-        <label className="space-y-1 text-xs text-muted-foreground">
-          <span className="block">Outcome</span>
-          <select
-            className={inputClass}
-            value={query.status}
-            onChange={(event) =>
-              setQuery({ ...query, status: event.target.value, offset: 0, until: "" })
-            }
-          >
-            <option value="all">All outcomes</option>
-            {HEARTBEAT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button variant="secondary" disabled={isValidating} onClick={refresh}>
-          Refresh
-        </Button>
-        <p role="status" className="pb-2 text-xs text-muted-foreground">
-          {isValidating
-            ? "Loading heartbeats…"
-            : data
-              ? `Window ending ${new Date(data.until).toLocaleString()}`
-              : ""}
-        </p>
-      </div>
+      <HeartbeatSelectors
+        hours={query.hours}
+        status={query.status}
+        isValidating={isValidating}
+        untilLabel={
+          data
+            ? `${since ? "Since " + new Date(since).toLocaleDateString() + " · " : ""}Through ${new Date(data.until).toLocaleString()}`
+            : ""
+        }
+        onHoursChange={setHours}
+        onStatusChange={setStatus}
+        onRefresh={refresh}
+      />
       {error ? (
         <p role="alert" className="text-sm">
           {error.message}
@@ -107,6 +80,13 @@ export function HeartbeatDashboard() {
       ) : null}
       {data ? (
         <>
+          {data.history && data.history.archived > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Totals include {number(data.history.archived)} older polls preserved as hourly
+              summaries. Percentiles, peak input and individual details cover the{" "}
+              {number(individual)} polls with full measurements.
+            </p>
+          ) : null}
           <HeartbeatSummary data={data} />
           <section aria-labelledby="runs-heading" className="space-y-3">
             <h3 id="runs-heading" className="text-sm font-medium">
@@ -116,7 +96,7 @@ export function HeartbeatDashboard() {
               <table className="w-full text-left text-xs">
                 <caption className="sr-only">
                   Recent heartbeat polls, newest first. Working and total agent counts are measured
-                  per poll.
+                  per poll. Totals above include the whole window, not only this page.
                 </caption>
                 <thead className="border-b border-border text-muted-foreground">
                   <tr>
@@ -156,7 +136,7 @@ export function HeartbeatDashboard() {
                       </td>
                       <td className="min-w-48 px-3 py-2">
                         <details>
-                          <summary className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <summary className="organic-focus cursor-pointer rounded-sm">
                             {run.event_count} events · {run.stage}
                           </summary>
                           <dl className="mt-2 space-y-1 text-muted-foreground">
@@ -187,7 +167,9 @@ export function HeartbeatDashboard() {
               </table>
               {!data.runs.length ? (
                 <p className="p-4 text-sm text-muted-foreground">
-                  No polls on this page. Try a wider window or another outcome.
+                  {data.history?.archived
+                    ? "Only hourly summaries remain for these polls."
+                    : "No polls in this selection. Try a wider window or another outcome."}
                 </p>
               ) : null}
             </div>
@@ -208,14 +190,14 @@ export function HeartbeatDashboard() {
               </Button>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {data.runs.length ? `${query.offset + 1}–${query.offset + data.runs.length}` : "0"}{" "}
-                of {number(data.summary.runs)}
+                of {number(individual)}
               </span>
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={
                   isValidating ||
-                  query.offset + HEARTBEAT_PAGE_SIZE >= data.summary.runs ||
+                  query.offset + HEARTBEAT_PAGE_SIZE >= individual ||
                   query.offset >= 10_000
                 }
                 onClick={() =>

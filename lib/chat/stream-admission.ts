@@ -52,6 +52,23 @@ async function acquireLease(
   };
 }
 
+/** Whether a turn on `threadId` holds an unexpired lease, so may still be producing. */
+export async function hasLiveStreamLease(
+  threadId: string,
+  client: Pick<AdmissionClient, "from"> = supabaseAdmin
+): Promise<boolean> {
+  const { data, error } = await client
+    .from("chat_stream_leases")
+    .select("thread_id")
+    .eq("thread_id", threadId)
+    .gt("expires_at", new Date().toISOString())
+    .limit(1);
+
+  if (error) throw new Error("Stream lease unavailable");
+
+  return (data?.length ?? 0) > 0;
+}
+
 export type StreamAdmission = Awaited<ReturnType<typeof acquireLease>>;
 
 /** A chat turn (live or queued) on `threadId`. `client` is injectable for tests. */

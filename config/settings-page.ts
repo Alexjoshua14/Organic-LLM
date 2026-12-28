@@ -13,6 +13,7 @@ export const SETTINGS_PAGE_TABS = [
   "appearance",
   "ai",
   "privacy",
+  "labs",
   "advanced",
 ] as const;
 

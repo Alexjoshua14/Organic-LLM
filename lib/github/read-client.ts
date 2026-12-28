@@ -1,3 +1,10 @@
+import type {
+  GithubCheckRun,
+  GithubCommitStatus,
+  GithubPage,
+  GithubReview,
+} from "@/lib/github/pr-status";
+
 import { GITHUB_API_ROOT, GITHUB_LIST_CAPS, parseGithubPath } from "@/lib/github/policy";
 
 export class GithubApiError extends Error {
@@ -44,6 +51,13 @@ export type GithubPullRecord = {
   url: string;
   updatedAt: string | null;
   body: string;
+  headSha: string | null;
+  headRef: string | null;
+  baseRef: string | null;
+  merged: boolean;
+  /** Null while GitHub is still computing it, and on list responses. */
+  mergeable: boolean | null;
+  mergeableState: string | null;
 };
 
 export type GithubPullFileRecord = {
@@ -87,6 +101,9 @@ export type GithubReadClient = {
   ): Promise<GithubPullRecord[]>;
   pull(owner: string, repo: string, number: number): Promise<GithubPullRecord>;
   pullFiles(owner: string, repo: string, number: number): Promise<GithubPullFileRecord[]>;
+  reviews(owner: string, repo: string, number: number): Promise<GithubPage<GithubReview>>;
+  checkRuns(owner: string, repo: string, sha: string): Promise<GithubPage<GithubCheckRun>>;
+  commitStatuses(owner: string, repo: string, sha: string): Promise<GithubPage<GithubCommitStatus>>;
   contents(
     owner: string,
     repo: string,
@@ -211,6 +228,12 @@ function pullFromApi(value: unknown): GithubPullRecord | null {
     url: stringOrNull(record.html_url) ?? "",
     updatedAt: stringOrNull(record.updated_at),
     body: typeof record.body === "string" ? record.body : "",
+    headSha: stringOrNull(asRecord(record.head)?.sha),
+    headRef: stringOrNull(asRecord(record.head)?.ref),
+    baseRef: stringOrNull(asRecord(record.base)?.ref),
+    merged: record.merged === true || typeof record.merged_at === "string",
+    mergeable: typeof record.mergeable === "boolean" ? record.mergeable : null,
+    mergeableState: stringOrNull(record.mergeable_state),
   };
 }
 
@@ -339,6 +362,85 @@ export function createGithubReadClient(options: {
           },
         ];
       });
+    },
+
+    async reviews(owner, repo, number) {
+      const body = await githubJson(
+        fetchImpl,
+        token,
+        `/repos/${owner}/${repo}/pulls/${number}/reviews?per_page=100`
+      );
+
+      if (!Array.isArray(body)) {
+        throw new GithubApiError(502, "GitHub review list was not readable.");
+      }
+
+      return {
+        items: body.flatMap((entry) => {
+          const record = asRecord(entry);
+          const author = stringOrNull(asRecord(record?.user)?.login);
+          const state = stringOrNull(record?.state);
+
+          return author && state
+            ? [{ author, state, submittedAt: stringOrNull(record?.submitted_at) }]
+            : [];
+        }),
+        truncated: body.length >= 100,
+      };
+    },
+
+    async checkRuns(owner, repo, sha) {
+      const body = asRecord(
+        await githubJson(
+          fetchImpl,
+          token,
+          `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`
+        )
+      );
+      const runs = body?.check_runs;
+
+      if (!Array.isArray(runs)) {
+        throw new GithubApiError(502, "GitHub check runs were not readable.");
+      }
+
+      return {
+        items: runs.flatMap((entry) => {
+          const record = asRecord(entry);
+          const name = stringOrNull(record?.name);
+          const status = stringOrNull(record?.status);
+
+          return name && status
+            ? [{ name, status, conclusion: stringOrNull(record?.conclusion) }]
+            : [];
+        }),
+        truncated: numberOrZero(body?.total_count) > runs.length,
+      };
+    },
+
+    async commitStatuses(owner, repo, sha) {
+      const body = asRecord(
+        await githubJson(
+          fetchImpl,
+          token,
+          `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}/status?per_page=100`
+        )
+      );
+      const statuses = body?.statuses;
+
+      if (!Array.isArray(statuses)) {
+        throw new GithubApiError(502, "GitHub commit statuses were not readable.");
+      }
+
+      return {
+        items: statuses.flatMap((entry) => {
+          const record = asRecord(entry);
+          const context = stringOrNull(record?.context);
+          const state = stringOrNull(record?.state);
+
+          return context && state ? [{ context, state }] : [];
+        }),
+        truncated: numberOrZero(body?.total_count) > statuses.length,
+      };
     },
 
     async contents(owner, repo, path, ref) {

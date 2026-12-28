@@ -1,5 +1,8 @@
 import type { RabbitHoleSessionMetadata } from "@/app/rabbitholes/_lib/sessionStorage";
-import type { RabbitHoleNodeSearchRow } from "@/data/supabase/rabbitholes";
+import type {
+  RabbitHoleNodeSearchRow,
+  RabbitHoleReadProjection,
+} from "@/data/supabase/rabbitholes";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 import type { Result } from "@/types";
 
@@ -15,6 +18,11 @@ export type RabbitHoleToolsetDeps = {
   /** Light node rows (no article HTML) for keyword search. */
   getNodeSearchRows: (sessionIds: string[]) => Promise<Result<RabbitHoleNodeSearchRow[]>>;
   getSession: (sessionId: string) => Promise<Result<RabbitHoleSession | null>>;
+  /** A tool-only projection on the same owned session. Custom callers can use getSession. */
+  getReadSession?: (
+    sessionId: string,
+    projection: RabbitHoleReadProjection
+  ) => Promise<Result<RabbitHoleSession | null>>;
   getSessionOwnerId: (sessionId: string) => Promise<string | null>;
   /** Same spend gates the `/generate` route applies before it schedules a node. */
   checkSpend: (sbUserId: string) => Promise<SpendGateResult>;

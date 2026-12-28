@@ -383,7 +383,7 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
       })
     ).toEqual({
       ok: true,
-      modelId: models.anthropic.opus.id,
+      modelId: models.anthropic.opus_5_5.id,
       tier: "frontier",
     });
 
@@ -393,13 +393,31 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
     const standardCost = estimateCallCostUsd({ tier: "standard", ...tokens });
     const frontierCost = estimateCallCostUsd({ tier: "frontier", ...tokens });
 
-    expect(microCost).toBeLessThan(economyCost);
-    expect(economyCost).toBeLessThan(standardCost);
+    // At current Gateway rates Haiku costs less than Flash Lite for this dispatch.
+    expect(microCost).toBeCloseTo(0.00435, 8);
+    expect(economyCost).toBeCloseTo(0.00095, 8);
+    expect(Math.max(microCost, economyCost)).toBeLessThan(standardCost);
     expect(standardCost).toBeLessThan(frontierCost);
   });
 
+  test("budget advice only suggests a cheaper tier that fits the remaining allowance", () => {
+    const tokens = { estimatedInputTokens: 2_000, maxOutputTokens: 1_500 };
+    const budget = createSubagentBudgetPolicy({ hardLimitUsd: 0.001 });
+
+    expect(budget.checkDispatch({ tier: "micro", ...tokens })).toMatchObject({
+      ok: false,
+      suggestedTier: "economy",
+    });
+    expect(budget.checkDispatch({ tier: "economy", ...tokens }).ok).toBe(true);
+    budget.recordDispatch(0.00095);
+    expect(budget.checkDispatch({ tier: "economy", ...tokens })).toMatchObject({
+      ok: false,
+      suggestedTier: null,
+    });
+  });
+
   test("allows up to 4 parallel dispatches in Rabbit Hole mode and enforces hard USD budget with downshift feedback", async () => {
-    // Allow enough for ~2 economy dispatches or 1 micro dispatch, but block frontier/standard
+    // Leave room for parallel triage while blocking the frontier dispatch.
     const { run, deps } = createTestHarness({
       hardLimitUsd: 0.015,
       planBudget: { spentUsd: 9.985, limitUsd: 10, canDispatch: true },
@@ -416,7 +434,7 @@ describe("Self-managed budget ledger, multi-tier selection & parallel delegation
     expect(frontierAttempt.success).toBe(false);
     expect(frontierAttempt.ok).toBe(false);
     expect(String(frontierAttempt.error)).toContain("exceeding");
-    expect(["micro", "economy"]).toContain(frontierAttempt.suggestedTier as string);
+    expect(["micro", "economy", "standard"]).toContain(frontierAttempt.suggestedTier as string);
     expect(frontierAttempt.budget).toMatchObject({
       hardLimitUsd: 0.015,
       zeroDataRetention: true,

@@ -16,6 +16,7 @@ import {
   DecisionRecommendation,
   DecisionScorePlot,
 } from "../decision";
+import { GrowToggle } from "../GrowToggle";
 
 import styles from "./DecisionMatrix.module.css";
 
@@ -174,6 +175,7 @@ function EvidenceArrangement({
 }) {
   const { criterionId, setCriterionId, highlightedOption, toggleHighlight, criterion } =
     useDecisionLens(block);
+  const [showMap, setShowMap] = useState(false);
   const evidenceId = `${id}-evidence`;
 
   return (
@@ -210,25 +212,32 @@ function EvidenceArrangement({
           />
         </div>
 
-        <details className={styles.plotDisclosure}>
-          <summary>Score map (optional)</summary>
-          <div className={styles.map}>
-            <div className={styles.mapMeta}>
-              <span>Scores, 1–5 · not a ranking</span>
+        {/* The optional map grows in place under the evidence, named by the shared toggle. */}
+        <section aria-label="Score map">
+          {showMap ? (
+            <div className={styles.map}>
+              <div className={styles.mapMeta}>
+                <span>Scores, 1–5 · not a ranking</span>
+              </div>
+              <DecisionOptionLegend
+                block={block}
+                highlightedOption={highlightedOption}
+                onToggle={toggleHighlight}
+              />
+              <DecisionScorePlot
+                block={block}
+                id={id}
+                activeCriterionId={criterionId}
+                highlightedOption={highlightedOption}
+              />
             </div>
-            <DecisionOptionLegend
-              block={block}
-              highlightedOption={highlightedOption}
-              onToggle={toggleHighlight}
-            />
-            <DecisionScorePlot
-              block={block}
-              id={id}
-              activeCriterionId={criterionId}
-              highlightedOption={highlightedOption}
-            />
-          </div>
-        </details>
+          ) : null}
+          <GrowToggle
+            expanded={showMap}
+            label="Show score map"
+            onToggle={() => setShowMap((v) => !v)}
+          />
+        </section>
       </div>
     </>
   );

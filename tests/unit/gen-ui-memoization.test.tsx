@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Chat } from "@ai-sdk/react";
-import { cleanup } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
 import type { UIMessage, UIMessageChunk } from "ai";
 import * as ReactMarkdownModule from "react-markdown";
 
+import { ChatMessage } from "@/components/chat/chat-message";
 import { AnswerCard } from "@/components/chat/gen-ui/blocks/AnswerCard";
 import { GenUIMarkdown } from "@/components/chat/gen-ui/GenUIMarkdown";
 import { GenUIToolResult } from "@/components/chat/gen-ui/GenUIToolResult";
@@ -36,6 +37,57 @@ afterEach(() => {
 });
 
 const output = { block: FIXTURE_ANSWER_CARD };
+
+describe("ChatMessage", () => {
+  test("streaming another summary skips previous messages and completed Markdown", () => {
+    const markdown = spy(ReactMarkdownModule, "default");
+    let earlierReads = 0;
+    const earlier: UIMessage = {
+      id: "earlier",
+      role: "assistant",
+      get parts(): UIMessage["parts"] {
+        earlierReads++;
+        return [{ type: "text", text: "Previous answer." }];
+      },
+    };
+    const rows = (text: string, state: "streaming" | "done") => (
+      <>
+        <ChatMessage message={earlier} showActions={false} />
+        <ChatMessage
+          message={{
+            id: "active",
+            role: "assistant",
+            parts: [
+              { type: "reasoning", text: "First summary.", state: "done" },
+              {
+                type: "tool-render_gen_ui",
+                toolCallId: "card",
+                state: "output-available",
+                input: {},
+                output,
+              },
+              { type: "reasoning", text, state },
+            ],
+          }}
+          showActions={false}
+        />
+      </>
+    );
+    const view = render(rows("New", "streaming"));
+    const trigger = view.getByRole("button", { name: "Reasoning in progress" });
+    const card = view.getByText(FIXTURE_ANSWER_CARD.tldr);
+    fireEvent.click(trigger);
+    const renders = markdown.mock.calls.length;
+    const reads = earlierReads;
+
+    view.rerender(rows("New summary.", "done"));
+    expect(earlierReads).toBe(reads);
+    expect(markdown.mock.calls.length).toBe(renders + 1);
+    expect(view.getByText(FIXTURE_ANSWER_CARD.tldr)).toBe(card);
+    expect(view.getByText("New summary.")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Reasoning" })).toBe(trigger);
+  });
+});
 
 describe("GenUIToolResult", () => {
   test("skips validation and markdown when the parent re-renders with the same output", () => {

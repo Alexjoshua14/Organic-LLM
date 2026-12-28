@@ -1,5 +1,11 @@
 import type { GenerationStep } from "@/lib/schemas/rabbitHoleSchemas";
 
+import { SESSION_WORKING_STALE_MS } from "@/lib/sidebar/session-signal-timing";
+
+export function rabbitHoleGenerationHasStalled(updatedAt: string | null | undefined, now: number) {
+  return Boolean(updatedAt && now - Date.parse(updatedAt) > SESSION_WORKING_STALE_MS);
+}
+
 /** First incomplete generation phase for a node that still needs an article. */
 export function incompleteGenerationStep(node: {
   sources?: readonly unknown[] | null;

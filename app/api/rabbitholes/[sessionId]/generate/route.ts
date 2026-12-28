@@ -8,7 +8,7 @@ import { checkRabbitHoleNodeLimit } from "@/lib/rate-limit/llm";
 import { scheduleNodeGeneration } from "@/lib/rabbit-holes/scheduleNodeGeneration";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
-export const maxDuration = 30;
+export const maxDuration = 300;
 
 const logger = createLogger("app/api/rabbitholes/[sessionId]/generate/route.ts");
 

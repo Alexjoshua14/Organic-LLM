@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { getStrataPageById, renameStrataPage } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
@@ -41,9 +42,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const { id: pageId } = await params;
   const sbUserId = sbUserIdResult.data;
-  const planGate = await requirePlanBudget({ clerkUserId: clerkUser.userId, sbUserId });
+  const localId = isLocalStrataPageId(pageId);
 
-  if (planGate) return planGate;
+  if (!localId && !z.uuid().safeParse(pageId).success) {
+    return NextResponse.json({ error: "Invalid page ID." }, { status: 400 });
+  }
 
   const limitResult = await checkStrataTitleGenerationLimit(sbUserId, pageId);
 
@@ -73,9 +76,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     refinedGeneratedTitle: bodyRefinedTitle,
     applyToDatabase,
   } = parsedBody.data;
-  const localId = isLocalStrataPageId(pageId);
-
-  const pageBundle = localId ? null : await getStrataPageById(pageId);
+  const pageBundle = localId ? null : await getStrataPageById(pageId).catch(() => null);
 
   if (!localId) {
     if (!pageBundle) {
@@ -112,8 +113,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "No section content available" }, { status: 400 });
   }
 
+  if (typeof refinedGeneratedTitle !== "string") refinedGeneratedTitle = null;
+  if (!refinedGeneratedTitle?.trim()) {
+    if (!refinedText.trim() && !rawText.trim())
+      return NextResponse.json(
+        { error: "Add a source before generating a title." },
+        { status: 400 }
+      );
+    const planGate = await requirePlanBudget({ clerkUserId: clerkUser.userId, sbUserId });
+
+    if (planGate) return planGate;
+  }
   const titleResult = await generateStrataPageTitleFromSections({
     ownerId: sbUserId,
+    signal: req.signal,
     pageId,
     rawText,
     refinedText,
@@ -131,7 +144,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const finalTitle = titleResult.data.trim().slice(0, 255) || "Strata";
 
   if (pageBundle && !localId && applyToDatabase) {
-    await renameStrataPage(pageId, finalTitle);
+    try {
+      await renameStrataPage(pageId, finalTitle, pageBundle.page.revision);
+    } catch {
+      return NextResponse.json(
+        { error: "Couldn’t apply this title. Refresh the library and try again." },
+        { status: 409 }
+      );
+    }
     revalidateTag(`strata-pages:${pageBundle.page.owner_id}`, "max");
     revalidateTag(`strata-page:${pageId}`, "max");
   }

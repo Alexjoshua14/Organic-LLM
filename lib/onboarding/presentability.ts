@@ -52,7 +52,7 @@ export const isAnchorPresentable: AnchorProbe = (element) => {
 };
 
 /** Open layers that a tip must never compete with. The tip itself is excluded. */
-const BLOCKING_SELECTORS = [
+export const BLOCKING_SELECTORS = [
   '[role="dialog"][data-state="open"]:not([data-feature-tip])',
   '[role="alertdialog"][data-state="open"]',
   '[role="menu"][data-state="open"]',

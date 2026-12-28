@@ -72,4 +72,4 @@ Use [`docs/speak/`](../../../docs/speak/README.md) as the reference shape.
 
 ## Before finishing
 
-Commit only when the user asks. Never stage `.handover/`, `.context/`, or `.private/`.
+Follow the commit and push rules in [AGENTS.md](../../../AGENTS.md). Never stage `.handover/`, `.context/`, or `.private/`.

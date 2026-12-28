@@ -4,6 +4,8 @@
  * When thoughts are missing, `adminQuestion` surfaces a prompt visible only to admins.
  */
 export type PrototypeAbout = {
+  /** The lab includes the About trigger in its toolbar to keep floating controls off the stage. */
+  inHeader?: boolean;
   /** What this prototype is, in plain language. */
   what: string;
   /** Author's design intent — only when sourced from their notes/docs. */
@@ -58,6 +60,24 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "arcadia-shell",
+    title: "Arcadia shells",
+    description: "Compare three ways to talk to a team, follow its work and review a decision.",
+    about: {
+      inHeader: true,
+      what:
+        "Three interactive layouts for the same simulated Arcadia conversation. " +
+        "Presence gives the team one voice, Roster gives everyone a thread, " +
+        "and Briefing puts the next decision first.",
+      authorThoughts: "This top area takes up what feels like too much space on mobile.",
+      howToUse:
+        "Start the sample trip, preview the decision, and switch layouts mid-draft to compare them. " +
+        "On a phone, the numbered button at the top right opens the layouts, scenes and reset. " +
+        "All activity is simulated.",
+    },
+    ranking: { importance: 9, createdAt: "2026-12-25", updatedAt: "2026-12-25" },
+  },
+  {
     slug: "session-glyphs",
     title: "Session glyphs",
     description:
@@ -94,6 +114,17 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-11-13",
       updatedAt: "2026-11-13",
+    },
+  },
+  {
+    slug: "connector-activity",
+    title: "Connector activity",
+    description: "Live Ergon reads and writes, expandable receipts, and a grouped timeline.",
+    about: {
+      what: "Six synthetic Ergon calls and timelines rendered by the chat message component.",
+      howToUse:
+        "Open Details to inspect receipts, then use Complete comment to settle the grouped write.",
+      adminQuestion: "How prominent should writes look alongside completed reads?",
     },
   },
   {
@@ -149,6 +180,25 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "recipe-card",
+    title: "Recipe card",
+    description:
+      "A glance recipe card that opens in place into the full recipe, sized by the width it is given.",
+    about: {
+      what: "A redesign of the chat recipe card. Collapsed: title, times, grouped one-line ingredients and the first step headlines, at a bounded height. Opened: details that fold away once you start cooking, ingredients and steps (tabbed when narrow, side by side when wide), and muted tips. The shipped card renders below for comparison.",
+      authorThoughts:
+        "The content is good, but the UI is cluttered and a bit hard to actually parse through. I want the same level of quality as nyt cooking, gronda, or higher. Ingredients list (measurements, ingredient name, ingredient prep (i.e., rolled 3--4mm, microplaned, freshly cracked, etc)) each styled distinctly with proper visual hierarchy. So that user can move ingredient names fluidly, look a little closer to see quantities, and prep.",
+      howToUse:
+        "Pick a recipe and a frame width, then click the card to open it. Check the streaming and sparse recipes too: they exercise the partial and fallback paths.",
+    },
+    ranking: {
+      importance: 7,
+      frequency: 3,
+      createdAt: "2026-12-09",
+      updatedAt: "2026-12-09",
+    },
+  },
+  {
     slug: "spatial-archetypes",
     title: "Spatial Archetypes",
     description:
@@ -184,6 +234,19 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-06-19",
       updatedAt: "2026-06-19",
+    },
+  },
+  {
+    slug: "composer-onboarding",
+    title: "Composer lessons",
+    description:
+      "The composer's in-place lessons (send key, search and memory, /btw, threads) on the real, docked composer.",
+    about: {
+      what: "The shipped CoreInput docked at the bottom, as in Chat and Arcadia, running its own lessons on simulated sends and your real lesson progress.",
+      howToUse:
+        "Start lessons runs every lesson this surface can teach, one after another: do what each one says and it moves on. Switch between Arcadia and Chat, and check light and dark, a narrow window and Reduce Motion.",
+      adminQuestion:
+        "Should a learned send key turn the hint beside Send into keycaps, or disappear?",
     },
   },
   {
@@ -250,6 +313,7 @@ export const prototypes: PrototypeEntry[] = [
     description:
       "Developer bench for the chat composer — the shipped CoreInput under width and prop controls, plus every footer control isolated with pinned states.",
     about: {
+      inHeader: true,
       what: "A working bench for CoreInput: the production composer on a resizable stage with simulated sends, and a focus view that renders each footer control (tool toggles, model + effort, context effort, context badge, send button, overflow, attachments, lumen shell) on the real shell with lab-driven state.",
       howToUse:
         "Product view: type and press Enter to run the simulated send cycle; use the panel to hit each width breakpoint and prop. Focus view: pick a control, compare its pinned states, and deep-link it with ?view=focus&control=<id> while you edit its file.",
@@ -452,6 +516,25 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-11-14",
       updatedAt: "2026-11-14",
+    },
+  },
+  {
+    slug: "jev-stage",
+    title: "Jev Stage",
+    description:
+      "Stage with Jev as the first hop: a cheap intelligent switch that ranks direct tools and LLM paths (Respond / Orchestrate), with an insight panel for confidence and spend.",
+    about: {
+      what: "A promotable Stage fork. User messages hit Jev first; Jev ranks Stage-surface tools and LLM tools (streamed Respond with $0.20/$0.10 budgets, Arcadia-shaped Orchestrate). Real /stage is untouched. Insight panel pages past turns with confidence, cost, and thumbs evals.",
+      howToUse:
+        "Open the lab, send a message. Watch the sticky Insight card: what Jev ranked, top confidences, spend glance. Thumbs and an optional note evaluate the turn. Mobile uses a chip that opens a sheet.",
+      authorThoughts:
+        "Jev as a very cheap, very fast way to process the user's message while using the full power of language models where reasonable, but directly invoking tools when that's more likely what the user is trying to do.",
+    },
+    ranking: {
+      importance: 9,
+      frequency: 5,
+      createdAt: "2026-11-20",
+      updatedAt: "2026-11-20",
     },
   },
 ];

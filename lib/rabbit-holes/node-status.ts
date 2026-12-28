@@ -1,7 +1,7 @@
 import type { RabbitHoleStep } from "@/lib/sidebar/session-signal";
 
 import { isRabbitHoleStep } from "@/lib/sidebar/session-signal";
-import { SESSION_WORKING_STALE_MS } from "@/lib/sidebar/session-signal-timing";
+import { rabbitHoleGenerationHasStalled } from "@/lib/rabbit-holes/generation-step";
 
 const MAX_KEY_POINTS = 6;
 
@@ -50,9 +50,7 @@ export function resolveRabbitHoleNodeStatus(
     : [];
 
   if (session.generating_node_id === nodeId) {
-    const updated = session.updated_at ? Date.parse(session.updated_at) : Number.NaN;
-
-    if (!Number.isNaN(updated) && now - updated > SESSION_WORKING_STALE_MS) {
+    if (rabbitHoleGenerationHasStalled(session.updated_at, now)) {
       return { state: "stalled" };
     }
 

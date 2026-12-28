@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { createClient } from "@supabase/supabase-js";
 
 import type { RabbitHoleSessionMetadata } from "@/app/rabbitholes/_lib/sessionStorage";
 import type { RabbitHoleToolsetDeps } from "@/lib/llm/rabbit-hole-toolset/deps";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 
 import { gateResponseSize } from "@/lib/llm/rabbit-hole-toolset/access";
+import { getRabbitHoleReadSession } from "@/data/supabase/rabbitholes";
 import { createRabbitHoleCreateTools } from "@/lib/llm/rabbit-hole-toolset/create-tools";
 import { rabbitHoleToolsetInstructions } from "@/lib/llm/rabbit-hole-toolset/instructions";
 import { createRabbitHoleReadTools } from "@/lib/llm/rabbit-hole-toolset/read-tools";
@@ -17,6 +19,17 @@ import {
   shapeRabbitHoleNode,
   shapeRabbitHoleSession,
 } from "@/lib/llm/rabbit-hole-toolset/shape";
+import {
+  CONTRADICTION_QUOTE,
+  CONTRADICTION_URL,
+  EVIDENCE_CASES,
+  makeRetrievalSession,
+  RETRIEVAL_NODE_ID,
+  RETRIEVAL_SECTION_ID,
+  RETRIEVAL_SESSION_ID,
+  SUPPORT_QUOTE,
+  SUPPORT_URL,
+} from "../fixtures/rabbit-hole-retrieval";
 
 const USER = "user-1";
 const OTHER_USER = "user-2";
@@ -97,6 +110,7 @@ type FakeOptions = {
 
 function makeDeps(options: FakeOptions = {}) {
   const session = options.session ?? makeSession();
+  const saved = new Map<string, RabbitHoleSession>();
   const scheduled: Array<{ sessionId: string; nodeId: string; serializedSession: string }> = [];
   let idCounter = 0;
   const deps: RabbitHoleToolsetDeps = {
@@ -114,12 +128,21 @@ function makeDeps(options: FakeOptions = {}) {
       ],
       error: null,
     }),
-    getSession: async (id) => ({ data: id === session.sessionId ? session : null, error: null }),
+    getSession: async (id) => ({
+      data: saved.get(id) ?? (id === session.sessionId ? session : null),
+      error: null,
+    }),
     getSessionOwnerId: async (id) =>
-      id === session.sessionId ? (options.ownerId === undefined ? USER : options.ownerId) : null,
+      saved.has(id) || id === session.sessionId
+        ? options.ownerId === undefined
+          ? USER
+          : options.ownerId
+        : null,
     checkSpend: async () => options.spend ?? { ok: true },
     scheduleGeneration: async (params) => {
       scheduled.push(params);
+      // Like the real scheduler, the session is saved before this resolves.
+      saved.set(params.sessionId, JSON.parse(params.serializedSession));
 
       return { jobId: "job" };
     },
@@ -174,7 +197,7 @@ describe("session and node shaping", () => {
     ]);
   });
 
-  test("high_level carries structure only; overview adds takeaways; detailed adds content", () => {
+  test("high_level carries the compact map; overview adds takeaways; detailed adds content", () => {
     const high = shapeRabbitHoleSession(makeSession(), "high_level");
     const overview = shapeRabbitHoleSession(makeSession(), "overview");
     const detailed = shapeRabbitHoleSession(makeSession(), "detailed");
@@ -245,6 +268,154 @@ describe("response size gate", () => {
 });
 
 describe("read tools", () => {
+  test("the map routes by root question, parent link and stored orientation", async () => {
+    const session = makeRetrievalSession("supported");
+    const { deps } = makeDeps({ session });
+    const tools = createRabbitHoleReadTools({ sbUserId: USER, deps });
+    const map = await run(tools.get_rabbit_hole, {
+      sessionId: session.sessionId,
+      detail: "high_level",
+    });
+
+    expect(map.rootQuestion).toBe(session.rootQuestion);
+    expect(map.nodes).toContainEqual(
+      expect.objectContaining({
+        nodeId: RETRIEVAL_NODE_ID,
+        parentNodeId: session.rootNodeId,
+        orientation: expect.stringContaining("dry-weather overflow"),
+      })
+    );
+    expect(JSON.stringify(map)).toContain("Bypass gate trial");
+    expect(JSON.stringify(map)).not.toContain("18%");
+  });
+
+  for (const evidence of EVIDENCE_CASES) {
+    test(`reads the section caveat and resolves ${evidence} captured passages independently of links`, async () => {
+      const { deps } = makeDeps({ session: makeRetrievalSession(evidence) });
+      const tools = createRabbitHoleReadTools({ sbUserId: USER, deps });
+      const ref = { sessionId: RETRIEVAL_SESSION_ID, nodeId: RETRIEVAL_NODE_ID };
+      const article = await run(tools.get_rabbit_hole_node_section, {
+        ...ref,
+        sectionId: RETRIEVAL_SECTION_ID,
+      });
+      const expectedSources = [
+        {
+          sourceId: "pilot",
+          url: SUPPORT_URL,
+          title: "Larkspur pilot log",
+          capturedPassages: evidence === "missing" ? [] : [SUPPORT_QUOTE],
+        },
+      ];
+      if (evidence === "contradictory")
+        expectedSources.push({
+          sourceId: "audit",
+          url: CONTRADICTION_URL,
+          title: "Larkspur audit",
+          capturedPassages: [CONTRADICTION_QUOTE],
+        });
+
+      expect(article.section).toMatchObject({
+        id: RETRIEVAL_SECTION_ID,
+        text: expect.stringContaining("The sensor was disabled during storms"),
+        sourceLinks: expectedSources,
+      });
+      const source = await run(tools.get_rabbit_hole_node, {
+        ...ref,
+        view: "sources",
+        sourceId: "pilot",
+      });
+      expect(source.sources).toEqual([expect.objectContaining(expectedSources[0]!)]);
+      expect(source).not.toHaveProperty("articleText");
+      expect(
+        (await run(tools.get_rabbit_hole_node, { ...ref, view: "sources", sourceId: "wrong" })).ok
+      ).toBe(false);
+    });
+  }
+
+  test("ownership precedes any projected data fetch", async () => {
+    const { deps } = makeDeps({ ownerId: OTHER_USER });
+    deps.getReadSession = async () => {
+      throw new Error("unexpected fetch");
+    };
+    const tools = createRabbitHoleReadTools({ sbUserId: USER, deps });
+
+    expect(
+      await run(tools.get_rabbit_hole_node, {
+        sessionId: SESSION_ID,
+        nodeId: ROOT,
+        view: "summary",
+      })
+    ).toEqual({ ok: false, error: "Rabbit hole not found." });
+  });
+
+  test("summary view falls back to a stored preview without including a legacy article body", async () => {
+    const session = makeRetrievalSession("supported");
+    const node = Object.values(session.nodesById).find((item) => item.preview)!;
+    const { deps } = makeDeps({ session });
+    const tools = createRabbitHoleReadTools({ sbUserId: USER, deps });
+    const summary = await run(tools.get_rabbit_hole_node, {
+      sessionId: session.sessionId,
+      nodeId: node.id,
+      view: "summary",
+    });
+
+    expect(summary.summary).toBeNull();
+    expect(summary.preview).toBe(node.preview);
+    expect(summary).not.toHaveProperty("articleText");
+  });
+
+  test("production projections scope Supabase selectors to the requested rows and fields", async () => {
+    const requests: URL[] = [];
+    const client = createClient("https://supabase.example", "synthetic-key", {
+      auth: { persistSession: false },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          requests.push(url);
+          return Response.json(
+            url.pathname.endsWith("/rabbit_hole_sessions")
+              ? { session_id: SESSION_ID, root_question: "Test", created_at: NOW }
+              : []
+          );
+        },
+      },
+    });
+    const read = async (projection: Parameters<typeof getRabbitHoleReadSession>[1]) => {
+      requests.length = 0;
+      expect((await getRabbitHoleReadSession(SESSION_ID, projection, client)).error).toBeNull();
+      return Object.fromEntries(
+        requests.map((url) => [
+          url.pathname.split("/").at(-1)!,
+          Object.fromEntries(url.searchParams),
+        ])
+      );
+    };
+
+    const map = await read({ kind: "map" });
+    expect(map.rabbit_hole_nodes?.select).not.toContain("article_html");
+    expect(map.rabbit_hole_sources).toBeUndefined();
+    expect(map.rabbit_hole_path_segments).toBeDefined();
+
+    const summary = await read({ kind: "summary", nodeId: CHILD });
+    expect(summary.rabbit_hole_nodes?.node_id).toBe(`eq.${CHILD}`);
+    expect(summary.rabbit_hole_nodes?.select).toContain("summary");
+    expect(summary.rabbit_hole_nodes?.select).not.toContain("article_html");
+    expect(summary.rabbit_hole_path_segments).toBeUndefined();
+
+    const sources = await read({ kind: "sources", nodeId: CHILD, sourceId: "s1" });
+    expect(sources.rabbit_hole_sources).toMatchObject({
+      node_id: `eq.${CHILD}`,
+      source_id: "eq.s1",
+    });
+    expect(sources.rabbit_hole_nodes?.select).not.toContain("article_html");
+
+    const section = await read({ kind: "section", nodeId: CHILD });
+    expect(section.rabbit_hole_nodes?.node_id).toBe(`eq.${CHILD}`);
+    expect(section.rabbit_hole_nodes?.select).toContain("article_html");
+    expect(section.rabbit_hole_sources?.node_id).toBe(`eq.${CHILD}`);
+    expect(section.rabbit_hole_branch_suggestions).toBeUndefined();
+  });
+
   test("list and search return the user's sessions with urls", async () => {
     const { deps } = makeDeps();
     const tools = createRabbitHoleReadTools({ sbUserId: USER, deps });
@@ -528,16 +699,15 @@ describe("create tools", () => {
   test("only the drawer's own session pulls the viewport to the new node", async () => {
     const written: unknown[] = [];
     const writer = { write: (part: unknown) => void written.push(part) };
-    const { deps } = makeDeps();
     const inSession = createRabbitHoleCreateTools({
       sbUserId: USER,
-      deps,
+      deps: makeDeps().deps,
       writer: writer as never,
       currentSessionId: SESSION_ID,
     });
     const elsewhere = createRabbitHoleCreateTools({
       sbUserId: USER,
-      deps,
+      deps: makeDeps().deps,
       writer: writer as never,
       currentSessionId: OTHER_SESSION_ID,
     });

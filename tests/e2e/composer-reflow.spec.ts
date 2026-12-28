@@ -26,7 +26,7 @@ const html = () => `<!doctype html><html><head><meta charset="utf-8">
 <style>${css}</style>
 <style>body{margin:0;padding:16px;font-family:system-ui,sans-serif}</style>
 </head><body class="bg-background text-foreground"><div id="root"></div>
-<script src="/fixture.js"></script></body></html>`;
+<script type="module" src="/fixture.js"></script></body></html>`;
 
 test.beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "organic-composer-reflow-"));
@@ -376,9 +376,23 @@ test.describe("phone (touch)", () => {
     const box = (await menu.boundingBox())!;
     const area = (await page.locator('[data-reflow="area"]').boundingBox())!;
 
-    // Wider than the draft's one-line column, as wide as the settings panel, centred on xs.
+    // Wider than the draft's one-line column, as wide as the settings panel, and on xs inset from
+    // both ends of the composer and centred (compact.css).
+    const inset = await page.evaluate(() => {
+      const probe = document.createElement("div");
+
+      probe.style.width = "var(--spacing-inset-md)";
+      document.body.append(probe);
+      const { width } = probe.getBoundingClientRect();
+
+      probe.remove();
+
+      return width;
+    });
+
+    expect(inset).toBeGreaterThan(0);
     expect(box.width).toBeGreaterThan(area.width);
-    expect(box.width).toBeCloseTo(Math.min(340, 375 - 32), 0);
+    expect(box.width).toBeCloseTo(Math.min(340, shell.width - 2 * inset), 0);
     expect(Math.abs(box.x + box.width / 2 - (shell.x + shell.width / 2))).toBeLessThanOrEqual(1);
     // No option label wraps onto a second line.
     const wrapped = await menu

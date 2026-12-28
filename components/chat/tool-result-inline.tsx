@@ -10,12 +10,14 @@ type ToolResultPinButtonProps = {
   isPinned: boolean;
   onTogglePin: () => void;
   showPin?: boolean;
+  quiet?: boolean;
 };
 
 export function ToolResultPinButton({
   isPinned,
   onTogglePin,
   showPin = true,
+  quiet = false,
 }: ToolResultPinButtonProps) {
   if (!showPin) {
     return null;
@@ -27,7 +29,8 @@ export function ToolResultPinButton({
       aria-pressed={isPinned}
       className={cn(
         "h-6 w-6 shrink-0 grid place-content-center rounded text-muted-foreground",
-        "hover:bg-background-tertiary/60 hover:text-foreground transition-colors"
+        "hover:text-foreground transition-colors",
+        quiet ? "organic-focus" : "hover:bg-background-tertiary/60"
       )}
       type="button"
       onClick={(event) => {

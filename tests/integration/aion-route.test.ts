@@ -1,6 +1,7 @@
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 
 import * as llmRateLimit from "@/lib/rate-limit/llm";
+import { isRuntimeSnapshotEnabled } from "@/lib/runtime/snapshot";
 
 import { mockModulePreservingReal } from "../helpers/module-mock";
 
@@ -195,7 +196,17 @@ describe("POST /api/ai/aion (integration)", () => {
     expect(typeof call.model).toBe("string");
     expect(call.model.length > 0).toBe(true);
     expect(typeof call.instructions).toBe("string");
-    expect(call.instructions).toMatch(/\n\nAdditional Info:\nThe current date and hour \(UTC\) is \d{4}-\d{2}-\d{2}T\d{2}:00Z$/);
+    const [datedPrompt, runtime, ...extra] = String(call.instructions).split("\nRuntime: ");
+    expect(datedPrompt).toMatch(
+      /\n\nAdditional Info:\nThe current date and hour \(UTC\) is \d{4}-\d{2}-\d{2}T\d{2}:00Z$/
+    );
+    expect(extra).toHaveLength(0);
+    if (isRuntimeSnapshotEnabled(process.env)) {
+      expect(runtime).toContain("model=" + call.model + " ");
+      expect(runtime).toEndWith("time=" + datedPrompt!.split(" ").at(-1));
+    } else {
+      expect(runtime).toBeUndefined();
+    }
     expect(call.tools != null).toBe(true);
     expect(call.tools!.search_memories != null).toBe(true);
     expect(call.tools!.show_memories != null).toBe(true);

@@ -1,10 +1,10 @@
 import { getMessages } from "@/data/supabase/chat";
+import { claimArcadiaCompaction } from "@/lib/chat/arcadia-compaction-lock";
 import { selectArcadiaContextMessages } from "@/lib/chat/arcadia-token-context";
 import { messageTextTokenCountSync } from "@/lib/chat/token-count";
 import {
   condenseArcadiaContext,
   filterCondenseCandidates,
-  loadExistingThreadSummary,
 } from "@/lib/llm/arcadia-context-condenser";
 import { createLogger } from "@/lib/logger";
 
@@ -25,62 +25,76 @@ export async function runArcadiaContextCondensation(
   const { chatId, modelId } = params;
   const startedAt = performance.now();
 
-  const allMessagesResult = await getMessages(chatId);
+  const claim = await claimArcadiaCompaction(chatId);
 
-  if (allMessagesResult.error || !allMessagesResult.data) {
-    logger.error("runArcadiaContextCondensation", "Failed to load messages", {
+  if (!claim.ok) {
+    logger.log("runArcadiaContextCondensation", "Skipped condensation", {
       chatId,
-      error: allMessagesResult.error,
+      reason: claim.reason,
     });
 
     return;
   }
 
-  const allMessages = allMessagesResult.data;
-  const selection = selectArcadiaContextMessages(allMessages, {
-    countTokens: messageTextTokenCountSync,
-  });
+  try {
+    const allMessagesResult = await getMessages(chatId);
 
-  if (!selection.needsCondensation || selection.messagesToCondense.length === 0) {
-    logger.log("runArcadiaContextCondensation", "No condensation needed", { chatId });
+    if (allMessagesResult.error || !allMessagesResult.data) {
+      logger.error("runArcadiaContextCondensation", "Failed to load messages", {
+        chatId,
+      });
 
-    return;
-  }
+      return;
+    }
 
-  const messagesToCondense = await filterCondenseCandidates({
-    chatId,
-    allMessages,
-    messagesToCondense: selection.messagesToCondense,
-  });
+    const allMessages = allMessagesResult.data;
+    const selection = selectArcadiaContextMessages(allMessages, {
+      countTokens: messageTextTokenCountSync,
+    });
 
-  if (messagesToCondense.length === 0) {
-    logger.log("runArcadiaContextCondensation", "Condensation already up to date", { chatId });
+    if (!selection.needsCondensation || selection.messagesToCondense.length === 0) {
+      logger.log("runArcadiaContextCondensation", "No condensation needed", { chatId });
 
-    return;
-  }
+      return;
+    }
 
-  const existingSummary = await loadExistingThreadSummary(chatId);
-  const condenseResult = await condenseArcadiaContext({
-    chatId,
-    modelId,
-    messagesToCondense,
-    existingSummary,
-  });
+    const messagesToCondense = filterCondenseCandidates({
+      lastSummarizedMessageId: claim.lastSummarizedMessageId,
+      allMessages,
+      messagesToCondense: selection.messagesToCondense,
+    });
 
-  if (condenseResult.error) {
-    logger.error("runArcadiaContextCondensation", "Background condensation failed", {
+    if (messagesToCondense.length === 0) {
+      logger.log("runArcadiaContextCondensation", "Condensation already up to date", { chatId });
+
+      return;
+    }
+
+    const condenseResult = await condenseArcadiaContext({
+      claim,
+      modelId,
+      messagesToCondense,
+    });
+
+    if (condenseResult.error) {
+      logger.error("runArcadiaContextCondensation", "Background condensation failed", {
+        chatId,
+        error: condenseResult.error,
+        condensedMessageCount: messagesToCondense.length,
+      });
+
+      return;
+    }
+
+    logger.log("runArcadiaContextCondensation", "Background condensation complete", {
       chatId,
-      error: condenseResult.error,
+      modelId,
       condensedMessageCount: messagesToCondense.length,
+      durationMs: Math.round(performance.now() - startedAt),
     });
-
-    return;
+  } catch {
+    logger.error("runArcadiaContextCondensation", "Could not compact this thread");
+  } finally {
+    await claim.release();
   }
-
-  logger.log("runArcadiaContextCondensation", "Background condensation complete", {
-    chatId,
-    modelId,
-    condensedMessageCount: messagesToCondense.length,
-    durationMs: Math.round(performance.now() - startedAt),
-  });
 }

@@ -17,7 +17,18 @@ import { createKanbanBoardTool, type KanbanStreamWriter } from "@/lib/llm/kanban
 import { KANBAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/kanban";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
+import {
+  COMPOSER_LESSON_TOOL_INSTRUCTIONS,
+  createShowComposerLessonTool,
+} from "@/lib/llm/composer-lesson-tool";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
+import {
+  ERGON_CHECKPOINT_INSTRUCTIONS,
+  ERGON_RESUME_CHECKPOINT_INSTRUCTIONS,
+} from "@/lib/llm/ergon-checkpoint-tools";
+import { reminderTimeInstructions } from "@/lib/ergon/reminder-time";
 import { createChronosTools, CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
 import { MANAGE_TASKS_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/ergon";
@@ -34,6 +45,7 @@ import {
 } from "@/lib/llm/delphi-memory-tools";
 import { createRenderGenUiTool } from "@/lib/llm/gen-ui-tool";
 import { createGithubReadTools } from "@/lib/llm/github-tools";
+import { githubMainChatAccess, githubMainChatInstructions } from "@/lib/github/access";
 import { createGatherRestaurantTool } from "@/lib/llm/restaurant-tool";
 import {
   createGetFullChatHistoryTool,
@@ -48,7 +60,9 @@ import {
 import {
   DELPHI_GEN_UI_TOOL_INSTRUCTIONS,
   GEN_UI_TOOL_INSTRUCTIONS,
+  GEN_UI_CHOICE_GUIDANCE,
 } from "@/lib/system-prompt/gen-ui";
+import { EVIDENCE_CLAIMS_INSTRUCTIONS } from "@/lib/system-prompt/evidence-claims";
 import { GITHUB_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/github";
 import { RESTAURANT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/restaurant";
 import { createStrataHubAssistantTools } from "@/lib/llm/strata-assistant-tools";
@@ -103,6 +117,11 @@ export type CompileChatToolsParams = {
   chatId?: string;
   /** `validatedMessages.length` — how many turns the model already has in context. */
   initialMessageCount?: number;
+  /**
+   * Ids of the messages in context. Arcadia keeps old pinned turns beside the recent block,
+   * so a count alone would make the history tool skip as many omitted turns as there are pins.
+   */
+  contextMessageIds?: readonly string[];
   sbUserId: string;
   writer?: WebSearchStreamWriter;
   /** Rabbit hole drawer assistant tools. */
@@ -117,6 +136,8 @@ export type CompileChatToolsParams = {
    * `startErgonConnectionSnapshot`). When omitted, compilation starts its own single read.
    */
   ergonConnection?: Promise<ErgonConnectionRecord | null>;
+  /** The browser's IANA time zone, used to resolve and echo reminder times. */
+  userTimeZone?: string;
 };
 
 /**
@@ -138,6 +159,7 @@ async function compileBaseChatTools({
   chatStyle,
   chatId,
   initialMessageCount,
+  contextMessageIds,
   sbUserId,
   writer,
   rabbitHoleSessionId,
@@ -146,6 +168,7 @@ async function compileBaseChatTools({
   rabbitHoleNodes,
   multitaskOrchestrator,
   ergonConnection,
+  userTimeZone,
 }: CompileChatToolsParams): Promise<{ tools: ToolSet; toolInstructions: string }> {
   if (experience === "rabbit_hole" && (rabbitHoleSessionId || multitaskOrchestrator)) {
     const rhTools = createRabbitHoleAssistantTools({
@@ -170,6 +193,8 @@ async function compileBaseChatTools({
       toolInstructions +=
         "\nYou have read-only access to search_memories for personalization. Rabbit hole chat never writes to the user's memory store — recall only.\n";
     }
+
+    toolInstructions += `\n${writeReceiptInstructions()}`;
 
     const baseCompiled = { tools, toolInstructions };
 
@@ -226,8 +251,9 @@ async function compileBaseChatTools({
 
     Object.assign(tools, delphi.tools);
     toolInstructions += delphi.toolInstructions ? `${delphi.toolInstructions}\n` : "";
+    toolInstructions += writeReceiptInstructions();
 
-    tools["render_gen_ui"] = createRenderGenUiTool();
+    tools["render_gen_ui"] = createRenderGenUiTool("display-only");
     toolInstructions += `${DELPHI_GEN_UI_TOOL_INSTRUCTIONS}\n`;
 
     if (toolInstructions.length > 0) {
@@ -265,7 +291,7 @@ async function compileBaseChatTools({
   }
 
   const tools: ToolSet = {};
-  let toolInstructions = "";
+  let toolInstructions = `${EVIDENCE_CLAIMS_INSTRUCTIONS}\n`;
 
   if (useMemory) {
     const memorySearchTool = createMemorySearchTool(sbUserId, writer);
@@ -290,15 +316,26 @@ async function compileBaseChatTools({
   // Durable Ergon todos: always available so Aion can capture/manage tasks in any chat.
   tools["manage_tasks"] = createManageTasksTool();
   toolInstructions += `${MANAGE_TASKS_TOOL_INSTRUCTIONS}\n`;
+  // One rule covers every write tool in this path, connected tickets included.
+  toolInstructions += writeReceiptInstructions();
+
+  // Composer lessons exist on the surfaces whose composer runs them: main chat and Arcadia.
+  if (experience === undefined || experience === "arcadia") {
+    tools[SHOW_COMPOSER_LESSON_TOOL_NAME] = createShowComposerLessonTool();
+    toolInstructions += `${COMPOSER_LESSON_TOOL_INSTRUCTIONS}\n`;
+  }
 
   // One read of the user's Ergon connection serves every Ergon gate below. Callers that already
   // started it earlier in the request pass it in, so the round trip overlaps other setup.
   const ergonSnapshot = ergonConnection ?? startErgonConnectionSnapshot(sbUserId);
 
-  // Mira's agents-scoped path stands in for the chat's write ticket tools on her turns.
+  // Mira's toolset already includes the ticket tools permitted by her connector.
   const ticketTools = useErgonAgent
     ? {}
-    : await createErgonTicketTools(sbUserId, { connectionSnapshot: ergonSnapshot });
+    : await createErgonTicketTools(sbUserId, {
+        connectionSnapshot: ergonSnapshot,
+        userTimeZone,
+      });
 
   if (Object.keys(ticketTools).length > 0) {
     Object.assign(tools, ticketTools);
@@ -314,7 +351,10 @@ async function compileBaseChatTools({
   }
 
   const ergonAgentTools = useErgonAgent
-    ? await createErgonAgentTools(sbUserId, { connectionSnapshot: ergonSnapshot })
+    ? await createErgonAgentTools(sbUserId, {
+        connectionSnapshot: ergonSnapshot,
+        userTimeZone,
+      })
     : {};
 
   if (Object.keys(ergonAgentTools).length > 0) {
@@ -322,8 +362,24 @@ async function compileBaseChatTools({
     toolInstructions += `${ERGON_AGENT_INSTRUCTIONS}\n`;
   }
 
+  if ("ergon_resume_checkpoint" in tools) {
+    const instructions =
+      "ergon_save_checkpoint" in tools
+        ? ERGON_CHECKPOINT_INSTRUCTIONS
+        : ERGON_RESUME_CHECKPOINT_INSTRUCTIONS;
+
+    toolInstructions += `${instructions}\n`;
+  }
+  if ("ergon_set_reminder" in tools) {
+    toolInstructions += `${reminderTimeInstructions(userTimeZone)}\n`;
+  }
+
   if (useGetMoreMessages && chatId != null && initialMessageCount != null) {
-    tools["get_more_chat_history"] = createGetMoreMessagesTool(chatId, initialMessageCount);
+    tools["get_more_chat_history"] = createGetMoreMessagesTool(
+      chatId,
+      initialMessageCount,
+      contextMessageIds
+    );
     tools["get_full_chat_history"] = createGetFullChatHistoryTool(chatId);
     tools["get_messages_from_date"] = createGetMessagesFromDateTool(chatId);
     toolInstructions +=
@@ -338,7 +394,9 @@ async function compileBaseChatTools({
     tools["make_mermaid_diagram"] = createMermaidDiagramTool({ writer, ownerId: sbUserId });
     toolInstructions +=
       "You can generate Mermaid diagrams using make_mermaid_diagram. The tool returns overview + detailed sources with shared node IDs. You may also include the overview in a ```mermaid code block for prose continuity.\n";
-    tools["render_gen_ui"] = createRenderGenUiTool();
+    tools["render_gen_ui"] = createRenderGenUiTool({
+      allowComposition: experience === "arcadia" && process.env.GEN_UI_COMPOSITION_PILOT === "true",
+    });
     tools["gather_restaurant"] = createGatherRestaurantTool({ sbUserId });
     toolInstructions += `${GEN_UI_TOOL_INSTRUCTIONS}\n`;
     toolInstructions += `${RESTAURANT_TOOL_INSTRUCTIONS}\n`;
@@ -367,6 +425,22 @@ async function compileBaseChatTools({
       });
       tools["fetch_recipe"] = createFetchRecipeTool();
       toolInstructions += `${MISE_TOOL_INSTRUCTIONS}\n`;
+    }
+  }
+
+  if (experience === undefined) {
+    tools["render_gen_ui"] = createRenderGenUiTool("choice-only");
+    toolInstructions += `${GEN_UI_CHOICE_GUIDANCE}\n`;
+  }
+
+  // Main chat (no experience token). The GitHub token is shared by the deployment, so this is
+  // gated far more tightly than the connector setting alone; see lib/github/access.ts.
+  if (!experience) {
+    const access = await githubMainChatAccess(sbUserId);
+
+    if (access) {
+      Object.assign(tools, createGithubReadTools({ sbUserId }));
+      toolInstructions += `${GITHUB_TOOL_INSTRUCTIONS}\n${githubMainChatInstructions(access)}\n`;
     }
   }
 

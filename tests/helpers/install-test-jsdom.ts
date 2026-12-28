@@ -22,7 +22,7 @@ function setGlobalProperty(name: string, value: unknown) {
  */
 function patchFocusForReactAria(win: JSDOMWindow): void {
   const ctors = [win.HTMLElement, win.Element, win.SVGElement].filter(
-    (C): C is typeof win.HTMLElement => Boolean(C?.prototype),
+    (C): C is typeof win.HTMLElement => Boolean(C?.prototype)
   );
   for (const C of ctors) {
     const proto = C.prototype as HTMLElement;
@@ -76,6 +76,8 @@ export function installTestJsdom(): void {
   setGlobalProperty("SVGElement", dom.window.SVGElement);
   setGlobalProperty("Node", dom.window.Node);
   setGlobalProperty("Event", dom.window.Event);
+  // Radix calls EventTarget.prototype methods directly on jsdom elements.
+  setGlobalProperty("EventTarget", dom.window.EventTarget);
   setGlobalProperty("CustomEvent", dom.window.CustomEvent);
   setGlobalProperty("NodeFilter", dom.window.NodeFilter);
   setGlobalProperty("MouseEvent", dom.window.MouseEvent);
@@ -91,6 +93,22 @@ export function installTestJsdom(): void {
   Object.defineProperty(dom.window, "ResizeObserver", {
     configurable: true,
     value: TestResizeObserver,
+  });
+  // JSDOM has no visualViewport. react-aria fills the gap under NODE_ENV=test with Bun's own
+  // EventTarget, which rejects JSDOM abort signals, so whichever suite imported it first broke
+  // later ones. Provide one from the same window instead.
+  Object.defineProperty(dom.window, "visualViewport", {
+    configurable: true,
+    writable: true,
+    value: Object.defineProperties(new dom.window.EventTarget(), {
+      width: { configurable: true, get: () => dom.window.innerWidth },
+      height: { configurable: true, get: () => dom.window.innerHeight },
+      offsetTop: { configurable: true, writable: true, value: 0 },
+      offsetLeft: { configurable: true, writable: true, value: 0 },
+      pageTop: { configurable: true, writable: true, value: 0 },
+      pageLeft: { configurable: true, writable: true, value: 0 },
+      scale: { configurable: true, writable: true, value: 1 },
+    }),
   });
   setGlobalProperty("getComputedStyle", dom.window.getComputedStyle.bind(dom.window));
   setGlobalProperty("requestAnimationFrame", (cb: FrameRequestCallback) => {

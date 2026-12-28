@@ -12,7 +12,7 @@ const ARCADIA_SETTINGS_GENERATION_REFILL_PER_MIN = 2;
 /** Arcadia chat settings modal: hard cap per sliding minute window. */
 const ARCADIA_SETTINGS_GENERATION_BURST_PER_MIN = 5;
 
-export type ArcadiaChatSettingsGenerationKind = "title" | "summary";
+export type ArcadiaChatSettingsGenerationKind = "title" | "summary" | "compact";
 
 export type RateLimitResult = {
   success: boolean;
@@ -42,6 +42,7 @@ function createArcadiaSettingsLimiter(prefix: string) {
 
 const titleLimiter = createArcadiaSettingsLimiter("ratelimit:arcadia-settings:title");
 const summaryLimiter = createArcadiaSettingsLimiter("ratelimit:arcadia-settings:summary");
+const compactLimiter = createArcadiaSettingsLimiter("ratelimit:arcadia-settings:compact");
 
 async function checkArcadiaSettingsGenerationLimit(
   kind: ArcadiaChatSettingsGenerationKind,
@@ -49,8 +50,9 @@ async function checkArcadiaSettingsGenerationLimit(
   chatId: string
 ): Promise<RateLimitResult> {
   const key = `${userId}:${chatId}`;
-  const { bucketLimiter, burstLimiter } = kind === "title" ? titleLimiter : summaryLimiter;
-  const label = kind === "title" ? "title" : "summary";
+  const { bucketLimiter, burstLimiter } =
+    kind === "title" ? titleLimiter : kind === "compact" ? compactLimiter : summaryLimiter;
+  const label = kind === "title" ? "title" : kind === "compact" ? "compact" : "summary";
 
   const burst = await runLimiter(`checkArcadiaSettingsGenerationLimit:${kind}:burst`, () =>
     burstLimiter.limit(key)
@@ -95,4 +97,11 @@ export async function checkArcadiaSettingsSummaryLimit(
   chatId: string
 ): Promise<RateLimitResult> {
   return checkArcadiaSettingsGenerationLimit("summary", userId, chatId);
+}
+
+export async function checkArcadiaSettingsCompactLimit(
+  userId: string,
+  chatId: string
+): Promise<RateLimitResult> {
+  return checkArcadiaSettingsGenerationLimit("compact", userId, chatId);
 }

@@ -14,6 +14,7 @@ mapped to our production knobs.
 - Chat *route* loading (thread hydrate): [`lib/chat/chat-page-loading-timing.ts`](../../lib/chat/chat-page-loading-timing.ts) + [`styles/ChatPageLoading.css`](../../styles/ChatPageLoading.css) + [`components/chat/chat-page-loading.tsx`](../../components/chat/chat-page-loading.tsx)
 - Lab: `/sandbox/prototypes/llm-states` → **Processing burn (proto)**
 - App startup: `components/layout/startup-loading.tsx`; review alongside chat-route loading at `/sandbox/prototypes/loading-pages`.
+- Arcadia thread loading: [`app/sandbox/arcadia/_components/arcadia-page-loading.tsx`](../../app/sandbox/arcadia/_components/arcadia-page-loading.tsx). A skeleton of the thread column and composer dock in their real positions, using the Usage panel's neutral pulse (stops under reduced motion), so the thread fills in rather than replacing a centred presence. No caption.
 
 The app startup surface streams before root session/admin reads finish. It uses the existing liquid chrome SSR fill, then the adaptive background and a working `OrganicActivityMark`. The mark's standalone material uses 3px diffusion, 100% brightness, and 22% fill so its dots stay visible on light chrome. Its existing motion/reduced-motion behavior is retained. There is no entrance fade, exit hold, or minimum loader duration; resolving the session tree clears it immediately. A visible loader does not imply the composer is ready.
 
@@ -179,6 +180,14 @@ After burn-in settles, sustain uses **`ShinyText`** at `5s` (`PROCESSING_TEXT_BU
 — the same primitive and speed as legacy `ChatThinking`. Burn chars settle on
 `--ptb-shine-dim` (`#b5b5b5`), matching ShinyText at `background-position: 100%`.
 
+### Compaction row
+
+`/compact` reports in the thread, not in a toast: a `ThreadCompactionNotice` row under the
+message it was asked after, on the same icon-and-label line as the reasoning row. "Compacting
+context" uses the standard processing shimmer unchanged; the same row then burns into the result
+and stays there as a marker, in `--muted-foreground` because it is no longer an activity label.
+"Nothing to compact" and failures leave once the thread moves on.
+
 ### Title regeneration indication
 
 Sidebar and collapsed-thread titles stay in **one line box** (`thread-title` / `thread-title-line`).
@@ -203,6 +212,19 @@ Per-character color animation (`--ptb-in-color-duration: 0.2s`): bright leading 
 a visible color-burn wave across the label. No accent pulse on entry.
 
 Opt out of sustain with `sustainShimmer={false}`.
+
+### Text ripple
+
+Jev Stage renders new progress lines and streamed reply text with the timing in
+[`ripple-text-timing.ts`](../../components/design-system/ripple-text-timing.ts). Status uses a
+10ms grapheme stagger and streaming uses 5ms. The stagger compresses for long batches so the last
+grapheme starts within 500ms. Each grapheme reveals over 50ms and then settles to the line’s ink
+over 150ms. A new reply laid out as Markdown can enter as one surface in 180ms while keeping its
+links, code, and diagrams usable.
+
+Streaming keeps earlier graphemes steady, including when a new chunk follows a pause. Previously
+displayed lines stay steady on reopening or hydration. Reduced motion and forced colors show the
+words immediately.
 
 ### Accessibility
 

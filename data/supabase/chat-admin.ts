@@ -4,8 +4,8 @@ import { UIMessage } from "ai";
 
 import { Message } from "@/lib/schemas/chat";
 import { SimpleResult } from "@/types";
-import { convertUIMessageToMessage } from "@/lib/chat/message-transform";
-import { encryptForStorage } from "@/lib/crypto/message-encryption";
+import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
+import { decryptFromStorage, encryptForStorage } from "@/lib/crypto/message-encryption";
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 import { createLogger } from "@/lib/logger";
 
@@ -238,4 +238,42 @@ export async function recordThreadActivityWithAdmin(params: {
   }
 
   return { ok: true, error: null };
+}
+
+/**
+ * Reads one message with the admin client, decrypted for its owner. Caller passes the
+ * authenticated ownerId; the thread must belong to it. Null when the message no longer exists.
+ */
+export async function getMessageWithAdmin(params: {
+  chatId: string;
+  messageId: string;
+  ownerId: string;
+}): Promise<UIMessage | null> {
+  const { chatId, messageId, ownerId } = params;
+  const sb = supabaseAdmin;
+  const { data: thread } = await sb
+    .from("threads")
+    .select("id, owner_id")
+    .eq("id", chatId)
+    .single();
+
+  if (!thread || thread.owner_id !== ownerId) return null;
+  const { data: row } = await sb
+    .from("messages")
+    .select("*")
+    .eq("id", messageId)
+    .eq("thread_id", chatId)
+    .maybeSingle();
+
+  if (!row) return null;
+  const message = row as Message;
+
+  return convertMessageToUIMessage({
+    ...message,
+    content: decryptFromStorage(normalizeStoredString(message.content), {
+      userId: ownerId,
+      threadId: message.thread_id,
+      fieldName: "messages.content",
+    }),
+  });
 }

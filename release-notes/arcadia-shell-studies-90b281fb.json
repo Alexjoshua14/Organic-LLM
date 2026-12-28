@@ -1,0 +1,5 @@
+{
+  "title": "Compare Arcadia layout studies in the sandbox",
+  "detail": "A new prototype page shows different ways to arrange the conversation, team and composer, using sample data. Arcadia itself is unchanged.",
+  "path": "app/sandbox/prototypes/arcadia-shell/page.tsx"
+}

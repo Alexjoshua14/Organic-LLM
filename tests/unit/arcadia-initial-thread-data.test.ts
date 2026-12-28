@@ -80,7 +80,14 @@ describe("Arcadia initial thread persistence", () => {
       owner_id: OWNER,
       feature: "arcadia",
       path: `/sandbox/arcadia/${THREAD}`,
+      arcadia_multitask_view: false,
     });
+  });
+
+  test("creation stores the user's Multiagent default as the thread's view", async () => {
+    await globalThis.__realChat.createChat(THREAD, "arcadia", { arcadiaMultitaskView: true });
+
+    expect(inserted).toMatchObject({ feature: "arcadia", arcadia_multitask_view: true });
   });
 
   test("unauthenticated and missing-profile creation cannot write a thread", async () => {

@@ -11,8 +11,10 @@ import { exaSearchOptionsSchema, searchOptionsSchema } from "../exa/types";
 import { searchWeb, searchWebWithQuery } from "../exa/client";
 import { mapSearchResponseToExaSources } from "../exa/utils";
 
+import { publicMemoryFailure } from "@/lib/memory/memory-store-failure";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { models } from "@/lib/schemas/chat-models";
+import { MERMAID_DIAGRAM_TOOL_DESCRIPTION } from "@/lib/system-prompt/gen-ui";
 import { getMessages, getMessagesSince, getMessageCount, getNMessages } from "@/data/supabase/chat";
 import { checkExternalFetchLimit } from "@/lib/rate-limit/external-fetch";
 import { wrapWebSearchResultsForModel } from "@/lib/security/external-content";
@@ -250,7 +252,7 @@ export function createMemorySearchTool(
           rawQuery: trimmedQuery,
           queryRewriteUsed: false,
           rewrittenQueries: [trimmedQuery],
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: publicMemoryFailure(error),
           memories: [],
           count: 0,
         };
@@ -331,7 +333,7 @@ export function createListRecentMemoriesTool(userId: string, writer?: WebSearchS
           success: false,
           window: windowKey,
           since: sinceIso,
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: publicMemoryFailure(error),
           memories: [],
           count: 0,
           truncated: false,
@@ -347,8 +349,16 @@ export function createListRecentMemoriesTool(userId: string, writer?: WebSearchS
  *
  * @param chatId - Current chat/thread ID
  * @param alreadySentCount - Number of messages already in context (so we fetch only older ones)
+ * @param contextMessageIds - Ids already in context. When given, those are skipped by id, so
+ *   old pinned turns in context don't push the newest omitted turns out of the page.
  */
-export function createGetMoreMessagesTool(chatId: string, alreadySentCount: number) {
+export function createGetMoreMessagesTool(
+  chatId: string,
+  alreadySentCount: number,
+  contextMessageIds?: readonly string[]
+) {
+  const inContext = new Set(contextMessageIds ?? []);
+
   return tool({
     description:
       "Fetch older messages from this conversation when you need more context to answer the user. Call this when the user refers to something earlier in the chat that you don't have in your current context (e.g. a prior decision, topic, or detail).",
@@ -372,7 +382,12 @@ export function createGetMoreMessagesTool(chatId: string, alreadySentCount: numb
           };
         }
         const all = result.data ?? [];
-        const olderOnly = all.slice(0, clampedLimit);
+        // The newest sent + limit rows hold at least `limit` omitted ones once in-context ids
+        // are dropped. Without ids, assume the context is the newest contiguous block.
+        const olderOnly =
+          inContext.size > 0
+            ? all.filter((message) => !inContext.has(message.id)).slice(-clampedLimit)
+            : all.slice(0, clampedLimit);
         const { formatted, messagesUsed, tokenCount } = await formatAndCapMessagesByTokens(
           olderOnly,
           MAX_TOKENS_FOR_HISTORY
@@ -752,8 +767,7 @@ export function createMermaidDiagramTool(options?: {
   void verifyMermaidValidationWorks();
 
   return tool({
-    description:
-      "Generate a Mermaid diagram (overview + detailed) for the user's request. Use when a visual diagram would clarify the answer.",
+    description: MERMAID_DIAGRAM_TOOL_DESCRIPTION,
     inputSchema: MermaidDiagramToolSchema,
     execute: async ({ prompt, diagramType }) => {
       const generatorSystem = MERMAID_DIAGRAM_GENERATOR_SYSTEM_PROMPT;
