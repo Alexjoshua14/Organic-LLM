@@ -170,3 +170,24 @@ jobs:
 
       - name: Exercise migrations, votes, sharing, and ownership in disposable Postgres
         run: bash scripts/test-memory-feedback-db.sh
+
+  github-connections-database:
+    # Real Postgres and PostgREST under the production store, then two server processes sharing
+    # them, then each database guard removed in turn to prove the suite notices.
+    name: GitHub connections (database, two servers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Exercise the GitHub connection rules in disposable Postgres
+        run: bash scripts/test-github-connections-db.sh

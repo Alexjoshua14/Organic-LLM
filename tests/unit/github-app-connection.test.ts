@@ -637,7 +637,7 @@ describe("GitHub App: disconnect", () => {
 
 describe("GitHub App: main chat and tools", () => {
   test("every connected user gets the tools; the deployment token stays admin-only", async () => {
-    const settings = () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "acme/book", GITHUB_READ_TOKEN: "t" } as NodeJS.ProcessEnv);
+    const settings = () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "acme/book", GITHUB_READ_TOKEN: "t" } as unknown as NodeJS.ProcessEnv);
     const base = { loadSettings: settings, loadConnection: async () => null, loadUsername: async () => "someone" };
 
     expect(
@@ -662,7 +662,7 @@ describe("GitHub App: main chat and tools", () => {
     const used: (string | null)[] = [];
     const deps: GithubExecuteDeps = {
       userId: ALICE,
-      loadSettings: () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "alice-gh/notes", GITHUB_READ_TOKEN: "deploy" } as NodeJS.ProcessEnv),
+      loadSettings: () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "alice-gh/notes", GITHUB_READ_TOKEN: "deploy" } as unknown as NodeJS.ProcessEnv),
       resolveAppAccess: (profile, owner, repo) => resolveGithubRepoAccess(w.deps, profile, owner, repo),
       canUseDeploymentToken: async () => true,
       checkRateLimit: async () => ({ success: true }),
@@ -722,7 +722,7 @@ describe("GitHub App: main chat and tools", () => {
     const missingTable = async () => {
       throw new Error('relation "github_installation_links" does not exist');
     };
-    const settings = () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "acme/book", GITHUB_READ_TOKEN: "deploy" } as NodeJS.ProcessEnv);
+    const settings = () => loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: "acme/book", GITHUB_READ_TOKEN: "deploy" } as unknown as NodeJS.ProcessEnv);
     const access = { loadSettings: settings, loadAppAccounts: missingTable, loadConnection: missingTable, loadUsername: async () => "admin-gh" };
 
     expect(await githubMainChatAccess(ALICE, { ...access, isAdmin: async () => true })).toEqual({
@@ -770,7 +770,7 @@ describe("GitHub App: read errors and lazy reconcile", () => {
     return {
       userId: ALICE,
       loadSettings: () =>
-        loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: allow, GITHUB_READ_TOKEN: "deploy" } as NodeJS.ProcessEnv),
+        loadGithubReadSettings({ GITHUB_READ_ALLOWLIST: allow, GITHUB_READ_TOKEN: "deploy" } as unknown as NodeJS.ProcessEnv),
       resolveAppAccess: resolve,
       canUseDeploymentToken: async () => true,
       checkRateLimit: async () => ({ success: true }),
@@ -936,7 +936,7 @@ describe("GitHub App: legacy token reads", () => {
     const used: (string | null)[] = [];
     const deps = {
       userId: ALICE,
-      loadSettings: () => loadGithubReadSettings({} as NodeJS.ProcessEnv),
+      loadSettings: () => loadGithubReadSettings({} as unknown as NodeJS.ProcessEnv),
       resolveAppAccess: async () => null,
       loadConnection: async () => legacyRecord,
       checkRateLimit: async () => ({ success: true }),
