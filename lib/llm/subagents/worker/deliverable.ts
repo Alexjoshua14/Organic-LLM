@@ -5,6 +5,7 @@ import {
   prepareSubagentStep,
   subagentRunLimits,
 } from "./cost-limits";
+import { replayableMessages, throughLastToolResult } from "./replay";
 
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
@@ -13,6 +14,8 @@ import { readGatewayBilledCostUsd } from "@/lib/usage/gateway-attribution";
 const NO_REPORT = "The worker returned no report. The assignment is incomplete.";
 const WRAP_UP =
   "Return the requested report now in plain text. Cite the available evidence. Identify any missing information or failed operations. You cannot call tools or repeat an action.";
+/** Thinking counts toward the cap, so a run that can afford more than this gets a full step. */
+const MIN_REPORT_OUTPUT_TOKENS = 1_200;
 
 /** A model can also echo a previous turn's synthetic success message. */
 export function hasReport(text: string): boolean {
@@ -49,10 +52,19 @@ type Attempt = {
  * The SDK returns text from the last step only. Never promote earlier narration or a raw
  * tool result into a report. One text-only synthesis may use the original run's remaining
  * allowance and existing evidence. An unfinished action or approval must stay blocked.
+ *
+ * The request asks for the report in a closing user turn. Providers reject one that ends on the
+ * assistant's silent turn, and the system prompt and tools stay as the run sent them.
  */
 export function planReportRecovery(
   first: Attempt,
-  input: { modelId: string; research: boolean; messages: ModelMessage[]; instructions: string }
+  input: {
+    modelId: string;
+    research: boolean;
+    messages: ModelMessage[];
+    instructions: string;
+    toolSchemaText: string;
+  }
 ) {
   if (first.content.some(({ type }) => type === "tool-approval-request")) {
     throw new Error("A tool needs approval. The assignment is incomplete.");
@@ -82,17 +94,25 @@ export function planReportRecovery(
   if (first.steps.length >= limits.maxSteps) {
     throw new Error("The worker reached its step limit without a report. Narrow the assignment.");
   }
-  const messages = [...input.messages, ...first.responseMessages];
-  const instructions = input.instructions + "\n\n" + WRAP_UP;
+  const evidence = replayableMessages(
+    [...input.messages, ...throughLastToolResult(first.responseMessages)],
+    input.modelId
+  );
+  // Compaction keeps the last user turn and tool pair, so the request to report is added after it
+  // and only counted here.
   const prepared = prepareSubagentStep({
-    instructions,
+    instructions: input.instructions,
     stepNumber: first.steps.length,
     steps: first.steps,
-    messages,
-    toolSchemaText: "",
+    messages: evidence,
+    toolSchemaText: `${input.toolSchemaText}\n${WRAP_UP}`,
     research: input.research,
     modelId: input.modelId,
   });
+  const messages: ModelMessage[] = [
+    ...(prepared.messages ?? evidence),
+    { role: "user", content: WRAP_UP },
+  ];
 
   const costSoFar = first.steps.reduce((total, step) => {
     const billed = readGatewayBilledCostUsd(step.providerMetadata);
@@ -102,17 +122,21 @@ export function planReportRecovery(
 
     return total + estimateSubagentStepsCostUsd([step], input.modelId);
   }, 0);
-  const finalMessages = prepared.messages ?? messages;
-  const finalInstructions = prepared.instructions ?? instructions;
-  const maxOutputTokens = Math.min(prepared.maxOutputTokens, 1200);
-  const estimate = computeUsageCostUsd(input.modelId, {
-    inputTokens: estimateTokenCountSync(finalInstructions + "\n" + JSON.stringify(finalMessages)),
-    outputTokens: maxOutputTokens,
-  });
+  const inputTokens = estimateTokenCountSync(
+    `${input.instructions}\n${input.toolSchemaText}\n${JSON.stringify(messages)}`
+  );
+  const maxOutputTokens = [
+    prepared.maxOutputTokens,
+    Math.min(prepared.maxOutputTokens, MIN_REPORT_OUTPUT_TOKENS),
+  ].find(
+    (outputTokens) =>
+      costSoFar + computeUsageCostUsd(input.modelId, { inputTokens, outputTokens }) <=
+      limits.maxRunCostUsd
+  );
 
-  if (costSoFar + estimate > limits.maxRunCostUsd) {
+  if (maxOutputTokens === undefined) {
     throw new Error("No report was returned within the assignment's spending limit.");
   }
 
-  return { instructions: finalInstructions, messages: finalMessages, maxOutputTokens };
+  return { messages, maxOutputTokens };
 }

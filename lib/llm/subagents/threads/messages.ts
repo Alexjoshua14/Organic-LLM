@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import type { SubagentContext } from "./context-items";
 import type { SubagentModelTier } from "@/lib/llm/subagents/orchestrator/cost-policy";
+import type { SubagentAccess } from "@/lib/llm/subagents/worker/tool-access";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
@@ -34,6 +35,8 @@ export type SubagentGoalMessageMetadata = {
   dispatch?: { effort: ChatEffortLevel; tools: string[] | null };
   /** Worktable bundles sent with this assignment. */
   bundles?: Array<{ id: string; name: string }>;
+  /** Whether the run gets tools that change things. Missing means read-only. */
+  access?: SubagentAccess;
   /** Encrypted with the assignment; metadata is excluded from model conversion. */
   subagentContext?: SubagentContext;
 };
@@ -85,6 +88,7 @@ export function buildSubagentGoalMessage(args: {
   /** Rendered context sent below the brief. */
   context?: string;
   bundles?: Array<{ id: string; name: string }>;
+  access?: SubagentAccess;
   subagentContext?: SubagentContext;
 }): UIMessage<SubagentGoalMessageMetadata> {
   const brief = args.goal.trim();
@@ -102,6 +106,7 @@ export function buildSubagentGoalMessage(args: {
       ...(args.modelReason ? { modelReason: args.modelReason } : {}),
       ...(context ? { brief } : {}),
       ...(args.bundles?.length ? { bundles: args.bundles } : {}),
+      ...(args.access ? { access: args.access } : {}),
       ...(args.subagentContext ? { subagentContext: args.subagentContext } : {}),
     },
     parts: [

@@ -279,4 +279,22 @@ describe("mobile multiagent controls", () => {
     fireEvent.click(toggle);
     expect(app.queryByRole("list", { name: "Subagents" })).toBeNull();
   });
+  test("a stopped agent reads as needing attention on the collapsed tray, not as running", () => {
+    const app = render(
+      <SubagentSwipeRow
+        collapsible
+        agents={[{ ...agents[0]!, status: "blocked" }]}
+        targetedAgentId={null}
+        speakPhaseFor={() => "idle"}
+        speakDisabled={false}
+        onTarget={() => {}}
+        onSpeakTo={() => {}}
+        onEndSpeak={() => {}}
+      />
+    );
+    const tray = app.getByRole("button", { name: /Agents · 1/ });
+
+    expect(tray.textContent).toContain("1 needs attention");
+    expect(tray.textContent).not.toContain("running");
+  });
 });
