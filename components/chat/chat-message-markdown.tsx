@@ -4,6 +4,7 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
+import { ErgonAwareLink } from "@/components/chat/ergon-aware-link";
 import { withErgonTicketPills } from "@/components/chat/ergon-ticket-pill";
 import { CodeBlock, CodeInline } from "@/components/shared/code-block";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
@@ -20,7 +21,7 @@ type MarkdownElProps = ExtraProps & { children?: React.ReactNode };
 function MarkdownLink({ node: _node, ...props }: React.ComponentPropsWithoutRef<"a"> & ExtraProps) {
   return (
     <InLinkContext.Provider value>
-      <a {...props}>{props.children}</a>
+      <ErgonAwareLink {...props} />
     </InLinkContext.Provider>
   );
 }
@@ -86,7 +87,7 @@ export const chatMarkdownCodeComponents = {
   code: InlineCode,
 };
 
-/** Ticket pills in prose; skipped for `code`/`pre`/`a` so nested interactive nodes stay plain. */
+/** Ticket pills in prose and Ergon issue links; `code`, `pre` and other links stay plain. */
 const markdownComponents = {
   ...chatMarkdownCodeComponents,
   a: MarkdownLink,

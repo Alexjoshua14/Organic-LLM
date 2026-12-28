@@ -1,4 +1,5 @@
 "use client";
+import { BoardActivity } from "@/components/agents/agent-row";
 
 import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { ArcadiaSpeakSessionPhase } from "@/lib/arcadia/multitask/speak-session";
@@ -101,47 +102,50 @@ function SubagentCompactCard({
       )}
       style={{ width: MULTITASK_CONDENSED_CARD_WIDTH_PX }}
     >
-      {agent.threadId ? (
-        <Link
-          replace
-          aria-label={
-            returnHref ? `Back to orchestrator from ${agent.name}` : `Open ${agent.name}'s thread`
-          }
-          className={surface}
-          href={returnHref ?? `/sandbox/arcadia/${agent.threadId}`}
-          onClick={returnHref ? onReturn : targeted ? undefined : onTarget}
-        >
-          {body}
-        </Link>
-      ) : (
-        <button
-          aria-label={targeted ? `Stop addressing ${agent.name}` : `Address ${agent.name}`}
-          aria-pressed={targeted}
-          className={surface}
-          type="button"
-          onClick={onTarget}
-        >
-          {body}
-        </button>
-      )}
-      <button
-        aria-label={speaking ? `End call with ${agent.name}` : `Speak to ${agent.name}`}
-        className={cn(
-          "absolute right-1 top-1/2 inline-flex size-8 cursor-pointer -translate-y-1/2 items-center justify-center rounded-lg",
-          "text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground",
-          "disabled:pointer-events-none disabled:opacity-40",
-          speaking && "text-amber-800 dark:text-amber-200"
-        )}
-        disabled={speakDisabled && !speaking}
-        type="button"
-        onClick={speaking ? onEndSpeak : onSpeakTo}
-      >
-        {speaking ? (
-          <Radio aria-hidden className="size-3.5" />
+      <div className="relative">
+        {agent.threadId ? (
+          <Link
+            replace
+            aria-label={
+              returnHref ? `Back to orchestrator from ${agent.name}` : `Open ${agent.name}'s thread`
+            }
+            className={surface}
+            href={returnHref ?? `/sandbox/arcadia/${agent.threadId}`}
+            onClick={returnHref ? onReturn : targeted ? undefined : onTarget}
+          >
+            {body}
+          </Link>
         ) : (
-          <AudioLines aria-hidden className="size-3.5" />
+          <button
+            aria-label={targeted ? `Stop addressing ${agent.name}` : `Address ${agent.name}`}
+            aria-pressed={targeted}
+            className={surface}
+            type="button"
+            onClick={onTarget}
+          >
+            {body}
+          </button>
         )}
-      </button>
+        <button
+          aria-label={speaking ? `End call with ${agent.name}` : `Speak to ${agent.name}`}
+          className={cn(
+            "absolute right-1 top-1/2 inline-flex size-8 cursor-pointer -translate-y-1/2 items-center justify-center rounded-lg",
+            "text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground",
+            "disabled:pointer-events-none disabled:opacity-40",
+            speaking && "text-amber-800 dark:text-amber-200"
+          )}
+          disabled={speakDisabled && !speaking}
+          type="button"
+          onClick={speaking ? onEndSpeak : onSpeakTo}
+        >
+          {speaking ? (
+            <Radio aria-hidden className="size-3.5" />
+          ) : (
+            <AudioLines aria-hidden className="size-3.5" />
+          )}
+        </button>
+      </div>
+      <BoardActivity agent={agent} />
     </article>
   );
 }
