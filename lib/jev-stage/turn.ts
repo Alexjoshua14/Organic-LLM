@@ -10,6 +10,7 @@ import {
   JEV_VOICE_ANSWER_CHAR_CAP,
 } from "./constants";
 import { jevContextManifest } from "./context-manifest";
+import type { ErgonTrackingSession } from "./ergon-tracking";
 import { executeJevDirectTool, isDirectJevAction } from "./direct-tools";
 import { streamJevOrchestrate } from "./orchestrate";
 import type { JevPhraseOmitTool } from "./phrase";
@@ -194,6 +195,7 @@ export async function runJevStageTurn(args: {
   requestId: string;
   settings?: StageTurnSettings;
   userRequest?: string;
+  ergonTracking?: ErgonTrackingSession;
   /**
    * A live voice turn (`stage_turn`). Not a client setting: only the Realtime tool sets it. The
    * turn keeps the unclipped answer on its insight for the voice to narrate.
@@ -493,6 +495,7 @@ export async function runJevStageTurn(args: {
         const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
           streamJevOrchestrate({
             steering,
+            ergonTracking: args.ergonTracking,
             ownerId: args.ownerId,
             clerkUserId: args.clerkUserId,
             state: stage,
@@ -567,6 +570,7 @@ export async function runJevStageTurn(args: {
       const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
         streamJevRespond({
           steering,
+          ergonTracking: args.ergonTracking,
           requestId: turnId,
           userRequest: args.userRequest,
           priorToolContext: priorToolResults.length
