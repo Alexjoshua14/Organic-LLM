@@ -65,7 +65,7 @@ export function fakeGithub() {
   const refreshTokens = new Map<string, { user: number; access: string }>();
   const codes = new Map<string, number>();
   const installationTokens = new Map<string, string>();
-  const holds: { match: RegExp; gate: Promise<void>; hit: () => void }[] = [];
+  const holds: { match: RegExp; gate: Promise<void>; hit: () => void; before: boolean }[] = [];
   const calls: { url: string; method: string; body?: unknown; auth?: string | null }[] = [];
   let serial = 0;
 
@@ -95,6 +95,8 @@ export function fakeGithub() {
     /** Tokens GitHub confirmed revoking, with the endpoint used. */
     revoked: [] as { scope: "grant" | "token"; token: string }[],
     expiresIn: (8 * 3600) as number | null,
+    /** Old `owner/repo` names, which GitHub answers with a redirect. */
+    renamed: new Set<string>(),
     /** The refresh endpoint refuses the token, as after a revoke. */
     failRefresh: false,
     /** The refresh endpoint is down. */
@@ -121,26 +123,31 @@ export function fakeGithub() {
     mints: () => calls.filter((call) => call.url.includes("/access_tokens")),
     /**
      * Holds the next matching call after GitHub has decided its answer. Await `reached`, change
-     * something, then `release` it: the caller now acts on an answer that is out of date.
+     * something, then `release` it: the caller now acts on an answer that is out of date. With
+     * `before`, the request itself is slow: GitHub decides only after the release.
      */
-    hold(match: RegExp) {
+    hold(match: RegExp, before = false) {
       let release!: () => void;
       let hit!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
       const reached = new Promise<void>((resolve) => (hit = resolve));
 
-      holds.push({ match, gate, hit });
+      holds.push({ match, gate, hit, before });
 
       return { reached, release };
     },
     fetch: async (input: string, init: RequestInit = {}): Promise<Response> => {
       const url = new URL(input);
+      const index = holds.findIndex((entry) => entry.match.test(url.pathname));
+      const held = index >= 0 ? holds.splice(index, 1)[0] : null;
+
+      if (held?.before) {
+        held.hit();
+        await held.gate;
+      }
       const response = answer(url, init);
-      const index = holds.findIndex((held) => held.match.test(url.pathname));
 
-      if (index >= 0) {
-        const [held] = holds.splice(index, 1);
-
+      if (held && !held.before) {
         held.hit();
         await held.gate;
       }
@@ -265,6 +272,14 @@ export function fakeGithub() {
         ? json(200, { total_count: reposOf(installation, user).length })
         : json(404, {});
     }
+    if (repo && gh.renamed.has(`${repo[1]}/${repo[2]}`.toLowerCase())) {
+      if (init.redirect !== "manual") throw new TypeError("redirect");
+
+      return new Response(null, {
+        status: 301,
+        headers: { location: "https://api.github.com/repositories/1" },
+      });
+    }
     if (repo) {
       return user.canRead.includes(`${repo[1]}/${repo[2]}`.toLowerCase())
         ? json(200, { full_name: `${repo[1]}/${repo[2]}` })
@@ -285,13 +300,14 @@ export function memoryStore() {
   const rows = new Map<string, GithubStoredConnection>();
   const links = new Map<string, Map<number, GithubInstallationLink>>();
   const guards = new Map<string, GithubGuard>();
+  const revocations = new Map<number, { serial: number; running: number }>();
   const linksFor = (owner: string) => {
     if (!links.has(owner)) links.set(owner, new Map());
 
     return links.get(owner)!;
   };
   const guardFor = (owner: string) => {
-    if (!guards.has(owner)) guards.set(owner, { revision: 0, epoch: 0, githubUserId: null });
+    if (!guards.has(owner)) guards.set(owner, { revision: 0, epoch: 0, unlinks: 0, githubUserId: null });
 
     return guards.get(owner)!;
   };
@@ -304,10 +320,18 @@ export function memoryStore() {
   };
   const inUse = (githubUserId: number) =>
     [...rows.keys()].some((owner) => appRow(owner)?.githubUserId === githubUserId);
+  const claim = (githubUserId: number) => {
+    if (inUse(githubUserId)) return true;
+    const { serial, running } = revocations.get(githubUserId) ?? { serial: 0, running: 0 };
+
+    revocations.set(githubUserId, { serial: serial + 1, running: running + 1 });
+
+    return false;
+  };
   const discarded = (auth: GithubAppAuthorization): GithubDiscardedTokens => ({
     githubUserId: auth.githubUserId,
     tokens: structuredClone(auth.tokens),
-    shared: inUse(auth.githubUserId),
+    shared: claim(auth.githubUserId),
   });
 
   const store: GithubConnectionStore & {
@@ -343,8 +367,12 @@ export function memoryStore() {
     async commitSignIn(owner, expected, value, next, options) {
       const guard = guardFor(owner);
 
-      if (guard.epoch !== expected.epoch) return { result: "superseded", shared: inUse(value.githubUserId) };
-      if (guard.revision !== expected.revision) return { result: "conflict" };
+      if (guard.epoch !== expected.epoch) return { result: "superseded", shared: claim(value.githubUserId) };
+      const { serial, running } = revocations.get(value.githubUserId) ?? { serial: 0, running: 0 };
+
+      if (guard.revision !== expected.revision || running || serial !== expected.revocations) {
+        return { result: "conflict" };
+      }
       const prior = appRow(owner);
       const same = prior?.githubUserId === value.githubUserId;
       const authorization: GithubAppAuthorization = {
@@ -364,7 +392,7 @@ export function memoryStore() {
       return {
         result: "ok",
         authorization: structuredClone(authorization),
-        replaced: prior && !same ? discarded(prior) : null,
+        replaced: prior ? discarded(prior) : null,
       };
     },
     async rotateTokens(owner, expected, tokens) {
@@ -386,6 +414,7 @@ export function memoryStore() {
       if (!link) return false;
       link.status = "unlinked";
       guardFor(owner).revision++;
+      guardFor(owner).unlinks++;
 
       return true;
     },
@@ -430,6 +459,19 @@ export function memoryStore() {
         Object.assign(link, { repoSelection, repoCount });
         guardFor(owner).revision++;
       }
+    },
+    async revocation(githubUserId) {
+      const { serial, running } = revocations.get(githubUserId) ?? { serial: 0, running: 0 };
+
+      return { serial, running: running > 0 };
+    },
+    async claimRevocation(githubUserId) {
+      return claim(githubUserId);
+    },
+    async endRevocation(githubUserId) {
+      const entry = revocations.get(githubUserId);
+
+      if (entry) entry.running = Math.max(entry.running - 1, 0);
     },
     async ownersForGithubUser(githubUserId) {
       return [...rows.keys()].filter((owner) => appRow(owner)?.githubUserId === githubUserId);

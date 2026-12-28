@@ -27,6 +27,8 @@ const stateSchema = z
     createdAt: z.number(),
     /** The owner's epoch at the click. Disconnect all bumps it, which voids this sign-in. */
     epoch: z.number().int().nonnegative(),
+    /** Accounts the owner had disconnected by the click. One more since voids `relink`. */
+    unlinks: z.number().int().nonnegative(),
     /** The installation the user just made from Organic. Checked against GitHub's own list. */
     relink: z.number().int().positive().optional(),
   })
@@ -44,7 +46,7 @@ export function createGithubConnectState(
   owner: string,
   stage: GithubConnectState["stage"],
   redirectUri: string,
-  options: { epoch: number; relink?: number; now?: number }
+  options: { epoch: number; unlinks: number; relink?: number; now?: number }
 ): GithubConnectState {
   return {
     state: randomBytes(32).toString("base64url"),
@@ -54,6 +56,7 @@ export function createGithubConnectState(
     redirectUri,
     createdAt: options.now ?? Date.now(),
     epoch: options.epoch,
+    unlinks: options.unlinks,
     ...(options.relink ? { relink: options.relink } : {}),
   };
 }

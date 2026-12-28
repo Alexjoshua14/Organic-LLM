@@ -137,13 +137,21 @@ async function githubJson(
     response = await fetchImpl(`${GITHUB_API_ROOT}${path}`, {
       headers: githubHeaders(token),
       cache: "no-store",
-      redirect: "error",
+      // Not followed: a renamed repository may not be one this reader is allowed to see.
+      redirect: "manual",
       signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "GitHub request failed";
 
     throw new GithubApiError(0, message.slice(0, 300));
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new GithubApiError(
+      response.status,
+      "This repository was renamed or moved on GitHub. Use its current name."
+    );
   }
 
   const raw = await response.text();

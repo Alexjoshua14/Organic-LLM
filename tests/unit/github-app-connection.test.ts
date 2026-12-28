@@ -90,12 +90,14 @@ function world() {
 }
 
 async function connect(w: ReturnType<typeof world>, owner = ALICE, userId = 7, relink?: number) {
+  const { epoch, unlinks } = await w.store.guard(owner);
+
   return completeGithubAuthorization(w.deps, owner, {
     code: w.gh.code(userId),
     redirectUri: CALLBACK,
     verifier: VERIFIER,
-    epoch: (await w.store.guard(owner)).epoch,
-    relink,
+    epoch,
+    relink: relink ? { installationId: relink, unlinks } : undefined,
   });
 }
 
@@ -157,6 +159,7 @@ describe("GitHub App: encryption at rest", () => {
   test("the connect state cookie is sealed, bound to owner, state and stage, and expires", () => {
     const state = createGithubConnectState(ALICE, "authorize", CALLBACK, {
       epoch: 3,
+      unlinks: 1,
       now: 1_000_000,
     });
     const cookie = sealGithubConnectState(state);
@@ -869,7 +872,9 @@ describe("GitHub App: read errors and lazy reconcile", () => {
 
     w.gh.installations.get(11)!.suspended = true;
     await githubConnectionStatus(w.deps, ALICE);
-    expect(await resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "notes")).toBeNull();
+    await expect(resolveGithubRepoAccess(w.deps, ALICE, "alice-gh", "notes")).rejects.toMatchObject({
+      code: "suspended",
+    });
     expect(w.gh.mints()).toHaveLength(0);
   });
 

@@ -64,7 +64,11 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
       gh.users.set(9, { id: 9, login: "alice-work", installations: [22], canRead: ["acme/shared"] });
     });
 
-    const connect = async (owner: string, user: number, relink?: number) =>
+    const connect = async (
+      owner: string,
+      user: number,
+      relink?: { installationId: number; unlinks: number }
+    ) =>
       completeGithubAuthorization(deps(), owner, {
         code: gh.code(user),
         redirectUri: CALLBACK,
@@ -420,6 +424,73 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
       });
     });
 
+    describe("ending the grant never cuts off a sign-in that Organic reports as connected", () => {
+      const refused = { code: "reconnect" };
+
+      test("one that finishes while GitHub is still ending it", async () => {
+        await connect(ALICE, 7);
+        const grant = gh.hold(/\/grant$/, true);
+        const leaving = disconnectGithub(deps(), ALICE);
+
+        await grant.reached;
+        const signIn = connect(BOB, 7).catch((error: GithubAppError) => error);
+
+        await Bun.sleep(10);
+        expect(await store.load(BOB)).toBeNull();
+        grant.release();
+        expect(await leaving).toEqual({ ok: true, revocation: "revoked" });
+        expect(await signIn).toMatchObject(refused);
+        expect(await store.load(BOB)).toBeNull();
+        // Trying again works at once.
+        await connect(BOB, 7);
+        expect((await status(BOB)).state).toBe("connected");
+      });
+
+      test("one that GitHub answered just before it was ended", async () => {
+        await connect(ALICE, 7);
+        const list = gh.hold(USER_INSTALLATIONS);
+        const signIn = connect(BOB, 7).catch((error: GithubAppError) => error);
+
+        await list.reached;
+        expect(await disconnectGithub(deps(), ALICE)).toEqual({ ok: true, revocation: "revoked" });
+        list.release();
+        expect(await signIn).toMatchObject(refused);
+        expect(await store.load(BOB)).toBeNull();
+      });
+
+      test("a revoke GitHub never answers doesn't block the account for good", async () => {
+        await connect(ALICE, 7);
+        const down = { ...deps(), fetch: async () => Promise.reject(new Error("offline")) };
+
+        expect(await disconnectGithub(down, ALICE)).toEqual({ ok: true, revocation: "unconfirmed" });
+        await connect(ALICE, 7);
+        expect((await status(ALICE)).state).toBe("connected");
+      });
+    });
+
+    describe("signing in again as the same GitHub user", () => {
+      test("ends the sign-in it replaces, so none is left behind that nobody can revoke", async () => {
+        await connect(ALICE, 7);
+        await connect(BOB, 7);
+        await connect(ALICE, 7);
+        expect(gh.liveTokens(7)).toBe(2);
+        await disconnectGithub(deps(), ALICE);
+        expect(gh.liveTokens(7)).toBe(1);
+        expect((await status(BOB)).state).toBe("connected");
+      });
+
+      test("doesn't fail a read that was using the old one", async () => {
+        await connect(ALICE, 7);
+        const refused = gh.hold(/^\/repos\/acme\/shared$/, true);
+        const reading = read(ALICE, "acme/shared");
+
+        await refused.reached;
+        await connect(ALICE, 7);
+        refused.release();
+        expect((await reading).ok).toBe(true);
+      });
+    });
+
     describe("revocation says only what GitHub confirmed", () => {
       const expire = () => (clock = 9 * 3600_000);
 
@@ -630,7 +701,10 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
         expect(await link(ALICE, 22)).toBeUndefined();
         expect(await link(ALICE, 55)).toBe("unlinked");
         // Installing it again from Organic is a clear yes.
-        await connect(ALICE, 7, 55);
+        await connect(ALICE, 7, {
+          installationId: 55,
+          unlinks: (await store.guard(ALICE)).unlinks,
+        });
         expect(await link(ALICE, 55)).toBe("active");
       });
 
@@ -647,6 +721,39 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
         expect(res.status).toBe(200);
         expect(await link(ALICE, 22)).toBe("active");
         expect((await read(ALICE, "acme/payroll")).ok).toBe(true);
+      });
+
+      test("when it is disconnected again while an older Reconnect is still running", async () => {
+        const count = gh.hold(REPO_COUNT);
+        const reconnecting = relinkGithubInstallation(deps(), ALICE, 22);
+
+        await count.reached;
+        await disconnectGithub(deps(), ALICE, 22);
+        count.release();
+        expect(await reconnecting).toEqual({ ok: false, code: "superseded" });
+        expect(await link(ALICE, 22)).toBe("unlinked");
+      });
+
+      test("when it is disconnected again while an install is still open on GitHub", async () => {
+        const { unlinks } = await store.guard(ALICE);
+
+        await disconnectGithub(deps(), ALICE, 22);
+        await connect(ALICE, 7, { installationId: 22, unlinks });
+        expect(await link(ALICE, 22)).toBe("unlinked");
+        await connect(ALICE, 7, { installationId: 22, unlinks: unlinks + 1 });
+        expect(await link(ALICE, 22)).toBe("active");
+      });
+
+      test("when an outside link imitates GitHub's return during a real install", async () => {
+        const { as } = browser();
+
+        await as(ALICE).connect(post({ intent: "add-org" }));
+        for (const state of ["", "&state=" + "x".repeat(43)]) {
+          const res = await as(ALICE).callback(back(`setup_action=install&installation_id=22${state}`));
+
+          expect(location(res)).toBe("/settings?github=returned");
+        }
+        expect(await link(ALICE, 22)).toBe("unlinked");
       });
 
       test("with every account disconnected, signing in again doesn't demand a new install", async () => {
@@ -725,6 +832,28 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
     });
 
     describe("trouble along the way", () => {
+      test("a renamed repo says so instead of blaming the connection", async () => {
+        await connect(ALICE, 7);
+        gh.renamed.add("acme/old-name");
+        expect(await read(ALICE, "acme/old-name", true)).toMatchObject({
+          ok: false,
+          error: expect.stringContaining("renamed or moved"),
+        });
+        expect((await status(ALICE)).state).toBe("connected");
+      });
+
+      test("a suspended organization is named as the reason, and never falls back", async () => {
+        await connect(ALICE, 7);
+        gh.installations.get(22)!.suspended = true;
+        used.length = 0;
+        await status(ALICE);
+        expect(await read(ALICE, "acme/shared", true)).toMatchObject({
+          ok: false,
+          error: expect.stringContaining("suspended for acme"),
+        });
+        expect(used).toEqual([]);
+      });
+
       test("a repo count that times out is unknown, and the rest of the check still counts", async () => {
         await connect(ALICE, 7);
         gh.installations.get(11)!.repos.push("site");
@@ -820,6 +949,40 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
         expect(await res.json()).toMatchObject({ ok: true, revocation: "unconfirmed" });
         expect(await store.load(ALICE)).toBeNull();
         expect((await routes.connect(post())).status).toBe(503);
+      });
+
+      test("without an App, one account can still be disconnected, and later sign-ins don't wait", async () => {
+        await connect(ALICE, 7);
+        const routes = browser().as(ALICE, false);
+
+        expect(await (await routes.disconnect(post({ installationId: 22 }))).json()).toMatchObject({ ok: true });
+        expect(await link(ALICE, 22)).toBe("unlinked");
+        await routes.disconnect(post());
+        expect((await store.revocation(7)).running).toBe(false);
+      });
+
+      test("without an App, a storage failure is an error, never an empty connection", async () => {
+        const broken = { ...store, load: async () => Promise.reject(new Error("down")) };
+        const routes = createGithubAppHandlers({
+          actor: async () => ({ owner: ALICE }),
+          service: () => null,
+          store: broken,
+          limit: async () => ({ success: true }),
+          cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
+          callbackUrl: () => CALLBACK,
+          settingsUrl: (result) => result,
+        });
+
+        expect((await routes.status(back(""))).status).toBe(503);
+      });
+
+      test("only the user's own refusal is called a cancellation", async () => {
+        const { as } = browser();
+
+        expect(location(await as(ALICE).callback(back("error=access_denied")))).toContain("denied");
+        for (const error of ["application_suspended", "redirect_uri_mismatch"]) {
+          expect(location(await as(ALICE).callback(back(`error=${error}`)))).toBe("/settings?github=error");
+        }
       });
     });
   });

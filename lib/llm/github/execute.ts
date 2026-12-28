@@ -140,6 +140,18 @@ async function openClient(
             code: "not_allowlisted",
             error: `Organic can't read ${owner}/${repo} through your GitHub connection. Check the name, or choose the repository with Change repos in Settings → Connectors.`,
           };
+        case "moved":
+          return {
+            ok: false,
+            code: "github_error",
+            error: `${owner}/${repo} was renamed or moved on GitHub. Use its current name.`,
+          };
+        case "suspended":
+          return {
+            ok: false,
+            code: "github_error",
+            error: `Organic is suspended for ${owner} on GitHub. Its owner can unsuspend it in GitHub's installed apps.`,
+          };
         case "rate_limited":
           return {
             ok: false,

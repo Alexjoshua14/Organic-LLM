@@ -83,6 +83,8 @@ const REVOCATION_COPY: Record<string, Message> = {
 const START_ERROR_COPY: Record<string, string> = {
   rate_limited: RESULT_COPY["rate-limited"].text,
   unconfigured: RESULT_COPY.unconfigured.text,
+  reconnect: "GitHub needs you to sign in again before this account can be reconnected.",
+  superseded: "An account was disconnected meanwhile, so nothing was reconnected.",
   not_installed: "Organic is no longer installed there. Use Add organization to install it again.",
 };
 
@@ -95,9 +97,16 @@ type SummaryState = "checking" | "unknown" | GithubStatus["state"];
 function repoLabel(accounts: GithubAccountStatus[]): string {
   const active = accounts.filter((account) => account.status === "active");
 
-  if (!active.length) return "No repos yet";
-  if (active.some((account) => account.repoCount === null && account.repoSelection === "all")) {
-    return "All repos";
+  if (!active.length) {
+    return accounts.some((account) => account.status === "suspended")
+      ? "Suspended on GitHub"
+      : "No repos yet";
+  }
+  const unknown = active.filter((account) => account.repoCount === null);
+
+  // A total that leaves out an account would be wrong, so none is given.
+  if (unknown.length) {
+    return unknown.some((account) => account.repoSelection === "all") ? "All repos" : "Repos chosen";
   }
   const total = active.reduce((sum, account) => sum + (account.repoCount ?? 0), 0);
 
@@ -240,6 +249,8 @@ export function GithubConnection({
             text: START_ERROR_COPY[payload?.code ?? ""] ?? RESULT_COPY.error.text,
             error: true,
           });
+          // The row that was clicked may be out of date.
+          if (intent === "relink") void refresh();
 
           return;
         }
@@ -298,7 +309,15 @@ export function GithubConnection({
         const payload = (await res.json().catch(() => null)) as {
           ok?: boolean;
           revocation?: string;
+          code?: string;
         } | null;
+
+        if (payload?.code === "not_found") {
+          void refresh();
+          setMessage({ text: "That account changed on GitHub, so the list was checked again." });
+
+          return;
+        }
 
         if (!res.ok || !payload?.ok) throw new Error("disconnect");
         const next = parseGithubStatus(payload);
@@ -324,6 +343,7 @@ export function GithubConnection({
   const state: SummaryState = status ? status.state : statusError ? "unknown" : "checking";
   const accounts = status?.accounts ?? [];
   const active = accounts.filter((account) => account.status === "active");
+  const suspended = accounts.find((account) => account.status === "suspended");
   const linked = state === "connected" || state === "unavailable";
   // Without an App nothing new can connect, but an older connection can still be deleted.
   const leftover = state === "unconfigured" && Boolean(status?.login || accounts.length);
@@ -364,6 +384,12 @@ export function GithubConnection({
         <Link2 aria-hidden="true" className="size-3.5" />
         {busy === "connect" ? "Opening GitHub…" : "Reconnect"}
       </button>
+    );
+  } else if (state === "connected" && active.length === 0 && suspended) {
+    action = (
+      <a className={QUIET_LINK} href={suspended.manageUrl} rel="noreferrer" target="_blank">
+        Manage on GitHub <ExternalLink aria-hidden="true" className="size-3" />
+      </a>
     );
   } else if (
     state === "connected" &&

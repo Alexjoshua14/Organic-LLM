@@ -56,6 +56,8 @@ export type GithubGuard = {
   revision: number;
   /** Bumped by Disconnect all. A sign-in started before it can't finish. */
   epoch: number;
+  /** Bumped each time one account is disconnected. A Reconnect clicked before it lapses. */
+  unlinks: number;
   /** Whose links are stored. Outlives a revoked grant; null after Disconnect all. */
   githubUserId: number | null;
 };
@@ -65,7 +67,10 @@ export type GithubDiscardedTokens = {
   githubUserId: number;
   /** Null when the stored copy could not be opened. */
   tokens: GithubUserTokens | null;
-  /** Another Organic user is connected to the same GitHub account. */
+  /**
+   * Someone is still connected to the same GitHub account, so only this sign-in may be ended.
+   * When false the store has announced a revoke of the whole grant: call `endRevocation` after it.
+   */
   shared: boolean;
 };
 
@@ -73,9 +78,10 @@ export type GithubSignInCommit =
   | {
       result: "ok";
       authorization: GithubAppAuthorization;
-      /** The previous GitHub account's sign-in, when the user switched accounts. */
+      /** The sign-in this one replaced. */
       replaced: GithubDiscardedTokens | null;
     }
+  /** Something changed, or this GitHub account's grant is being ended. Read again and retry. */
   | { result: "conflict" }
   /** The user chose Disconnect all after starting this sign-in. */
   | { result: "superseded"; shared: boolean };
@@ -91,10 +97,13 @@ export interface GithubConnectionStore {
     links: GithubInstallationLink[],
     options?: { clearPendingOrgRequest?: boolean }
   ): Promise<boolean>;
-  /** Saves a finished sign-in and its links together, replacing whatever the owner had. */
+  /**
+   * Saves a finished sign-in and its links together, replacing whatever the owner had.
+   * `revocations` is the account's revocation serial from before its tokens were last seen working.
+   */
   commitSignIn(
     owner: string,
-    expected: { revision: number; epoch: number },
+    expected: { revision: number; epoch: number; revocations: number },
     value: Pick<GithubAppAuthorization, "githubUserId" | "login" | "tokens">,
     links: GithubInstallationLink[],
     options?: { clearPendingOrgRequest?: boolean }
@@ -128,5 +137,13 @@ export interface GithubConnectionStore {
     repoSelection: "all" | "selected" | null,
     repoCount: number | null
   ): Promise<void>;
+  /** Whether this GitHub account's grant is being ended, and how many times that has started. */
+  revocation(githubUserId: number): Promise<{ serial: number; running: boolean }>;
+  /**
+   * True when someone is connected to this GitHub account, so its grant must stay. Otherwise
+   * announces a revoke, and `endRevocation` must follow once GitHub has answered.
+   */
+  claimRevocation(githubUserId: number): Promise<boolean>;
+  endRevocation(githubUserId: number): Promise<void>;
   ownersForGithubUser(githubUserId: number): Promise<string[]>;
 }

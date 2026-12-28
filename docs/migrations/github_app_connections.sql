@@ -61,12 +61,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.github_installation_links T
 -- this row, and may only save if nothing changed meanwhile.
 --   revision: bumped by every change to the user's links or connection (not by a token refresh).
 --   epoch: bumped by "Disconnect all". A sign-in started before it can no longer finish.
+--   unlinks: bumped each time one account is disconnected. A Reconnect clicked before it lapses.
 --   github_user_id: whose links are stored. It outlives a revoked grant, so signing in as someone
 --     else afterwards still starts from a clean slate. Cleared by "Disconnect all".
 CREATE TABLE IF NOT EXISTS public.github_connection_guards (
   owner_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
   revision bigint NOT NULL DEFAULT 0,
   epoch bigint NOT NULL DEFAULT 0,
+  unlinks bigint NOT NULL DEFAULT 0,
   github_user_id bigint
 );
 ALTER TABLE public.github_connection_guards ENABLE ROW LEVEL SECURITY;
@@ -75,6 +77,23 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.github_connection_guards TO
 INSERT INTO public.github_connection_guards (owner_id, github_user_id)
   SELECT owner_id, github_user_id FROM public.github_connections WHERE kind = 'app'
   ON CONFLICT (owner_id) DO NOTHING;
+
+-- Ending a grant on GitHub ends every sign-in of that GitHub account, including one another Organic
+-- user is finishing right now. So the revoke is announced here in the same step that finds nobody
+-- else connected, and a sign-in for that account may only be saved if no revoke is running and none
+-- has started since its tokens were last seen working.
+--   serial: bumped when a revoke starts.
+--   running: revokes that haven't had GitHub's answer yet. Ignored after `until`, in case a server
+--     stopped halfway.
+CREATE TABLE IF NOT EXISTS public.github_account_revocations (
+  github_user_id bigint PRIMARY KEY,
+  serial bigint NOT NULL,
+  running integer NOT NULL,
+  until timestamptz NOT NULL
+);
+ALTER TABLE public.github_account_revocations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.github_account_revocations FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.github_account_revocations TO service_role;
 
 -- Every function below runs with the caller's rights and only service_role may call it. Each
 -- takes the owner's guard row first, so writes for one user happen one at a time on any server.
@@ -103,6 +122,39 @@ BEGIN
       pg_catalog.hashtextextended('organic.github_account:' || account::text, 0));
   END LOOP;
 END;
+$$;
+
+-- True when another Organic user is connected to this GitHub account, so its grant must stay.
+-- Otherwise announces that the caller is about to end the grant; github_end_revocation follows.
+CREATE OR REPLACE FUNCTION public.github_claim_revocation(p_github_user_id bigint)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = '' AS $$
+BEGIN
+  PERFORM public.github_lock_accounts(p_github_user_id, NULL);
+  PERFORM 1 FROM public.github_connections
+   WHERE kind = 'app' AND github_user_id = p_github_user_id;
+  IF FOUND THEN RETURN true; END IF;
+  INSERT INTO public.github_account_revocations AS r (github_user_id, serial, running, until)
+  VALUES (p_github_user_id, 1, 1, clock_timestamp() + interval '45 seconds')
+  ON CONFLICT (github_user_id) DO UPDATE SET
+    serial = r.serial + 1,
+    running = CASE WHEN r.until > clock_timestamp() THEN r.running + 1 ELSE 1 END,
+    until = excluded.until;
+  RETURN false;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.github_end_revocation(p_github_user_id bigint)
+RETURNS void LANGUAGE sql VOLATILE SET search_path = '' AS $$
+  UPDATE public.github_account_revocations SET running = greatest(running - 1, 0)
+   WHERE github_user_id = p_github_user_id;
+$$;
+
+CREATE OR REPLACE FUNCTION public.github_revocation_state(p_github_user_id bigint)
+RETURNS jsonb LANGUAGE sql VOLATILE SET search_path = '' AS $$
+  SELECT jsonb_build_object(
+    'serial', coalesce(max(serial), 0),
+    'running', coalesce(bool_or(running > 0 AND until > clock_timestamp()), false))
+    FROM public.github_account_revocations WHERE github_user_id = p_github_user_id;
 $$;
 
 CREATE OR REPLACE FUNCTION public.github_replace_links(p_owner uuid, p_links jsonb)
@@ -152,27 +204,31 @@ $$;
 
 -- Finish a sign-in: the connection and its links are saved together or not at all.
 --   superseded: the user chose "Disconnect all" after starting it.
---   conflict: something else changed; read again and retry.
+--   conflict: something else changed, or the grant is being ended; read again and retry.
+-- `p_revocations` is the account's revocation serial from before its tokens were last seen working.
+-- The sign-in it replaces is handed back to be revoked.
 CREATE OR REPLACE FUNCTION public.github_commit_sign_in(
-  p_owner uuid, p_revision bigint, p_epoch bigint, p_connection_id uuid, p_github_user_id bigint,
-  p_login text, p_ciphertext text, p_links jsonb, p_clear_pending boolean
+  p_owner uuid, p_revision bigint, p_epoch bigint, p_revocations bigint, p_connection_id uuid,
+  p_github_user_id bigint, p_login text, p_ciphertext text, p_links jsonb, p_clear_pending boolean
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = '' AS $$
 DECLARE
   g public.github_connection_guards;
   prior public.github_connections;
   saved public.github_connections;
-  switched boolean;
-  shared boolean;
+  revocation jsonb;
 BEGIN
   g := public.github_lock_owner(p_owner);
   SELECT * INTO prior FROM public.github_connections WHERE owner_id = p_owner FOR UPDATE;
   PERFORM public.github_lock_accounts(p_github_user_id, prior.github_user_id);
   IF g.epoch <> p_epoch THEN
-    SELECT EXISTS (SELECT 1 FROM public.github_connections
-      WHERE kind = 'app' AND github_user_id = p_github_user_id) INTO shared;
-    RETURN jsonb_build_object('result', 'superseded', 'shared', shared);
+    RETURN jsonb_build_object('result', 'superseded',
+      'shared', public.github_claim_revocation(p_github_user_id));
   END IF;
-  IF g.revision <> p_revision THEN RETURN jsonb_build_object('result', 'conflict'); END IF;
+  revocation := public.github_revocation_state(p_github_user_id);
+  IF g.revision <> p_revision OR (revocation->>'running')::boolean
+     OR (revocation->>'serial')::bigint <> p_revocations THEN
+    RETURN jsonb_build_object('result', 'conflict');
+  END IF;
 
   INSERT INTO public.github_connections AS c (
     owner_id, ciphertext, kind, created_at, github_user_id, login, connection_id, generation,
@@ -191,16 +247,13 @@ BEGIN
   UPDATE public.github_connection_guards
      SET revision = revision + 1, github_user_id = p_github_user_id WHERE owner_id = p_owner;
 
-  switched := coalesce(prior.kind = 'app' AND prior.github_user_id <> p_github_user_id, false);
-  IF switched THEN
-    SELECT EXISTS (SELECT 1 FROM public.github_connections
-      WHERE kind = 'app' AND github_user_id = prior.github_user_id) INTO shared;
-  END IF;
   RETURN jsonb_build_object(
     'result', 'ok',
     'row', to_jsonb(saved),
-    'replaced', CASE WHEN switched THEN jsonb_build_object(
-      'github_user_id', prior.github_user_id, 'ciphertext', prior.ciphertext, 'shared', shared) END);
+    'replaced', CASE WHEN prior.kind = 'app' THEN jsonb_build_object(
+      'github_user_id', prior.github_user_id, 'ciphertext', prior.ciphertext,
+      -- The same GitHub account counts as shared: the new sign-in uses it.
+      'shared', public.github_claim_revocation(prior.github_user_id)) END);
 END;
 $$;
 
@@ -211,7 +264,8 @@ BEGIN
   UPDATE public.github_installation_links SET status = 'unlinked', updated_at = now()
    WHERE owner_id = p_owner AND installation_id = p_installation;
   IF NOT FOUND THEN RETURN false; END IF;
-  UPDATE public.github_connection_guards SET revision = revision + 1 WHERE owner_id = p_owner;
+  UPDATE public.github_connection_guards SET revision = revision + 1, unlinks = unlinks + 1
+   WHERE owner_id = p_owner;
   RETURN true;
 END;
 $$;
@@ -235,8 +289,7 @@ BEGIN
    WHERE owner_id = p_owner;
   IF prior.owner_id IS NULL THEN RETURN NULL; END IF;
   IF prior.github_user_id IS NOT NULL THEN
-    SELECT EXISTS (SELECT 1 FROM public.github_connections
-      WHERE kind = 'app' AND github_user_id = prior.github_user_id) INTO shared;
+    shared := public.github_claim_revocation(prior.github_user_id);
   END IF;
   RETURN jsonb_build_object('kind', prior.kind, 'github_user_id', prior.github_user_id,
     'ciphertext', prior.ciphertext, 'shared', shared);
@@ -303,7 +356,8 @@ DECLARE
 BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
-              'github_lock_owner', 'github_lock_accounts', 'github_replace_links',
+              'github_lock_owner', 'github_lock_accounts', 'github_claim_revocation',
+              'github_end_revocation', 'github_revocation_state', 'github_replace_links',
               'github_commit_links', 'github_commit_sign_in', 'github_unlink_installation',
               'github_disconnect_all', 'github_drop_connection', 'github_set_installation_status',
               'github_set_installation_repos')
@@ -319,15 +373,23 @@ COMMIT;
 -- The API layer caches the schema; make the new functions callable at once.
 NOTIFY pgrst, 'reload schema';
 
--- Rollback:
+-- Rollback. It deletes the only copies of users' sign-ins, so Organic can no longer end them on
+-- GitHub: revoke all user tokens in the GitHub App's settings too. Expired legacy tokens go first,
+-- because without `created_at` they would count as new if this migration were applied again.
+-- BEGIN;
+-- DELETE FROM public.github_connections
+--  WHERE kind = 'app' OR created_at < now() - interval '14 days';
 -- DROP FUNCTION IF EXISTS public.github_set_installation_repos, public.github_set_installation_status,
 --   public.github_drop_connection, public.github_disconnect_all, public.github_unlink_installation,
 --   public.github_commit_sign_in, public.github_commit_links, public.github_replace_links,
+--   public.github_revocation_state, public.github_end_revocation, public.github_claim_revocation,
 --   public.github_lock_accounts, public.github_lock_owner;
+-- DROP TABLE IF EXISTS public.github_account_revocations;
 -- DROP TABLE IF EXISTS public.github_connection_guards;
 -- DROP TABLE IF EXISTS public.github_installation_links;
--- DELETE FROM public.github_connections WHERE kind = 'app';
 -- ALTER TABLE public.github_connections DROP CONSTRAINT IF EXISTS github_connections_app_identity,
 --   DROP COLUMN IF EXISTS pending_org_request_at, DROP COLUMN IF EXISTS generation,
 --   DROP COLUMN IF EXISTS connection_id, DROP COLUMN IF EXISTS login,
 --   DROP COLUMN IF EXISTS github_user_id, DROP COLUMN IF EXISTS created_at, DROP COLUMN IF EXISTS kind;
+-- COMMIT;
+-- NOTIFY pgrst, 'reload schema';

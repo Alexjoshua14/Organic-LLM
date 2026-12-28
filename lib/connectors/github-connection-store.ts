@@ -247,17 +247,23 @@ export const githubConnectionStore: GithubConnectionStore = {
     ownerContext(owner, APP_FIELD);
     const { data, error } = await supabaseAdmin
       .from(GUARDS)
-      .select("revision,epoch,github_user_id")
+      .select("revision,epoch,unlinks,github_user_id")
       .eq("owner_id", owner)
-      .maybeSingle<{ revision: number; epoch: number; github_user_id: number | null }>();
+      .maybeSingle<{
+        revision: number;
+        epoch: number;
+        unlinks: number;
+        github_user_id: number | null;
+      }>();
 
     if (error) unavailable();
     // No row yet reads as zero, which is what the first write creates.
-    if (!data) return { revision: 0, epoch: 0, githubUserId: null };
+    if (!data) return { revision: 0, epoch: 0, unlinks: 0, githubUserId: null };
 
     return {
       revision: Number(data.revision),
       epoch: Number(data.epoch),
+      unlinks: Number(data.unlinks),
       githubUserId: data.github_user_id === null ? null : Number(data.github_user_id),
     };
   },
@@ -316,6 +322,7 @@ export const githubConnectionStore: GithubConnectionStore = {
       p_owner: owner,
       p_revision: expected.revision,
       p_epoch: expected.epoch,
+      p_revocations: expected.revocations,
       p_connection_id: connectionId,
       p_github_user_id: value.githubUserId,
       p_login: value.login,
@@ -420,6 +427,24 @@ export const githubConnectionStore: GithubConnectionStore = {
       p_repo_selection: repoSelection,
       p_repo_count: repoCount,
     });
+  },
+
+  async revocation(githubUserId) {
+    const data = (await call("github_revocation_state", { p_github_user_id: githubUserId })) as {
+      serial: number;
+      running: boolean;
+    };
+
+    return { serial: Number(data.serial), running: data.running };
+  },
+
+  async claimRevocation(githubUserId) {
+    // Anything but a clear "nobody" keeps the grant.
+    return (await call("github_claim_revocation", { p_github_user_id: githubUserId })) !== false;
+  },
+
+  async endRevocation(githubUserId) {
+    await call("github_end_revocation", { p_github_user_id: githubUserId });
   },
 
   async ownersForGithubUser(githubUserId) {

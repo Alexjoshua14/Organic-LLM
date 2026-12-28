@@ -40,4 +40,5 @@ Arcadia registers four custom read-only tools — `github_repo_overview`, `githu
 
 - Users connect their own GitHub through the Organic LLM GitHub App (Settings → Connectors → Connect GitHub). Each read mints a one-repository, read-only installation token; see [credentials](../../chat-tools.md#github_repo_overview-github_recent_commits-github_pull_requests-github_pr_status-github_read_file).
 - Main chat registers the tools for any user with a linked installation, admin or not. The shared deployment token stays an admin-only fallback.
+- Connection state lives in Postgres behind functions only `service_role` may call: one guard row per user, and one row per GitHub account whose grant is being ended. They keep a disconnect final across servers, and one user's disconnect from ending another's sign-in.
 

@@ -63,16 +63,23 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       await harness().reset();
     });
 
+    /** What a sign-in reads before asking GitHub. */
+    const expected = async (owner: string, githubUserId = OCTO) => ({
+      ...(await store.guard(owner)),
+      revocations: (await store.revocation(githubUserId)).serial,
+    });
+
     async function signIn(
       owner: string,
       githubUserId = OCTO,
       links = [testLink(11), testLink(22)],
       tokens = testTokens()
     ) {
-      const guard = await store.guard(owner);
+      // GitHub has answered any revoke an earlier step announced.
+      await store.endRevocation(githubUserId);
       const saved = await store.commitSignIn(
         owner,
-        guard,
+        await expected(owner, githubUserId),
         { githubUserId, login: `user-${githubUserId}`, tokens },
         links
       );
@@ -146,6 +153,7 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       expect(after).toEqual({
         revision: before.revision + 1,
         epoch: before.epoch + 1,
+        unlinks: before.unlinks,
         githubUserId: null,
       });
       expect(
@@ -164,7 +172,12 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       ).toBe(false);
       // Even with a fresh revision, the sign-in began before the disconnect.
       expect(
-        await store.commitSignIn(ALICE, { revision: after.revision, epoch: before.epoch }, value, [])
+        await store.commitSignIn(
+          ALICE,
+          { ...(await expected(ALICE)), epoch: before.epoch },
+          value,
+          []
+        )
       ).toEqual({ result: "superseded", shared: false });
       expect(await store.rotateTokens(ALICE, authorization, testTokens())).toBeNull();
       expect(await store.load(ALICE)).toBeNull();
@@ -175,10 +188,9 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       const clicked = await store.guard(ALICE);
 
       expect(await store.disconnectAll(ALICE)).toBeNull();
-      const { revision } = await store.guard(ALICE);
       const result = await store.commitSignIn(
         ALICE,
-        { revision, epoch: clicked.epoch },
+        { ...(await expected(ALICE)), epoch: clicked.epoch },
         { githubUserId: OCTO, login: "octo", tokens: testTokens() },
         [testLink(11)]
       );
@@ -188,7 +200,7 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
 
     test("a sign-in that raced another change is told to start over", async () => {
       await signIn(ALICE);
-      const guard = await store.guard(ALICE);
+      const guard = await expected(ALICE);
 
       await store.unlink(ALICE, 22);
       expect(
@@ -214,7 +226,7 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       expect(await store.disconnectAll(BOB)).toBeNull();
     });
 
-    test("switching GitHub account hands back the old sign-in and drops its waiting request", async () => {
+    test("a new sign-in hands back the one it replaced, and switching GitHub account drops its waiting request", async () => {
       const old = testTokens();
 
       await signIn(ALICE, OCTO, [testLink(11)], old);
@@ -223,7 +235,9 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       const again = testTokens();
       const same = await signIn(ALICE, OCTO, [testLink(11)], again);
 
-      expect(same.replaced).toBeNull();
+      // The new sign-in uses the same grant, so only the old tokens may be ended.
+      expect(same.replaced).toEqual({ githubUserId: OCTO, tokens: old, shared: true });
+      expect((await store.revocation(OCTO)).running).toBe(false);
       expect(same.authorization.pendingOrgRequestAt).not.toBeNull();
 
       const switched = await signIn(ALICE, HUBOT, [testLink(33)]);
@@ -374,10 +388,76 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       }
     });
 
+    test("a grant being ended holds back sign-ins for that GitHub account, on any connection, until it is over", async () => {
+      const value = { githubUserId: OCTO, login: "octo", tokens: testTokens() };
+
+      await signIn(ALICE);
+      const before = await expected(BOB);
+
+      expect(await store.disconnectAll(ALICE)).toMatchObject({ shared: false });
+      expect((await store.revocation(OCTO)).running).toBe(true);
+      // Bob's tokens may be about to die, whichever serial he read.
+      expect(await store.commitSignIn(BOB, before, value, [])).toEqual({ result: "conflict" });
+      expect(await store.commitSignIn(BOB, await expected(BOB), value, [])).toEqual({ result: "conflict" });
+      expect((await store.commitSignIn(BOB, await expected(BOB, HUBOT), { ...value, githubUserId: HUBOT }, [])).result).toBe("ok");
+      await store.disconnectAll(BOB);
+
+      await store.endRevocation(OCTO);
+      expect((await store.revocation(OCTO)).running).toBe(false);
+      // Over, but it started after these tokens were last seen working.
+      expect(
+        await store.commitSignIn(BOB, { ...(await expected(BOB)), revocations: before.revocations }, value, [])
+      ).toEqual({ result: "conflict" });
+      expect((await store.commitSignIn(BOB, await expected(BOB), value, [])).result).toBe("ok");
+    });
+
+    test("only an account nobody is connected to can have its grant claimed, and every claim must end", async () => {
+      await signIn(ALICE);
+      const { serial } = await store.revocation(OCTO);
+
+      expect(await store.claimRevocation(OCTO)).toBe(true);
+      expect(await store.revocation(OCTO)).toEqual({ serial, running: false });
+      await store.disconnectAll(ALICE);
+      expect(await store.claimRevocation(OCTO)).toBe(false);
+      await store.endRevocation(OCTO);
+      expect(await store.revocation(OCTO)).toEqual({ serial: serial + 2, running: true });
+      await store.endRevocation(OCTO);
+      await store.endRevocation(OCTO);
+      expect(await store.revocation(OCTO)).toEqual({ serial: serial + 2, running: false });
+    });
+
+    test("a sign-in racing the last user's Disconnect all is counted, or held back", async () => {
+      for (let round = 0; round < 10; round++) {
+        await signIn(ALICE);
+        const guard = await expected(BOB);
+        const value = { githubUserId: OCTO, login: "octo", tokens: testTokens() };
+        const [commit, left] = await Promise.all([
+          store.commitSignIn(BOB, guard, value, [testLink(44)]),
+          store.disconnectAll(ALICE),
+        ]);
+
+        expect(left).toMatchObject({ shared: commit.result === "ok" });
+        await store.disconnectAll(BOB);
+        await store.endRevocation(OCTO);
+        await store.endRevocation(OCTO);
+      }
+    });
+
+    test("only disconnecting one account counts as a later change of mind", async () => {
+      await signIn(ALICE);
+      const { unlinks } = await store.guard(ALICE);
+
+      await store.setStatusForInstallation(11, "suspended", ["active"]);
+      await signIn(ALICE);
+      expect((await store.guard(ALICE)).unlinks).toBe(unlinks);
+      await store.unlink(ALICE, 22);
+      expect((await store.guard(ALICE)).unlinks).toBe(unlinks + 1);
+    });
+
     test("a sign-in racing Disconnect all either lands whole before it or not at all", async () => {
       for (let round = 0; round < 10; round++) {
         await signIn(ALICE);
-        const guard = await store.guard(ALICE);
+        const guard = await expected(ALICE);
         const [commit] = (await Promise.all([
           store.commitSignIn(
             ALICE,

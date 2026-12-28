@@ -325,3 +325,55 @@ test("people sharing a browser tab never see each other's status, even before th
     cleanup();
   }
 });
+
+test("an account that can't be counted is never shown as zero, or left out of a total", async () => {
+  for (const [accounts, text] of [
+    [[account({ repoCount: null })], "@octo-user · Repos chosen"],
+    [[account({ repoCount: 12 }), account({ installationId: 12, repoCount: null })], "@octo-user · Repos chosen"],
+    [[account({ repoCount: null, repoSelection: "all" })], "@octo-user · All repos"],
+  ] as const) {
+    const { fetchImpl } = fetchWith({ "/status": () => ({ ok: true, status: status({ accounts: [...accounts] }) }) });
+    const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+    expect(await view.findByText(text)).toBeTruthy();
+    cleanup();
+  }
+});
+
+test("a suspended installation says so and links to it, instead of offering to choose repos", async () => {
+  const { fetchImpl } = fetchWith({
+    "/status": () => ({ ok: true, status: status({ accounts: [account({ status: "suspended" })] }) }),
+  });
+  const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+  expect(await view.findByText("@octo-user · Suspended on GitHub")).toBeTruthy();
+  expect(view.getByRole("link", { name: "Manage on GitHub" }).getAttribute("href")).toBe(
+    "https://github.com/settings/installations/11"
+  );
+  expect(view.queryByRole("button", { name: "Choose repos" })).toBeNull();
+});
+
+test("when a row turns out to be out of date, the card explains and checks again", async () => {
+  const stale = [account(), account({ installationId: 22, login: "Example-Org", status: "unlinked" })];
+  let accounts = stale;
+  const { fetchImpl, calls } = fetchWith({
+    "/status": () => ({ ok: true, status: status({ accounts }) }),
+    "/disconnect": () => ({ ok: false, code: "not_found" }),
+    "github/connect": () => ({ ok: false, code: "reconnect" }),
+  });
+  const view = render(<GithubConnection accountId="a" fetchImpl={fetchImpl} />);
+
+  await view.findByText("@octo-user · 3 repos");
+  fireEvent.click(view.getByRole("button", { name: "Show GitHub details" }));
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Reconnect @Example-Org" }));
+  });
+  expect(view.getByRole("alert").textContent).toContain("sign in again");
+  accounts = [account({ installationId: 12 })];
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Disconnect @octo-user" }));
+  });
+  expect(view.getByText(/changed on GitHub/)).toBeTruthy();
+  await waitFor(() => expect(view.queryByText("@Example-Org")).toBeNull());
+  expect(calls.filter((call) => call.url.includes("/status"))).toHaveLength(3);
+});

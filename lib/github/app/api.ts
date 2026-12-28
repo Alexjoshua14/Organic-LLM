@@ -34,6 +34,10 @@ export type GithubAppErrorCode =
   | "not_found"
   /** The user disconnected while this was in flight. */
   | "disconnected"
+  /** GitHub answers for a new name: the repository was renamed or moved. */
+  | "moved"
+  /** The installation is suspended on GitHub. */
+  | "suspended"
   /** The installation is fine, but the repository isn't among the ones chosen for it. */
   | "not_selected"
   | "rate_limited"
@@ -68,7 +72,7 @@ async function call(fetchImpl: FetchLike, url: string, init: RequestInit): Promi
     return await fetchImpl(url, {
       ...init,
       cache: "no-store",
-      redirect: "error",
+      redirect: init.redirect ?? "error",
       signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
@@ -276,9 +280,11 @@ export async function assertGithubUserCanRead(
   const response = await call(
     fetchImpl,
     `${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-    { headers: apiHeaders(token) }
+    { headers: apiHeaders(token), redirect: "manual" }
   );
 
+  // Not followed: access and tokens here are all by name, so the caller must use the new one.
+  if (response.status >= 300 && response.status < 400) throw new GithubAppError("moved");
   if (!response.ok) throw errorFromStatus(response);
   await response.body?.cancel().catch(() => undefined);
 }

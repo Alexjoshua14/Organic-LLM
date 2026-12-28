@@ -98,7 +98,7 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     owner: string,
     service: GithubAppServiceDeps,
     stage: GithubConnectState["stage"],
-    from: { epoch: number; relink?: number }
+    from: { epoch: number; unlinks: number; relink?: number }
   ): Promise<string> {
     // An unreadable old connection must not block signing in again.
     const stored =
@@ -160,17 +160,21 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
       if (intent === "relink") {
         const result = await relinkGithubInstallation(service, who.owner, installationId!);
 
-        if (!result.ok) return reply(result, result.code === "not_installed" ? 404 : 503);
+        if (!result.ok) {
+          const status = { not_installed: 404, superseded: 409, unavailable: 503 }[result.code];
+
+          return reply(result, status);
+        }
 
         return reply({ ok: true, status: await safeStatus(service, who.owner) });
       }
-      const { epoch } = await service.store.guard(who.owner);
+      const { epoch, unlinks } = await service.store.guard(who.owner);
       const url = await startStage(
         req,
         who.owner,
         service,
         intent === "add-org" ? "install" : "authorize",
-        { epoch }
+        { epoch, unlinks }
       );
 
       return reply({ ok: true, url });
@@ -218,7 +222,10 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     if (params.has("error")) {
       jar.delete(GITHUB_CONNECT_COOKIE);
 
-      return redirect(deps.settingsUrl("denied"));
+      // Anything but the user's own refusal is a problem with the App or this deployment.
+      return redirect(
+        deps.settingsUrl(params.get("error") === "access_denied" ? "denied" : "error")
+      );
     }
 
     const code = params.get("code");
@@ -244,12 +251,17 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
           redirectUri: pending.redirectUri,
           verifier: pending.verifier,
           epoch: pending.epoch,
-          relink: pending.relink,
+          relink: pending.relink
+            ? { installationId: pending.relink, unlinks: pending.unlinks }
+            : undefined,
         });
 
         if (result.needsInstall) {
           return redirect(
-            await startStage(req, who.owner, service, "install", { epoch: pending.epoch })
+            await startStage(req, who.owner, service, "install", {
+              epoch: pending.epoch,
+              unlinks: pending.unlinks,
+            })
           );
         }
 
@@ -294,6 +306,7 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
         return redirect(
           await startStage(req, who.owner, service, "authorize", {
             epoch: started.epoch,
+            unlinks: started.unlinks,
             relink: installationIdFrom(Number(params.get("installation_id"))) ?? undefined,
           })
         );
@@ -314,14 +327,13 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     if ("error" in who) return who.error;
     const service = deps.service();
 
-    if (!service) {
-      return reply({ ok: true, status: await unconfiguredGithubStatus(deps.store, who.owner) });
-    }
-    if (!(await deps.limit(who.owner)).success) {
-      return reply({ ok: false, code: "rate_limited" }, 429);
-    }
-
     try {
+      if (!service) {
+        return reply({ ok: true, status: await unconfiguredGithubStatus(deps.store, who.owner) });
+      }
+      if (!(await deps.limit(who.owner)).success) {
+        return reply({ ok: false, code: "rate_limited" }, 429);
+      }
       const body = { ok: true, status: await githubConnectionStatus(service, who.owner) };
 
       assertNoGithubSecrets(body);
@@ -355,13 +367,24 @@ export function createGithubAppHandlers(deps: GithubRouteDeps) {
     try {
       // Without an App nothing can be revoked, but stored rows must still be deletable.
       if (!service) {
-        if (one) throw new Error("unconfigured");
+        const status = () => unconfiguredGithubStatus(deps.store, who.owner).catch(() => null);
+
+        if (installationId) {
+          return (await deps.store.unlink(who.owner, installationId))
+            ? reply({ ok: true, revocation: "none", status: await status() })
+            : reply({ ok: false, code: "not_found" }, 404);
+        }
         const removed = await deps.store.disconnectAll(who.owner);
+
+        // Nothing will be ended on GitHub from here, so later sign-ins needn't wait for it.
+        if (removed?.kind === "app" && !removed.shared) {
+          await deps.store.endRevocation(removed.githubUserId).catch(() => undefined);
+        }
 
         return reply({
           ok: true,
           revocation: !removed ? "none" : removed.kind === "pat" ? "legacy" : "unconfirmed",
-          status: await unconfiguredGithubStatus(deps.store, who.owner),
+          status: await status(),
         });
       }
       const result = await disconnectGithub(service, who.owner, installationId ?? undefined);
