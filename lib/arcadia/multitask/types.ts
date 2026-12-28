@@ -1,3 +1,4 @@
+import type { Activity } from "./activity";
 import type { SpeakRealtimeVoice } from "@/lib/schemas/speak-realtime-voice";
 
 export type ArcadiaSubagentStatus = "idle" | "working" | "blocked" | "done";
@@ -42,6 +43,7 @@ export type ArcadiaSubagent = {
   threadId?: string | null;
   /** Assignment whose live status is represented; prevents relabeling older dispatches. */
   latestGoalId?: string | null;
+  calls?: Activity["calls"];
   /** Model recorded for the latest assignment or reply, never inferred from composer defaults. */
   modelId?: string | null;
 };
