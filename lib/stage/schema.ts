@@ -133,6 +133,11 @@ export const StageSubagentAssignmentSchema = z
     goal: z.string().trim().min(1).max(2000),
     /** When `agent-planner`, the worker is Mira with Ergon MCP tools. */
     agentId: z.literal(STAGE_MIRA_AGENT_ID).optional(),
+    /**
+     * `arcadia` = child thread under the shared Arcadia multitask runtime (prompt-cache
+     * strands). Stage Redis workers must not also run these.
+     */
+    backend: z.enum(["stage", "arcadia"]).optional(),
   })
   .strict();
 export const StageSubagentSchema = StageSubagentAssignmentSchema.extend({
@@ -207,6 +212,7 @@ export const StageTurnSettingsSchema = z
     webSearch: z.boolean().optional(),
     memory: z.boolean().optional(),
     speechFriendly: z.boolean().optional(),
+    jevStage: z.literal(true).optional(),
     presentation: StagePresentationSchema.optional(),
   })
   .strict();

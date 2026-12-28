@@ -260,6 +260,38 @@ describe("background voice", () => {
     expect(result.current.phase).toBe("speaking");
   });
 
+  test("a tool that finishes before the reply does still gets its spoken answer", async () => {
+    const { gate, toggle, emit, harness } = await liveCall();
+    const creates = () => harness.transport.sent.filter((e) => e.type === "response.create");
+    const cancels = () => harness.transport.sent.filter((e) => e.type === "response.cancel");
+
+    await toggle();
+    gate("ready");
+    gate("accepted");
+    emit("input_audio_buffer.speech_started");
+    emit("input_audio_buffer.speech_stopped");
+    emit("response.created");
+    emit("output_audio_buffer.started");
+    await act(async () => {
+      harness.transport.emit({
+        type: "response.function_call_arguments.done",
+        call_id: "fast",
+        name: "search_memories",
+        arguments: "{}",
+      });
+    });
+    // Only one response at a time: the follow-up waits for this one to end.
+    expect(creates()).toHaveLength(0);
+    emit("response.done");
+    expect(creates()).toHaveLength(1);
+
+    emit("output_audio_buffer.stopped");
+    emit("response.created");
+    emit("output_audio_buffer.started");
+    expect(cancels()).toHaveLength(0);
+    expect(harness.transport.sent.some((e) => e.type === "output_audio_buffer.clear")).toBe(false);
+  });
+
   test("setup and wake timeouts fail closed without restoring the raw track", async () => {
     const { result, toggle, gate, mic, replace, filtered } = await liveCall();
     await toggle();

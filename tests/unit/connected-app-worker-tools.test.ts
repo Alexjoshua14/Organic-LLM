@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { installConnectedErgon, uninstallConnectedErgon } from "../helpers/ergon-connected";
 import { HARD_SET_SUBAGENTS } from "@/lib/llm/subagents/hard-set/registry";
+import { buildSubagentGoalMessage } from "@/lib/llm/subagents/threads/messages";
 import { prepareWorkerTools } from "@/lib/llm/subagents/worker/prepare-input";
 
 const OWNER = "synthetic-owner";
@@ -50,6 +51,8 @@ const prepare = (agent: (typeof HARD_SET_SUBAGENTS)[number]) =>
     messages: [],
     initialMessageCount: 1,
     toolPolicy: agent.tools,
+    // Everything a policy can grant; subagent-access.test.ts covers read-only runs.
+    assignment: buildSubagentGoalMessage({ goal: "Synthetic", access: "write" }),
   });
 
 describe("connected-app tools in hard-set worker runs", () => {

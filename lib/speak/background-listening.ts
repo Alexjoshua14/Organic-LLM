@@ -284,7 +284,8 @@ export function createBackgroundListener({
       }
     },
     playbackStopped() {
-      playingAllowed = false;
+      // A tool reply still to come may play after the words that introduced it.
+      playingAllowed = awaitingReply;
     },
     responseFinished() {
       awaitingReply = false;

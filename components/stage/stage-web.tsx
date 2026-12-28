@@ -78,7 +78,7 @@ export function StageWeb({ url, title }: { url: string; title: string }) {
       </header>
       {refused ? (
         <div className="stage-web-card">
-          <p className="stage-muted">This site doesn’t allow being shown inside another page.</p>
+          <p className="stage-muted">This page can’t be shown here.</p>
           <a href={url} rel="noopener noreferrer" target="_blank">
             Open in a new tab
           </a>

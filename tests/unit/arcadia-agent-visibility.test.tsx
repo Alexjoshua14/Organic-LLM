@@ -1,3 +1,5 @@
+import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
+
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -6,6 +8,11 @@ import {
   isSubagentVisible,
   MULTITASK_RECENT_ACTIVITY_MS,
 } from "@/lib/arcadia/multitask/agent-visibility";
+import {
+  isArcadiaSubagentActive,
+  isArcadiaSubagentRunning,
+  subagentCountLabel,
+} from "@/lib/arcadia/multitask/layout-mode";
 import { mergeSubagentBoard, type SubagentBoardEntry } from "@/lib/arcadia/multitask/board-sync";
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 
@@ -23,6 +30,18 @@ describe("multiagent activity visibility", () => {
     expect(isSubagentVisible({ ...agent, status: "working" }, now)).toBe(true);
     expect(isSubagentVisible({ ...agent, status: "blocked" }, now)).toBe(true);
     expect(isSubagentVisible({ ...agent, status: "idle" }, now, [agent.id])).toBe(true);
+  });
+
+  test("a blocked agent stays on the board but never counts as running", () => {
+    const count = (...statuses: ArcadiaSubagent["status"][]) =>
+      subagentCountLabel(statuses.map((status) => ({ status })));
+
+    expect(count("blocked")).toBe("1 needs attention");
+    expect(count("working", "blocked", "done")).toBe("1 running · 1 needs attention");
+    expect(count("working", "working", "blocked", "blocked")).toBe("2 running · 2 need attention");
+    expect(count("done", "idle")).toBe("0 running");
+    expect(isArcadiaSubagentRunning({ status: "blocked" })).toBe(false);
+    expect(isArcadiaSubagentActive({ status: "blocked" })).toBe(true);
   });
 
   test("server completion time survives repeated polling without renewing the grace period", () => {

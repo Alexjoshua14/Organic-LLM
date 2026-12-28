@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../third-party/ui/collapsible";
 
+import { ergonLinkComponents } from "./ergon-aware-link";
 import { useReasoningText } from "./use-reasoning-text";
 
 import "@/styles/ChatReasoning.css";
@@ -99,7 +100,11 @@ export const ChatReasoningProse: FC<ChatReasoningProseProps> = ({ text, animate 
   const reduceMotion = useReducedMotion();
   const visibleText = useReasoningText(text, animate && !reduceMotion);
   const content = useMemo(
-    () => <ReactMarkdown remarkPlugins={[remarkGfm]}>{visibleText}</ReactMarkdown>,
+    () => (
+      <ReactMarkdown components={ergonLinkComponents} remarkPlugins={[remarkGfm]}>
+        {visibleText}
+      </ReactMarkdown>
+    ),
     [visibleText]
   );
 
