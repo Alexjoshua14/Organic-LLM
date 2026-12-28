@@ -28,7 +28,6 @@ export const StrataLinkBlockResultSchema = z.object({
   title: z.string().max(512),
   url: z.string().max(2048),
   summary: z.string().max(8000),
-  estimatedCostUsd: z.number().nonnegative(),
   canEscalate: z.boolean().default(true),
 });
 

@@ -69,7 +69,7 @@ one after another (`startLessonRun` in `lib/onboarding/lesson-runtime.ts`).
 - **Stays with you.** A send or a streaming reply doesn't end a run's lesson. Esc, a thread
   change or something opening elsewhere ends the run.
 - **Progress is dots,** one per lesson, before the line: done ones solid, the current one in
-  Lumen, the rest faint. On screen, state is never words; the Guide's rows use the same dot, and
+  Lumen (warm light in dark mode, a neutral lift in light), the rest faint. On screen, state is never words; the Guide's rows use the same dot, and
   screen readers hear the word.
 - **A calm close.** After the last lesson, every dot lights and one line says where to find the
   lessons again. No sweep, no praise.
@@ -131,12 +131,13 @@ Entrance and exit reuse the approved tip values.
 | `keycapEchoMs` | 60ms | 0–80 | A keycap lights this long after the real key goes down, and fades over `exitMs` as it's let go |
 | `cueBreathMs` | 2400ms | 2000–2400 | One pass on the control: two breaths, then hold |
 | `cueLift` / `cueHold` | +0.28 / +0.18 | 0.24–0.30 / 0.14–0.20 | Rim brightness above the control's own rest level (0 idle, 0.36 engaged) |
-| `sweepMs` | 720ms | 600–900 | One band of light across the tab on completion, transform only |
+| `sweepMs` | 720ms | 600–900 | One band across the tab on completion, transform only: warm light in dark mode, neutral shade in light |
 | `factHoldMs` | 2400ms | 2000–3200 | The completion fact stays, then the tab leaves |
 | `slipPauseMs` | 1500ms | 1200–2000 | Pause after a stray Enter before the lesson appears |
 
 - **Light mode:** no rim. An idle control takes its hover lift (`--cl-lumen-shadow-hover`) for as
-  long as the cue lasts, static, per [Lumen](./lumen.md).
+  long as the cue lasts, static, per [Lumen](./lumen.md). Nothing in light mode is tinted warm.
+- **Pressed keycap:** a glow in dark mode, the hover lift in light. Its edge never changes colour.
 - **Reduced motion:** no breathing and no sweep; the keycap echo stays (it shows state).
 - **Forced colours:** a `Highlight` outline on the cued control and a pressed keycap.
 

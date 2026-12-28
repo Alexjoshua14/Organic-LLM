@@ -997,6 +997,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     // not treat this thread as an abandoned blank chat.
     isBlankChatRef.current = false;
 
+    // An earlier failure must not read as this send's, or its text would return to the composer.
+    clearError?.();
+    onErrorCleared?.();
+
     // Store the text of the recently sent message for failed/aborted sends (ref = no race with effect)
     recentlySentTextRef.current = finalText;
     setRecentlySentText(finalText);
@@ -1144,7 +1148,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     ? "ready"
     : pendingSend !== null && pendingSend.threadId === chatId && status === "ready"
       ? "submitted"
-      : status;
+      : // An error must not lock the composer: with something to send, the button sends it.
+        status === "error" && (text.trim() || threadReferences.length > 0)
+        ? "ready"
+        : status;
   const showSentShimmer =
     !queueEnabled &&
     sentMessageShimmer === true &&

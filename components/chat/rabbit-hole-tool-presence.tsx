@@ -538,7 +538,7 @@ function ExplorationTitle({ children, size = "lg" }: { children: ReactNode; size
 /** The way into an exploration: a tinted button, not a bare link. */
 function OpenRabbitHole({ href, label = "Open rabbit hole" }: { href: string; label?: string }) {
   return (
-    <a className={cn(styles.openButton, "organic-focus")} href={href}>
+    <a className={cn(styles.openButton, "organic-focus organic-focus-solid")} href={href}>
       {label}
       <ArrowUpRight aria-hidden="true" size={14} />
     </a>
@@ -573,7 +573,7 @@ function Meta({
 function ViewArticle({ nodeId, onOpen }: { nodeId: string; onOpen: (nodeId: string) => void }) {
   return (
     <button
-      className={cn(styles.openButton, "organic-focus")}
+      className={cn(styles.openButton, "organic-focus organic-focus-solid")}
       data-rabbit-hole-open-node={nodeId}
       type="button"
       onClick={() => onOpen(nodeId)}

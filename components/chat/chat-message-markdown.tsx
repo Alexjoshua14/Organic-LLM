@@ -4,14 +4,37 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
+import { ErgonAwareLink } from "@/components/chat/ergon-aware-link";
+import { withErgonTicketPills } from "@/components/chat/ergon-ticket-pill";
 import { CodeBlock, CodeInline } from "@/components/shared/code-block";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer } from "@/lib/chat/thread-reference";
 
 const InBlockCodeContext = createContext(false);
+const InLinkContext = createContext(false);
 
 /** When true (e.g. composer preview), fenced code wraps instead of expanding width / scrolling horizontally. */
 const WrapCodeBlocksContext = createContext(false);
+
+type MarkdownElProps = ExtraProps & { children?: React.ReactNode };
+
+function MarkdownLink({ node: _node, ...props }: React.ComponentPropsWithoutRef<"a"> & ExtraProps) {
+  return (
+    <InLinkContext.Provider value>
+      <ErgonAwareLink {...props} />
+    </InLinkContext.Provider>
+  );
+}
+
+function ticketAware(
+  Tag: "p" | "strong" | "em" | "li" | "td" | "th" | "blockquote" | "h1" | "h2" | "h3" | "h4"
+) {
+  return function TicketAwareElement({ node: _node, children, ...props }: MarkdownElProps) {
+    const inLink = useContext(InLinkContext);
+
+    return <Tag {...props}>{inLink ? children : withErgonTicketPills(children)}</Tag>;
+  };
+}
 
 function parseMarkdownIntoBlocks(markdown: string): string[] {
   const tokens = marked.lexer(markdown);
@@ -64,7 +87,22 @@ export const chatMarkdownCodeComponents = {
   code: InlineCode,
 };
 
-const markdownComponents = chatMarkdownCodeComponents;
+/** Ticket pills in prose and Ergon issue links; `code`, `pre` and other links stay plain. */
+const markdownComponents = {
+  ...chatMarkdownCodeComponents,
+  a: MarkdownLink,
+  p: ticketAware("p"),
+  strong: ticketAware("strong"),
+  em: ticketAware("em"),
+  li: ticketAware("li"),
+  td: ticketAware("td"),
+  th: ticketAware("th"),
+  blockquote: ticketAware("blockquote"),
+  h1: ticketAware("h1"),
+  h2: ticketAware("h2"),
+  h3: ticketAware("h3"),
+  h4: ticketAware("h4"),
+};
 
 const MemoizedMarkdownBlock = memo(
   ({ content }: { content: string }) => {

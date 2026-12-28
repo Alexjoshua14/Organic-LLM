@@ -64,7 +64,7 @@
 
 /*
  * A guided run's progress: one dot per lesson, before the line. Finished dots are solid, the
- * current one holds Lumen (a glow in dark mode, the deeper ink in light), the rest are faint.
+ * current one holds Lumen (warm light in dark mode, a lifted dot in light), the rest are faint.
  */
 .composer-lesson-dots {
   display: inline-flex;
@@ -85,7 +85,8 @@
   background: color-mix(in oklab, var(--foreground) 60%, transparent);
 }
 .composer-lesson-dot[data-state="current"] {
-  background: var(--cl-lumen-deep-oklch);
+  background: var(--foreground);
+  box-shadow: var(--cl-lumen-shadow-hover);
 }
 .dark .composer-lesson-dot[data-state="current"] {
   background: var(--cl-lumen-oklch);
@@ -93,6 +94,9 @@
 }
 /* The run's closing line: every dot lit together, once. */
 .composer-lesson-tab[data-phase="finished"] .composer-lesson-dot {
+  background: var(--foreground);
+}
+.dark .composer-lesson-tab[data-phase="finished"] .composer-lesson-dot {
   background: var(--cl-lumen-oklch);
 }
 
@@ -117,7 +121,6 @@
   color: var(--foreground);
   transition:
     background-color var(--lesson-exit-ms) var(--cl-lumen-ease),
-    border-color var(--lesson-exit-ms) var(--cl-lumen-ease),
     box-shadow var(--lesson-exit-ms) var(--cl-lumen-ease);
 }
 .composer-lesson-keycap[data-pressed] {
@@ -125,14 +128,13 @@
   box-shadow: var(--cl-lumen-shadow-hover);
   background: color-mix(in oklab, var(--foreground) 12%, transparent);
 }
+/* Lit from behind, never outlined: the edge stays the neutral one it has at rest. */
 .dark .composer-lesson-keycap[data-pressed] {
-  box-shadow: none;
-  border-color: rgb(var(--cl-lumen) / 0.5);
-  background: rgb(var(--cl-lumen) / 0.2);
+  box-shadow: 0 0 calc(var(--spacing) * 2) rgb(var(--cl-lumen) / var(--lesson-cue-lift));
 }
 
 /*
- * Completion: one band of light crosses the tab, transform only. The band lives in its own
+ * Completion: one band crosses the tab, light in dark mode and shade in light, transform only. The band lives in its own
  * clipped layer because the tab itself doesn't clip (the dismiss hit area reaches past it).
  */
 .composer-lesson-sweep {
@@ -143,17 +145,21 @@
   pointer-events: none;
 }
 .composer-lesson-sweep::before {
+  --lesson-sweep: color-mix(in oklch, var(--cl-lumen-surface-dark) 14%, transparent);
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(
     100deg,
     transparent 30%,
-    rgb(var(--cl-lumen) / 0.22) 50%,
+    var(--lesson-sweep) 50%,
     transparent 70%
   );
   transform: translateX(-100%);
   animation: composer-lesson-sweep var(--lesson-sweep-ms) var(--cl-lumen-ease) forwards;
+}
+.dark .composer-lesson-sweep::before {
+  --lesson-sweep: rgb(var(--cl-lumen) / 0.22);
 }
 @keyframes composer-lesson-sweep {
   to {

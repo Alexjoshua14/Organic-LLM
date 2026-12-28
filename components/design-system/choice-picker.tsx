@@ -92,7 +92,6 @@ export function ChoicePicker({
           disabled={disabled || choices.length === 0}
           className={cn(
             "organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-0 max-w-full items-center gap-inline-md rounded-xl border border-border/60 bg-background px-inset-md py-inset-sm text-left text-foreground",
-            "data-[state=open]:border-foreground/30",
             "disabled:cursor-not-allowed disabled:text-muted-foreground",
             className
           )}

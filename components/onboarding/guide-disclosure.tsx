@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * One Guide item that keeps its details folded away: the title reads at a glance, the rest
- * opens on request. Text-only feedback (no fill), per `docs/design/focus-feedback.md`.
+ * opens on request. Hover changes the text only; focus is the shared Lumen glow, per `docs/design/focus-feedback.md`.
  */
 export function GuideDisclosure({
   title,

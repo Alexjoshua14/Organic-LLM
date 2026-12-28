@@ -1,237 +1,218 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
+import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
-import { snapshot } from "@organic-llm/morph-physics";
+import { regular_spring_config, snapshot } from "@organic-llm/morph-physics";
 import { useMorphPhysics } from "@organic-llm/morph-physics/react";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { NotebookPen } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { NotebookPen, ClipboardPaste, ExternalLink, FileUp, Link2, Search } from "lucide-react";
 
-import {
-  STRATA_INGEST_MODE_LABEL,
-  StrataSourceIngestPanels,
-  strataIngestModeIcon,
-  type StrataIngestMode,
-} from "./StrataSourceIngestBar";
+import { StrataSourceIngestPanels } from "./StrataSourceIngestBar";
+import { strataSourceIcons } from "./StrataTextSourceCard";
 
 import { glass } from "@/components/design-system/primitives";
+import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
+import { getStrataTextSourceTypeLabel, isEmptyStrataSource } from "@/lib/strata/text-sources";
 import { cn } from "@/lib/utils";
 
 export type StrataSourceInputMode = "note" | StrataIngestMode;
 
-const INGEST_MODES: StrataIngestMode[] = ["web", "url", "files", "flipboard", "audio"];
+const MODES = [
+  ["note", "Note", NotebookPen],
+  ["web", "Web", Search],
+  ["url", "Link", Link2],
+  ["files", "Files", FileUp],
+  ["paste", "Paste", ClipboardPaste],
+] as const;
 
-/**
- * Single chrome for the Source column: notepad and ingest flows are mode variants of one surface.
- */
-export function StrataSourceInput({
+/** Offered only while a source is empty: it picks how to fill it, not what a filled one is. */
+function SourceTypeChooser({
   mode,
   onModeChange,
-  notepadEnabled,
-  activeNoteId,
-  ingestEnabled,
-  pageId,
+  localOnly,
   reduceMotion,
-  ingesting,
-  notepad,
-  onAppendNodes,
-  onClipboardPasteToNotepad,
-  className,
+  takeFocus,
+  onFocusTaken,
 }: {
   mode: StrataSourceInputMode;
-  onModeChange: (next: StrataSourceInputMode) => void;
-  notepadEnabled: boolean;
-  activeNoteId: string | null;
-  ingestEnabled: boolean;
-  pageId: string;
-  reduceMotion?: boolean | null;
-  ingesting: boolean;
-  notepad: ReactNode;
-  onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
-  onClipboardPasteToNotepad: (text: string, suggestedTitle: string) => void;
-  className?: string;
+  onModeChange: (mode: StrataSourceInputMode) => void;
+  localOnly: boolean;
+  reduceMotion: boolean | null;
+  takeFocus: boolean;
+  onFocusTaken: () => void;
 }) {
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const noteGhostRef = useRef<HTMLDivElement | null>(null);
-  const ingestGhostRef = useRef<HTMLDivElement | null>(null);
-  const noteDisabled = !notepadEnabled || !activeNoteId;
-  const reduce = Boolean(reduceMotion);
-  const layoutKind = mode === "note" ? "note" : "ingest";
-  const layoutRef = useRef<"note" | "ingest">(layoutKind);
-  const noteVectorRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
-  const ingestVectorRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
-  const { elementRef, morphTo, reset } = useMorphPhysics({
-    config: {
-      stiffness: 320,
-      damping: 28,
-      mass: 1,
-      precision: 0.6,
-    },
-  });
+  const rail = useRef<HTMLDivElement>(null);
+  const selected = useRef<HTMLButtonElement>(null);
+  const previous = useRef(mode);
+  const { elementRef, reset, morphTo } = useMorphPhysics({ config: regular_spring_config });
 
-  const measureTargets = useCallback(() => {
-    const stage = stageRef.current;
-    const noteGhost = noteGhostRef.current;
-    const ingestGhost = ingestGhostRef.current;
+  // Only the selected segment moves. The writing surface keeps native sizing,
+  // scrolling and caret positioning, including with a mobile keyboard open.
+  useLayoutEffect(() => {
+    if (!rail.current || !selected.current) return;
+    const vector = snapshot(selected.current, rail.current);
 
-    if (!stage || !noteGhost || !ingestGhost) return;
-    noteVectorRef.current = snapshot(noteGhost, stage);
-    ingestVectorRef.current = snapshot(ingestGhost, stage);
-    const current = layoutRef.current === "note" ? noteVectorRef.current : ingestVectorRef.current;
+    if (reduceMotion || previous.current === mode) reset(vector);
+    else morphTo(vector);
+    previous.current = mode;
+  }, [mode, reduceMotion, reset, morphTo]);
 
-    if (current) reset(current);
-  }, [reset]);
+  useEffect(() => {
+    if (!takeFocus) return;
+    selected.current?.focus();
+    onFocusTaken();
+  }, [takeFocus, onFocusTaken]);
 
   useLayoutEffect(() => {
-    layoutRef.current = layoutKind;
-    const id = requestAnimationFrame(() => {
-      measureTargets();
-    });
-
-    return () => cancelAnimationFrame(id);
-  }, [layoutKind, measureTargets]);
-
-  useEffect(() => {
-    const stage = stageRef.current;
-
-    if (!stage) return;
+    if (!rail.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      requestAnimationFrame(() => {
-        measureTargets();
-      });
+      if (selected.current && rail.current) reset(snapshot(selected.current, rail.current));
     });
 
-    observer.observe(stage);
+    observer.observe(rail.current);
 
     return () => observer.disconnect();
-  }, [measureTargets]);
-
-  useEffect(() => {
-    const target = layoutKind === "note" ? noteVectorRef.current : ingestVectorRef.current;
-
-    if (!target) return;
-    if (reduce) {
-      reset(target);
-
-      return;
-    }
-    morphTo(target);
-  }, [layoutKind, morphTo, reduce, reset]);
-
-  const handleIngestSegment = (m: StrataIngestMode) => {
-    if (mode === m && notepadEnabled) {
-      onModeChange("note");
-
-      return;
-    }
-    onModeChange(m);
-  };
+  }, [reset]);
 
   return (
     <div
-      className={cn(
-        glass({ opaque: true }),
-        "flex min-h-[min(14rem,40vh)] flex-1 flex-col overflow-hidden rounded-xl border border-border/60",
-        ingesting && "relative z-30 ring-2 ring-primary/30",
-        className
-      )}
+      role="group"
+      aria-label="Source type"
+      className="relative flex shrink-0 items-center gap-inline-sm border-b border-border/40 pb-inset-sm"
+      ref={rail}
     >
       <div
-        role="tablist"
-        aria-label="Source input mode"
-        className="flex flex-wrap items-center gap-2 border-b border-border/40 bg-muted/10 px-3 py-2.5"
-      >
-        {notepadEnabled ? (
+        ref={elementRef}
+        aria-hidden
+        className="pointer-events-none absolute top-0 left-0 rounded-full bg-foreground/10"
+      />
+      {MODES.map(([key, label, Icon]) => {
+        if (localOnly && (key === "url" || key === "web")) return null;
+        const active = key === mode;
+
+        return (
           <button
+            key={key}
             type="button"
-            role="tab"
-            aria-selected={mode === "note"}
-            disabled={noteDisabled}
-            title={noteDisabled ? "Create or select a note first" : undefined}
+            aria-pressed={active}
+            aria-label={label}
+            title={label}
+            ref={active ? selected : undefined}
             className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-              mode === "note"
-                ? "border-primary/50 bg-primary/10 text-foreground"
-                : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
-              noteDisabled && "cursor-not-allowed opacity-50 hover:bg-transparent"
+              "organic-focus organic-lumen-interactive relative inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-inline-sm rounded-full text-sm font-medium",
+              active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
-            onClick={() => {
-              if (!noteDisabled) onModeChange("note");
-            }}
+            onClick={() => onModeChange(active ? "note" : key)}
           >
-            <NotebookPen className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            Note
+            <Icon className="size-4 shrink-0" aria-hidden />
+            <span className="hidden @lg/editor:inline">{label}</span>
           </button>
-        ) : null}
-
-        {INGEST_MODES.map((m) => {
-          const isActive = mode === m;
-          const Icon = strataIngestModeIcon(m);
-
-          return (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                isActive
-                  ? "border-primary/50 bg-primary/10 text-foreground"
-                  : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-              onClick={() => handleIngestSegment(m)}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {STRATA_INGEST_MODE_LABEL[m]}
-            </button>
-          );
-        })}
-      </div>
-
-      <div
-        className={cn(
-          "flex flex-1 flex-col p-4",
-          mode === "note"
-            ? "min-h-0 overflow-hidden"
-            : "min-h-0 overflow-y-auto overscroll-y-contain"
-        )}
-      >
-        <div ref={stageRef} className="relative flex min-h-0 flex-1">
-          <div
-            ref={noteGhostRef}
-            aria-hidden
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-          />
-          <div
-            ref={ingestGhostRef}
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-[75%] w-full opacity-0"
-          />
-          <div
-            ref={elementRef}
-            className="absolute top-0 left-0 z-10 w-full will-change-[transform,width,height]"
-          >
-            {mode === "note" ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{notepad}</div>
-            ) : (
-              <StrataSourceIngestPanels
-                pageId={pageId}
-                ingestEnabled={ingestEnabled}
-                reduceMotion={reduceMotion}
-                mode={mode}
-                onModeChange={(next) => {
-                  if (next === null) onModeChange(notepadEnabled ? "note" : "web");
-                  else onModeChange(next);
-                }}
-                onAppendNodes={onAppendNodes}
-                onClipboardPasteToNotepad={onClipboardPasteToNotepad}
-              />
-            )}
-          </div>
-        </div>
-      </div>
+        );
+      })}
     </div>
+  );
+}
+
+/** What a filled source is, in the chooser's place and at its height, so typing doesn't shift the text. */
+function SourceIdentity({ source }: { source: StrataTextSourceNode }) {
+  const Icon = strataSourceIcons[source.kind];
+  const url = source.meta?.url && assertSafePublicHttpsUrl(source.meta.url);
+
+  return (
+    <div className="flex shrink-0 items-center gap-inline-sm border-b border-border/40 px-inset-md pb-inset-sm text-sm">
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="flex min-h-11 shrink-0 items-center font-medium">
+        {getStrataTextSourceTypeLabel(source.kind)}
+      </span>
+      {url && url.ok && (
+        <a
+          className="organic-lumen-field focus-visible:bg-foreground/10 focus-visible:outline-hidden inline-flex min-h-11 min-w-0 items-center gap-inline-sm rounded-lg px-inset-sm text-muted-foreground hover:text-foreground"
+          href={url.href}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <span className="truncate">{url.hostname}</span>
+          <ExternalLink className="size-4 shrink-0" aria-hidden />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      )}
+    </div>
+  );
+}
+
+export function StrataSourceInput({
+  source,
+  mode,
+  onModeChange,
+  localOnly,
+  pageId,
+  reduceMotion,
+  remaining,
+  notepad,
+  notice,
+  takeFocus,
+  onFocusTaken,
+  importDraft,
+  onAppendNodes,
+  onPaste,
+}: {
+  source: StrataTextSourceNode;
+  mode: StrataSourceInputMode;
+  onModeChange: (mode: StrataSourceInputMode) => void;
+  localOnly: boolean;
+  pageId: string;
+  reduceMotion: boolean | null;
+  remaining: number;
+  notepad: ReactNode;
+  /** Shown above a filled source. */
+  notice: ReactNode;
+  /** Moves focus to the type chooser once it is on screen. */
+  takeFocus: boolean;
+  onFocusTaken: () => void;
+  importDraft: RefObject<StrataImportDraft | null>;
+  onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
+  onPaste: (text: string) => void;
+}) {
+  const empty = isEmptyStrataSource(source);
+
+  return (
+    <section
+      aria-label="Source editor"
+      className={cn(
+        glass({ opaque: true }),
+        "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-y-auto overscroll-y-contain rounded-3xl p-inset-sm @lg:p-inset-md"
+      )}
+    >
+      {empty ? (
+        <SourceTypeChooser
+          mode={mode}
+          onModeChange={onModeChange}
+          localOnly={localOnly}
+          reduceMotion={reduceMotion}
+          takeFocus={takeFocus}
+          onFocusTaken={onFocusTaken}
+        />
+      ) : (
+        <>
+          <SourceIdentity source={source} />
+          {notice}
+        </>
+      )}
+      {!empty || mode === "note" ? (
+        notepad
+      ) : (
+        <StrataSourceIngestPanels
+          key={mode}
+          pageId={pageId}
+          mode={mode}
+          remaining={remaining}
+          importDraft={importDraft}
+          onAppendNodes={onAppendNodes}
+          onPaste={onPaste}
+        />
+      )}
+    </section>
   );
 }

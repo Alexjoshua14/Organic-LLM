@@ -112,7 +112,7 @@ function Checklist({ onHandoff }: { onHandoff: () => void }) {
                 className={cn(
                   "flex size-6 shrink-0 items-center justify-center rounded-full border text-2xs font-medium tabular-nums",
                   done
-                    ? "border-lumen/40 bg-lumen/15 text-foreground"
+                    ? "border-transparent bg-foreground/10 text-foreground"
                     : "border-border/60 text-muted-foreground"
                 )}
               >
@@ -151,10 +151,7 @@ function Surfaces({ onHandoff }: { onHandoff: () => void }) {
         {guideSurfaces({ isAdmin }).map((surface) => (
           <li key={surface.id}>
             <Link
-              className={cn(
-                "organic-focus group flex h-full items-start justify-between gap-inline-sm rounded-xl border border-border/50 px-inset-md py-inset-md no-underline transition-colors",
-                "hover:border-border hover:bg-muted/20"
-              )}
+              className="organic-focus organic-lumen-interactive group flex h-full items-start justify-between gap-inline-sm rounded-xl border border-border/50 px-inset-md py-inset-md no-underline"
               href={surface.href}
               prefetch={threadEntryPrefetch(surface.href)}
               onClick={onHandoff}

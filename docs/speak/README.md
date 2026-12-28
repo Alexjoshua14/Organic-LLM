@@ -61,7 +61,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Live voice UI | `app/speak/_components/LiveVoiceStage.tsx` (container) → `SpeakStage.tsx` (view); [stage design](./decisions/20261112-speak-stage-next.md) |
 | Stage view model | `lib/speak/speak-stage-view.ts` |
 | Stage lab | `app/sandbox/prototypes/speak-stage/` |
-| Read aloud | `app/speak/_components/ReadAloudStage.tsx` |
+| Read aloud | `app/speak/_components/ReadAloudStage.tsx` (playback: TTS hook, session, Escape, teardown) → `ReadAloudView.tsx` (one frame for editing and reading, with an attached bar that never scrolls), `ReadAloudPassage.tsx` (reading view), shared type in `read-aloud-type.ts`; session model in `lib/speak/read-aloud-session.ts` |
 | Realtime hook | `hooks/use-realtime-voice.ts` |
 | Server-event classifier | `lib/speak/realtime-events.ts` |
 | Session mint | `app/api/ai/speak/realtime/session/route.ts` |
@@ -73,6 +73,7 @@ client-side navigation. Held in a page, the peer connection dies on every route 
 | Turn persistence | `app/api/ai/speak/realtime/transcript/route.ts`, `lib/speak/persist-voice-turns.ts`, `lib/speak/voice-turns.ts` |
 | Tool compile | `lib/llm/compile-speak-tools.ts` |
 | Tool execution | `lib/speak/execute-speak-tool.ts` |
+| Tool-call trace (transcript line, arg issues) | `lib/speak/tool-trace.ts` |
 | Realtime instructions | `lib/system-prompt/speak-realtime.ts` |
 | Modality schema | `lib/schemas/speak-modalities.ts` |
 

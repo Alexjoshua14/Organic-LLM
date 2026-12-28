@@ -109,6 +109,7 @@ async function openSettings(onOpenChange: (open: boolean) => void = mock(() => {
 function briefResponse() {
   return new Response(
     JSON.stringify({
+      buildId: "",
       version: "0.29.0",
       versionLabel: "v0.29.0",
       sha: "abcdef12",
@@ -143,6 +144,7 @@ test("admins open the running preview brief from the version tag", async () => {
     async () =>
       new Response(
         JSON.stringify({
+          buildId: "",
           version: "0.29.0",
           versionLabel: "v0.29.0",
           sha: "abcdef12",
@@ -184,6 +186,7 @@ test("admins see a graceful empty brief when the manifest is missing", async () 
     async () =>
       new Response(
         JSON.stringify({
+          buildId: "",
           version: "0.29.0",
           versionLabel: "v0.29.0",
           sha: "abcdef12",
@@ -198,7 +201,7 @@ test("admins see a graceful empty brief when the manifest is missing", async () 
 
   const view = await openSettings();
   await act(async () => fireEvent.click(view.getByRole("button", { name: /App version/ })));
-  expect(await view.findByText(/No preview inventory on this host/i, {}, { timeout: 2000 })).toBeTruthy();
+  expect(await view.findByText(/Preview details are unavailable/i, {}, { timeout: 2000 })).toBeTruthy();
   expect(view.getByRole("link", { name: "Public release notes" })).toBeTruthy();
 });
 

@@ -10,7 +10,7 @@ import {
   listStrataNoteUpdates,
   upsertStrataNoteSnapshot,
 } from "@/data/supabase/strata-notepad";
-import { getStrataPageById } from "@/data/supabase/strata";
+import { ownsStrataPage } from "@/data/supabase/strata";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { createLogger } from "@/lib/logger";
 import { checkStrataNotepadUpdateLimit } from "@/lib/rate-limit/strata-ingest";
@@ -51,9 +51,8 @@ async function authorisePage(
   }
 
   const sbUserId = sbUserIdResult.data;
-  const pageBundle = await getStrataPageById(pageId);
 
-  if (!pageBundle || pageBundle.page.owner_id !== sbUserId) {
+  if (!(await ownsStrataPage(pageId, sbUserId))) {
     return { ok: false, status: 404, error: "Strata page not found" };
   }
 

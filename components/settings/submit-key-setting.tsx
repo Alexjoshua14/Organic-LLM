@@ -21,6 +21,7 @@ import {
   type SubmitPreset,
 } from "@/lib/core-input/submit-binding";
 import { setSettings } from "@/lib/user-settings";
+import { cn } from "@/lib/utils";
 
 const CUSTOM = "custom";
 
@@ -229,7 +230,11 @@ export function SubmitKeySetting() {
             aria-describedby={`${helpId} ${statusId}`}
             aria-label={recording ? "Recording: press your send keys" : "Record send keys"}
             aria-pressed={recording}
-            className="organic-focus flex min-h-11 w-full items-center rounded-lg border border-border bg-background px-inset-md text-left text-sm text-foreground sm:max-w-xs"
+            className={cn(
+              "organic-focus organic-lumen-interactive flex min-h-11 w-full cursor-pointer items-center rounded-lg border border-border/60 bg-background px-inset-md text-left text-sm text-foreground sm:max-w-xs",
+              // Listening holds Lumen however it was started: a click shows no keyboard focus.
+              recording && "shadow-(--organic-focus-glow)"
+            )}
             type="button"
             onBlur={() => setRecording(false)}
             onClick={startRecording}

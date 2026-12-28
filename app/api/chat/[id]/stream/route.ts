@@ -1,8 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { UI_MESSAGE_STREAM_HEADERS } from "ai";
 
-import { createChatResumableStreamContext } from "@/lib/chat/resumable-sse-stream";
 import { createLogger } from "@/lib/logger";
+import { clearAbandonedStream, probeThreadStream } from "@/lib/chat/stream-liveness";
+import { STREAM_INTERRUPTED, STREAM_STATE_HEADER } from "@/lib/chat/turn-notice";
 import { readThreadStreamState } from "@/lib/chat/thread-stream-state";
 
 const logger = createLogger("app/api/chat/[id]/stream/route.ts");
@@ -36,14 +37,34 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     return new Response(null, { status: 204, headers: STREAM_HEADERS });
   }
 
-  const streamContext = await createChatResumableStreamContext();
-  const stream = await streamContext.resumeExistingStream(chat.activeStreamId);
+  try {
+    // The RLS read above proved the caller can see this thread.
+    const probe = await probeThreadStream(id, chat.activeStreamId);
 
-  if (!stream) {
-    return new Response(null, { status: 204, headers: STREAM_HEADERS });
+    switch (probe.kind) {
+      case "live":
+        return new Response(probe.stream.pipeThrough(new TextEncoderStream()), {
+          headers: STREAM_HEADERS,
+        });
+      case "ended":
+        return new Response(null, { status: 204, headers: STREAM_HEADERS });
+      case "abandoned":
+        // False when a newer turn replaced the marker; the client's next check finds that one.
+        if (await clearAbandonedStream(id, chat.activeStreamId)) {
+          logger.warn("GET", "Cleared the marker of a stream whose producer is gone");
+
+          return new Response(null, {
+            status: 204,
+            headers: { ...STREAM_HEADERS, [STREAM_STATE_HEADER]: STREAM_INTERRUPTED },
+          });
+        }
+    }
+  } catch (error) {
+    logger.error("GET", "Could not check the active stream", {
+      err: error instanceof Error ? error.message : String(error),
+    });
   }
 
-  return new Response(stream.pipeThrough(new TextEncoderStream()), {
-    headers: STREAM_HEADERS,
-  });
+  // Not proof of anything: the reply may still be running. The client says so.
+  return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
 }
