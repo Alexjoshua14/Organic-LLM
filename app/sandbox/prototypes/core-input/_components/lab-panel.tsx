@@ -98,7 +98,7 @@ export function SegmentedRow<T extends string>({
               key={option.value}
               aria-checked={active}
               className={cn(
-                "rounded px-2 py-1 text-2xs font-medium transition-colors",
+                "organic-focus organic-lumen-interactive rounded px-2 py-1 text-2xs font-medium transition-colors pointer-coarse:min-h-11",
                 active
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
