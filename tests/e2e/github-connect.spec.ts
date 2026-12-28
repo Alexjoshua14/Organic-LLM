@@ -264,6 +264,10 @@ test("the card fits a phone, and its states can be captured for review", async (
     await page.getByRole("button", { name: "Show GitHub details" }).click();
     await page.getByRole("button", { name: "Disconnect @acme-labs" }).click();
     await expect(page.getByRole("button", { name: "Reconnect @acme-labs" })).toBeEnabled();
+    // The app's base paragraph size must not win over the card's.
+    const sizes = await page.locator("main p").evaluateAll((all) => [...new Set(all.map((p) => getComputedStyle(p).fontSize))]);
+
+    expect(sizes).toHaveLength(1);
     await shot("one-disconnected");
     await page.getByRole("button", { name: "Disconnect all" }).click();
     await expect(page.getByRole("status")).toContainText("revoked on GitHub");

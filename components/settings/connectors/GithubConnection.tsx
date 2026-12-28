@@ -466,7 +466,7 @@ export function GithubConnection({
           role={message.error ? "alert" : "status"}
         >
           <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          <p>
+          <p className="text-xs">
             {message.text}
             {message.link && (
               <>
