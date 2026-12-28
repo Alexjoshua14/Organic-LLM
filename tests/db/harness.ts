@@ -15,6 +15,7 @@ export const databaseHarness: GithubStoreHarness = {
 
       if (error) throw new Error(`Could not reset ${table}: ${error.message}`);
     }
+    await supabaseAdmin.from("github_account_revocations").delete().gt("github_user_id", 0);
   },
   async putLegacy(owner) {
     const { error } = await supabaseAdmin.from("github_connections").insert({

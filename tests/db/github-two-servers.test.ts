@@ -21,7 +21,15 @@ function startServer() {
   let ready!: () => void;
   const started = new Promise<void>((resolve) => (ready = resolve));
   const proc = Bun.spawn(
-    [process.execPath, "--no-env-file", "--preload", "./tests/db/preload.ts", "tests/db/server-worker.ts"],
+    [
+      process.execPath,
+      "--no-env-file",
+      "--conditions",
+      "react-server",
+      "--preload",
+      "./tests/db/local-postgrest.ts",
+      "tests/db/server-worker.ts",
+    ],
     {
       env: { ...process.env, FAKE_GITHUB_URL: `http://127.0.0.1:${web.port}` },
       stdio: ["ignore", "inherit", "inherit"],
@@ -172,9 +180,28 @@ test("two people on one GitHub account leave from different servers at once: the
   }
 });
 
-test("a pile of mixed work on both servers never outlives the last Disconnect all", async () => {
-  for (let round = 0; round < 4; round++) {
+test("the last user leaving on one server never leaves a dead sign-in behind on the other", async () => {
+  for (let round = 0; round < 8; round++) {
+    await signIn(one, ALICE);
+    const signingIn = signIn(two, BOB);
+
+    await Bun.sleep(round * 2);
+    await one.call("disconnect", ALICE);
+    await signingIn;
+    const bob = await stored(BOB);
+
+    // Either Bob is connected with a token GitHub accepts, or he was told it failed.
+    if (bob) expect(gh.isLive(bob.tokens.accessToken)).toBe(true);
+    expect(gh.liveTokens(7)).toBe(bob ? 1 : 0);
+    await two.call("disconnect", BOB);
+  }
+});
+
+test("a pile of mixed work on both servers never outlives one Disconnect all", async () => {
+  for (let round = 0; round < 6; round++) {
     await signIn(one);
+    // Every sign-in was clicked before the disconnect.
+    const epoch = String((await store.guard(ALICE)).epoch);
     const work = Array.from({ length: 12 }, (_, i) => {
       const server = i % 2 ? one : two;
 
@@ -186,16 +213,15 @@ test("a pile of mixed work on both servers never outlives the last Disconnect al
         case 2:
           return server.call("refresh", ALICE);
         default:
-          return signIn(server);
+          return server.call("signIn", ALICE, gh.code(7), epoch);
       }
     });
 
-    await Bun.sleep(round * 15);
+    await Bun.sleep(round * 10);
     await two.call("disconnect", ALICE);
-    // Sign-ins that read the guard after the disconnect are new clicks; end those too.
     await Promise.all(work);
-    await one.call("disconnect", ALICE);
     expect(await stored()).toBeNull();
     expect(await store.listLinks(ALICE)).toEqual([]);
+    expect(gh.liveTokens(7)).toBe(0);
   }
-});
+}, 60_000);

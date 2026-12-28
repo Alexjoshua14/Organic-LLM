@@ -44,7 +44,7 @@ for _ in {1..60}; do
   sleep 1
 done
 export GITHUB_TEST_PG_CONTAINER="$name-pg"
-sql() { docker exec -i "$name-pg" psql -q -U postgres -d github_test -v ON_ERROR_STOP=1; }
+sql() { docker exec -i "$name-pg" psql -q -U postgres -d github_test -v ON_ERROR_STOP=1 "$@"; }
 
 docker exec -e PGPASSWORD="$password" -i "$name-pg" \
   psql -q -U supabase_admin -d github_test -v ON_ERROR_STOP=1 <<SQL
@@ -66,6 +66,26 @@ sql < tests/sql/github-connections-seed.sql
 sql < docs/migrations/github_app_connections.sql
 sql < docs/migrations/github_app_connections.sql
 sql < tests/sql/github-connections-check.sql
+
+echo '== Rollback, as documented, then the migration again =='
+sql <<'SQL'
+INSERT INTO public.github_connections (owner_id, ciphertext, created_at) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'enc:' || repeat('x', 40), now() - interval '15 days'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'enc:' || repeat('y', 40), now());
+SQL
+sed -n '/^-- BEGIN;$/,$s/^-- //p' docs/migrations/github_app_connections.sql | sql
+sql <<'SQL'
+DO $$ BEGIN
+  ASSERT (SELECT array_agg(owner_id::text) = ARRAY['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']
+          FROM public.github_connections), 'only the unexpired legacy token should be left';
+  ASSERT (SELECT count(*) = 2 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'github_connections'), 'columns left behind';
+  ASSERT (SELECT count(*) = 0 FROM pg_proc
+          WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'github\_%'), 'functions left behind';
+END $$;
+SQL
+sql < docs/migrations/github_app_connections.sql
+sql -c 'DELETE FROM public.github_connections'
 
 docker run --rm -d --name "$name-rest" --network "$name" -p 127.0.0.1::3000 \
   -e PGRST_DB_URI="postgres://authenticator:$password@$name-pg:5432/github_test" \

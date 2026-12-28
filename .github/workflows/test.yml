@@ -137,6 +137,12 @@ jobs:
           bunx playwright test -c tests/e2e/dissection.playwright.config.ts
           --project ${{ matrix.browser }}
 
+      - name: GitHub connect (cookies, other sites, two people in one browser)
+        timeout-minutes: 4
+        run: >-
+          bunx playwright test -c tests/e2e/github-connect.playwright.config.ts
+          --project ${{ matrix.browser }}
+
       - name: Conversation scrolling
         # "explicitly disabled resize-following remains disabled" fails on develop and is tracked
         # in Ergon (COA-659); the rest of the suite gates. Remove the exclusion with that fix.
@@ -191,3 +197,6 @@ jobs:
 
       - name: Exercise the GitHub connection rules in disposable Postgres
         run: bash scripts/test-github-connections-db.sh
+
+      - name: Remove each rule from the connection code in turn; the suite must notice
+        run: bun --no-env-file tests/db/service-mutants.ts

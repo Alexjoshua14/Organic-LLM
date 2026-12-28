@@ -18,7 +18,7 @@ BEGIN
 
   SELECT count(*) INTO n FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'github\_%';
-  ASSERT n = 10, format('expected 10 functions, found %s', n);
+  ASSERT n = 13, format('expected 13 functions, found %s', n);
   FOR f IN SELECT oid, proname, prosecdef, proconfig FROM pg_proc
             WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'github\_%' LOOP
     ASSERT NOT f.prosecdef, f.proname || ' must run with the caller''s rights';
@@ -29,7 +29,8 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  FOREACH t IN ARRAY ARRAY['github_connections', 'github_installation_links', 'github_connection_guards'] LOOP
+  FOREACH t IN ARRAY ARRAY['github_connections', 'github_installation_links',
+                             'github_connection_guards', 'github_account_revocations'] LOOP
     ASSERT (SELECT relrowsecurity FROM pg_class WHERE oid = ('public.' || t)::regclass), t || ' has no RLS';
     FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
       ASSERT NOT has_table_privilege(r, 'public.' || t, 'SELECT, INSERT, UPDATE, DELETE'), t || ' open to ' || r;
