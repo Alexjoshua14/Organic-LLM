@@ -7,6 +7,7 @@ import { render } from "../helpers/render";
 import { MediaBarPresence } from "@/components/media-bar/media-bar-presence";
 import { TTSPlaybackBar } from "@/components/tts/tts-playback-bar";
 import { CoreInputVoiceDrawerSlot } from "@/components/voice/core-input-voice-drawer-slot";
+import { VoiceBarSurface } from "@/components/voice/voice-bar-surface";
 import { VoiceLiveBar } from "@/components/voice/voice-live-bar";
 
 const noop = () => {};
@@ -61,6 +62,21 @@ describe("one shell for both bars", () => {
     expect(shellClasses(<Player attached={attached} />)).toEqual(
       shellClasses(<LiveBar attached={attached} />)
     );
+  });
+
+  test("the voice surface draws its own edge only outside the shell", () => {
+    // The subagent card's Speak bar uses the surface without the shell and has no edge of its own.
+    const fallbackClasses = (ui: React.ReactElement) => {
+      const view = render(ui);
+      const classes = [...view.container.querySelector("[data-voice-bar-fallback]")!.classList];
+
+      view.unmount();
+
+      return classes;
+    };
+
+    expect(fallbackClasses(<VoiceBarSurface glass={false} />)).toContain("border-border/45");
+    expect(fallbackClasses(<LiveBar paused />)).toContain("border-0");
   });
 
   test("each bar keeps its own role and name", () => {

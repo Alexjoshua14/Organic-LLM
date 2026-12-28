@@ -101,7 +101,7 @@ export function VoiceLiveBar({
       // Paused drops FluidGlass — nothing is live, so its render loop has no reason to run. Keyed
       // so resuming remounts it from `loading` instead of trusting a stale `ready` and uncovering
       // the bar before the new canvas has drawn.
-      surface={<VoiceBarSurface key={resting ? "paused" : "live"} glass={!resting} />}
+      surface={<VoiceBarSurface key={resting ? "paused" : "live"} inShell glass={!resting} />}
     >
       {/* Screen-reader summary; the waveform and glow carry this visually. */}
       <span className="sr-only">
