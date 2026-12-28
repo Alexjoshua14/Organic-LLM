@@ -461,6 +461,8 @@ export async function prepareArcadiaMultitaskTurn(
               id: g.goalId,
               modelId: workerModelId,
               ...(inbound.mode === "routed" ? { modelTier: workerSelection.tier } : {}),
+              // Only the user's own words sent straight to this subagent can ask for a change.
+              access: inbound.mode === "direct_to_subagent" ? "write" : "read",
             })
           )
         );

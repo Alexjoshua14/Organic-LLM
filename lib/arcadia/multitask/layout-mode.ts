@@ -15,8 +15,8 @@ export const DEFAULT_MULTITASK_SEND_TARGET: ArcadiaMultitaskSendTarget = {
   kind: "orchestrator",
 };
 
-/** Statuses that count as "running" for board badges — not for forcing the dashboard. */
-export const ARCADIA_RUNNING_STATUSES = new Set<ArcadiaSubagent["status"]>(["working", "blocked"]);
+/** Statuses the board keeps in view: at work, or stopped until the user steps in. */
+const ARCADIA_ACTIVE_STATUSES = new Set<ArcadiaSubagent["status"]>(["working", "blocked"]);
 
 /**
  * Dashboard / board split (CSS `lg`). Keep next to layout — do not scatter magic widths.
@@ -62,8 +62,25 @@ export function desktopChatWiderThanAgentColumn(viewportWidthPx: number): boolea
   return chatCol > agentCol;
 }
 
+/** Work is in flight. A blocked agent has stopped, so it never counts as running. */
 export function isArcadiaSubagentRunning(agent: Pick<ArcadiaSubagent, "status">): boolean {
-  return ARCADIA_RUNNING_STATUSES.has(agent.status);
+  return agent.status === "working";
+}
+
+/** Stays on the board without the finished-agent grace period. */
+export function isArcadiaSubagentActive(agent: Pick<ArcadiaSubagent, "status">): boolean {
+  return ARCADIA_ACTIVE_STATUSES.has(agent.status);
+}
+
+/** Count line for a collapsed board, where the cards' own status labels are hidden. */
+export function subagentCountLabel(agents: ReadonlyArray<Pick<ArcadiaSubagent, "status">>): string {
+  const running = agents.filter(isArcadiaSubagentRunning).length;
+  const stopped = agents.filter((agent) => agent.status === "blocked").length;
+  const attention = stopped > 0 ? `${stopped} ${stopped === 1 ? "needs" : "need"} attention` : null;
+
+  return [running > 0 || !attention ? `${running} running` : null, attention]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**

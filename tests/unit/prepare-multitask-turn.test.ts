@@ -92,6 +92,11 @@ describe("Arcadia multitask delegation gate", () => {
     expect(result?.hasSubagentThreads).toBe(true);
     expect(deps.router.route).toHaveBeenCalledTimes(1);
     expect(deps.appendMessages).toHaveBeenCalledTimes(1);
+    // The router chose this dispatch, so it can't change anything.
+    expect(deps.appendMessages.mock.calls[0]).toMatchObject([
+      CHILD_ID,
+      [{ metadata: { access: "read" } }],
+    ]);
     expect(deps.setStatus).toHaveBeenCalledWith(CHILD_ID, "working");
     expect(deps.enqueueWorker).toHaveBeenCalledTimes(1);
     expect(deps.enqueueWorker.mock.calls[0][0]).toMatchObject({
@@ -234,6 +239,7 @@ describe("Arcadia orchestrator-authored dispatch", () => {
     const [[, messages]] = deps.appendMessages.mock.calls as unknown as [[string, UIMessage[]]];
 
     expect(uiMessageText(messages[0]!)).toContain(input.userText);
+    expect(messages[0]!.metadata).toMatchObject({ access: "write" });
     expect(deps.enqueueWorker.mock.calls[0][0].modelId).toBe(input.modelId);
   });
 

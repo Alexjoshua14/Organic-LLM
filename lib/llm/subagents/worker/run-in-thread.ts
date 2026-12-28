@@ -18,6 +18,7 @@ import { generateText, isStepCount } from "ai";
 
 import { subagentRunLimits, withSubagentCostLimits } from "./cost-limits";
 import { planReportRecovery, requireReport } from "./deliverable";
+import { replayableMessages } from "./replay";
 import { researchToolParts } from "./research-tool-parts";
 import {
   buildSubagentThreadSystem,
@@ -225,16 +226,25 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     research,
     instructions,
     messages,
+    toolSchemaText,
   });
-  // This call deliberately has no tools and shares both the deadline and ledger.
+  // Tools are declared because the evidence holds their calls, but none can run. The call shares
+  // both the deadline and ledger.
   const report = recovery
     ? await generateText({
         model: options.model,
         providerOptions: options.providerOptions,
+        instructions,
+        tools,
+        toolChoice: "none",
         ...recovery,
         ...budgetHooks,
         maxRetries: 0,
         abortSignal,
+      }).catch((error: unknown) => {
+        throw new Error(`The tools finished, but the report request failed: ${shortError(error)}`, {
+          cause: error,
+        });
       })
     : null;
 
@@ -327,7 +337,8 @@ export async function runSubagentThreadTurn(
         ? buildLockedWorkerSystem(input.lockedPersona)
         : buildSubagentThreadSystem(input.workerName, input.workerRole),
       ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
-      messages: await workerModelMessages(history, assignment),
+      // A reply saved from a direct chat can hold thinking from that chat's own prompt and tools.
+      messages: replayableMessages(await workerModelMessages(history, assignment), input.modelId),
       ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
       ...(activity ? { toolHooks: activity } : {}),
       providerOptions: {

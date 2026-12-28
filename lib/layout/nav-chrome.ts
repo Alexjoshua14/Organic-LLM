@@ -14,3 +14,7 @@ export const triggerRowAlignY = "pt-[env(safe-area-inset-top,0px)] min-h-14 md:p
 
 export const pageTopBarInsets = `${triggerInsetX} ${clusterInsetX}`;
 export const pageContentFrameInsets = `${triggerInsetX} ${clusterInsetX} ${triggerInsetY}`;
+
+/** The corner controls share this height. PageNavRow uses its clearance and edge insets. */
+export const workspaceChromeHeight = "h-(--workspace-chrome-height)";
+export const workspaceChromeTop = "top-(--workspace-chrome-top)";

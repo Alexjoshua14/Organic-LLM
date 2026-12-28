@@ -174,6 +174,9 @@ describe("colors, hover, focus and shadows", () => {
     ]);
     expect(rulesOf([added("components/x.tsx", '<b className="outline-none" />')])).toEqual(["warn:focus-removed"]);
     expect(rulesOf([added("components/x.tsx", '<b className="outline-none organic-focus" />')])).toEqual([]);
+    expect(
+      rulesOf([added("components/x.tsx", '<textarea className="organic-lumen-field outline-hidden" />')])
+    ).toEqual([]);
   });
 
   test("only zero-width focus resets with Organic feedback are exempt", () => {
@@ -258,6 +261,16 @@ describe("scope and swaps", () => {
       removed: ['<b className="organic-lumen-interactive rounded-md" />'],
     };
     expect(rulesOf([f])).toEqual(["warn:interaction-removed"]);
+  });
+
+  test("a text field trading the control cue for the field glow is not a removal", () => {
+    const f: FileDiff = {
+      file: "components/ui/textarea.tsx",
+      status: "modified",
+      added: [{ line: 1, text: '<textarea className="organic-lumen-field outline-hidden" />' }],
+      removed: ['<textarea className="organic-focus outline-none" />'],
+    };
+    expect(rulesOf([f])).toEqual([]);
   });
 
   test("importedNames reads default, named, aliased and namespace imports", () => {
