@@ -33,12 +33,10 @@ export function useFlipboardNumber(
     if (immediate || (mode === "increment" && targetNumber === displayed.current + 1)) {
       displayed.current = targetNumber;
       setFinger(targetNumber);
-
       return;
     }
     const start = mode === "increment" ? displayed.current : START_NUMBER;
     const distance = targetNumber - start;
-
     if (mode === "increment" && !distance) return;
     const startedAt = performance.now();
     let frameId: number;
