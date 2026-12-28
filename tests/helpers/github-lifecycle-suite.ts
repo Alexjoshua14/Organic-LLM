@@ -67,9 +67,10 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
     const connect = async (
       owner: string,
       user: number,
-      relink?: { installationId: number; unlinks: number }
+      relink?: { installationId: number; unlinks: number },
+      using = deps()
     ) =>
-      completeGithubAuthorization(deps(), owner, {
+      completeGithubAuthorization(using, owner, {
         code: gh.code(user),
         redirectUri: CALLBACK,
         verifier: "v".repeat(48),
@@ -433,13 +434,21 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
         const leaving = disconnectGithub(deps(), ALICE);
 
         await grant.reached;
-        const signIn = connect(BOB, 7).catch((error: GithubAppError) => error);
+        let waited = 0;
+        // GitHub answers only once the sign-in has started waiting for it.
+        const sleep = async () => {
+          waited++;
+          grant.release();
+          await leaving;
+        };
+        const signIn = await connect(BOB, 7, undefined, { ...deps(), sleep }).catch(
+          (error: GithubAppError) => error
+        );
 
-        await Bun.sleep(10);
-        expect(await store.load(BOB)).toBeNull();
         grant.release();
         expect(await leaving).toEqual({ ok: true, revocation: "revoked" });
-        expect(await signIn).toMatchObject(refused);
+        expect(waited).toBe(1);
+        expect(signIn).toMatchObject(refused);
         expect(await store.load(BOB)).toBeNull();
         // Trying again works at once.
         await connect(BOB, 7);
