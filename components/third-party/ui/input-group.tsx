@@ -21,8 +21,9 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
         "has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>[data-align=block-start]]:items-stretch has-[>[data-align=block-start]]:[&>input]:pb-3",
         "has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-end]]:items-stretch has-[>[data-align=block-end]]:[&>input]:pt-3",
 
-        // Focus state.
-        !("data-prompt-input-shell" in props) && "organic-focus-scope",
+        // Focus state: the group glows as one field; its buttons keep the control cue.
+        // The prompt shell brings its own Lumen.
+        !("data-prompt-input-shell" in props) && "organic-lumen-field organic-focus-scope",
 
         // Error state.
         "has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[[data-slot][aria-invalid=true]]:border-destructive dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40",

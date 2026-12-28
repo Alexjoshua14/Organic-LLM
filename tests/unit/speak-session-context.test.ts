@@ -103,6 +103,27 @@ function makeDeps(overrides: Partial<LoadSpeakSessionContextDeps> = {}): {
 }
 
 describe("loadSpeakSessionContext", () => {
+  test("carries recorded turn times separately from the cacheable preamble", async () => {
+    const at = Date.parse("2026-11-11T12:45:00Z");
+    const { deps } = makeDeps({
+      getNMessages: async () => ({
+        data: [
+          { id: "u", role: "user", parts: [{ type: "text", text: "Hi" }], metadata: { at: "text" } },
+          { id: "a", role: "assistant", parts: [{ type: "text", text: "Hey" }], metadata: { at } },
+        ],
+        error: null,
+      }),
+    });
+    const ctx = await loadSpeakSessionContext(
+      { ownerId: "owner", threadId: "thread", memoryEnabled: false },
+      deps
+    );
+
+    expect(ctx.recentTurns[0]?.at).toBeUndefined();
+    expect(ctx.recentTurns[1]?.at).toBe(at);
+    expect(formatSpeakSessionContext(ctx)).not.toContain(String(at));
+  });
+
   test("skips system and empty turns and seeds memory search from the summary", async () => {
     const { deps, calls } = makeDeps();
     const ctx = await loadSpeakSessionContext(

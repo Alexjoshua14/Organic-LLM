@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSchema } from "ai";
 
+import { traceToolSet } from "@/lib/jev-stage/trace-events";
+import { windowTrace } from "@/lib/jev-stage/ticket-snapshots";
+
 import { createErgonTicketTools, ergonConfigForUser } from "@/lib/llm/ergon-ticket-tools";
 import {
   ERGON_TEST_OWNER,
@@ -46,6 +49,39 @@ describe("connected Ergon tickets", () => {
     );
   });
 
+  test("Jev records the actual rolling query and update times without clipping the model result", async () => {
+    const issue = {
+      id: "DEMO-12",
+      updatedAt: "2026-06-02T14:03:00Z",
+      description: "Menu options. ".repeat(400),
+    };
+    const { calls, callTool } = recordingErgonCalls(() => ({ issues: [issue] }));
+    const tools = await createErgonTicketTools(ERGON_TEST_OWNER, {
+      callTool,
+      rollingWindows: true,
+      readOnly: true,
+    });
+    const input = { updatedWithinMinutes: 20, query: "seasonal ".repeat(15), state: "started" };
+    const traced = traceToolSet(tools, (event) => {
+      expect(JSON.parse(event.args)).toEqual(input);
+      expect(JSON.parse(event.output!)).toEqual({
+        readAt: expect.any(Number),
+        issues: [{ id: issue.id, updatedAt: issue.updatedAt }],
+      });
+    });
+    const result = await traced.ergon_list_issues!.execute!(input, options);
+
+    expect(calls[0].input).toEqual({
+      updatedAt: "-PT20M",
+      state: input.state,
+      query: input.query,
+      limit: 25,
+    });
+    expect(result).toMatchObject({ issues: [issue] });
+    expect(windowTrace("ergon_list_issues", input, { error: "Unavailable" })).toBeUndefined();
+    expect(windowTrace("ergon_list_issues", {}, result)).toBeUndefined();
+  });
+
   test("calls Ergon as the connected user with bounded input and returns real identifiers", async () => {
     const { calls, callTool } = recordingErgonCalls((name) => {
       const issue = { id: "COA-258", title: "Ship the bridge", url: "/issue/COA-258" };
@@ -54,7 +90,7 @@ describe("connected Ergon tickets", () => {
     });
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, { callTool });
 
-    expect(Object.keys(tools)).toHaveLength(7);
+    expect(Object.keys(tools)).toHaveLength(12);
     const created = await tools.ergon_save_issue!.execute!({ title: "Ship the bridge" }, options);
 
     expect(created).toMatchObject({

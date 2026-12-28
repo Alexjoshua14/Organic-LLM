@@ -45,6 +45,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 - [Arcadia sandbox](./arcadia.md)
 - [Arcadia showcase progress](./architecture/decisions/20261009-arcadia-showcase-progress.md) — scripted replay isolated from live worker progress
 - [Chat LLM transparency](./chat-llm-transparency.md)
+- [Thread metrics export](./thread-metrics-export.md) — admin download of a thread's cost, cache and timing
 - [Export prompt presets](./export-prompt-presets.md)
 - [Speak page architecture](./speak-page-architecture.md) — ⚠️ **legacy** (pre-Realtime TTS pipeline); current Speak lives in [`docs/speak/`](./speak/README.md)
 
@@ -66,12 +67,15 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
   - [Connector activity](./design/connector-activity.md) — live connector actions and grouped receipts
   - [Rabbit-hole tool presence](./design/rabbit-hole-tool-presence.md) — data-shaped rabbit-hole cards (article trees, matched articles), dev-only tool details
   - [Subagent identity mark](./design/subagent-identity-mark.md) — SVG dot states, glass diffusion, local layering
+  - [Jev Stage](./design/jev-stage.md) — Stage fork with Jev switch, insight panel, promote seams
   - [Glass distortion](./design/glass-distortion.md) — opt-in source refraction beneath glass, Safari compatibility
   - [Liquid chrome materials](./design/liquid-chrome-materials.md) — theme-specific shader materials, fallbacks, and refraction parity
   - [Welcome scene](./design/welcome-scene.md) — pane projection, scroll perspective, and themed floor continuity
   - [Activity-mark physics and fallback](./architecture/decisions/20261010-activity-mark-physics-and-fallback.md) — independent springs, shared scheduling, adaptive performance guard
   - [Motion & character text timing](./design/motion-and-text-timing.md) — status labels, loading burns, stagger budgets
+  - [CoreInput Next](./design/core-input-next.md) — Arcadia's default composer since COA-934, classic fallback, picker latency
   - [CoreInput compact reflow](./design/core-input-compact-reflow.md) — one-line composer that stacks as text grows, 150–260ms glide
+  - [Recipe card lab](./design/recipe-card-lab.md) — glance recipe card that opens in place; container-query layout (prototype)
   - [CoreInput snapshot morph](./design/core-input-morph.md) — per-scope composer settings, 400ms morph, touch to fast-forward
 - [Adaptive background](./adaptive-background.md)
 - [Organic presence](./organic-presence.md)

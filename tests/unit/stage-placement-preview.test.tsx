@@ -1,6 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
+import { waitUntil } from "../helpers/wait";
+
 import { StageInspector } from "@/components/stage/stage-inspector";
 import { emptyStageState, type StageWidget } from "@/lib/stage/schema";
 
@@ -40,7 +42,7 @@ test("debounces valid geometry previews, retains saved content, and rejects coll
   expect(save).not.toHaveBeenCalled();
   fireEvent.change(view.getByLabelText("Row"), { target: { value: "5" } });
   fireEvent.change(view.getByLabelText("Column"), { target: { value: "17" } });
-  await waitFor(() => expect(view.getByRole("status").textContent).toContain("needs free cells"));
+  await waitUntil(() => view.queryByRole("status")?.textContent?.includes("needs free cells") === true);
   expect(preview).toHaveBeenCalledTimes(1);
   expect(widget.rect.y).toBe(4);
   fireEvent.click(view.getByRole("button", { name: "Close arrangement" }));

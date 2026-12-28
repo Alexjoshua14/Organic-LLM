@@ -4,6 +4,8 @@
  * When thoughts are missing, `adminQuestion` surfaces a prompt visible only to admins.
  */
 export type PrototypeAbout = {
+  /** The lab includes the About trigger in its toolbar to keep floating controls off the stage. */
+  inHeader?: boolean;
   /** What this prototype is, in plain language. */
   what: string;
   /** Author's design intent — only when sourced from their notes/docs. */
@@ -160,6 +162,25 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "recipe-card",
+    title: "Recipe card",
+    description:
+      "A glance recipe card that opens in place into the full recipe, sized by the width it is given.",
+    about: {
+      what: "A redesign of the chat recipe card. Collapsed: title, times, grouped one-line ingredients and the first step headlines, at a bounded height. Opened: details that fold away once you start cooking, ingredients and steps (tabbed when narrow, side by side when wide), and muted tips. The shipped card renders below for comparison.",
+      authorThoughts:
+        "The content is good, but the UI is cluttered and a bit hard to actually parse through. I want the same level of quality as nyt cooking, gronda, or higher. Ingredients list (measurements, ingredient name, ingredient prep (i.e., rolled 3--4mm, microplaned, freshly cracked, etc)) each styled distinctly with proper visual hierarchy. So that user can move ingredient names fluidly, look a little closer to see quantities, and prep.",
+      howToUse:
+        "Pick a recipe and a frame width, then click the card to open it. Check the streaming and sparse recipes too: they exercise the partial and fallback paths.",
+    },
+    ranking: {
+      importance: 7,
+      frequency: 3,
+      createdAt: "2026-12-09",
+      updatedAt: "2026-12-09",
+    },
+  },
+  {
     slug: "spatial-archetypes",
     title: "Spatial Archetypes",
     description:
@@ -261,6 +282,7 @@ export const prototypes: PrototypeEntry[] = [
     description:
       "Developer bench for the chat composer — the shipped CoreInput under width and prop controls, plus every footer control isolated with pinned states.",
     about: {
+      inHeader: true,
       what: "A working bench for CoreInput: the production composer on a resizable stage with simulated sends, and a focus view that renders each footer control (tool toggles, model + effort, context effort, context badge, send button, overflow, attachments, lumen shell) on the real shell with lab-driven state.",
       howToUse:
         "Product view: type and press Enter to run the simulated send cycle; use the panel to hit each width breakpoint and prop. Focus view: pick a control, compare its pinned states, and deep-link it with ?view=focus&control=<id> while you edit its file.",
@@ -463,6 +485,25 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-11-14",
       updatedAt: "2026-11-14",
+    },
+  },
+  {
+    slug: "jev-stage",
+    title: "Jev Stage",
+    description:
+      "Stage with Jev as the first hop: a cheap intelligent switch that ranks direct tools and LLM paths (Respond / Orchestrate), with an insight panel for confidence and spend.",
+    about: {
+      what: "A promotable Stage fork. User messages hit Jev first; Jev ranks Stage-surface tools and LLM tools (streamed Respond with $0.20/$0.10 budgets, Arcadia-shaped Orchestrate). Real /stage is untouched. Insight panel pages past turns with confidence, cost, and thumbs evals.",
+      howToUse:
+        "Open the lab, send a message. Watch the sticky Insight card: what Jev ranked, top confidences, spend glance. Thumbs and an optional note evaluate the turn. Mobile uses a chip that opens a sheet.",
+      authorThoughts:
+        "Jev as a very cheap, very fast way to process the user's message while using the full power of language models where reasonable, but directly invoking tools when that's more likely what the user is trying to do.",
+    },
+    ranking: {
+      importance: 9,
+      frequency: 5,
+      createdAt: "2026-11-20",
+      updatedAt: "2026-11-20",
     },
   },
 ];

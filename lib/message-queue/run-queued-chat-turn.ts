@@ -260,6 +260,7 @@ export async function runQueuedChatTurn(args: {
       const compiledTools = await compileChatTools({
         executionMode: "queued",
         ergonConnection: ergonConnectionPromise,
+        userTimeZone: payload.timeZone,
         useSearch: shellAgent?.tools.webSearch ?? payload.webSearch ?? false,
         useResearch: shellAgent?.tools.research ?? false,
         useChronos: shellAgent?.tools.chronos ?? false,
@@ -281,6 +282,7 @@ export async function runQueuedChatTurn(args: {
         deps: createMultitaskTurnDeps({ ownerId: sbUserId, clerkUserId, route: "/api/chat/queue" }),
         modelId: selectedModel.id,
         zeroDataRetention: payload.zeroDataRetention === true,
+        memoryEnabled: shellAgent?.tools.memory ?? payload.memory ?? false,
         autonomous: isHeartbeat,
         currentUserMessage: isHeartbeat
           ? null

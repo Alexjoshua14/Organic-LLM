@@ -8,6 +8,7 @@ import { GrowToggle } from "./GrowToggle";
 import { MeasureView } from "./measure/MeasureView";
 import { PlanStatusMark, PlanStatusWord } from "./plan/plan-status";
 
+import { ErgonAwareLink } from "@/components/chat/ergon-aware-link";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { spacing } from "@/lib/design-tokens/spacing";
 import { cn } from "@/lib/utils";
@@ -105,14 +106,14 @@ function NodeView({ node, condensed }: { node: CompositionNode; condensed: boole
       );
     case "source":
       return (
-        <a
+        <ErgonAwareLink
           className="organic-focus inline-flex min-h-11 items-center text-accent underline underline-offset-2"
           href={node.url}
           rel="noopener noreferrer"
           target="_blank"
         >
           {node.label}
-        </a>
+        </ErgonAwareLink>
       );
     case "disclosure":
       return <DisclosureNode node={node} condensed={condensed} />;

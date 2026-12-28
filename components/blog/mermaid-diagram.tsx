@@ -11,7 +11,11 @@ import { MermaidNodePopover } from "@/components/mermaid/mermaid-node-popover";
 import { ensureMermaidDomPurify, sanitizeMermaidSvgMarkup } from "@/lib/html/sanitize-browser";
 import { useDiagramNodeLinksOptional } from "@/lib/mermaid/diagram-node-links-context";
 import { useDiagramTakeoverOptional } from "@/lib/mermaid/diagram-takeover-context";
-import { buildNodeNeighborhood, extractNodeLabel } from "@/lib/mermaid/node-graph";
+import {
+  buildNodeNeighborhood,
+  readRenderedNodeId,
+  readRenderedNodeLabel,
+} from "@/lib/mermaid/node-graph";
 import {
   applyMermaidGlassStyles,
   mermaidControlsGutterClass,
@@ -150,10 +154,7 @@ export function MermaidDiagram({
 
       svgEl.querySelectorAll("g.node").forEach((nodeEl) => {
         const g = nodeEl as SVGGElement;
-        const nodeId = g.id
-          ?.replace(/^flowchart-|-\d+$/g, "")
-          .split("-")
-          .pop();
+        const nodeId = readRenderedNodeId(g.id);
 
         if (!nodeId) return;
 
@@ -162,7 +163,7 @@ export function MermaidDiagram({
 
         g.addEventListener("click", (e) => {
           e.stopPropagation();
-          const label = extractNodeLabel(source, nodeId);
+          const label = readRenderedNodeLabel(g, source, nodeId);
 
           setPopover({ x: e.clientX, y: e.clientY, nodeId, label });
         });
