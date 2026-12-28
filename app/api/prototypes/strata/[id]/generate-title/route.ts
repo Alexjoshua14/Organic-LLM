@@ -145,7 +145,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   if (pageBundle && !localId && applyToDatabase) {
     try {
-      await renameStrataPage(pageId, finalTitle, pageBundle.page.title);
+      await renameStrataPage(pageId, finalTitle, pageBundle.page.revision);
     } catch {
       return NextResponse.json(
         { error: "Couldn’t apply this title. Refresh the library and try again." },

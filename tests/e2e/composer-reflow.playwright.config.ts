@@ -11,6 +11,7 @@ export default defineConfig({
     "core-input-capture.spec.ts",
     "voice-bars.spec.ts",
     "voice-bars-capture.spec.ts",
+    "submit-key-recorder.spec.ts",
     "platform-explorer.spec.ts",
     "core-input-lab.spec.ts",
   ],

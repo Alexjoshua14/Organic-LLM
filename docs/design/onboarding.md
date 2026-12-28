@@ -25,7 +25,8 @@ How Organic teaches itself to new people without getting in their way. Code live
 |-------|------|------|
 | Welcome card | Signed-in home, new accounts (≤30 days) or after Replay onboarding | Inline card below the composer: what to do first and where the Guide is. One action, one X. |
 | Feature tips | The moment a feature becomes relevant | A small non-modal popover beside one control. Two exist (Search & Memory after the first reply; the multiagent recipient picker). |
-| Guide | Whenever someone presses **?** | Start here (what Organic is, first steps, surfaces) · Shortcuts · Tips (every tip, the switch, Replay onboarding). |
+| Composer lessons | Chat and Arcadia, at a natural break or when asked | A tab on the composer's edge that teaches one composer skill and finishes when you do it. See [Composer lessons](./composer-onboarding.md). Replaces the Search & Memory tip there. |
+| Guide | Whenever someone presses **?** | Start here (what Organic is, first steps, surfaces) · Composer (lessons with progress and Show me, tricks) · Shortcuts · Tips (every tip, the switch, Replay onboarding). |
 
 The Guide is always available. Automatic onboarding ends after 30 days unless the person selects
 **Replay onboarding**. The welcome card is the only automatic onboarding on home. When it has

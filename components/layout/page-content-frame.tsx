@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import Link from "next/link";
 
@@ -59,15 +59,17 @@ type PageNavBackProps = {
   href: string;
   children: ReactNode;
   trailing?: ReactNode;
+  onNavigate?: ComponentProps<typeof Link>["onNavigate"];
   className?: string;
 };
 
-export function PageNavBack({ href, children, trailing, className }: PageNavBackProps) {
+export function PageNavBack({ href, children, trailing, className, onNavigate }: PageNavBackProps) {
   return (
     <nav className={cn("mb-6 flex flex-wrap items-center justify-between gap-3", className)}>
       <Link
         className="text-sm text-muted-foreground transition-colors hover:text-foreground select-none"
         href={href}
+        onNavigate={onNavigate}
       >
         {children}
       </Link>

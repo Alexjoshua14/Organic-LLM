@@ -14,6 +14,7 @@ import { StrataSourceTab } from "./strata-shell/StrataSourceTab";
 import { usePageTextExtraction } from "./strata-shell/usePageTextExtraction";
 import { useStrataShellController } from "./strata-shell/useStrataShellController";
 
+import { Button } from "@/components/third-party/ui/button";
 import { needsCondensedDraft } from "@/lib/schemas/strata";
 import { PageContentFrame } from "@/components/layout/page-content-frame";
 
@@ -54,13 +55,12 @@ export function StrataShell({
   const importDraft = useRef<StrataImportDraft | null>(null);
   // Also outlives the views, so changing view doesn't stop it.
   const extraction = usePageTextExtraction(shell.page.id, shell.setSections);
-  const { setActiveTab, setSourceDocLayout, stayInSources } = shell;
+  const { setActiveTab, setSourceDocLayout } = shell;
   const addSources = useCallback(() => {
     setSourceDocLayout("raw");
     setActiveTab("source");
     setAdding(true);
-    stayInSources.current = true;
-  }, [setActiveTab, setSourceDocLayout, stayInSources]);
+  }, [setActiveTab, setSourceDocLayout]);
   const finishAdding = useCallback(() => setAdding(false), []);
 
   useEffect(() => {
@@ -84,6 +84,24 @@ export function StrataShell({
         onSave={shell.flush}
         onRename={shell.rename}
       />
+      {shell.activeTab === "source" && shell.draftStale && (
+        <div className="flex shrink-0 flex-wrap items-center gap-inline-md gap-y-stack-xs text-sm">
+          <p role="status" className="text-muted-foreground">
+            The sources have changed since this draft was generated.
+          </p>
+          {shell.state !== "empty" && shell.state !== "long" && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 rounded-full"
+              disabled={shell.isGenerating}
+              onClick={() => void shell.runGenerate()}
+            >
+              Refresh draft
+            </Button>
+          )}
+        </div>
+      )}
       <div className="flex min-h-64 min-w-0 flex-1 flex-col">
         {shell.activeTab === "source" ? (
           <StrataSourceTab

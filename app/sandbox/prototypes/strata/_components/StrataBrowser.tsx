@@ -102,10 +102,12 @@ export function StrataBrowser({
   pages,
   dbAvailable,
   ownerId,
+  readOnly = false,
 }: {
   pages: StrataPage[];
   dbAvailable: boolean;
   ownerId: string;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [device, setDevice] = useState<StrataPage[]>([]);
@@ -120,6 +122,7 @@ export function StrataBrowser({
   const active = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (readOnly) return;
     let mounted = true;
 
     async function syncDevice() {
@@ -152,7 +155,7 @@ export function StrataBrowser({
       window.removeEventListener("storage", onStorage);
       active.current?.abort();
     };
-  }, [dbAvailable, ownerId]);
+  }, [dbAvailable, ownerId, readOnly]);
 
   const entries = useMemo(() => {
     const all = new Map<string, Entry>();
@@ -239,13 +242,21 @@ export function StrataBrowser({
         <h1 className="font-commissioner text-3xl leading-none font-medium tracking-tight text-foreground @3xl:text-4xl">
           Strata
         </h1>
-        <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
+        {readOnly ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Read-only preview. You can browse synced pages. Editing and device copies are paused.
+          </p>
+        ) : (
+          <StrataCreatePageForm dbAvailable={dbAvailable} ownerId={ownerId} />
+        )}
       </header>
 
       <section aria-labelledby="strata-library" className="min-w-0 space-y-stack-md">
         {!dbAvailable && (
           <p role="status" className="text-sm leading-relaxed text-muted-foreground">
-            Sync is unavailable. You can still work with pages saved on this device.
+            {readOnly
+              ? "Synced pages are unavailable."
+              : "Sync is unavailable. You can still work with pages saved on this device."}
           </p>
         )}
         {storageError && (
@@ -316,7 +327,7 @@ export function StrataBrowser({
                       Title
                     </DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
-                  {untitled.length > 0 && !progress && (
+                  {!readOnly && untitled.length > 0 && !progress && (
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem className="min-h-11" onSelect={() => setConfirming(true)}>
@@ -392,7 +403,11 @@ export function StrataBrowser({
         ) : (
           <div className="flex flex-wrap items-center gap-inline-sm border-t border-border/50 py-inset-xl text-sm text-muted-foreground">
             {!entries.length ? (
-              "Create your first page above. You can give it a title later."
+              readOnly ? (
+                "No synced pages."
+              ) : (
+                "Create your first page above. You can give it a title later."
+              )
             ) : (
               <>
                 No pages match your search.

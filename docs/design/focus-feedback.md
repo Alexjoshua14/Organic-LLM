@@ -39,6 +39,24 @@ Purpose-built controls may instead use an equally clear surface/text treatment, 
 contrasting fill plus an underline. Focus must be distinguishable from hover and selection.
 Menu arrow-key highlighting should remain visible as well as the selected-value marker.
 
+## Fields and writing surfaces
+
+Use `organic-lumen-field` on a native field that owns its focus treatment. For growing note
+bodies and multiline editors, this keeps the writing surface stable as the field grows. Leave
+room inside a scroll container for the field shadow, then check the empty field and a
+long note.
+
+- **Dark theme:** a soft outer glow, as on the focused CoreInput options panel. The field's
+  fill stays at its resting color.
+- **Light theme:** `--cl-lumen-shadow-hover` casts a soft shadow in the dark surface color.
+  The field keeps its resting fill and the shadow clears when focus leaves.
+- **Composite composer:** use the existing CoreInput [LumenShell adapter](../../components/chat/home-composer-lumen-shell.tsx)
+  when the shell owns illumination. Its rim sits behind the dark surface and its light surface
+  carries the shadow. The inner editor uses the shell's treatment.
+
+[Strata's note body](../../components/strata/notepad/BlockNotepadSurface.tsx) uses the native
+field treatment. Compact row controls around it use the shared default.
+
 In forced-colors mode, retain a system-color outline: system accessibility settings may
 suppress gradients and shadows. This fallback is deliberate, not a decorative ring. A field that
 hides its outline uses `outline-hidden`, never `outline-none`, so the fallback survives.

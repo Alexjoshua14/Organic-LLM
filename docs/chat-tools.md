@@ -31,6 +31,34 @@ Parallel tool calls are encouraged when searches are independent (e.g. memory + 
 
 ---
 
+## Write receipts
+
+A model write tool may call something saved only after the record was read back through the same
+account and matched. The result carries `receipt` (or `receipts`) with `store`, `id`, `timestamp`
+and `status`: `verified`, or `pending` with a `reason` and the names of the unconfirmed fields.
+A pending result has no success flag and tells the model not to repeat the write. Nothing is
+queued, retried or stored for it.
+
+| Write | Read back with |
+|-------|----------------|
+| `commit_memory` | The one record the write returned, read by id; verified only when its owner is this user and the stored (redacted) text matches |
+| `ergon_save_issue`, `ergon_save_comment` | `get_issue` over the user's own Ergon connection, comparing each sent field |
+| `manage_tasks` | The user's task list, comparing each sent field |
+| `create_rabbit_hole`, `create_rabbit_hole_node`, `generate_rabbit_hole_node` | The owned session: the node, its question and parent. Not its article |
+| Strata knowledge graph writes | No storage exists, so they report that nothing was saved |
+
+These tools refuse placeholder text, and empty required content, before writing. An empty optional
+field counts as not supplied on create. On a task update, empty notes still clear them; to blank a
+ticket field, use `clearFields`. `ergon_save_issue` also refuses to set and clear one field at once; no other
+contradiction is detected. `WRITE_RECEIPTS_DISABLED=true` restores unverified writes.
+
+Not covered: background memory ingest, Stage capture memories, DMZ intake, and the meal
+planning tools.
+
+- Implementation: [`write-receipts.ts`](../lib/llm/write-receipts.ts)
+
+---
+
 ## Core tools (main chat)
 
 These are available when the corresponding chat settings are enabled and the experience is not Delphi-only.
@@ -173,6 +201,12 @@ remains independent. Operational notes: [`docs/ergon/README.md`](./ergon/README.
 Implementation: [`ergon-ticket-tools.ts`](../lib/llm/ergon-ticket-tools.ts) ·
 [`ergon-mcp-client.ts`](../lib/llm/ergon-mcp-client.ts) ·
 [`ergonConfigForUser`](../lib/llm/ergon-config.ts).
+
+### `show_composer_lesson` (composer lessons on request)
+
+Main chat and Arcadia only. When the user asks how to use the composer (sending vs a new line, the search and memory toggles, `/btw`, attaching a thread), Aion calls it with one lesson id. It returns `{ kind: "composer-lesson", lessonId }`, rendered by [`ComposerLessonCard`](../components/onboarding/lessons/composer-lesson-card.tsx): the lesson's title, one line and **Show me**. The lesson runs only when Show me is pressed, so a re-rendered thread never replays it; where it can't run (another surface, a touch device) the card says why. Adds about 150–300 prompt tokens per turn. See [Composer lessons](./design/composer-onboarding.md).
+
+- Implementation: [`createShowComposerLessonTool`](../lib/llm/composer-lesson-tool.ts) · schema [`lib/schemas/composer-lessons.ts`](../lib/schemas/composer-lessons.ts)
 
 ### `manage_tasks` (durable Ergon todos)
 

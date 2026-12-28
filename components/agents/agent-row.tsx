@@ -32,7 +32,11 @@ import {
   DialogTrigger,
 } from "@/components/third-party/ui/dialog";
 
-function SourceCount({ count, beat }: { count: number; beat: number }) {
+/** Opens an activity trace: a quiet count with a dotted underline. */
+export const ACTIVITY_TRACE_TRIGGER =
+  "organic-focus min-h-11 shrink-0 cursor-pointer px-inset-sm text-2xs text-muted-foreground underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-solid focus-visible:text-foreground focus-visible:decoration-solid focus-visible:decoration-2 data-[state=open]:text-foreground data-[state=open]:decoration-solid";
+
+export function SourceCount({ count, beat }: { count: number; beat: number }) {
   const value = useFlipboardNumber(count, beat * 3 * 1000, "increment");
   return (
     <span
@@ -53,7 +57,7 @@ function SourceCount({ count, beat }: { count: number; beat: number }) {
   );
 }
 
-function ActiveVerb({ verb }: { verb: string }) {
+export function ActiveVerb({ verb }: { verb: string }) {
   const host = useRef<HTMLSpanElement>(null);
   const previous = useRef(verb);
   const [generation, restart] = useState(0);
@@ -148,7 +152,7 @@ export function AgentRow({
           ? `${count} ${count === 1 ? "source" : "sources"} · Activity trace for ${activity.name}`
           : `Trace for ${activity.name}`
       }
-      className="organic-focus min-h-11 shrink-0 cursor-pointer px-inset-sm text-2xs text-muted-foreground underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 hover:text-foreground hover:decoration-solid focus-visible:text-foreground focus-visible:decoration-solid focus-visible:decoration-2 data-[state=open]:text-foreground data-[state=open]:decoration-solid"
+      className={ACTIVITY_TRACE_TRIGGER}
     >
       <span aria-live="polite" aria-atomic="true">
         {count > 0 ? (

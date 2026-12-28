@@ -25,6 +25,7 @@ import {
   JEV_STAGE_MODEL_MAX_STEPS,
   JEV_STAGE_RESPOND_OUTPUT_BUDGET_USD,
 } from "./constants";
+import { strataResultPreview } from "./strata-result";
 import { cacheByProvider, finishModelCall, markFirstToken, replyAfterLastCorrection, startCallClock } from "./trace";
 import {
   contextManifest,
@@ -657,11 +658,16 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
     });
     await Promise.all(approvals.map((approval) => saveJevApproval(args.ownerId, approval)));
 
+    const reply = replyAfterLastCorrection(text, steps);
+    const showResult = !reply.trim() && !effects.designBrief && !limitError;
+
     return {
       approvalCount: approvals.length,
       text: approvals.length
         ? "Review the proposed action on the Stage before I continue."
-        : replyAfterLastCorrection(text, steps),
+        : showResult
+          ? strataResultPreview(steps)
+          : reply,
       summary: effects.summary,
       designBrief: effects.designBrief,
       effects,
