@@ -44,6 +44,13 @@
   --cl-lumen-duration: 200ms;
   --cl-lumen-ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --cl-lumen-orb-size: 2rem;
+  /*
+   * Scope (see below): the dark rim's hover level for a surface (the chip hover peek) and for a
+   * control (the engaged level), and one press or result pulse: a fade down and back up.
+   */
+  --cl-lumen-surface-hover: 0.18;
+  --cl-lumen-control-hover: 0.36;
+  --cl-lumen-pulse-duration: calc(var(--cl-lumen-duration) * 2);
 }
 
 /* ------------------------------------------------------------ Chip rim */
@@ -66,7 +73,17 @@
  * Rounded-rect border ring (−3% to +10% band); not an ellipse gradient.
  */
 .dark .lumen-rim-backlight,
-.dark .organic-lumen-interactive::before {
+.dark .organic-lumen-interactive::before,
+.dark .organic-lumen-attention::before,
+.dark .organic-lumen-surface:not(.organic-lumen-attention)::before,
+.dark
+  .organic-lumen-scope
+  :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"]):not(
+    .composer-tool-chip,
+    .organic-lumen-interactive,
+    .home-composer-lumen-host *,
+    :is(p, li, dd, td) a
+  )::before {
   position: absolute;
   inset: calc(-1 * var(--cl-lumen-outset, 4px));
   z-index: 0;
@@ -442,4 +459,180 @@
 /* Composer chips already own a measured rim layer. */
 .dark .composer-tool-chip.organic-lumen-interactive::before {
   display: none;
+}
+
+/* ----------------------------------------------------------- Attention */
+/*
+ * A surface waiting on the person: a decision, a message to send again, an error to act on.
+ * Dark: the rim behind the surface at the engaged level, breathing on the chip rhythm. Light: the
+ * hover shadow, still. The rim sits under the surface's own fill, so the surface must not start a
+ * stacking context (z-index, isolation, transform, filter or backdrop-filter): one would lift the
+ * rim onto the fill.
+ */
+@layer components {
+  .organic-lumen-attention {
+    position: relative;
+  }
+}
+.dark .organic-lumen-attention::before {
+  content: "";
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0.36;
+  animation: lumen-rim-breathe 2.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+}
+:root:not(.dark) .organic-lumen-attention {
+  box-shadow: var(--cl-lumen-shadow-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  .organic-lumen-attention::before {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------- Surface */
+/*
+ * A surface that is not itself pressable: hovering it lifts it softly. Dark: the rim at the chip
+ * hover peek. Light: the resting shadow. Same stacking rule as Attention.
+ */
+@layer components {
+  .organic-lumen-surface {
+    position: relative;
+    transition: box-shadow var(--cl-lumen-duration) var(--cl-lumen-ease);
+  }
+}
+.dark .organic-lumen-surface:not(.organic-lumen-attention)::before {
+  content: "";
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+}
+.dark .organic-lumen-surface:not(.organic-lumen-attention):hover::before {
+  opacity: var(--cl-lumen-surface-hover);
+}
+:root:not(.dark) .organic-lumen-surface:not(.organic-lumen-attention):hover {
+  box-shadow: var(--cl-lumen-shadow-rest);
+}
+
+/* --------------------------------------------------------------- Scope */
+/*
+ * An owned region where Lumen stands in for hover fills, as `organic-focus-scope` does for focus.
+ * Its controls (the same roles that take a pointer cursor) lift on hover at the engaged level, so
+ * what can be pressed reads as more capable than a surface. A press pulses the light once
+ * (`data-lumen-press`, set by `useLumenPress`). A request keeps it breathing (`data-lumen-pending`),
+ * and one that took a while pulses again when it settles (`data-lumen-result`: once for success,
+ * twice for failure; see `useLumenRequest`). Dark: the rim. Light: the shadow tokens, never a glow.
+ * Controls another variant already lights, and links in running text, keep their own treatment.
+ * Keyboard focus keeps its own treatment too: the light shadow steps aside while a control is
+ * focus-visible.
+ */
+@layer components {
+  .organic-lumen-scope
+    :where(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"]):where(
+      :not(
+          .composer-tool-chip,
+          .organic-lumen-interactive,
+          .home-composer-lumen-host *,
+          :is(p, li, dd, td) a
+        )
+    ) {
+    position: relative;
+    isolation: isolate;
+    transition: box-shadow var(--cl-lumen-duration) var(--cl-lumen-ease);
+  }
+}
+.dark
+  .organic-lumen-scope
+  :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"]):not(
+    .composer-tool-chip,
+    .organic-lumen-interactive,
+    .home-composer-lumen-host *,
+    :is(p, li, dd, td) a
+  )::before {
+  content: "";
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+}
+.dark
+  .organic-lumen-scope
+  :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"]):not(
+    .composer-tool-chip,
+    .organic-lumen-interactive,
+    .home-composer-lumen-host *,
+    :is(p, li, dd, td) a,
+    :disabled,
+    [aria-disabled="true"]
+  ):hover::before {
+  opacity: var(--cl-lumen-control-hover);
+}
+:root:not(.dark)
+  .organic-lumen-scope
+  :is(button, summary, a[href], [role="button"], [role="switch"], [role="checkbox"]):not(
+    .composer-tool-chip,
+    .organic-lumen-interactive,
+    .home-composer-lumen-host *,
+    :is(p, li, dd, td) a,
+    :disabled,
+    [aria-disabled="true"],
+    :focus-visible
+  ):hover {
+  box-shadow: var(--cl-lumen-shadow-hover);
+}
+
+/* Press: the light fades to the surface level and back. */
+@keyframes lumen-rim-press {
+  50% {
+    opacity: var(--cl-lumen-surface-hover);
+  }
+}
+@keyframes lumen-shadow-press {
+  50% {
+    box-shadow: var(--cl-lumen-shadow-rest);
+  }
+}
+/* Result: the light rises to the engaged level and back. */
+@keyframes lumen-rim-result {
+  50% {
+    opacity: var(--cl-lumen-control-hover);
+  }
+}
+@keyframes lumen-shadow-result {
+  50% {
+    box-shadow: var(--cl-lumen-shadow-hover);
+  }
+}
+.dark .organic-lumen-scope [data-lumen-press]::before {
+  animation: lumen-rim-press var(--cl-lumen-pulse-duration) var(--cl-lumen-ease);
+}
+.dark .organic-lumen-scope [data-lumen-pending]::before {
+  opacity: var(--cl-lumen-control-hover);
+  animation: lumen-rim-breathe 2.4s var(--cl-lumen-ease) infinite;
+}
+.dark .organic-lumen-scope [data-lumen-result]::before {
+  animation: lumen-rim-result var(--cl-lumen-pulse-duration) var(--cl-lumen-ease);
+}
+.dark .organic-lumen-scope [data-lumen-result="failure"]::before {
+  animation-iteration-count: 2;
+}
+:root:not(.dark) .organic-lumen-scope [data-lumen-press]:not(:focus-visible) {
+  animation: lumen-shadow-press var(--cl-lumen-pulse-duration) var(--cl-lumen-ease);
+}
+:root:not(.dark) .organic-lumen-scope [data-lumen-pending]:not(:focus-visible) {
+  box-shadow: var(--cl-lumen-shadow-hover);
+}
+:root:not(.dark) .organic-lumen-scope [data-lumen-result]:not(:focus-visible) {
+  animation: lumen-shadow-result var(--cl-lumen-pulse-duration) var(--cl-lumen-ease);
+}
+:root:not(.dark) .organic-lumen-scope [data-lumen-result="failure"]:not(:focus-visible) {
+  animation-iteration-count: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .organic-lumen-surface,
+  .organic-lumen-surface::before,
+  .organic-lumen-scope :is([data-lumen-press], [data-lumen-pending], [data-lumen-result]),
+  .organic-lumen-scope :is([data-lumen-press], [data-lumen-pending], [data-lumen-result])::before {
+    animation: none;
+    transition: none;
+  }
 }

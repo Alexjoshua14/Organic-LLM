@@ -1,6 +1,7 @@
 "use client";
 
 import { GEN_UI_FOCUS } from "./interaction";
+import { RollingLabel } from "./RollingLabel";
 
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ export function GrowToggle({
   onToggle,
   more,
   label,
+  rolling = false,
   className,
 }: {
   expanded: boolean;
@@ -22,8 +24,13 @@ export function GrowToggle({
   more?: number;
   /** Collapsed label when a count does not describe it (e.g. "Show ingredients & method"). */
   label?: string;
+  /** The label rolls from one wording to the other when toggled. */
+  rolling?: boolean;
   className?: string;
 }) {
+  const closed = label ?? `Show ${more ?? ""} more`.replace("  ", " ");
+  const opened = "Show less";
+
   return (
     <button
       type="button"
@@ -31,11 +38,17 @@ export function GrowToggle({
       onClick={onToggle}
       className={cn(
         GEN_UI_FOCUS,
-        "flex min-h-11 w-full items-center text-left text-xs font-medium text-muted-foreground",
+        "flex min-h-11 w-full cursor-pointer items-center text-left text-xs font-medium text-muted-foreground",
         className
       )}
     >
-      {expanded ? "Show less" : (label ?? `Show ${more ?? ""} more`.replace("  ", " "))}
+      {rolling ? (
+        <RollingLabel closed={closed} open={expanded} opened={opened} />
+      ) : expanded ? (
+        opened
+      ) : (
+        closed
+      )}
     </button>
   );
 }

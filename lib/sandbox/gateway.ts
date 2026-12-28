@@ -107,9 +107,10 @@ export const sandboxGatewayEntries: SandboxEntry[] = [
   {
     title: "Sandbox Platform",
     description:
-      "Pipeline debugger — run real Rabbit Hole scenarios, inspect traces, and test LLM-backed functions against production components.",
+      "Working map of Organic as a harness — explore real tasks, models, tools, context, and safety, then run Rabbit Hole pipeline scenarios in the lab.",
     href: "/sandbox/platform",
     size: "large",
+    badge: "admin-tools",
   },
   {
     title: "Spark",

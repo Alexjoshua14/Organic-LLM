@@ -11,6 +11,8 @@ export default defineConfig({
     "core-input-capture.spec.ts",
     "voice-bars.spec.ts",
     "voice-bars-capture.spec.ts",
+    "platform-explorer.spec.ts",
+    "core-input-lab.spec.ts",
   ],
   outputDir: join(tmpdir(), "organic-composer-reflow-results"),
   timeout: 120_000,

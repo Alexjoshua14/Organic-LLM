@@ -1,0 +1,5 @@
+{
+  "title": "Subagents report back more reliably",
+  "detail": "A subagent that finished its work without writing a report is now asked for one. Agents start read-only unless a task needs to make changes, and one that gets stuck stays visible with a “needs attention” note.",
+  "path": "lib/llm/subagents/worker/deliverable.ts"
+}

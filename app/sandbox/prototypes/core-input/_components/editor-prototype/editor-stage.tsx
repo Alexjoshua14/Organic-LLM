@@ -1,6 +1,9 @@
 "use client";
 
+import type { SandboxStage } from "@/components/sandbox/SandboxWorkspace";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Mic, X } from "lucide-react";
 
 import { LabPanel, PanelSection, SegmentedRow } from "../lab-panel";
@@ -22,6 +25,7 @@ import "@/components/chat/core-input/editor/composer-editor.css";
 import { resolveFooterPlacement } from "@/components/chat/core-input/footer/footer-placement";
 import { HomeComposerLumenShell } from "@/components/chat/home-composer-lumen-shell";
 import { homeComposerGlassSurface } from "@/components/design-system/primitives";
+import { SandboxWorkspace } from "@/components/sandbox/SandboxWorkspace";
 import {
   PromptInputAttachment,
   PromptInputAttachments,
@@ -59,18 +63,33 @@ const optionsPlacement = resolveFooterPlacement({
   hasAttachments: true,
 });
 
+type EditorStageProps = {
+  sidebar?: SandboxStage["sidebar"];
+  /** Where the page shows the local-only notice; above the stage when there is no page. */
+  noticeSlot?: HTMLElement | null;
+};
+
+/** Outside the lab's shell there is no button to open the controls, so they stay open. */
+const STANDALONE_SIDEBAR = { id: "editor-stage-controls", label: "Lab controls", open: true };
+
 type SubmittedDraft = { markdown: string; model: string; memory: boolean; files: string[] };
 
 /** The product's attachment state and `+` menu need a PromptInput provider above them. */
-export default function EditorStage() {
+export default function EditorStage({
+  sidebar = STANDALONE_SIDEBAR,
+  noticeSlot,
+}: EditorStageProps) {
   return (
     <PromptInputProvider>
-      <EditorStageBody />
+      <EditorStageBody noticeSlot={noticeSlot} sidebar={sidebar} />
     </PromptInputProvider>
   );
 }
 
-function EditorStageBody() {
+function EditorStageBody({
+  sidebar,
+  noticeSlot,
+}: EditorStageProps & { sidebar: SandboxStage["sidebar"] }) {
   const [width, setWidth] = useState("768");
   const [fixture, setFixture] = useState<keyof typeof EDITOR_FIXTURES>("empty");
   const [revision, setRevision] = useState(0);
@@ -92,6 +111,7 @@ function EditorStageBody() {
     () => attachments.files.map((file) => file.filename ?? "file"),
     [attachments.files]
   );
+  const submittedRef = useRef<HTMLElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The product's `+` menu opens the file dialog through the provider; point it at our input.
@@ -104,6 +124,10 @@ function EditorStageBody() {
     },
     []
   );
+  // A send lands at the end of the thread, so show it even after scrolling back.
+  useEffect(() => {
+    submittedRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [submitted]);
   const stop = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     setBusy(false);
@@ -156,22 +180,20 @@ function EditorStageBody() {
     [webSearch, memory, speechFriendly, inputMode, model, effort, contextEffort]
   );
 
+  const notice = (
+    <p className="flex flex-wrap items-baseline gap-x-inline-sm text-xs text-muted-foreground">
+      <span data-core-input-lab-next="">Next</span>
+      <span aria-live="polite">{status}</span>
+    </p>
+  );
+
   return (
     <CoreInputControlsProvider value={controls}>
-      {/* design-guard: allow-next-line prototype one-off (owner, 2026-11-18): lab side panel width */}
-      <div className="organic-composer grid min-w-0 gap-stack-2xl lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
-        <section aria-label="Editor prototype stage" className="min-w-0">
-          <div className="mb-stack-md flex flex-wrap items-baseline gap-inline-sm text-xs text-muted-foreground">
-            <span data-core-input-lab-next="">Next</span>
-            <span aria-live="polite">{status}</span>
-          </div>
-          <div
-            className="relative z-40 mx-auto w-full min-w-0 py-inset-lg"
-            data-core-input-root=""
-            style={{ maxWidth: Number(width) }}
-          >
+      {noticeSlot === undefined ? notice : noticeSlot ? createPortal(notice, noticeSlot) : null}
+      <SandboxWorkspace
+        composer={
+          <div className="organic-composer relative z-40" data-core-input-root="">
             {/* Settings open upwards over the thread, as they do on a chat page. */}
-            <ThreadPreview />
             <div className="contents" data-core-input-panel-slot="" />
             <div className="relative z-10">
               <HomeComposerLumenShell className="editor-focus-lumen">
@@ -234,23 +256,8 @@ function EditorStageBody() {
               </HomeComposerLumenShell>
             </div>
           </div>
-          {submitted ? (
-            <section
-              aria-label="Last submitted Markdown"
-              className="mt-stack-lg min-w-0 rounded-xl border border-border/60 p-inset-md"
-            >
-              <h2 className="text-sm font-medium">Last submitted Markdown</h2>
-              <p className="mt-stack-xs text-xs text-muted-foreground">
-                {submitted.model} · memory {submitted.memory ? "on" : "off"} ·{" "}
-                {submitted.files.length} local attachment(s)
-              </p>
-              <pre className="mt-stack-md max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">
-                {submitted.markdown}
-              </pre>
-            </section>
-          ) : null}
-        </section>
-        <aside className="lg:sticky lg:top-2">
+        }
+        sidebar={
           <LabPanel>
             <PanelSection title="Editing">
               <div ref={setToolsContainer} />
@@ -289,10 +296,11 @@ function EditorStageBody() {
               </div>
             </PanelSection>
             <PanelSection title="Try it">
-              <ul className="list-inside list-disc space-y-stack-sm text-xs leading-relaxed text-muted-foreground">
+              <ul className="list-disc space-y-stack-xs pl-4 text-xs leading-relaxed text-muted-foreground">
                 <li>/code, /list, /quote, /heading — arrows + Enter, or tap.</li>
                 <li>
-                  Editing panel for format / Markdown source; ```ts then Enter for a code block.
+                  Editing panel for format / Markdown source; <code>```ts</code> then Enter for a
+                  code block.
                 </li>
                 <li>Open settings or change width with a selection held.</li>
                 <li>Mic simulates a live bar; draft is held, no mic connected.</li>
@@ -309,8 +317,27 @@ function EditorStageBody() {
               </p>
             </PanelSection>
           </LabPanel>
-        </aside>
-      </div>
+        }
+        stage={{ label: "Sample thread", maxWidthPx: Number(width), startAtEnd: true, sidebar }}
+      >
+        <ThreadPreview />
+        {submitted ? (
+          <section
+            ref={submittedRef}
+            aria-label="Last submitted Markdown"
+            className="mb-stack-lg scroll-mb-stack-lg min-w-0 rounded-xl border border-border/60 p-inset-md"
+          >
+            <h2 className="text-sm font-medium">Last submitted Markdown</h2>
+            <p className="mt-stack-xs text-xs text-muted-foreground">
+              {submitted.model} · memory {submitted.memory ? "on" : "off"} ·{" "}
+              {submitted.files.length} local attachment(s)
+            </p>
+            <pre className="mt-stack-md whitespace-pre-wrap break-words text-xs leading-relaxed">
+              {submitted.markdown}
+            </pre>
+          </section>
+        ) : null}
+      </SandboxWorkspace>
     </CoreInputControlsProvider>
   );
 }
