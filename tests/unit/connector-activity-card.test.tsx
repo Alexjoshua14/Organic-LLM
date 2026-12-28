@@ -44,7 +44,7 @@ test("keeps one connector card and its open receipt across an Ergon read and wri
 
   const view = render(viewMessage({ ...write, state: "input-available" }));
   const card = view.container.querySelector("[data-connector='ergon']");
-  const details = view.getByRole("button", { name: "Details" });
+  const details = view.getByRole("button", { name: /Activity trace for Ergon/ });
 
   expect(view.container.querySelectorAll("[data-connector='ergon']")).toHaveLength(1);
   expect(card?.getAttribute("data-has-writes")).toBe("true");
@@ -64,7 +64,7 @@ test("keeps one connector card and its open receipt across an Ergon read and wri
     })
   );
   expect(view.container.querySelector("[data-connector='ergon']")).toBe(card);
-  expect(view.getByRole("button", { name: "Details" })).toBe(details);
+  expect(view.getByRole("button", { name: /Activity trace for Ergon/ })).toBe(details);
   expect(details.getAttribute("aria-expanded")).toBe("true");
   expect(view.getByRole("status").textContent).toContain("Commented on ATLAS-4");
   expect(view.getByText("Ready to review.")).toBeTruthy();
@@ -105,9 +105,9 @@ test("shimmers only live Ergon rows and settles them when the reply ends", () =>
 
   const view = render(viewMessage(true));
   expect(view.getByRole("status").textContent).toContain("Running");
-  // Collapsed, the card names what is happening now; Details holds one row per call.
-  expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(1);
-  fireEvent.click(view.getByRole("button", { name: "Details" }));
+  // Collapsed, only the header verb moves; the trace holds one row per call.
+  expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(0);
+  fireEvent.click(view.getByRole("button", { name: /Activity trace for Ergon/ }));
   expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(2);
   expect(view.container.querySelector("[data-action-status='done'] .shiny-text")).toBeNull();
 
@@ -117,7 +117,7 @@ test("shimmers only live Ergon rows and settles them when the reply ends", () =>
   expect(view.container.querySelectorAll(".connector-activity-shimmer")).toHaveLength(0);
 });
 
-test("shows work split by thinking as one card, with every step under Details", () => {
+test("shows work split by thinking as one card, with every step in its trace", () => {
   const call = (name: string, input: object, output: object) =>
     ({
       type: `tool-ergon_${name}`,
@@ -150,7 +150,37 @@ test("shows work split by thinking as one card, with every step under Details", 
   expect(view.container.querySelector("[data-summary-count]")?.textContent).toBe("3");
   expect(view.container.querySelectorAll("[data-clause-status='done']")).toHaveLength(3);
 
-  fireEvent.click(view.getByRole("button", { name: "Details" }));
+  fireEvent.click(view.getByRole("button", { name: /Activity trace for Ergon/ }));
   expect(view.container.querySelectorAll("[data-action-status='done']")).toHaveLength(3);
   expect(view.container.querySelector("[data-connector-summary]")).toBeNull();
+});
+
+test("folds repeated searches in the trace and opens them on request", () => {
+  const search = (from: number): UIMessage["parts"][number] => ({
+    type: "tool-ergon_list_issues",
+    toolCallId: `search-${from}`,
+    state: "output-available",
+    input: { query: `chart ${from}` },
+    output: { issues: [{ id: `ATLAS-${from}` }, { id: `ATLAS-${from + 1}` }] },
+  });
+  const view = render(
+    <ChatMessage
+      embedded
+      message={{
+        id: "searches",
+        role: "assistant",
+        parts: [search(1), { type: "reasoning", text: "Look again." }, search(2)],
+      }}
+      showActions={false}
+    />
+  );
+
+  expect(view.container.querySelectorAll("[data-connector='ergon']")).toHaveLength(1);
+  fireEvent.click(view.getByRole("button", { name: "2 actions · Activity trace for Ergon" }));
+  const fold = view.getByRole("button", { name: /Found 3 issues · 2 lookups/ });
+
+  expect(view.queryByText("Search query “chart 1”")).toBeNull();
+  fireEvent.click(fold);
+  expect(view.getByText("Search query “chart 1”")).toBeTruthy();
+  expect(view.getByText("Search query “chart 2”")).toBeTruthy();
 });

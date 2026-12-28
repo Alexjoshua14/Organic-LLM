@@ -7,30 +7,48 @@ const START_NUMBER = 0;
 export function Flipboard({
   durationMs = 750,
   targetNumber = 70,
-  startNumber = START_NUMBER,
-  inline = false,
 }: {
   durationMs?: number;
   targetNumber?: number;
-  startNumber?: number;
-  /** Sits inside a sentence, and counts on from the number it shows when the target changes. */
-  inline?: boolean;
 }) {
-  const [finger, setFinger] = useState(durationMs > 0 ? startNumber : targetNumber);
-  const shown = useRef(finger);
+  const finger = useFlipboardNumber(targetNumber, durationMs);
+
+  return (
+    <div>
+      <p> {finger} </p>
+    </div>
+  );
+}
+
+export function useFlipboardNumber(
+  targetNumber: number,
+  durationMs: number,
+  mode: "replay" | "increment" = "replay"
+) {
+  const [finger, setFinger] = useState(mode === "increment" ? targetNumber : START_NUMBER);
+  const displayed = useRef(finger);
+  const immediate = durationMs <= 0 || (mode === "increment" && targetNumber < finger);
 
   useEffect(() => {
+    if (immediate || (mode === "increment" && targetNumber === displayed.current + 1)) {
+      displayed.current = targetNumber;
+      setFinger(targetNumber);
+
+      return;
+    }
+    const start = mode === "increment" ? displayed.current : START_NUMBER;
+    const distance = targetNumber - start;
+
+    if (mode === "increment" && !distance) return;
     const startedAt = performance.now();
-    const from = inline ? shown.current : startNumber;
-    const distance = targetNumber - from;
     let frameId: number;
 
     function tick(now: number) {
       const progress =
         durationMs > 0 ? Math.min(Math.max((now - startedAt) / durationMs, 0), 1) : 1;
 
-      shown.current = from + Math.trunc(distance * progress);
-      setFinger(shown.current);
+      displayed.current = start + Math.trunc(distance * progress);
+      setFinger(displayed.current);
 
       if (progress < 1 && distance !== 0) frameId = requestAnimationFrame(tick);
     }
@@ -38,13 +56,7 @@ export function Flipboard({
     frameId = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(frameId);
-  }, [targetNumber, durationMs, startNumber, inline]);
+  }, [targetNumber, durationMs, mode, immediate]);
 
-  if (inline) return <span>{finger}</span>;
-
-  return (
-    <div>
-      <p> {finger} </p>
-    </div>
-  );
+  return immediate ? targetNumber : finger;
 }
