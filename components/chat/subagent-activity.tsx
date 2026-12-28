@@ -1,4 +1,5 @@
 "use client";
+import { BoardActivity } from "@/components/agents/agent-row";
 
 import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { InlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
@@ -105,99 +106,107 @@ export function InlineSubagentActivity({
   const name = dispatch?.name ?? agent?.name ?? "Subagent";
   const brief = dispatch?.brief ?? agent?.goal;
   const model = getModelDisplayName(dispatch?.modelId ?? agent?.modelId);
+  const live =
+    agent?.latestGoalId &&
+    (!dispatch || (dispatch.agentId === agent.id && dispatch.goalId === agent.latestGoalId))
+      ? agent
+      : null;
   const status = agent ? STATUS_LABEL[agent.status] : "Sent";
   const result = agent?.progress?.trim() || null;
   const preview = subagentPreviewLine(result) || subagentPreviewLine(brief);
   const markState = !agent ? "idle" : agent.status === "done" ? "complete" : agent.status;
 
   return (
-    <details
-      id={id}
-      className="group/subagent min-w-0 rounded-xl bg-background-secondary/30 text-sm transition-colors open:bg-background-secondary/45 hover:bg-background-secondary/45"
-    >
-      <summary
-        className={cn(
-          "flex min-h-11 cursor-pointer list-none items-center gap-inline-sm rounded-xl px-inset-md py-inset-sm [&::-webkit-details-marker]:hidden",
-          FOCUS_RING
-        )}
+    <div className="min-w-0">
+      <details
+        id={id}
+        className="group/subagent min-w-0 rounded-xl bg-background-secondary/30 text-sm transition-colors open:bg-background-secondary/45 hover:bg-background-secondary/45"
       >
-        <SubagentIdentityMark
-          name={name}
-          seed={agent?.activitySeed ?? agent?.id ?? dispatch?.agentId ?? name}
-          imageUrl={agent?.identityImageUrl}
-          state={markState}
-          size="sm"
-          className="size-7 shrink-0"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-inline-sm">
-            <span className="shrink-0 font-medium">{name}</span>
-            <span
-              className={cn(
-                "shrink-0 text-xs text-muted-foreground",
-                agent?.status === "blocked" && "text-amber-800 dark:text-amber-200"
-              )}
-            >
-              {status}
+        <summary
+          className={cn(
+            "flex min-h-11 cursor-pointer list-none items-center gap-inline-sm rounded-xl px-inset-md py-inset-sm [&::-webkit-details-marker]:hidden",
+            FOCUS_RING
+          )}
+        >
+          <SubagentIdentityMark
+            name={name}
+            seed={agent?.activitySeed ?? agent?.id ?? dispatch?.agentId ?? name}
+            imageUrl={agent?.identityImageUrl}
+            state={markState}
+            size="sm"
+            className="size-7 shrink-0"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline gap-inline-sm">
+              <span className="shrink-0 font-medium">{name}</span>
+              <span
+                className={cn(
+                  "shrink-0 text-xs text-muted-foreground",
+                  agent?.status === "blocked" && "text-amber-800 dark:text-amber-200"
+                )}
+              >
+                {live ? null : status}
+              </span>
             </span>
+            {preview && (
+              <span className="block truncate text-xs text-muted-foreground">{preview}</span>
+            )}
           </span>
-          {preview && (
-            <span className="block truncate text-xs text-muted-foreground">{preview}</span>
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground/70 transition-transform group-open/subagent:rotate-90 motion-reduce:transition-none"
+          />
+        </summary>
+        <div className="space-y-stack-md px-inset-md pb-inset-md">
+          {result ? (
+            <div className="min-w-0 text-sm leading-relaxed [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm">
+              <ChatMessageMarkdown content={result} id={`${id}-result`} />
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {agent?.status === "working"
+                ? "Working on it. The result appears here when it's done."
+                : "Assignment sent. Open the conversation for progress."}
+            </p>
           )}
-        </span>
-        <ChevronRight
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground/70 transition-transform group-open/subagent:rotate-90 motion-reduce:transition-none"
-        />
-      </summary>
-      <div className="space-y-stack-md px-inset-md pb-inset-md">
-        {result ? (
-          <div className="min-w-0 text-sm leading-relaxed [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm">
-            <ChatMessageMarkdown content={result} id={`${id}-result`} />
+          {brief && (
+            <details className="group/brief text-xs text-muted-foreground">
+              <summary
+                className={cn(
+                  "inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden",
+                  FOCUS_RING
+                )}
+              >
+                <ChevronRight
+                  aria-hidden
+                  className="size-3 group-open/brief:rotate-90 motion-reduce:transition-none"
+                />
+                Assignment
+              </summary>
+              <p className="whitespace-pre-wrap break-words leading-relaxed">{brief}</p>
+            </details>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
+            {dispatch?.call ? (
+              <AssembledCallSummary call={dispatch.call} />
+            ) : model ? (
+              <span>LLM · {model}</span>
+            ) : null}
+            {threadId && (
+              <Link
+                href={`/sandbox/arcadia/${encodeURIComponent(threadId)}`}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-1 rounded px-1 text-foreground underline-offset-4 hover:underline",
+                  FOCUS_RING
+                )}
+              >
+                Open conversation <ArrowUpRight aria-hidden className="size-3.5" />
+              </Link>
+            )}
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {agent?.status === "working"
-              ? "Working on it. The result appears here when it's done."
-              : "Assignment sent. Open the conversation for progress."}
-          </p>
-        )}
-        {brief && (
-          <details className="group/brief text-xs text-muted-foreground">
-            <summary
-              className={cn(
-                "inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden",
-                FOCUS_RING
-              )}
-            >
-              <ChevronRight
-                aria-hidden
-                className="size-3 group-open/brief:rotate-90 motion-reduce:transition-none"
-              />
-              Assignment
-            </summary>
-            <p className="whitespace-pre-wrap break-words leading-relaxed">{brief}</p>
-          </details>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
-          {dispatch?.call ? (
-            <AssembledCallSummary call={dispatch.call} />
-          ) : model ? (
-            <span>LLM · {model}</span>
-          ) : null}
-          {threadId && (
-            <Link
-              href={`/sandbox/arcadia/${encodeURIComponent(threadId)}`}
-              className={cn(
-                "inline-flex min-h-11 items-center gap-1 rounded px-1 text-foreground underline-offset-4 hover:underline",
-                FOCUS_RING
-              )}
-            >
-              Open conversation <ArrowUpRight aria-hidden className="size-3.5" />
-            </Link>
-          )}
         </div>
-      </div>
-    </details>
+      </details>
+      {live && <BoardActivity agent={live} />}
+    </div>
   );
 }
