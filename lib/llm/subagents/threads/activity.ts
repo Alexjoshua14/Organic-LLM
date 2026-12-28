@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { Activity } from "@/lib/arcadia/multitask/activity";
+import type { SubagentThreadRow } from "./snapshot";
 import { SUBAGENT_REPLY_MESSAGE_SOURCE } from "./messages";
 
 /** Only project displayable fields from worker replies for this assignment. */
@@ -74,4 +75,32 @@ export function readGoalActivity(
   }
 
   return { calls, successfulReply };
+}
+
+/**
+ * One assignment's calls for the board. The live record wins; replies saved before it existed
+ * still carry Lyra's research calls.
+ */
+export function resolveGoalActivity(args: {
+  row: SubagentThreadRow;
+  messages: readonly UIMessage[];
+  goalId: string;
+  status: Activity["status"];
+}): { calls: Activity["calls"]; earlierCalls?: number; successfulReply: boolean } {
+  const { row, messages, goalId, status } = args;
+  const saved = readGoalActivity(messages, row.threadId, goalId, status);
+  const live = row.activity;
+
+  if (live?.goalId !== goalId || !live.calls.length) return saved;
+
+  return {
+    successfulReply: saved.successfulReply,
+    earlierCalls: live.earlierCalls || undefined,
+    calls:
+      status === "working"
+        ? live.calls
+        : live.calls.map((call) =>
+            call.pending ? { ...call, pending: undefined, unfinished: true } : call
+          ),
+  };
 }

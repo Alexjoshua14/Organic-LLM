@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { UIMessage } from "ai";
+import type { SubagentActivityRecord } from "@/lib/llm/subagents/threads/activity-record";
 import type {
   SubagentThreadRow,
   SubagentThreadSnapshot,
@@ -35,6 +36,7 @@ const SUBAGENT_COLUMNS = [
   "subagent_heartbeat_baseline",
   "subagent_heartbeat_digest",
   "subagent_heartbeat_at",
+  "subagent_activity",
 ] as const;
 
 export function isMissingSubagentColumnError(message: string | null | undefined): boolean {
@@ -133,14 +135,34 @@ export async function getSubagentThreadLink(
 /** Child thread rows for an orchestrator thread, oldest first. Empty when unavailable. */
 export async function listSubagentThreadRows(
   parentThreadId: string,
-  ownerId: string
+  ownerId: string,
+  options: { activity?: boolean } = {}
 ): Promise<SubagentThreadRow[]> {
-  const { data, error } = await supabaseAdmin
-    .from("threads")
-    .select("id, subagent_agent_id, subagent_status, subagent_status_at")
-    .eq("parent_thread_id", parentThreadId)
-    .eq("owner_id", ownerId)
-    .order("created_at", { ascending: true });
+  const plain = () =>
+    supabaseAdmin
+      .from("threads")
+      .select("id, subagent_agent_id, subagent_status, subagent_status_at")
+      .eq("parent_thread_id", parentThreadId)
+      .eq("owner_id", ownerId)
+      .order("created_at", { ascending: true });
+  const withActivity = () =>
+    supabaseAdmin
+      .from("threads")
+      .select("id, subagent_agent_id, subagent_status, subagent_status_at, subagent_activity")
+      .eq("parent_thread_id", parentThreadId)
+      .eq("owner_id", ownerId)
+      .order("created_at", { ascending: true });
+  let result: Awaited<ReturnType<typeof plain>> | Awaited<ReturnType<typeof withActivity>> =
+    await (options.activity ? withActivity() : plain());
+
+  // Before threads_subagent_activity.sql runs, the board must still list its subagents.
+  if (
+    result.error?.message.includes("subagent_activity") &&
+    isMissingSubagentColumnError(result.error.message)
+  ) {
+    result = await plain();
+  }
+  const { data, error } = result;
 
   if (error) {
     logQueryError("listSubagentThreadRows", error.message);
@@ -155,7 +177,81 @@ export async function listSubagentThreadRows(
       agentId: row.subagent_agent_id as string,
       status: (row.subagent_status as string | null) ?? null,
       statusAt: (row.subagent_status_at as string | null) ?? null,
+      ...("subagent_activity" in row
+        ? { activity: readActivity(row.subagent_activity, ownerId, row.id as string) }
+        : {}),
     }));
+}
+
+function activityContext(ownerId: string, threadId: string) {
+  return { userId: ownerId, threadId, fieldName: "threads.subagent_activity" as const };
+}
+
+function readActivity(
+  stored: unknown,
+  ownerId: string,
+  threadId: string
+): SubagentActivityRecord | null {
+  if (typeof stored !== "string") return null;
+  const split = stored.indexOf(":");
+
+  try {
+    const parsed = JSON.parse(
+      decryptFromStorage(stored.slice(split + 1), activityContext(ownerId, threadId))
+    );
+
+    return Array.isArray(parsed?.calls)
+      ? {
+          goalId: stored.slice(0, split),
+          calls: parsed.calls,
+          earlierCalls: Number(parsed.earlierCalls) || 0,
+        }
+      : null;
+  } catch {
+    logger.warn("readActivity", "unreadable subagent activity — treating as empty");
+
+    return null;
+  }
+}
+
+/**
+ * Save an assignment's activity as `<goal id>:<ciphertext>`. The plain goal id lets the update
+ * itself refuse a write from a run that has been replaced. See `SaveSubagentActivity`.
+ */
+export async function saveSubagentActivity(args: {
+  threadId: string;
+  ownerId: string;
+  record: SubagentActivityRecord;
+  claim: boolean;
+}): Promise<boolean> {
+  const { goalId, calls, earlierCalls } = args.record;
+
+  // The id is matched as a LIKE prefix below, so it must hold no separator or wildcard.
+  if (!/^[A-Za-z0-9-]+$/.test(goalId)) return false;
+  const update = supabaseAdmin
+    .from("threads")
+    .update({
+      subagent_activity: `${goalId}:${encryptForStorage(
+        JSON.stringify({ calls, earlierCalls }),
+        activityContext(args.ownerId, args.threadId)
+      )}`,
+    })
+    .eq("id", args.threadId)
+    .eq("owner_id", args.ownerId);
+  const { data, error } = await (
+    args.claim ? update : update.like("subagent_activity", `${goalId}:%`)
+  ).select("id");
+
+  if (error) {
+    if (isMissingSubagentColumnError(error.message)) {
+      logger.warn("saveSubagentActivity", "column missing — run threads_subagent_activity.sql");
+
+      return false;
+    }
+    throw new Error("Could not save subagent activity");
+  }
+
+  return (data?.length ?? 0) > 0;
 }
 
 /**

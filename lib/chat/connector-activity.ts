@@ -131,7 +131,7 @@ function ticketId(value: unknown): string | undefined {
     : undefined;
 }
 
-function externalUrl(value: unknown): string | undefined {
+export function externalUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
 
   try {

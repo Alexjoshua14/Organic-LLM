@@ -6,6 +6,7 @@ import {
   appendThreadMessagesWithAdmin,
   getSubagentThreadLink,
   readThreadMessagesWithAdmin,
+  saveSubagentActivity,
   setSubagentThreadStatus,
 } from "@/data/supabase/subagent-threads";
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
@@ -62,6 +63,8 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
       appendMessages: (id, messages) =>
         appendThreadMessagesWithAdmin({ threadId: id, ownerId, messages }),
       setStatus: (id, status) => setSubagentThreadStatus({ threadId: id, ownerId, status }),
+      saveActivity: (id, record, claim) =>
+        saveSubagentActivity({ threadId: id, ownerId, record, claim }),
     },
     recordUsage: (usage) =>
       recordGatewayCallUsage({

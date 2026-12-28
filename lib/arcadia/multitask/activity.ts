@@ -7,14 +7,37 @@ export type Activity = {
   name: string;
   goalId: string;
   status: ArcadiaSubagentStatus;
-  calls: {
-    id: string;
-    tool: string;
-    pending?: boolean;
-    failed?: boolean;
-    sources: { url: string; title: string }[];
-  }[];
+  calls: ActivityCall[];
+  /** Calls no longer kept, because the assignment made more than the record holds. */
+  earlierCalls?: number;
 };
+
+export type ActivityCall = {
+  id: string;
+  tool: string;
+  pending?: boolean;
+  failed?: boolean;
+  /** The run ended before this call reported back. */
+  unfinished?: boolean;
+  /** What the call did, in words. Falls back to the tool's name. */
+  label?: string;
+  /** Status verb while the call is pending. */
+  verb?: string;
+  /** Where the result came from, e.g. a branch and commit. */
+  detail?: string;
+  /** Tickets or documents the call returned; unlike sources, a link is optional. */
+  items?: { id: string; title?: string; url?: string }[];
+  /** Web results. */
+  sources: { url: string; title: string }[];
+};
+
+export function isWebSearchTool(tool: string): boolean {
+  return tool === "research_search" || tool === "web_search";
+}
+
+export function activityCallLabel({ label, tool }: ActivityCall): string {
+  return label ?? (isWebSearchTool(tool) ? "Web search" : tool.replaceAll("_", " "));
+}
 
 export function describeActivity({ status, calls }: Activity, receiving = false) {
   const urls = new Set<string>();
@@ -22,11 +45,17 @@ export function describeActivity({ status, calls }: Activity, receiving = false)
   const searchUrls = new Set<string>();
   let searches = 0;
   let reaching = false;
+  let pendingVerb = "Using a tool";
   const trace = Array.from(unique, ([key, call]) => {
-    const search = call.tool === "research_search" && !call.pending && !call.failed;
+    const settled = !call.pending && !call.failed && !call.unfinished;
+    const search = isWebSearchTool(call.tool) && settled;
+
     if (search) searches++;
-    if (call.pending && status === "working") reaching = true;
-    if (!call.pending && !call.failed) {
+    if (call.pending && status === "working") {
+      reaching = true;
+      pendingVerb = call.verb ?? (isWebSearchTool(call.tool) ? "Searching" : "Using a tool");
+    }
+    if (settled) {
       for (const { url } of call.sources) {
         if (!url.trim()) continue;
         urls.add(url);
@@ -37,13 +66,7 @@ export function describeActivity({ status, calls }: Activity, receiving = false)
   });
   const verb = {
     idle: "Ready",
-    working: reaching
-      ? trace.some(({ call }) => call.pending && call.tool === "research_search")
-        ? "Searching"
-        : "Using a tool"
-      : receiving
-        ? "Received"
-        : "Working",
+    working: reaching ? pendingVerb : receiving ? "Received" : "Working",
     blocked: "Blocked",
     done: "Reported",
   }[status];

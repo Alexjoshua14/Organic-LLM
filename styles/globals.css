@@ -511,6 +511,27 @@ body.font-theme-commissioner {
   margin: 0;
 }
 
+/* A long message fades into its "Show more" row instead of stopping mid-sentence. */
+.user-message-faded {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing) * 14), transparent);
+}
+
+.user-message-more {
+  margin-bottom: calc(var(--spacing) * -3);
+}
+
+/* Focus is in the text alone: Lumen's ink and a soft glow, with no fill and no line. */
+.user-message-more.organic-focus:focus-visible {
+  color: color-mix(in oklch, var(--cl-lumen-deep-oklch), var(--foreground));
+  background: none;
+  box-shadow: none;
+  text-shadow: 0 0 var(--spacing-inset-sm) rgb(var(--cl-lumen) / 0.5);
+}
+
+.dark .user-message-more.organic-focus:focus-visible {
+  color: var(--cl-lumen-oklch);
+}
+
 :root:not(.dark) .user-message-lumen > .lumen-rim-backlight {
   display: none;
 }

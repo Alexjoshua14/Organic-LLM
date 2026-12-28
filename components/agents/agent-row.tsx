@@ -1,17 +1,21 @@
 "use client";
 
-import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
-
 import { useLayoutEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
-import styles from "./agent-row.module.css";
-import { AgentCardIdentity, AgentCardSurface } from "./agent-card-frame";
-
 import { useFlipboardNumber } from "@/components/molecules/flipboard/flipboard";
 import { ChatThinking } from "@/components/chat/chat-loading";
-import { describeActivity, type Activity } from "@/lib/arcadia/multitask/activity";
+
+import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
+import {
+  activityCallLabel,
+  describeActivity,
+  type Activity,
+} from "@/lib/arcadia/multitask/activity";
+import styles from "./agent-row.module.css";
+import { AgentCardIdentity, AgentCardSurface } from "./agent-card-frame";
 import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+
 import { cn } from "@/lib/utils";
 import { CONNECTOR_STATUS_SETTLE_SECONDS } from "@/components/chat/connector-activity-motion";
 import {
@@ -19,6 +23,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/third-party/ui/collapsible";
+
 import {
   Dialog,
   DialogContent,
@@ -33,7 +38,6 @@ export const ACTIVITY_TRACE_TRIGGER =
 
 export function SourceCount({ count, beat }: { count: number; beat: number }) {
   const value = useFlipboardNumber(count, beat * 3 * 1000, "increment");
-
   return (
     <span
       aria-hidden
@@ -76,7 +80,6 @@ export function ActiveVerb({ verb }: { verb: string }) {
 
 export function BoardActivity({ agent }: { agent: ArcadiaSubagent }) {
   if (!agent.latestGoalId) return null;
-
   return (
     <div className="relative z-20 cursor-auto select-text">
       <AgentRow
@@ -90,6 +93,7 @@ export function BoardActivity({ agent }: { agent: ArcadiaSubagent }) {
           goalId: agent.latestGoalId,
           status: agent.status,
           calls: agent.calls ?? [],
+          earlierCalls: agent.earlierCalls,
         }}
       />
     </div>
@@ -138,7 +142,7 @@ export function AgentRow({
       )}
     </span>
   );
-  // Only recorded calls are worth opening; most agents have none yet.
+  // Only recorded calls are worth opening.
   const hasTrace = trace.length > 0;
   const disclosure = hasTrace && (
     <CollapsibleTrigger
@@ -162,7 +166,6 @@ export function AgentRow({
       </span>
     </CollapsibleTrigger>
   );
-
   return (
     <Collapsible>
       {compact ? (
@@ -216,6 +219,12 @@ export function AgentRow({
             <p className="select-none font-medium">
               Organic <span className="text-muted-foreground">→</span> {activity.name}
             </p>
+            {activity.earlierCalls ? (
+              <p className="select-none text-2xs text-muted-foreground">
+                {activity.earlierCalls} earlier {activity.earlierCalls === 1 ? "call" : "calls"} not
+                kept
+              </p>
+            ) : null}
             {searches > 1 && (
               <button
                 type="button"
@@ -243,18 +252,47 @@ export function AgentRow({
                     <li key={key} className="space-y-stack-xs">
                       <div className="flex select-none items-baseline gap-inline-sm text-2xs text-muted-foreground">
                         <span className="min-w-0 flex-1 break-words">
-                          {call.tool === "research_search"
-                            ? "Web search"
-                            : call.tool.replaceAll("_", " ")}
+                          {activityCallLabel(call)}
                         </span>
                         {call.pending ? (
                           <span>Pending</span>
+                        ) : call.unfinished ? (
+                          <span>Unfinished</span>
                         ) : call.failed ? (
                           <span className="text-destructive">Failed</span>
                         ) : call.sources.length > 0 ? (
                           <CallResult call={call} demo={demo} />
                         ) : null}
                       </div>
+                      {call.detail && (
+                        <p className="break-words text-2xs text-muted-foreground">{call.detail}</p>
+                      )}
+                      {call.items && call.items.length > 0 && (
+                        <ul className="space-y-stack-xs">
+                          {call.items.map(({ id, title, url }, i) => (
+                            <li key={`${i}-${id}`} className="break-words font-medium">
+                              {!demo && url ? (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline-offset-4 hover:underline focus-visible:underline"
+                                >
+                                  {id}
+                                </a>
+                              ) : (
+                                id
+                              )}
+                              {title && (
+                                <span className="font-normal text-muted-foreground">
+                                  {" "}
+                                  · {title}
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {!call.pending && !call.failed && call.sources.length > 0 && (
                         <ul className="space-y-stack-xs">
                           {call.sources.map(({ title, url }, i) => (
@@ -297,12 +335,10 @@ export function AgentRow({
 
 function CallResult({ call, demo }: { call: Activity["calls"][number]; demo: boolean }) {
   const content = useRef<HTMLDivElement>(null);
-
   function handleOpenChange(open: boolean) {
     if (open || !content.current) return;
     // Select All can span the hidden trace. Clear that range before the portal unmounts.
     const selection = content.current.ownerDocument.getSelection();
-
     if (
       selection?.rangeCount &&
       !selection.isCollapsed &&
@@ -311,7 +347,6 @@ function CallResult({ call, demo }: { call: Activity["calls"][number]; demo: boo
       selection.removeAllRanges();
     }
   }
-
   return (
     <Dialog onOpenChange={handleOpenChange}>
       <DialogTrigger
@@ -325,9 +360,7 @@ function CallResult({ call, demo }: { call: Activity["calls"][number]; demo: boo
         closeClassName="select-none"
         className="max-w-sm motion-reduce:animate-none"
       >
-        <DialogTitle className="select-none">
-          {call.tool === "research_search" ? "Web search" : call.tool.replaceAll("_", " ")} result
-        </DialogTitle>
+        <DialogTitle className="select-none">{activityCallLabel(call)} result</DialogTitle>
         <DialogDescription className="select-none">
           {demo ? "Demo data" : "Recorded sources"}
         </DialogDescription>
