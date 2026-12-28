@@ -1,6 +1,6 @@
 import type { ArcadiaSubagent } from "./types";
 
-import { isArcadiaSubagentRunning } from "./layout-mode";
+import { isArcadiaSubagentActive } from "./layout-mode";
 
 /** Keep a finished agent around long enough to notice its result, without leaving idle slots. */
 export const MULTITASK_RECENT_ACTIVITY_MS = 30_000;
@@ -17,7 +17,7 @@ export function isSubagentVisible(
   pinnedIds: ReadonlyArray<string | null> = []
 ): boolean {
   return (
-    isArcadiaSubagentRunning(agent) ||
+    isArcadiaSubagentActive(agent) ||
     pinnedIds.includes(agent.id) ||
     subagentVisibilityDeadline(agent) > now
   );
