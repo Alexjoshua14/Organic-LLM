@@ -4,9 +4,9 @@ process.env.EXA_API_KEY = process.env.EXA_API_KEY ?? "test-exa-key";
 
 mock.module("server-only", () => ({}));
 
-// Mocks outlive this file in the shared unit process; afterAll puts the real modules back.
-const realClient = { ...(await import("@/lib/exa/client")) };
-const realFetchModule = {
+// Mocks outlive this file in the shared unit process, so afterAll puts back what was here before.
+const previousClient = { ...(await import("@/lib/exa/client")) };
+const previousFetchModule = {
   ...(await import("@/lib/security/external-content/fetch-external-content")),
 };
 
@@ -33,8 +33,8 @@ mock.module("@/lib/security/external-content/fetch-external-content", () => ({
 const { getWebpageContent } = await import("@/lib/exa/sources");
 
 afterAll(() => {
-  mock.module("@/lib/exa/client", () => realClient);
-  mock.module("@/lib/security/external-content/fetch-external-content", () => realFetchModule);
+  mock.module("@/lib/exa/client", () => previousClient);
+  mock.module("@/lib/security/external-content/fetch-external-content", () => previousFetchModule);
 });
 
 describe("getWebpageContent DMZ delegation", () => {
