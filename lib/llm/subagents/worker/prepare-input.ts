@@ -22,6 +22,7 @@ import { allowedWhenReadOnly, assignmentAccess, readOnlyInstructions } from "./t
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
@@ -81,6 +82,7 @@ function filterWorkerToolInstructions(
     );
   }
   if ("ergon_start_agent_run" in tools) lines.push(ERGON_AGENT_INSTRUCTIONS);
+  if ("ergon_save_issue" in tools) lines.push(writeReceiptInstructions().trim());
 
   return lines.join("\n");
 }

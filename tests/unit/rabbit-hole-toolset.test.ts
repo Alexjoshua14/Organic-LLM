@@ -110,6 +110,7 @@ type FakeOptions = {
 
 function makeDeps(options: FakeOptions = {}) {
   const session = options.session ?? makeSession();
+  const saved = new Map<string, RabbitHoleSession>();
   const scheduled: Array<{ sessionId: string; nodeId: string; serializedSession: string }> = [];
   let idCounter = 0;
   const deps: RabbitHoleToolsetDeps = {
@@ -127,12 +128,21 @@ function makeDeps(options: FakeOptions = {}) {
       ],
       error: null,
     }),
-    getSession: async (id) => ({ data: id === session.sessionId ? session : null, error: null }),
+    getSession: async (id) => ({
+      data: saved.get(id) ?? (id === session.sessionId ? session : null),
+      error: null,
+    }),
     getSessionOwnerId: async (id) =>
-      id === session.sessionId ? (options.ownerId === undefined ? USER : options.ownerId) : null,
+      saved.has(id) || id === session.sessionId
+        ? options.ownerId === undefined
+          ? USER
+          : options.ownerId
+        : null,
     checkSpend: async () => options.spend ?? { ok: true },
     scheduleGeneration: async (params) => {
       scheduled.push(params);
+      // Like the real scheduler, the session is saved before this resolves.
+      saved.set(params.sessionId, JSON.parse(params.serializedSession));
 
       return { jobId: "job" };
     },
@@ -689,16 +699,15 @@ describe("create tools", () => {
   test("only the drawer's own session pulls the viewport to the new node", async () => {
     const written: unknown[] = [];
     const writer = { write: (part: unknown) => void written.push(part) };
-    const { deps } = makeDeps();
     const inSession = createRabbitHoleCreateTools({
       sbUserId: USER,
-      deps,
+      deps: makeDeps().deps,
       writer: writer as never,
       currentSessionId: SESSION_ID,
     });
     const elsewhere = createRabbitHoleCreateTools({
       sbUserId: USER,
-      deps,
+      deps: makeDeps().deps,
       writer: writer as never,
       currentSessionId: OTHER_SESSION_ID,
     });

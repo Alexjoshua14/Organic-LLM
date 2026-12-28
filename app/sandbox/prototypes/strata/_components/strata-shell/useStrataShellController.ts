@@ -19,6 +19,7 @@ import {
 } from "@/lib/schemas/strata";
 import {
   applyGeneration,
+  draftNeedsRefresh,
   generationSnapshot,
   generationState,
   getGenerationContext,
@@ -47,8 +48,6 @@ export function useStrataShellController(
   const [sourceDocLayout, setSourceDocLayout] = useState<SourceDocLayout>("raw");
   const [isGenerating, setIsGenerating] = useState(false);
   const running = useRef<AbortController | null>(null);
-  // Someone adding a source during a generation isn't moved to its result.
-  const stayInSources = useRef(false);
   const reducedMotion = useReducedMotion();
   const state = useMemo<ReturnType<typeof generationState>>(
     () => generationState(sections, initialData.sections),
@@ -112,14 +111,15 @@ export function useStrataShellController(
   };
 
   const runGenerate = async (overwriteElaborated = false) => {
-    if (running.current || state === "empty" || state === "long") return;
+    const submitted = queue.current.sections;
+    const currentState = generationState(submitted, initialData.sections);
+
+    if (running.current || currentState === "empty" || currentState === "long") return;
 
     const controller = new AbortController();
 
     running.current = controller;
-    stayInSources.current = false;
     setIsGenerating(true);
-    const submitted = queue.current.sections;
     const hasSynthesis = Boolean(submitted.elaborated.content.trim());
     const refineOnly = hasSynthesis && !overwriteElaborated;
 
@@ -167,14 +167,10 @@ export function useStrataShellController(
       const changed = submitted.raw_text.content !== queue.current.sections.raw_text.content;
 
       edit(applyGeneration(queue.current, parsed.data, overwriteElaborated));
-      if (!changed && !stayInSources.current) {
-        setActiveTab(refineOnly ? "source" : "synthesis");
-        setSourceDocLayout(refineOnly ? "refined" : "raw");
-      }
       setActionStatus({
         state: "completed",
         text: changed
-          ? "Draft ready. Your latest edits are still in Sources."
+          ? "Draft ready. Sources changed during generation."
           : refineOnly
             ? "Draft updated. Synthesis kept."
             : "Synthesis ready.",
@@ -202,7 +198,6 @@ export function useStrataShellController(
     setActiveTab,
     sourceDocLayout,
     setSourceDocLayout,
-    stayInSources,
     localOnly,
     applyLocalOnlyMode,
     status,
@@ -213,6 +208,7 @@ export function useStrataShellController(
     dismissStatus: () => setActionStatus(IDLE),
     isGenerating,
     state,
+    draftStale: draftNeedsRefresh(sections, initialData.sections),
     runGenerate,
     stop: () => running.current?.abort(),
     applySourceComposerSettingsPatch,

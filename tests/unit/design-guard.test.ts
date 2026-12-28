@@ -263,6 +263,16 @@ describe("scope and swaps", () => {
     expect(rulesOf([f])).toEqual(["warn:interaction-removed"]);
   });
 
+  test("a native field keeps focus feedback when adopting the field treatment", () => {
+    const f: FileDiff = {
+      file: "components/editor.tsx",
+      status: "modified",
+      added: [{ line: 1, text: '<textarea className="organic-lumen-field outline-none" />' }],
+      removed: ['<textarea className="organic-focus" />'],
+    };
+    expect(rulesOf([f])).toEqual([]);
+  });
+
   test("a text field trading the control cue for the field glow is not a removal", () => {
     const f: FileDiff = {
       file: "components/ui/textarea.tsx",

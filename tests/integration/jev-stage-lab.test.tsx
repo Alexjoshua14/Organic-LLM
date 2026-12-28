@@ -52,6 +52,8 @@ test("approvals, specialists and design jobs leave Stage visible and Insight min
     expect(board.hasAttribute("inert")).toBe(false);
     expect(board.classList.contains("hidden")).toBe(false);
     expect(view.queryByRole("dialog")).toBeNull();
+    expect(view.queryByRole("link", { name: /strata/i })).toBeNull();
+    expect(view.queryByRole("button", { name: /strata/i })).toBeNull();
     expect(view.queryByRole("complementary")).toBeNull();
     expect(view.getByRole("button", { name: "Show Insight" }).getAttribute("aria-expanded")).toBe(
       "false"
