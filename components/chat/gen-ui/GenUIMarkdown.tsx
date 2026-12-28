@@ -4,6 +4,7 @@ import { memo, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { ErgonAwareLink } from "@/components/chat/ergon-aware-link";
 import { chatMarkdownCodeComponents } from "@/components/chat/chat-message-markdown";
 import { cn } from "@/lib/utils";
 
@@ -28,14 +29,14 @@ type MarkdownNodeProps<T extends keyof React.JSX.IntrinsicElements> =
 
 function Link({ node: _node, className, children, ...props }: MarkdownNodeProps<"a">) {
   return (
-    <a
+    <ErgonAwareLink
       {...props}
       className={cn("text-accent underline-offset-2 hover:underline", className)}
       rel="noopener noreferrer"
       target="_blank"
     >
       {children}
-    </a>
+    </ErgonAwareLink>
   );
 }
 
@@ -61,7 +62,10 @@ const blockComponents: Components = {
     <p {...props} className="text-[length:inherit] leading-[inherit]" />
   ),
   ul: ({ node: _node, ...props }) => (
-    <ul {...props} className="list-disc space-y-stack-xs pl-inset-lg marker:text-muted-foreground/60" />
+    <ul
+      {...props}
+      className="list-disc space-y-stack-xs pl-inset-lg marker:text-muted-foreground/60"
+    />
   ),
   ol: ({ node: _node, ...props }) => (
     <ol {...props} className="list-decimal space-y-stack-xs pl-5 marker:text-muted-foreground/70" />
