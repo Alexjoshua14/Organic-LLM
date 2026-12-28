@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentCardIdentity, AgentCardSurface } from "@/components/agents/agent-card-frame";
+import { BoardActivity } from "@/components/agents/agent-row";
 import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { ArcadiaSpeakSessionPhase } from "@/lib/arcadia/multitask/speak-session";
 import type { LiveVoicePhase } from "@/hooks/use-realtime-voice";
@@ -7,12 +9,10 @@ import type { LiveVoicePhase } from "@/hooks/use-realtime-voice";
 import Link from "next/link";
 import { Radio } from "lucide-react";
 
-import { SubagentSpeakGlassBar } from "./subagent-speak-glass-bar";
+import { SubagentSpeakGlassBar } from "@/app/sandbox/arcadia/_components/subagent-speak-glass-bar";
 
-import { glass } from "@/components/design-system/primitives";
 import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
 import { cn } from "@/lib/utils";
-import { getModelDisplayName } from "@/lib/chat/message-model";
 
 type SubagentCardProps = {
   agent: ArcadiaSubagent;
@@ -39,16 +39,6 @@ const HOVER_EASE = "ease-out motion-reduce:transition-none";
 const MARK_MOTION = `transition-transform duration-200 ${HOVER_EASE}`;
 const TEXT_MOTION = `duration-200 ${HOVER_EASE}`;
 
-/** Selection and keyboard focus use restrained Lumen, never a ring or hover fill. */
-const LUMEN_FOCUS = "organic-focus";
-const LUMEN_SELECTED = "organic-lumen-interactive";
-
-/**
- * CURRENT version. Design changes go to the Next fork in app/sandbox/subagents/cards, not here;
- * "promote" copies Next over this file. See docs/design/subagent-card-lab.md.
- *
- * Condensed main character for one active subagent — not a status chip, not a full page.
- */
 export function SubagentCard({
   agent,
   selected,
@@ -65,7 +55,6 @@ export function SubagentCard({
   speakDisabled,
 }: SubagentCardProps) {
   const speaking = speakPhase === "live" || speakPhase === "connecting";
-  const modelName = getModelDisplayName(agent.modelId);
 
   const speakBar = (
     <SubagentSpeakGlassBar
@@ -83,13 +72,16 @@ export function SubagentCard({
   );
 
   return (
-    <article
+    <AgentCardSurface
+      selected={selected}
       className={cn(
-        glass({ border: "none" }),
-        "group/card relative isolate cursor-pointer select-none rounded-xl p-3 pb-2 transition-[box-shadow,opacity]",
-        TEXT_MOTION,
-        // Mark scale and type weight carry hover; no background fill. Speak opts out of scale.
-        selected && LUMEN_SELECTED
+        "cursor-pointer p-3 pb-2 transition-[box-shadow,opacity]",
+        TEXT_MOTION
+        // The mark grows to most of the card's height on hover, press, selection and live call.
+        // Full height would be (p-3 top + 50px mark + pb-2 bottom) / 50px = 1.4; 1.3 stays inside.
+        // The mark sits 2px below the card's centre (12px top padding, 8px bottom), so it scales
+        // about 63% down: that origin puts the grown mark's centre on the card's centre at 1.3.
+        // Mark scale and type weight carry hover and press; there is no background fill.
       )}
     >
       {agent.threadId ? (
@@ -98,7 +90,7 @@ export function SubagentCard({
           aria-label={
             returnHref ? `Back to orchestrator from ${agent.name}` : `Open ${agent.name}'s thread`
           }
-          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} ${LUMEN_FOCUS}`}
+          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} organic-focus`}
           href={returnHref ?? `/sandbox/arcadia/${agent.threadId}`}
           // Opening a thread also points the composer at it; the toggle must not undo that.
           onClick={returnHref ? onReturn : selected ? undefined : onSelect}
@@ -107,14 +99,16 @@ export function SubagentCard({
         <button
           aria-label={`View ${agent.name}`}
           aria-pressed={selected}
-          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} ${LUMEN_FOCUS}`}
+          className={`absolute inset-0 z-10 cursor-pointer rounded-xl transition-shadow ${TEXT_MOTION} organic-focus`}
           type="button"
           onClick={onSelect}
         />
       )}
       <div className="pointer-events-none relative z-20 flex items-center gap-3">
-        <div className="min-w-0 flex-1 text-left">
-          <div className="flex items-start gap-3">
+        <AgentCardIdentity
+          agent={agent}
+          assigned={Boolean(agent.threadId)}
+          mark={
             <SubagentIdentityMark
               className={cn(
                 "size-16 origin-[50%_63%] lg:size-[50px]",
@@ -127,43 +121,22 @@ export function SubagentCard({
               seed={agent.activitySeed ?? agent.id}
               state={agent.status === "done" ? "complete" : agent.status}
             />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3
-                      className={`truncate font-normal leading-tight tracking-tight text-foreground transition-[font-weight] ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:font-medium`}
-                    >
-                      {agent.name}
-                    </h3>
-                    {speaking ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-800 dark:text-amber-200">
-                        <Radio aria-hidden className="size-3" />
-                        Live
-                      </span>
-                    ) : null}
-                  </div>
-                  <p
-                    className={`mt-px text-[10px] leading-tight uppercase tracking-wide text-muted-foreground/60 transition-colors ${TEXT_MOTION} group-[:hover:not(:has([data-speak-glass-bar]:hover))]/card:text-muted-foreground/85`}
-                  >
-                    {agent.role}
-                  </p>
-                  <p
-                    className="mt-px truncate text-[10px] leading-tight text-muted-foreground/60"
-                    title={agent.modelId ?? undefined}
-                  >
-                    {modelName ?? (agent.threadId ? "Not recorded" : "Not assigned")}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          }
+          badge={
+            speaking ? (
+              <span className="inline-flex items-center gap-1 text-2xs uppercase tracking-wide text-amber-800 dark:text-amber-200">
+                <Radio aria-hidden className="size-3" />
+                Live
+              </span>
+            ) : null
+          }
+        />
         {!speaking ? (
           <div className="pointer-events-auto -mr-1 w-14 shrink-0 self-stretch">{speakBar}</div>
         ) : null}
       </div>
+      <BoardActivity agent={agent} />
       {speaking ? <div className="relative z-20 mt-2">{speakBar}</div> : null}
-    </article>
+    </AgentCardSurface>
   );
 }

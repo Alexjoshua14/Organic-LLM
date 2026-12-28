@@ -1,10 +1,11 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { ChatModel } from "@/lib/schemas/chat";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 import type { LabVoiceBarMode, ProductLabState } from "../_lib/lab-state";
 import type { SimulatedChat } from "../_lib/use-simulated-chat";
+import type { SandboxStage } from "@/components/sandbox/SandboxWorkspace";
 
 import { MicIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import { ThreadPreview } from "./thread-preview";
 
 import { ComposerActionButton } from "@/components/chat/composer-action-button";
 import { CoreInput } from "@/components/chat/core-input";
+import { SandboxWorkspace } from "@/components/sandbox/SandboxWorkspace";
 import { DEFAULT_COMPOSER_EFFORT, DEFAULT_COMPOSER_MODEL } from "@/lib/chat/composer-tool-defaults";
 import { cn } from "@/lib/utils";
 
@@ -36,23 +38,22 @@ type ProductStageProps = {
   state: ProductLabState;
   chat: SimulatedChat;
   labPreview: boolean;
+  /** The product knobs, shown under the readout in the workspace's sidebar. */
+  panel: ReactNode;
+  sidebar: SandboxStage["sidebar"];
   /** Bump to unmount and remount the composer (re-reads prefs, replays mount effects). */
   remountKey: number;
   /** The live bar's own End and Resume buttons move the lab's voice bar state. */
   onVoiceBarChange: (next: LabVoiceBarMode) => void;
 };
 
-/**
- * First-fold spacing for the product stage on a ~390×844 mobile viewport.
- * Keeps thread + composer inside 100dvh; desktop (`sm+`) stays roomy for the outline/lumen bleed.
- */
-const STAGE_FRAME_PAD_CLASS = "py-2 sm:py-4";
-
 /** The shipped `CoreInput` on a width-controlled stage, with the refs it writes read back out. */
 export function ProductStage({
   state,
   chat,
   labPreview,
+  panel,
+  sidebar,
   remountKey,
   onVoiceBarChange,
 }: ProductStageProps) {
@@ -108,20 +109,9 @@ export function ProductStage({
   const voiceActive = state.voiceBar !== "off";
 
   return (
-    <div className="space-y-4">
-      {/* Vertical room for the outline offset and the lumen rim's bleed (tighter on mobile). */}
-      <div className={STAGE_FRAME_PAD_CLASS}>
-        <div
-          ref={stageRef}
-          data-core-input-lab-example
-          className={cn(
-            "relative mx-auto w-full",
-            state.showStageBounds &&
-              "rounded-xl outline-1 outline-dashed outline-border/50 outline-offset-8"
-          )}
-          style={{ maxWidth: state.stageWidthPx }}
-        >
-          {state.showThread ? <ThreadPreview /> : null}
+    <SandboxWorkspace
+      composer={
+        <div ref={stageRef} data-core-input-lab-example>
           <LabVoiceBar mode={state.voiceBar} onModeChange={onVoiceBarChange}>
             <CoreInput
               key={remountKey}
@@ -170,42 +160,57 @@ export function ProductStage({
             />
           </LabVoiceBar>
         </div>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        <Readout label="Shell" value={shellWidthPx == null ? "—" : `${shellWidthPx}px`} />
-        <Readout label="Presentation" value={state.presentation ?? "classic"} />
-        <Readout
-          label="Layout"
-          tone={layout?.inBand ? "warn" : "default"}
-          value={layout?.inBand ? `${layout.mode} · in band` : (layout?.mode ?? "—")}
-        />
-        <Readout label="Status" value={chat.status} />
-        <Readout label="Model" value={payload?.modelName ?? "—"} />
-        <Readout label="Effort" value={payload?.effort ?? "—"} />
-        <Readout label="Search" value={onOff(payload?.webSearch)} />
-        <Readout label="Memory" value={onOff(payload?.memories)} />
-        <Readout label="Speech" value={onOff(payload?.speechFriendly)} />
-        <Readout
-          label={chat.lastSend?.kind === "steer" ? "Last steer" : "Last send"}
-          value={
-            chat.lastSend
-              ? `“${truncate(chat.lastSend.text, 36)}”${
-                  chat.lastSend.fileCount ? ` +${chat.lastSend.fileCount} file(s)` : ""
-                }`
-              : "—"
-          }
-        />
-      </div>
-      <p className="text-2xs leading-relaxed text-muted-foreground">
-        {state.presentation === "next" || state.variant === "compact"
-          ? "This composer stays condensed at every width. Open Composer options to inspect its settings."
-          : "Layout follows the measured shell width. Inside the hysteresis band, the layout depends on which side you resized from."}{" "}
-        {labPreview
-          ? "Sends and voice are simulated."
-          : "The other values come from the same refs a real send would read."}
-      </p>
-    </div>
+      }
+      sidebar={
+        <div className="space-y-stack-md">
+          <div className="flex flex-wrap gap-1.5">
+            <Readout label="Shell" value={shellWidthPx == null ? "—" : `${shellWidthPx}px`} />
+            <Readout label="Presentation" value={state.presentation ?? "classic"} />
+            <Readout
+              label="Layout"
+              tone={layout?.inBand ? "warn" : "default"}
+              value={layout?.inBand ? `${layout.mode} · in band` : (layout?.mode ?? "—")}
+            />
+            <Readout label="Status" value={chat.status} />
+            <Readout label="Model" value={payload?.modelName ?? "—"} />
+            <Readout label="Effort" value={payload?.effort ?? "—"} />
+            <Readout label="Search" value={onOff(payload?.webSearch)} />
+            <Readout label="Memory" value={onOff(payload?.memories)} />
+            <Readout label="Speech" value={onOff(payload?.speechFriendly)} />
+            <Readout
+              label={chat.lastSend?.kind === "steer" ? "Last steer" : "Last send"}
+              value={
+                chat.lastSend
+                  ? `“${truncate(chat.lastSend.text, 36)}”${
+                      chat.lastSend.fileCount ? ` +${chat.lastSend.fileCount} file(s)` : ""
+                    }`
+                  : "—"
+              }
+            />
+          </div>
+          <p className="text-2xs leading-relaxed text-muted-foreground">
+            {state.presentation === "next" || state.variant === "compact"
+              ? "This composer stays condensed at every width. Open Composer options to inspect its settings."
+              : "Layout follows the measured shell width. Inside the hysteresis band, the layout depends on which side you resized from."}{" "}
+            {labPreview
+              ? "Sends and voice are simulated."
+              : "The other values come from the same refs a real send would read."}
+          </p>
+          {panel}
+        </div>
+      }
+      stage={{
+        label: "Sample thread",
+        maxWidthPx: state.stageWidthPx,
+        className: state.showStageBounds
+          ? "rounded-xl outline-1 outline-dashed outline-border/50 outline-offset-8"
+          : undefined,
+        startAtEnd: true,
+        sidebar,
+      }}
+    >
+      {state.showThread ? <ThreadPreview /> : null}
+    </SandboxWorkspace>
   );
 }
 

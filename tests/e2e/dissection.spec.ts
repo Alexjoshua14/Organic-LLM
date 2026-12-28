@@ -8,7 +8,7 @@ import { DISSECTION_DISMISS_SWIPE_DISTANCE } from "../../lib/dissection/motion";
 import { buildComponentPage } from "../fixtures/component-browser";
 import {
   DESKTOP_SIDEBAR_TRIGGER_CLASS,
-  PHONE_SIDEBAR_TRIGGER_CLASS,
+  PHONE_SIDEBAR_TRIGGER_LAYOUT,
 } from "../fixtures/shell-chrome";
 
 /**
@@ -75,7 +75,9 @@ function blockers(target: Locator) {
 test("the fixture's sidebar controls match the shell's", () => {
   const shell = readFileSync("app/session-shell.tsx", "utf8");
 
-  expect(shell).toContain(PHONE_SIDEBAR_TRIGGER_CLASS);
+  expect(shell).toContain(
+    `\${workspaceChromeHeight} \${workspaceChromeTop} ${PHONE_SIDEBAR_TRIGGER_LAYOUT}`
+  );
   expect(shell).toContain(DESKTOP_SIDEBAR_TRIGGER_CLASS);
 });
 

@@ -417,8 +417,42 @@ body.font-theme-commissioner {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Full-bleed pages (e.g. welcome) skip the inset card; keep the control cluster flush with the top edge. */
+:root {
+  --workspace-chrome-height: calc(var(--spacing) * 14);
+  --page-nav-height: calc(var(--spacing) * 11);
+  --page-nav-leading-inset: calc(var(--spacing) * 4);
+  --page-nav-trailing-inset: var(--spacing-inset-sm);
+  --workspace-chrome-top: env(safe-area-inset-top, 0px);
+  --workspace-chrome-clearance: calc(var(--workspace-chrome-height) + var(--workspace-chrome-top));
+  --page-nav-clearance: calc(var(--workspace-chrome-clearance) + var(--page-nav-height));
+}
+
+.page-nav-row {
+  min-block-size: var(--page-nav-height);
+  padding-inline: var(--page-nav-leading-inset) var(--page-nav-trailing-inset);
+}
+
+/* Full-bleed pages skip the inset card. Pages with a navigation row also align the sidebar
+   trigger to the cluster's existing desktop band. */
 @media (min-width: 768px) {
+  :root {
+    --workspace-chrome-top: 0px;
+  }
+
+  main.app-shell:has([data-page-nav-row]) {
+    position: relative;
+  }
+
+  body:has([data-page-nav-row]) .desktop-sidebar-trigger {
+    inset-block-start: 0;
+    block-size: var(--workspace-chrome-height);
+    padding-inline-start: var(--page-nav-leading-inset);
+  }
+
+  body:has([data-page-nav-row]) .control-cluster {
+    translate: none;
+  }
+
   body:has([data-page-chrome="full-bleed"]) .control-cluster {
     transform: translateY(0) !important;
   }
@@ -509,6 +543,27 @@ body.font-theme-commissioner {
 .user-message-surface {
   /* The rim is placed against the outer box, so the bubble has to fill it. */
   margin: 0;
+}
+
+/* A long message fades into its "Show more" row instead of stopping mid-sentence. */
+.user-message-faded {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing) * 14), transparent);
+}
+
+.user-message-more {
+  margin-bottom: calc(var(--spacing) * -3);
+}
+
+/* Focus is in the text alone: Lumen's ink and a soft glow, with no fill and no line. */
+.user-message-more.organic-focus:focus-visible {
+  color: color-mix(in oklch, var(--cl-lumen-deep-oklch), var(--foreground));
+  background: none;
+  box-shadow: none;
+  text-shadow: 0 0 var(--spacing-inset-sm) rgb(var(--cl-lumen) / 0.5);
+}
+
+.dark .user-message-more.organic-focus:focus-visible {
+  color: var(--cl-lumen-oklch);
 }
 
 :root:not(.dark) .user-message-lumen > .lumen-rim-backlight {

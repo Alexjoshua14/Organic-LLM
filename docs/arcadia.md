@@ -125,6 +125,11 @@ Limits:
   unavailable. Heartbeat turns are steered to start the next unblocked step of work the user
   asked for (e.g. architecture drafting once research lands), not review or judging cycles.
   Only the orchestrator dispatches.
+- Dispatches are read-only unless the orchestrator sets `access: "write"`
+  ([Read-only by default](aion/subagent-context.md#read-only-by-default)).
+
+The board counts only working agents as running. A blocked agent has stopped, so it stays visible
+and reads as needing attention.
 
 A message sent straight to one subagent is still delivered verbatim.
 `ARCADIA_ORCHESTRATOR_DISPATCH_ENABLED=false` restores Jev router auto-dispatch. Code:
