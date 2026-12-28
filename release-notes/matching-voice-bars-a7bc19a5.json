@@ -1,0 +1,5 @@
+{
+  "title": "Read aloud and live voice share one bar",
+  "detail": "The read-aloud player and the live voice bar now slide out from behind the composer with the same shape, controls and motion. Only one shows at a time, and live voice takes priority.",
+  "path": "components/media-bar/media-bar-shell.tsx"
+}

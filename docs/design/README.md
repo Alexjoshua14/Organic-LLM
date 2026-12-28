@@ -14,6 +14,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Focus feedback](./focus-feedback.md) | Lumen-based keyboard focus, shared controls and system-color fallback |
 | [Blog layout](./blog-layout.md) | Article shell, reading measure, bento index, glass Lumen cards |
 | [Gen UI choice buttons](./gen-ui-choice.md) | Fixed-option questions, keyboard interaction, and collapse timing |
+| [Media bar](./media-bar.md) | Shared shell for the read-aloud player and live voice bar: handoff, surface, touch targets |
 | [Spacing](./spacing.md) | Card density, stack/gap/inset tokens, gen-ui vertical rhythm |
 | [Switches & quick settings](./switches-and-quick-settings.md) | Compact glass switches, caption popovers, quick-settings density |
 | [Context usage](./context-usage.md) | Composer context charts, source colors, percentage ramp, hover labels |

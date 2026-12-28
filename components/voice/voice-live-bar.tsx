@@ -12,6 +12,7 @@ import { VoiceSeesChip } from "./voice-sees-chip";
 import { VoiceWaveform } from "./voice-waveform";
 
 import { PersonaSpark } from "@/components/personas/persona-spark";
+import { MEDIA_BAR_CONTROL, MediaBarShell } from "@/components/media-bar/media-bar-shell";
 import { cn } from "@/lib/utils";
 
 export type VoiceLiveBarProps = {
@@ -36,6 +37,8 @@ export type VoiceLiveBarProps = {
    * bar — visible on every page — shows that it was heard.
    */
   personaTurn?: PersonaVoiceTurn | null;
+  /** Tucked behind the composer below it; see `MediaBarShell`. */
+  attached?: boolean;
 };
 
 const PERSONA_SPARK_STATE = {
@@ -64,7 +67,8 @@ const PHASE_LABEL: Record<VoiceLiveBarProps["phase"], string> = {
  * (`lib/speak/voice-idle.ts`). The bar stays so resuming is one tap, but it must not read as live
  * — no waveform, no lumen, no FluidGlass — and it says "mic off" in words.
  *
- * The background is FluidGlass alone, refracting the page's real LiquidChrome behind it; the
+ * Shape, height and controls come from `MediaBarShell`, shared with the read-aloud player. The
+ * background is FluidGlass alone, refracting the page's real LiquidChrome behind it; the
  * waveform, clock and controls sit on top. `VoiceBarSurface` holds a CSS glass fallback only while
  * the renderer loads or if it cannot run — see `voice-bar-surface.tsx`.
  */
@@ -80,26 +84,25 @@ export function VoiceLiveBar({
   onResume,
   sees,
   personaTurn = null,
+  attached = false,
 }: VoiceLiveBarProps) {
   // A resume in flight looks like any other connect; paused is only the resting state.
   const resting = paused && !connecting;
 
   return (
-    <div
+    <MediaBarShell
       aria-live="polite"
-      className="pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-t-xl px-3"
+      attached={attached}
+      className="@container/live"
+      contentClassName="gap-inline-sm pl-inset-lg @3xs/live:gap-inline-md"
       data-voice-live-bar=""
       data-voice-paused={resting ? "" : undefined}
       role="status"
-      style={{ height: VOICE_BAR_HEIGHT_PX }}
+      // Paused drops FluidGlass — nothing is live, so its render loop has no reason to run. Keyed
+      // so resuming remounts it from `loading` instead of trusting a stale `ready` and uncovering
+      // the bar before the new canvas has drawn.
+      surface={<VoiceBarSurface key={resting ? "paused" : "live"} inShell glass={!resting} />}
     >
-      {/*
-        Paused drops FluidGlass — nothing is live, so its render loop has no reason to run. Keyed
-        so resuming remounts it from `loading` instead of trusting a stale `ready` and uncovering
-        the bar before the new canvas has drawn.
-      */}
-      <VoiceBarSurface key={resting ? "paused" : "live"} glass={!resting} />
-
       {/* Screen-reader summary; the waveform and glow carry this visually. */}
       <span className="sr-only">
         {connecting
@@ -119,16 +122,20 @@ export function VoiceLiveBar({
       />
 
       {resting ? (
-        <p className="relative min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+        // Wraps rather than truncates: "mic off" must stay readable beside the steer tab.
+        <p className="relative min-w-0 flex-1 text-xs leading-tight text-muted-foreground">
           {resumeError ? "Couldn’t resume" : "Paused · mic off"}
         </p>
       ) : (
         /*
-          `self-stretch` is load-bearing: the SVG sizes itself with `h-full`, which is indefinite
-          against an auto-height flex child and collapses the ribbon. Stretching to the bar's
-          fixed height gives that percentage something to resolve against.
+          The fixed height is load-bearing: the SVG sizes itself with `h-full`, which is indefinite
+          against an auto-height flex child and collapses the ribbon. It is the height the ribbon's
+          geometry is drawn for, so its curves keep their shape.
         */
-        <div className="relative min-w-0 flex-1 self-stretch text-foreground/70">
+        <div
+          className="relative min-w-0 flex-1 text-foreground/70"
+          style={{ height: VOICE_BAR_HEIGHT_PX }}
+        >
           <VoiceWaveform
             localStream={localStream}
             paused={connecting}
@@ -153,31 +160,37 @@ export function VoiceLiveBar({
       ) : null}
 
       {startedAt !== null && !resting ? (
-        <VoiceElapsed className="relative shrink-0 text-2xs" startedAt={startedAt} />
+        <VoiceElapsed className="relative shrink-0 text-xs" startedAt={startedAt} />
       ) : null}
 
-      {resting ? (
+      <div className="flex shrink-0 items-center">
+        {resting ? (
+          <button
+            aria-label="Resume voice session"
+            className={cn(MEDIA_BAR_CONTROL, "px-inset-sm text-xs font-medium")}
+            title={resumeError ?? "Resume voice session"}
+            type="button"
+            onClick={onResume}
+          >
+            <Mic aria-hidden className="hidden size-4 @3xs/live:block" />
+            Resume
+          </button>
+        ) : null}
+
         <button
-          aria-label="Resume voice session"
-          className="relative flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs text-foreground transition-colors hover:text-lumen"
-          title={resumeError ?? "Resume voice session"}
+          aria-label="End voice session"
+          className={MEDIA_BAR_CONTROL}
+          title="End voice session"
           type="button"
-          onClick={onResume}
+          onClick={onEnd}
         >
-          <Mic className="size-3.5" />
-          Resume
+          {resting ? (
+            <X aria-hidden className="size-4" />
+          ) : (
+            <PhoneOff aria-hidden className="size-4" />
+          )}
         </button>
-      ) : null}
-
-      <button
-        aria-label="End voice session"
-        className="relative shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:text-rose-400"
-        title="End voice session"
-        type="button"
-        onClick={onEnd}
-      >
-        {resting ? <X className="size-3.5" /> : <PhoneOff className="size-3.5" />}
-      </button>
-    </div>
+      </div>
+    </MediaBarShell>
   );
 }

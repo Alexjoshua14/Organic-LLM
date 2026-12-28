@@ -210,6 +210,7 @@ export function TTSDockBar() {
 
   const controls = (
     <TTSPlaybackBar
+      attached={useComposerDrawer}
       audioRef={audioRef}
       deferPlaybackToUserGesture={deferPlaybackToUserGesture}
       status={status}
@@ -227,6 +228,7 @@ export function TTSDockBar() {
       {mounted && dockContainer ? (
         createPortal(
           <TTSDockLayout
+            preempted={voiceOwnsDrawer}
             show={showChrome}
             variant="composerDrawer"
             audio={null}
@@ -236,6 +238,7 @@ export function TTSDockBar() {
         )
       ) : (
         <TTSDockLayout
+          preempted={voiceOwnsDrawer}
           show={showPageBottomFallback}
           variant="pageBottom"
           audio={null}

@@ -10,6 +10,8 @@ export default defineConfig({
     "core-input-selector-latency.spec.ts",
     "core-input-capture.spec.ts",
     "arcadia-shell.spec.ts",
+    "voice-bars.spec.ts",
+    "voice-bars-capture.spec.ts",
     "submit-key-recorder.spec.ts",
     "platform-explorer.spec.ts",
     "core-input-lab.spec.ts",

@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 
+import { MediaBarPresence } from "@/components/media-bar/media-bar-presence";
+import { MEDIA_BAR_PAGE_POSITION } from "@/components/media-bar/media-bar-shell";
 import { cn } from "@/lib/utils";
 
 /** Hidden streaming sink for the glass playback bar. */
@@ -22,6 +24,8 @@ export function ttsDockNativeAudioSurfaceClass(show: boolean) {
 
 type TTSDockLayoutProps = {
   show: boolean;
+  /** Live voice owns the drawer: take the chrome down at once instead of sliding it away. */
+  preempted?: boolean;
   /**
    * `composerDrawer` — portals into CoreInput's voice-drawer slot (reserves strip space, never
    * covers the composer). `pageBottom` — fallback when no composer claimed the slot.
@@ -38,35 +42,40 @@ type TTSDockLayoutProps = {
 
 /**
  * Shared positioning for the TTS dock — used by global {@link TTSDockBar} and the showcase player.
- * Glass chrome lives on the playback bar itself so native `<audio controls>` demos stay optional.
+ * The shell lives on the playback bar itself so native `<audio controls>` demos stay optional.
  */
-export function TTSDockLayout({ show, variant, audio, controls, trailing }: TTSDockLayoutProps) {
+export function TTSDockLayout({
+  show,
+  preempted = false,
+  variant,
+  audio,
+  controls,
+  trailing,
+}: TTSDockLayoutProps) {
   const outer =
     variant === "composerDrawer"
-      ? cn(
-          "pointer-events-none flex w-full justify-center",
-          !show && "sr-only",
-          show && "pointer-events-auto"
-        )
+      ? // Shares the drawer's one grid cell with the live bar, so the two are never side by side.
+        "pointer-events-none col-start-1 row-start-1 min-w-0"
       : variant === "pageBottom"
-        ? cn(
-            !show
-              ? "sr-only"
-              : // Fallback only when no CoreInput drawer claim; primary path is composerDrawer.
-                "absolute inset-x-0 bottom-0 z-200 flex justify-center px-inset-sm pb-stack-xs"
-          )
+        ? // Fallback only when no CoreInput drawer claim; primary path is composerDrawer.
+          cn(MEDIA_BAR_PAGE_POSITION, "pointer-events-none absolute z-200")
         : cn("flex w-full justify-center py-stack-xs", !show && "sr-only");
 
   const chrome = controls ?? trailing;
 
+  if (variant !== "inline") {
+    return (
+      <div className={outer} data-tts-dock-variant={variant}>
+        {audio}
+        {/* Not an exit when live voice takes over: its bar must never share the drawer. */}
+        {preempted ? null : <MediaBarPresence show={show}>{chrome}</MediaBarPresence>}
+      </div>
+    );
+  }
+
   return (
     <div className={outer} data-tts-dock-variant={variant}>
-      <div
-        className={cn(
-          "flex w-full items-center justify-center gap-inline-sm",
-          variant === "composerDrawer" ? "max-w-none" : "max-w-2xl"
-        )}
-      >
+      <div className="flex w-full max-w-2xl items-center justify-center gap-inline-sm">
         {audio}
         {show ? chrome : null}
       </div>

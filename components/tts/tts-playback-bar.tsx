@@ -28,6 +28,7 @@ import {
 } from "./tts-playback-timing";
 
 import { formatAudioSnippetTime } from "@/components/chat/gen-ui/blocks/audio-progress";
+import { MEDIA_BAR_CONTROL, MediaBarShell } from "@/components/media-bar/media-bar-shell";
 import { cn } from "@/lib/utils";
 
 type TTSPlaybackBarProps = {
@@ -38,6 +39,8 @@ type TTSPlaybackBarProps = {
   onStop: () => void;
   /** iOS WebKit: first play after async TTS must come from a user gesture. */
   deferPlaybackToUserGesture?: boolean;
+  /** Tucked behind the composer below it; see `MediaBarShell`. */
+  attached?: boolean;
 };
 
 type AudioWithSink = HTMLAudioElement & {
@@ -61,8 +64,8 @@ function volumeIcon(volume: number, muted: boolean) {
 }
 
 /**
- * Compact glass transport for message / selection TTS — live-voice-bar presence with
- * play/pause, seek, skip, volume, speed, output, and dismiss. Native chrome stays hidden.
+ * Transport for message / selection TTS: play/pause, seek, skip, volume, speed, output, and
+ * dismiss, in the shell it shares with the live voice bar. Native chrome stays hidden.
  */
 export function TTSPlaybackBar({
   audioRef,
@@ -71,6 +74,7 @@ export function TTSPlaybackBar({
   onPause,
   onStop,
   deferPlaybackToUserGesture = false,
+  attached = false,
 }: TTSPlaybackBarProps) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -262,8 +266,7 @@ export function TTSPlaybackBar({
   const VolumeIcon = volumeIcon(volume, muted);
   const canSeek = canTransport && !isBusy && hasKnownDuration;
 
-  const control =
-    "relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-foreground/85 organic-focus organic-lumen-interactive disabled:opacity-40";
+  const control = cn(MEDIA_BAR_CONTROL, "w-11");
   const skip = (forward: boolean) => {
     const Icon = forward ? RotateCw : RotateCcw;
 
@@ -334,7 +337,7 @@ export function TTSPlaybackBar({
   const rateButton = (
     <button
       type="button"
-      className="relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-1 text-xs tabular-nums font-medium text-foreground organic-focus organic-lumen-interactive"
+      className={cn(MEDIA_BAR_CONTROL, "px-1 text-xs tabular-nums font-medium text-foreground")}
       aria-label={"Playback speed " + rate + "×"}
       onClick={cycleRate}
     >
@@ -344,132 +347,127 @@ export function TTSPlaybackBar({
   );
 
   return (
-    <div
+    <MediaBarShell
       aria-label="Read aloud player"
-      className="@container/tts relative w-full min-w-0 max-w-2xl text-foreground organic-focus-scope"
+      attached={attached}
+      className="@container/tts"
       data-tts-playback-bar=""
       role="group"
     >
-      <div className="relative isolate flex min-w-0 items-center rounded-2xl border border-border/60 bg-card/95 text-card-foreground shadow-sm backdrop-blur-xl">
-        <div className="hidden @sm/tts:contents">{skip(false)}</div>
-        <button
-          type="button"
-          className={cn(control, "text-foreground")}
-          aria-label={isPlaying ? "Pause" : "Play"}
-          disabled={(isBusy && !deferPlaybackToUserGesture) || isError}
-          onClick={togglePlay}
-        >
-          {isBusy ? (
-            <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
-          ) : isPlaying ? (
-            <Pause className="size-4 fill-current" aria-hidden />
-          ) : (
-            <Play className="size-4 fill-current" aria-hidden />
-          )}
-        </button>
-        <div className="hidden @sm/tts:contents">{skip(true)}</div>
-        <div className="hidden @xl/tts:contents">{restart}</div>
-        {isError ? (
-          <p role="alert" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            Couldn&apos;t load the audio. Close this and try again.
-          </p>
-        ) : null}
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground",
-            isError && "hidden"
-          )}
-        >
-          <span className="hidden @3xs/tts:inline">{formatAudioSnippetTime(currentTime)}</span>
-          <div className="relative flex h-11 min-w-0 flex-1 items-center">
+      <div className="hidden @sm/tts:contents">{skip(false)}</div>
+      <button
+        type="button"
+        className={cn(control, "text-foreground")}
+        aria-label={isPlaying ? "Pause" : "Play"}
+        disabled={(isBusy && !deferPlaybackToUserGesture) || isError}
+        onClick={togglePlay}
+      >
+        {isBusy ? (
+          <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
+        ) : isPlaying ? (
+          <Pause className="size-4 fill-current" aria-hidden />
+        ) : (
+          <Play className="size-4 fill-current" aria-hidden />
+        )}
+      </button>
+      <div className="hidden @sm/tts:contents">{skip(true)}</div>
+      <div className="hidden @xl/tts:contents">{restart}</div>
+      {isError ? (
+        <p role="alert" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          Couldn&apos;t load the audio. Close this and try again.
+        </p>
+      ) : null}
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground",
+          isError && "hidden"
+        )}
+      >
+        <span className="hidden @3xs/tts:inline">{formatAudioSnippetTime(currentTime)}</span>
+        <div className="relative flex h-11 min-w-0 flex-1 items-center">
+          <div
+            aria-hidden
+            className="pointer-events-none h-1 w-full overflow-hidden rounded-full bg-foreground/15"
+          >
             <div
-              aria-hidden
-              className="pointer-events-none h-1 w-full overflow-hidden rounded-full bg-foreground/15"
-            >
-              <div
-                className="h-full origin-left rounded-full bg-foreground"
-                style={{ transform: "scaleX(" + progressPct / 100 + ")" }}
-              />
-            </div>
-            <input
-              type="range"
-              aria-label="Seek"
-              aria-valuetext={
-                formatAudioSnippetTime(currentTime) +
-                (hasKnownDuration
-                  ? " of " + formatAudioSnippetTime(duration)
-                  : ", duration unknown")
-              }
-              min={0}
-              max={seekMax}
-              step="any"
-              value={hasKnownDuration ? Math.min(currentTime, seekMax) : 0}
-              disabled={!canSeek}
-              onChange={handleSeek}
-              className={cn(
-                "absolute inset-0 h-full w-full min-w-0 cursor-pointer appearance-none rounded-lg bg-transparent organic-focus disabled:cursor-default",
-                "[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none",
-                "[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground",
-                "[&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full",
-                "[&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground",
-                !hasKnownDuration && "opacity-0"
-              )}
+              className="h-full origin-left rounded-full bg-foreground"
+              style={{ transform: "scaleX(" + progressPct / 100 + ")" }}
             />
           </div>
-          <span className="hidden @2xs/tts:inline">
-            {hasKnownDuration ? formatAudioSnippetTime(duration) : "–:––"}
-          </span>
+          <input
+            type="range"
+            aria-label="Seek"
+            aria-valuetext={
+              formatAudioSnippetTime(currentTime) +
+              (hasKnownDuration ? " of " + formatAudioSnippetTime(duration) : ", duration unknown")
+            }
+            min={0}
+            max={seekMax}
+            step="any"
+            value={hasKnownDuration ? Math.min(currentTime, seekMax) : 0}
+            disabled={!canSeek}
+            onChange={handleSeek}
+            className={cn(
+              "absolute inset-0 h-full w-full min-w-0 cursor-pointer appearance-none rounded-lg bg-transparent organic-focus disabled:cursor-default",
+              "[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none",
+              "[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-foreground",
+              "[&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full",
+              "[&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-foreground",
+              !hasKnownDuration && "opacity-0"
+            )}
+          />
         </div>
-        <div className="hidden @xl/tts:contents">
-          {audioControls}
-          {rateButton}
-        </div>
-        <Popover.Root>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              aria-label="Playback options"
-              className={cn(control, "@xl/tts:hidden")}
-            >
-              <SlidersHorizontal aria-hidden className="size-4" />
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              side="top"
-              align="end"
-              aria-label="Playback options"
-              className="z-200 mb-2 w-64 max-w-full rounded-2xl border border-border/60 bg-popover/95 p-2 text-popover-foreground shadow-lg backdrop-blur-xl organic-focus-scope"
-            >
-              <div className="flex items-center justify-between">
-                {restart}
-                {skip(false)}
-                {skip(true)}
-                {rateButton}
-              </div>
-              <div className="flex items-center border-t border-border/60 [&_input]:flex-1">
-                {audioControls}
-              </div>
-              {outputHint && (
-                <p className="px-2 pb-2 text-xs text-muted-foreground">{outputHint}</p>
-              )}
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-        <button type="button" className={control} aria-label="Stop playback" onClick={onStop}>
-          <X className="size-4" aria-hidden />
-        </button>
-        {outputHint && (
-          <span className="sr-only" role="status">
-            {outputHint}
-          </span>
-        )}
-        {isBusy && (
-          <span className="sr-only" role="status">
-            Loading audio
-          </span>
-        )}
+        <span className="hidden @2xs/tts:inline">
+          {hasKnownDuration ? formatAudioSnippetTime(duration) : "–:––"}
+        </span>
       </div>
-    </div>
+      <div className="hidden @xl/tts:contents">
+        {audioControls}
+        {rateButton}
+      </div>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Playback options"
+            className={cn(control, "@xl/tts:hidden")}
+          >
+            <SlidersHorizontal aria-hidden className="size-4" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            side="top"
+            align="end"
+            aria-label="Playback options"
+            className="z-200 mb-2 w-64 max-w-full rounded-2xl border border-border/60 bg-popover/95 p-2 text-popover-foreground shadow-lg backdrop-blur-xl organic-focus-scope"
+          >
+            <div className="flex items-center justify-between">
+              {restart}
+              {skip(false)}
+              {skip(true)}
+              {rateButton}
+            </div>
+            <div className="flex items-center border-t border-border/60 [&_input]:flex-1">
+              {audioControls}
+            </div>
+            {outputHint && <p className="px-2 pb-2 text-xs text-muted-foreground">{outputHint}</p>}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <button type="button" className={control} aria-label="Stop playback" onClick={onStop}>
+        <X className="size-4" aria-hidden />
+      </button>
+      {outputHint && (
+        <span className="sr-only" role="status">
+          {outputHint}
+        </span>
+      )}
+      {isBusy && (
+        <span className="sr-only" role="status">
+          Loading audio
+        </span>
+      )}
+    </MediaBarShell>
   );
 }

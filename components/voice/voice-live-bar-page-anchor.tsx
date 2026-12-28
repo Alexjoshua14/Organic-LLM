@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 
 import { useVoiceSessionOptional } from "./voice-session-provider";
 
+import { MEDIA_BAR_PAGE_POSITION } from "@/components/media-bar/media-bar-shell";
+import { cn } from "@/lib/utils";
+
 /**
  * The live bar's home on routes without a composer.
  *
@@ -30,7 +33,7 @@ export function VoiceLiveBarPageAnchor() {
     <div className="pointer-events-none relative z-40 -mb-[100dvh] h-dvh w-full">
       <div
         ref={ref}
-        className="absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] mx-auto flex w-full max-w-2xl justify-center px-4"
+        className={cn(MEDIA_BAR_PAGE_POSITION, "absolute")}
         data-voice-bar-page-anchor=""
       />
     </div>

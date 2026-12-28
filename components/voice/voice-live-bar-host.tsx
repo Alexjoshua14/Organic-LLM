@@ -2,16 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
 
 import { VoiceLiveBar } from "./voice-live-bar";
-import {
-  VOICE_BAR_EASE,
-  VOICE_BAR_ENTER_MS,
-  VOICE_BAR_EXIT_MS,
-  VOICE_BAR_HEIGHT_PX,
-} from "./voice-live-bar-timing";
 import { useVoiceSession } from "./voice-session-provider";
+
+import { MediaBarPresence } from "@/components/media-bar/media-bar-presence";
+import { MEDIA_BAR_PAGE_POSITION } from "@/components/media-bar/media-bar-shell";
+import { cn } from "@/lib/utils";
 
 /** The "Sees:" chip is a debugging aid until the private-thread decisions settle what users see. */
 const SHOW_SEES_CHIP = process.env.NODE_ENV === "development";
@@ -25,9 +22,9 @@ const SHOW_SEES_CHIP = process.env.NODE_ENV === "development";
  * (`VoiceLiveBarPageAnchor`), because "the mic is open" must not be a fact that some routes
  * forget to mention. The viewport anchor is only a last resort if neither is mounted.
  *
- * The slide-out illusion is a z-order trick, not a clip: the bar starts translated down by its
- * own height, sitting behind the composer, and animates to zero. No `overflow: hidden` is
- * involved, so the glass shadow is never cut off.
+ * The slide-out illusion is a z-order trick, not a clip: `MediaBarPresence` starts the bar down by
+ * its own height, behind the composer, and raises it. No `overflow: hidden` is involved, so the
+ * glass shadow is never cut off.
  */
 export function VoiceLiveBarHost({
   container,
@@ -60,43 +57,29 @@ export function VoiceLiveBarHost({
   const visible = connected || connecting || paused;
 
   const bar = (
-    <AnimatePresence>
-      {visible ? (
-        <motion.div
-          animate={{ y: 0, opacity: 1 }}
-          className="w-full"
-          exit={{ y: VOICE_BAR_HEIGHT_PX, opacity: 0 }}
-          initial={{ y: VOICE_BAR_HEIGHT_PX, opacity: 0 }}
-          transition={{
-            duration: (visible ? VOICE_BAR_ENTER_MS : VOICE_BAR_EXIT_MS) / 1000,
-            ease: VOICE_BAR_EASE,
-          }}
-        >
-          <VoiceLiveBar
-            connecting={connecting}
-            localStream={localStream}
-            paused={paused}
-            personaTurn={personaTurn}
-            phase={phase}
-            remoteStream={remoteStream}
-            resumeError={paused ? error : null}
-            sees={SHOW_SEES_CHIP ? screenContext : undefined}
-            startedAt={startedAt}
-            onEnd={disconnect}
-            onResume={resume}
-          />
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
+    <MediaBarPresence show={visible}>
+      <VoiceLiveBar
+        attached={Boolean(container)}
+        connecting={connecting}
+        localStream={localStream}
+        paused={paused}
+        personaTurn={personaTurn}
+        phase={phase}
+        remoteStream={remoteStream}
+        resumeError={paused ? error : null}
+        sees={SHOW_SEES_CHIP ? screenContext : undefined}
+        startedAt={startedAt}
+        onEnd={disconnect}
+        onResume={resume}
+      />
+    </MediaBarPresence>
   );
 
   if (container) return createPortal(bar, container);
   if (pageAnchor) return createPortal(bar, pageAnchor);
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-40 mx-auto flex w-full max-w-2xl justify-center px-4">
-      {bar}
-    </div>,
+    <div className={cn(MEDIA_BAR_PAGE_POSITION, "pointer-events-none fixed z-40")}>{bar}</div>,
     document.body
   );
 }
