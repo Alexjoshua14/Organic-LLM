@@ -1,0 +1,63 @@
+/* A toggle's label in one motion language, letter after letter: hovering ripples the letters where
+   they stand, and toggling rolls the ones that change, down to open and back up to close.
+   Approved range: 220-360ms, stagger 10-20ms; slower reads as a slot machine. */
+.rolling-label {
+  --roll: 280ms;
+  --ripple: 320ms;
+  --stagger: 14ms;
+  --roll-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  display: inline-flex;
+}
+
+.rolling-label-word {
+  display: inline-flex;
+}
+
+/* Both endings share one clipped cell. */
+.rolling-label-swap {
+  display: inline-grid;
+  overflow: clip;
+}
+
+.rolling-label-swap > .rolling-label-word {
+  grid-area: 1 / 1;
+}
+
+.rolling-label-letter {
+  display: inline-block;
+  white-space: pre;
+}
+
+.rolling-label-word[data-side="open"] .rolling-label-letter {
+  translate: 0 -100%;
+}
+
+.rolling-label[data-open="true"] .rolling-label-word[data-side="closed"] .rolling-label-letter {
+  translate: 0 100%;
+}
+
+.rolling-label[data-open="true"] .rolling-label-word[data-side="open"] .rolling-label-letter {
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rolling-label-letter {
+    transition:
+      translate var(--roll) var(--roll-ease) calc(var(--letter) * var(--stagger)),
+      color var(--roll) ease-out calc(var(--place) * var(--stagger));
+  }
+
+  /* `transform`, so a ripple still running adds to the roll's `translate`. */
+  @media (hover: hover) {
+    button:hover > .rolling-label .rolling-label-letter {
+      animation: rolling-label-ripple var(--ripple) ease-in-out
+        calc(var(--place) * var(--stagger));
+    }
+  }
+}
+
+@keyframes rolling-label-ripple {
+  40% {
+    transform: translateY(-18%);
+  }
+}
