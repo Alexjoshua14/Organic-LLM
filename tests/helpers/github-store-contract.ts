@@ -458,7 +458,7 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
       for (let round = 0; round < 10; round++) {
         await signIn(ALICE);
         const guard = await expected(ALICE);
-        const [commit] = (await Promise.all([
+        const [commit, left] = (await Promise.all([
           store.commitSignIn(
             ALICE,
             guard,
@@ -466,9 +466,14 @@ export function githubStoreContract(name: string, harness: () => GithubStoreHarn
             [testLink(44)]
           ),
           store.disconnectAll(ALICE),
-        ])) as [GithubSignInCommit, unknown];
+        ])) as [GithubSignInCommit, { shared: boolean }];
 
         expect(["ok", "superseded"]).toContain(commit.result);
+        // Each side told to end the grant answers for its own revoke, and nothing stays held.
+        for (const side of [commit, left]) {
+          if ("shared" in side && !side.shared) await store.endRevocation(OCTO);
+        }
+        expect((await store.revocation(OCTO)).running).toBe(false);
         expect(await store.load(ALICE)).toBeNull();
         expect(await store.listLinks(ALICE)).toEqual([]);
       }

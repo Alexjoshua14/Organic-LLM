@@ -64,6 +64,13 @@ sql < docs/migrations/github_connections.sql
 sql < tests/sql/github-app-connections.first-version.sql
 sql < tests/sql/github-connections-seed.sql
 sql < docs/migrations/github_app_connections.sql
+# What differed in the version before this one: no `unlinks`, and a shorter sign-in function.
+sql <<'SQL'
+ALTER TABLE public.github_connection_guards DROP COLUMN unlinks;
+CREATE FUNCTION public.github_commit_sign_in(
+  uuid, bigint, bigint, uuid, bigint, text, text, jsonb, boolean) RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb';
+SQL
+sql < docs/migrations/github_app_connections.sql
 sql < docs/migrations/github_app_connections.sql
 sql < tests/sql/github-connections-check.sql
 

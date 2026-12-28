@@ -314,7 +314,7 @@ export function GithubConnection({
 
         if (payload?.code === "not_found") {
           void refresh();
-          setMessage({ text: "That account changed on GitHub, so the list was checked again." });
+          setMessage({ text: "That account is no longer connected here." });
 
           return;
         }

@@ -908,7 +908,12 @@ export async function resolveGithubRepoAccess(
   try {
     return await repoAccess(deps, profileId, from, owner, repo);
   } catch (error) {
-    if (!(error instanceof GithubAppError) || error.code !== "reconnect") throw error;
+    if (
+      !(error instanceof GithubAppError) ||
+      !["reconnect", "disconnected"].includes(error.code)
+    ) {
+      throw error;
+    }
     const current = await snapshot(deps, profileId);
 
     if (
@@ -919,7 +924,12 @@ export async function resolveGithubRepoAccess(
       throw error;
     }
 
-    return repoAccess(deps, profileId, current, owner, repo);
+    const again = await repoAccess(deps, profileId, current, owner, repo);
+
+    // Disconnected meanwhile. This read began connected, so it must not fall back.
+    if (!again) throw error;
+
+    return again;
   }
 }
 
@@ -935,7 +945,7 @@ async function repoAccess(
     links.find((link) => link.status === status && sameLogin(link.accountLogin, owner));
 
   if (!stored) {
-    if (pick(from.links)) throw new GithubAppError("reconnect");
+    if (pick(from.links) || pick(from.links, "suspended")) throw new GithubAppError("reconnect");
 
     return null;
   }

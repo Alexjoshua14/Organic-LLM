@@ -373,7 +373,7 @@ test("when a row turns out to be out of date, the card explains and checks again
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Disconnect @octo-user" }));
   });
-  expect(view.getByText(/changed on GitHub/)).toBeTruthy();
+  expect(view.getByText(/no longer connected here/)).toBeTruthy();
   await waitFor(() => expect(view.queryByText("@Example-Org")).toBeNull());
   expect(calls.filter((call) => call.url.includes("/status"))).toHaveLength(3);
 });

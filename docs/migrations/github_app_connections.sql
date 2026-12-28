@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS public.github_connection_guards (
   unlinks bigint NOT NULL DEFAULT 0,
   github_user_id bigint
 );
+-- For a database that ran an earlier version of this file.
+ALTER TABLE public.github_connection_guards
+  ADD COLUMN IF NOT EXISTS unlinks bigint NOT NULL DEFAULT 0;
 ALTER TABLE public.github_connection_guards ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.github_connection_guards FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.github_connection_guards TO service_role;
@@ -207,6 +210,9 @@ $$;
 --   conflict: something else changed, or the grant is being ended; read again and retry.
 -- `p_revocations` is the account's revocation serial from before its tokens were last seen working.
 -- The sign-in it replaces is handed back to be revoked.
+-- An earlier version of this file had one parameter fewer, which would stay as a second function.
+DROP FUNCTION IF EXISTS public.github_commit_sign_in(
+  uuid, bigint, bigint, uuid, bigint, text, text, jsonb, boolean);
 CREATE OR REPLACE FUNCTION public.github_commit_sign_in(
   p_owner uuid, p_revision bigint, p_epoch bigint, p_revocations bigint, p_connection_id uuid,
   p_github_user_id bigint, p_login text, p_ciphertext text, p_links jsonb, p_clear_pending boolean

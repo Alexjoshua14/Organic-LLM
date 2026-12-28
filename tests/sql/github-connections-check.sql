@@ -7,7 +7,7 @@ DECLARE
   r text;
   n int;
 BEGIN
-  ASSERT (SELECT github_user_id = 7 AND epoch = 0 FROM public.github_connection_guards
+  ASSERT (SELECT github_user_id = 7 AND epoch = 0 AND unlinks = 0 FROM public.github_connection_guards
           WHERE owner_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'guard not filled from the connection';
   ASSERT (SELECT count(*) = 0 FROM public.github_connection_guards
           WHERE owner_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 'a legacy token has no GitHub user';

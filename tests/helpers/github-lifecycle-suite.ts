@@ -479,6 +479,32 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
         expect((await status(BOB)).state).toBe("connected");
       });
 
+      test("doesn't fail a read that was getting its repository token", async () => {
+        await connect(ALICE, 7);
+        const mint = gh.hold(/access_tokens$/);
+        const reading = read(ALICE, "acme/shared");
+
+        await mint.reached;
+        await connect(ALICE, 7);
+        mint.release();
+        expect((await reading).ok).toBe(true);
+      });
+
+      test("doesn't let a read of an account disconnected meanwhile go ahead or fall back", async () => {
+        await connect(ALICE, 7);
+        const mint = gh.hold(/access_tokens$/);
+
+        used.length = 0;
+        const reading = read(ALICE, "acme/shared", true);
+
+        await mint.reached;
+        await connect(ALICE, 7);
+        await disconnectGithub(deps(), ALICE, 22);
+        mint.release();
+        expect((await reading).ok).toBe(false);
+        expect(used).toEqual([]);
+      });
+
       test("doesn't fail a read that was using the old one", async () => {
         await connect(ALICE, 7);
         const refused = gh.hold(/^\/repos\/acme\/shared$/, true);
@@ -851,6 +877,10 @@ export function githubLifecycleSuite(name: string, harness: () => GithubStoreHar
           ok: false,
           error: expect.stringContaining("suspended for acme"),
         });
+        // Still true once the user has also revoked Organic on GitHub.
+        gh.endGrant(7);
+        await revokedNotice(7);
+        expect((await read(ALICE, "acme/shared", true)).ok).toBe(false);
         expect(used).toEqual([]);
       });
 
