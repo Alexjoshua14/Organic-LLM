@@ -42,6 +42,7 @@ Every variable starts with `--cl-`.
 | --- | --- | --- |
 | `--cl-lumen-surface-dark` | `oklch(0.141 0.005 285.823)` | Your dark theme's background. The light-mode shadow is made from it. |
 | `--cl-lumen-orb-size` | `2rem` | The orb's diameter. |
+| `--cl-lumen-field-spread` | `1rem` | Blur radius of the dark focused-field glow. |
 | `--cl-lumen-orb-color` | base Lumen | A colour for one orb, e.g. `kelvinToCss(2800)`. |
 
 Read-only tokens: `--cl-lumen`, `--cl-lumen-rim`, `--cl-lumen-deep` (RGB channels, for
