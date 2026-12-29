@@ -1,10 +1,10 @@
-import type { UIMessage } from "ai";
 import type { ReactNode } from "react";
 
 import "./zod-first";
 
 import { createRoot } from "react-dom/client";
 
+import { arcadiaMessages } from "./arcadia-sample";
 import { chatContextValue } from "./browser-lab";
 import { DESKTOP_SIDEBAR_TRIGGER_CLASS, PHONE_SIDEBAR_TRIGGER_CLASS } from "./shell-chrome";
 
@@ -14,9 +14,11 @@ import {
 } from "@/app/sandbox/arcadia/_components/multitask-host";
 import { Providers } from "@/app/providers";
 import { Chat } from "@/components/chat/chat";
+import { ChatThread } from "@/components/chat/chat-thread";
 import { glass } from "@/components/design-system/primitives";
 import { ControlCluster } from "@/components/layout/countrol-cluster";
 import Page from "@/components/layout/page";
+import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
@@ -32,83 +34,10 @@ const arcadia = params.get("surface") === "arcadia";
 const sidebarOpen = params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
-const PARAGRAPH =
-  "Sunlight bends as it enters a raindrop, reflects off the back, and bends again on the way out. Each color leaves at its own angle, so each drop sends one color to your eye.";
-
-/** The budget part a reply is saved with, so every section of the card has content to scroll. */
-const contextBudget = {
-  modelId: "anthropic/claude-sonnet-5.6",
-  contextWindowTokens: 1_000_000,
-  reservedOutputTokens: 8_000,
-  inputBudgetTokens: 992_000,
-  nextSubmitTokens: 18_800,
-  remainingInputTokens: 973_200,
-  fillRatio: 0.019,
-  contextMessageLimit: 50,
-  packedMessageCount: 3,
-  totalThreadMessages: 4,
-  includesRollingSummary: false,
-  segments: [
-    { id: "conversation", label: "Conversation", tokens: 1_800, color: "var(--primary)" },
-    { id: "system", label: "System prompt", tokens: 17_000, color: "var(--border)" },
-  ],
-  activeToolNames: ["web_search", "search_memories", "delegate_to_model"],
-  lastTurn: {
-    inputTokens: 18_800,
-    memoryTokens: 0,
-    memoriesInjected: 0,
-    contextMessageIds: ["user-0", "reply-0"],
-    usage: {
-      inputTokens: 18_900,
-      cachedInputTokens: 12_000,
-      cacheWriteTokens: 1_200,
-      outputTokens: 800,
-      costUsd: 0.0284,
-      costSource: "gateway",
-      modelCalls: 1,
-      complete: true,
-    },
-  },
-};
-
 const benchmark = params.has("benchmark");
 const turns = benchmark ? 111 : 6;
 
-function question(turn: number) {
-  const title = `How does a rainbow form? Part ${turn + 1}`;
-
-  if (!params.has("paste") || turn !== turns - 2) return title;
-
-  // A large paste within the most recent page, including a blank line inside a fence.
-  return [
-    title,
-    "~~~text\nRed light\n\nViolet light\n~~~",
-    ...Array.from(
-      { length: 240 },
-      (_, i) => `## Sample ${i + 1}\n\n**Observation** — ${PARAGRAPH}`
-    ),
-    "End of the [observations](https://example.org/optics).",
-  ].join("\n\n");
-}
-
-const messages = Array.from({ length: turns }, (_, turn): UIMessage[] => [
-  {
-    id: `user-${turn}`,
-    role: "user",
-    parts: [{ type: "text", text: question(turn) }],
-  },
-  {
-    id: `reply-${turn}`,
-    role: "assistant",
-    parts: [
-      {
-        type: "text",
-        text: `## How sunlight and raindrops create a rainbow\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`,
-      },
-      { type: "data-context-budget", id: "context-budget", data: contextBudget } as never,
-    ],
-  },
-]).flat();
+const messages = arcadiaMessages(turns, params.has("paste"));
 
 const chatData = {
   thread: {
@@ -153,7 +82,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function application(data: typeof chatData) {
+function application(data: typeof chatData, previous = false) {
   const chat = (
     <div key={data.thread.id} className="w-full h-full">
       <Chat
@@ -166,6 +95,11 @@ function application(data: typeof chatData) {
   return (
     <Providers>
       <Shell>
+        {benchmark && previous && (
+          <button className="fixed top-1/2 left-1/2 z-50" type="button" onClick={openThread}>
+            Open next thread
+          </button>
+        )}
         <Page>
           {arcadia ? (
             <ArcadiaPersistentHost>
@@ -188,24 +122,52 @@ function application(data: typeof chatData) {
 
 const root = createRoot(document.getElementById("root")!);
 
-function openThread() {
-  const view = application(chatData);
-
+async function openThread() {
   if (benchmark) performance.mark("arcadia:open");
-  root.render(view);
+  let data = chatData;
+
+  if (params.has("network")) {
+    const response = await fetch("/__fixture__/arcadia", { cache: "no-store" });
+
+    if (!response.ok) throw new Error("Thread response failed");
+    data = await response.json();
+    performance.mark("arcadia:response");
+  }
+  root.render(application(data));
 }
 
-if (params.has("switch")) {
+if (params.has("transcript")) {
+  performance.mark("arcadia:open");
+  root.render(
+    <Providers>
+      <ChatContext.Provider value={chatContextValue}>
+        <TTSProvider>
+          <Conversation className="flex h-dvh flex-col">
+            <ChatThread
+              messages={chatData.messages}
+              chatId={THREAD_ID}
+              status="ready"
+              history={{ threadId: THREAD_ID, cursor: "page-one", prepend: () => {} }}
+            />
+          </Conversation>
+        </TTSProvider>
+      </ChatContext.Provider>
+    </Providers>
+  );
+} else if (params.has("switch")) {
   // Keep the persistent host and shell, remount the thread like a new [slug] segment.
   // Different row IDs prevent the previous thread from satisfying the readiness check.
   root.render(
-    application({
-      ...chatData,
-      thread: { ...chatData.thread, id: "00000000-0000-4000-8000-000000000879" },
-      messages: chatData.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
-    })
+    application(
+      {
+        ...chatData,
+        thread: { ...chatData.thread, id: "00000000-0000-4000-8000-000000000879" },
+        messages: chatData.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
+      },
+      true
+    )
   );
   window.addEventListener("switch-thread", openThread, { once: true });
 } else {
-  openThread();
+  void openThread();
 }
