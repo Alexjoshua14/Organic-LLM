@@ -23,7 +23,9 @@ priority is preserving the reader's place and allowing immediate interruption.
   ([`rememberScrollTop`](../../lib/dom/remember-scroll-top.ts)). Safari cuts the fraction off
   `scrollTop` on every read and write, so away from 100% zoom each animation step lost a pixel
   and the thread bounced for as long as a reply was streaming. It also covers an end that
-  rounding puts just past the furthest position the browser can reach.
+  rounding puts just past the furthest position the browser can reach. The first animation
+  step has zero elapsed time. Skipping that unchanged write keeps a native zoom adjustment
+  from being rounded a second time.
 
 ## Staying with a reply
 
