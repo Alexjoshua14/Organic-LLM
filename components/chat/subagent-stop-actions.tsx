@@ -67,7 +67,7 @@ export function SubagentStopActions({ agent, controls }: StoppedAgentProps) {
   const reported = agent.status === "done";
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-inline-sm px-inset-sm">
+    <div className="flex flex-wrap items-center justify-end gap-inline-sm px-inset-sm pb-stack-sm">
       {agent.stoppedBecause && (
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {reported ? "Wrapped up early" : "Stopped"} because {agent.stoppedBecause}.
@@ -78,7 +78,7 @@ export function SubagentStopActions({ agent, controls }: StoppedAgentProps) {
           <Button
             type="button"
             variant="ghost"
-            className="min-h-11"
+            className="min-h-11 text-muted-foreground"
             aria-label={`Dismiss ${agent.name}`}
             disabled={pending !== null}
             onClick={() => void send("dismiss")}
@@ -89,7 +89,7 @@ export function SubagentStopActions({ agent, controls }: StoppedAgentProps) {
         {agent.resumable && (
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             className="min-h-11"
             aria-label={`Resume ${agent.name}`}
             disabled={pending !== null}
@@ -112,7 +112,7 @@ export function DismissSubagentButton({ agent, controls }: StoppedAgentProps) {
       type="button"
       variant="ghost"
       size="icon"
-      className="size-11"
+      className="size-11 text-muted-foreground"
       aria-label={`Dismiss ${agent.name}`}
       disabled={pending !== null}
       onClick={() => void send("dismiss")}
