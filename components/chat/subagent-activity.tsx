@@ -10,6 +10,12 @@ import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
 import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
+import {
+  DismissSubagentButton,
+  hasSubagentStopActions,
+  SubagentStopActions,
+  type SubagentStopControls,
+} from "@/components/chat/subagent-stop-actions";
 import { getModelDisplayName } from "@/lib/chat/message-model";
 import { markdownToTtsPlainText } from "@/lib/strata/elaborated-tts";
 import { cn } from "@/lib/utils";
@@ -32,9 +38,11 @@ export function revealSubagentActivity(id: string) {
 export function ActiveSubagentStrip({
   agents,
   onReveal,
+  stopControls,
 }: {
   agents: readonly ArcadiaSubagent[];
   onReveal: (agent: ArcadiaSubagent) => void;
+  stopControls?: SubagentStopControls;
 }) {
   const active = agents.filter((agent) => agent.status === "working" || agent.status === "blocked");
 
@@ -49,34 +57,38 @@ export function ActiveSubagentStrip({
         <span className="shrink-0 text-xs text-muted-foreground">Agents · {active.length}</span>
         <div className="flex min-w-0 flex-1 gap-inline-sm overflow-x-auto py-1">
           {active.map((agent) => (
-            <button
-              key={agent.id}
-              type="button"
-              aria-label={`Show ${agent.name}: ${STATUS_LABEL[agent.status]}`}
-              onClick={() => onReveal(agent)}
-              className={cn(
-                "flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-border/50 bg-background-secondary/50 px-2.5 text-left hover:bg-background-secondary",
-                FOCUS_RING
-              )}
-            >
-              <SubagentIdentityMark
-                name={agent.name}
-                seed={agent.activitySeed ?? agent.id}
-                imageUrl={agent.identityImageUrl}
-                state={agent.status === "done" ? "complete" : agent.status}
-                size="sm"
-                className="size-6"
-              />
-              <span className="max-w-40 truncate text-xs font-medium">{agent.name}</span>
-              <span
+            <div key={agent.id} className="flex shrink-0 items-center gap-inline-xs">
+              <button
+                type="button"
+                aria-label={`Show ${agent.name}: ${STATUS_LABEL[agent.status]}`}
+                onClick={() => onReveal(agent)}
                 className={cn(
-                  "text-xs text-muted-foreground",
-                  agent.status === "blocked" && "text-amber-800 dark:text-amber-200"
+                  "flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-border/50 bg-background-secondary/50 px-2.5 text-left hover:bg-background-secondary",
+                  FOCUS_RING
                 )}
               >
-                {STATUS_LABEL[agent.status]}
-              </span>
-            </button>
+                <SubagentIdentityMark
+                  name={agent.name}
+                  seed={agent.activitySeed ?? agent.id}
+                  imageUrl={agent.identityImageUrl}
+                  state={agent.status === "done" ? "complete" : agent.status}
+                  size="sm"
+                  className="size-6"
+                />
+                <span className="max-w-40 truncate text-xs font-medium">{agent.name}</span>
+                <span
+                  className={cn(
+                    "text-xs text-muted-foreground",
+                    agent.status === "blocked" && "text-amber-800 dark:text-amber-200"
+                  )}
+                >
+                  {STATUS_LABEL[agent.status]}
+                </span>
+              </button>
+              {stopControls && agent.threadId && agent.status === "blocked" && (
+                <DismissSubagentButton agent={agent} controls={stopControls} />
+              )}
+            </div>
           ))}
         </div>
       </div>
@@ -97,11 +109,13 @@ export function InlineSubagentActivity({
   dispatch,
   agent,
   threadId = dispatch?.threadId ?? agent?.threadId,
+  stopControls,
 }: {
   id: string;
   dispatch?: InlineSubagentDispatch;
   agent?: ArcadiaSubagent;
   threadId?: string | null;
+  stopControls?: SubagentStopControls;
 }) {
   const name = dispatch?.name ?? agent?.name ?? "Subagent";
   const brief = dispatch?.brief ?? agent?.goal;
@@ -115,6 +129,12 @@ export function InlineSubagentActivity({
   const result = agent?.progress?.trim() || null;
   const preview = subagentPreviewLine(result) || subagentPreviewLine(brief);
   const markState = !agent ? "idle" : agent.status === "done" ? "complete" : agent.status;
+  const stopActions =
+    stopControls && agent && hasSubagentStopActions(agent) ? (
+      <SubagentStopActions agent={agent} controls={stopControls} />
+    ) : null;
+  // Once dismissed it no longer asks for attention, so Resume moves inside the row.
+  const dismissed = agent?.status === "idle";
 
   return (
     <div className="min-w-0">
@@ -186,6 +206,7 @@ export function InlineSubagentActivity({
               <p className="whitespace-pre-wrap break-words leading-relaxed">{brief}</p>
             </details>
           )}
+          {dismissed && stopActions}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
             {dispatch?.call ? (
               <AssembledCallSummary call={dispatch.call} />
@@ -207,6 +228,7 @@ export function InlineSubagentActivity({
         </div>
       </details>
       {live && <BoardActivity agent={live} />}
+      {!dismissed && stopActions}
     </div>
   );
 }

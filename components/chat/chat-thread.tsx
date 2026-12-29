@@ -93,6 +93,13 @@ export const ChatThread: FC<ChatThreadProps> = ({
     multitask && chatId === multitask.orchestratorThreadId && !multitask.viewingSubagentId
       ? multitask.agents
       : null;
+  const stopControls =
+    agents && multitask
+      ? {
+          orchestratorThreadId: multitask.orchestratorThreadId,
+          refreshBoard: multitask.refreshBoard,
+        }
+      : undefined;
   const dispatchesByMessage = new Map(
     messages.map((message) => [
       message.id,
@@ -161,6 +168,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
       {agents && (
         <ActiveSubagentStrip
           agents={agents}
+          stopControls={stopControls}
           onReveal={(agent) => {
             const dispatch = dispatches.find(
               (item) => item.agentId === agent.id && item.goalId === agent.latestGoalId
@@ -256,6 +264,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                           id={rowId(dispatch.goalId)}
                           dispatch={dispatch}
                           agent={liveAgentForDispatch(dispatch, agents ?? [])}
+                          stopControls={stopControls}
                           threadId={
                             dispatch.threadId ??
                             agents?.find((agent) => agent.id === dispatch.agentId)?.threadId
@@ -276,6 +285,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                   key={agent.id}
                   id={rowId(`current-${agent.id}`)}
                   agent={agent}
+                  stopControls={stopControls}
                 />
               ))}
             </div>
