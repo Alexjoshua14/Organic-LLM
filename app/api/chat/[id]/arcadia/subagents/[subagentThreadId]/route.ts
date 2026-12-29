@@ -17,7 +17,10 @@ import { checkChatsActivityLimit } from "@/lib/rate-limit/chats";
 /** A resumed run executes in `after()` here. See `SUBAGENT_RUN_MAX_DURATION_MS`. */
 export const maxDuration = 300;
 
-const BodySchema = z.object({ action: z.enum(["dismiss", "resume"]) });
+const BodySchema = z.object({
+  action: z.enum(["dismiss", "resume"]),
+  statusAt: z.number().int().nullable(),
+});
 const logger = createLogger("app/api/chat/[id]/arcadia/subagents/[subagentThreadId]/route.ts");
 
 /**
@@ -44,6 +47,7 @@ export async function POST(
     ownerId,
     orchestratorThreadId,
     threadId: subagentThreadId,
+    observedStatusAt: body.data.statusAt,
   });
 
   try {

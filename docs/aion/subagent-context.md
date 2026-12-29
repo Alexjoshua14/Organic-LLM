@@ -72,7 +72,8 @@ repeats the brief. Only the limits start again, so each resume can cost up to on
   step. Compacting inside a run ends its tool use; doing it first leaves the run able to work. This
   only shortens text. It doesn't summarize with a model.
 - **A killed run** saves nothing, so its resume starts again from the brief. The resume first frees
-  the queue item, stream marker and lease that the dead run still held.
+  the queue item, stream marker and lease that the dead run still held, even after Dismiss.
+  A recent dispatch stays active, and work still waiting for a slot keeps its place in the queue.
 
 Code: `lib/llm/subagents/threads/resume.ts`, `saved-work.ts` and `stopped-run.ts`.
 

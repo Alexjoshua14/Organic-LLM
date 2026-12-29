@@ -41,7 +41,7 @@ function useStopAction({ agent, controls }: StoppedAgentProps) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action, statusAt: agent.statusAt ?? null }),
         }
       );
 

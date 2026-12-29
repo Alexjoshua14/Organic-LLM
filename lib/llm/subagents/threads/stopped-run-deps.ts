@@ -4,7 +4,6 @@ import type { StoppedRunDeps } from "./stopped-run";
 
 import {
   getQueuedMessage,
-  getThreadActiveStreamId,
   insertQueuedMessage,
   listOpenQueuedMessages,
   releaseThreadStream,
@@ -23,11 +22,12 @@ export function createStoppedRunDeps(scope: {
   ownerId: string;
   orchestratorThreadId: string;
   threadId: string;
+  observedStatusAt: number | null;
 }): StoppedRunDeps {
   const { ownerId, orchestratorThreadId, threadId } = scope;
-  const listOpenItems = () => listOpenQueuedMessages({ ownerId, threadId });
 
   return {
+    observedStatusAt: scope.observedStatusAt,
     loadRow: async () =>
       (await listSubagentThreadRows(orchestratorThreadId, ownerId)).find(
         (row) => row.threadId === threadId
@@ -38,7 +38,7 @@ export function createStoppedRunDeps(scope: {
     moveStatus: (from, to) => moveSubagentThreadStatus({ threadId, ownerId, from, to }),
     appendMessage: (message) =>
       appendThreadMessagesWithAdmin({ threadId, ownerId, messages: [message] }),
-    listOpenItems,
+    listOpenItems: () => listOpenQueuedMessages({ ownerId, threadId, throwOnError: true }),
     loadItem: (id) => getQueuedMessage({ id, ownerId, threadId }),
     enqueue: async ({ id, zeroDataRetention, subagentRun }) =>
       Boolean(
@@ -50,17 +50,21 @@ export function createStoppedRunDeps(scope: {
           payload: { experience: "arcadia", zeroDataRetention, subagentRun },
         })
       ),
-    clearDeadRun: async () => {
-      const dead = (await listOpenItems()).filter(
-        (item) => item.payload.subagentRun && item.status === "dispatching"
+    clearDeadRun: async (items) => {
+      // Only free the dispatches checked before the status change. Another may have started since.
+      const dead = items.filter(
+        (item) =>
+          item.owner_id === ownerId &&
+          item.thread_id === threadId &&
+          item.payload.subagentRun &&
+          item.status === "dispatching"
       );
-      const streamId = await getThreadActiveStreamId(threadId);
 
+      if (!dead.length) return;
       await releaseDeadSubagentLease({ ownerId, threadId });
       for (const item of dead) {
-        // The marker may since belong to the user's own chat with this subagent. Leave that one.
-        if (streamId === `queue:${item.id}`)
-          await releaseThreadStream({ threadId, ownerId, streamId });
+        // The update matches this exact marker, preserving any chat the user started since.
+        await releaseThreadStream({ threadId, ownerId, streamId: `queue:${item.id}` });
         await updateQueuedMessageStatus({
           id: item.id,
           status: "failed",

@@ -367,13 +367,16 @@ function board(
   const log: string[] = [];
   let moves = 0;
   const deps: StoppedRunDeps = {
+    get observedStatusAt() {
+      return Date.parse(row.statusAt);
+    },
     loadRow: async () => ({ threadId: "child", agentId: "agent-coder", ...row }),
     loadMessages: async () => [...messages],
     loadMessage: async (id) => messages.find((message) => message.id === id) ?? null,
     moveStatus: async (from, to) => {
       if (from.status !== row.status || from.statusAt !== row.statusAt) return null;
       row.status = to;
-      row.statusAt = `moved-${(moves += 1)}`;
+      row.statusAt = at(-(moves += 1));
 
       return row.statusAt;
     },
@@ -439,14 +442,29 @@ describe("dismissing", () => {
 
     expect(await dismissStoppedSubagent(live.deps, NOW)).toMatchObject({ ok: false, status: 409 });
     const raced = board();
-    const stale = await raced.deps.loadRow();
+    const observed = { ...raced.deps };
+    const stale = await observed.loadRow();
 
     raced.row.status = "working";
     raced.row.statusAt = "new-run";
     expect(
-      await dismissStoppedSubagent({ ...raced.deps, loadRow: async () => stale }, NOW)
+      await dismissStoppedSubagent({ ...observed, loadRow: async () => stale }, NOW)
     ).toMatchObject({ ok: false, status: 409 });
     expect(raced.row).toEqual({ status: "working", statusAt: "new-run" });
+  });
+
+  test("an older board cannot clear or restart a different stop", async () => {
+    const { deps, row, queued, messages } = board();
+    const previous = { ...deps, observedStatusAt: Date.parse(row.statusAt) };
+
+    row.statusAt = at(1);
+    expect(await dismissStoppedSubagent(previous, NOW)).toMatchObject({ status: 409 });
+    expect(await resumeStoppedSubagent(previous, { newId, now: NOW })).toMatchObject({
+      status: 409,
+    });
+    expect(row.status).toBe("blocked");
+    expect(messages).toHaveLength(2);
+    expect(queued).toHaveLength(0);
   });
 
   test("the reason is still on the board after a reload", () => {
@@ -521,6 +539,43 @@ describe("resuming", () => {
     expect(queued).toHaveLength(1);
   });
 
+  test("dismiss then resume frees the previous run even after the row became idle", async () => {
+    const { deps, log, queued, row } = board({
+      status: "working",
+      statusAt: at(SUBAGENT_RUN_STALE_MS + 1),
+      messages: [goal],
+      open: [
+        {
+          id: "killed",
+          status: "dispatching",
+          dispatched_at: at(SUBAGENT_RUN_STALE_MS + 1),
+          payload: { subagentRun: {} as never },
+        },
+      ],
+    });
+
+    expect(await dismissStoppedSubagent(deps, NOW)).toEqual({ ok: true });
+    expect(row.status).toBe("idle");
+    expect(await resumeStoppedSubagent(deps, { newId, now: NOW })).toEqual({ ok: true });
+    expect(log).toEqual(["cleared"]);
+    expect(queued).toHaveLength(1);
+  });
+
+  test("never clears a fresh dispatch on a stale thread or queues a duplicate", async () => {
+    const { deps, queued, log } = board({
+      status: "working",
+      statusAt: at(SUBAGENT_RUN_STALE_MS + 1),
+      messages: [goal],
+      open: [
+        { status: "dispatching", dispatched_at: at(1), payload: { subagentRun: {} as never } },
+      ],
+    });
+
+    expect(await resumeStoppedSubagent(deps, { newId, now: NOW })).toMatchObject({ status: 409 });
+    expect(log).toEqual([]);
+    expect(queued).toHaveLength(0);
+  });
+
   test("an assignment still waiting for a slot is tried again, not queued twice", async () => {
     const { deps, row, queued, messages } = board({
       status: "working",
@@ -532,6 +587,47 @@ describe("resuming", () => {
     expect(row.status).toBe("working");
     expect(queued).toEqual([]);
     expect(messages).toHaveLength(2);
+  });
+
+  test("a waiting assignment behind a killed run is freed without a second copy", async () => {
+    const { deps, log, queued, messages } = board({
+      status: "idle",
+      open: [
+        {
+          status: "dispatching",
+          dispatched_at: at(SUBAGENT_RUN_STALE_MS + 1),
+          payload: { subagentRun: {} as never },
+        },
+        { status: "blocked_streaming", payload: { subagentRun: {} as never } },
+      ],
+    });
+
+    expect(await resumeStoppedSubagent(deps, { newId, now: NOW })).toEqual({ ok: true });
+    expect(log).toEqual(["cleared"]);
+    expect(queued).toEqual([]);
+    expect(messages).toHaveLength(2);
+  });
+
+  test("if freeing the run fails the row stays resumable and nothing is repeated", async () => {
+    const { deps, row, messages, queued } = board({
+      status: "idle",
+      messages: [goal],
+      open: [
+        {
+          status: "dispatching",
+          dispatched_at: at(SUBAGENT_RUN_STALE_MS + 1),
+          payload: { subagentRun: {} as never },
+        },
+      ],
+    });
+
+    deps.clearDeadRun = async () => {
+      throw new Error("lease unavailable");
+    };
+    expect(await resumeStoppedSubagent(deps, { newId, now: NOW })).toMatchObject({ status: 503 });
+    expect(row.status).toBe("idle");
+    expect(messages).toEqual([goal]);
+    expect(queued).toEqual([]);
   });
 
   test("a failure to queue leaves it stopped and resumable", async () => {
@@ -602,6 +698,7 @@ describe("what reaches the database", () => {
         },
         eq: (column: string, value: unknown) => where((row) => row[column] === value),
         is: (column: string, value: unknown) => where((row) => (row[column] ?? null) === value),
+        lte: (column: string, value: string) => where((row) => String(row[column]) <= value),
         in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
         maybeSingle: async () => ({ data: run().data[0] ?? null, error: null }),
         then: (resolve: (result: unknown) => unknown) => Promise.resolve(run()).then(resolve),
@@ -635,6 +732,38 @@ describe("what reaches the database", () => {
     expect(tables.threads![0]!.subagent_status).toBe("idle");
   });
 
+  test("a lease acquired after the snapshot is never released", async () => {
+    const fresh = {
+      owner_id: "owner",
+      thread_id: "child",
+      kind: "subagent",
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    };
+    const deps = createStoppedRunDeps({
+      ownerId: "owner",
+      orchestratorThreadId: "parent",
+      threadId: "child",
+      observedStatusAt: NOW,
+    });
+
+    tables = {
+      threads: [{ id: "child", owner_id: "owner", active_stream_id: "queue:live" }],
+      message_send_queue: [
+        {
+          id: "dead",
+          owner_id: "owner",
+          thread_id: "child",
+          status: "dispatching",
+          payload: { subagentRun: {} },
+        },
+      ],
+      chat_stream_leases: [fresh],
+    };
+    await deps.clearDeadRun(await deps.listOpenItems());
+    expect(tables.chat_stream_leases).toEqual([fresh]);
+    expect(tables.threads![0]!.active_stream_id).toBe("queue:live");
+  });
+
   test.each([
     ["its own stream marker", "queue:dead", null],
     ["not a chat the user started since", "queue:chat", "queue:chat"],
@@ -648,20 +777,31 @@ describe("what reaches the database", () => {
         { ...item, id: "chat", payload: {} },
       ],
       chat_stream_leases: [
-        { owner_id: "owner", thread_id: "child", kind: "subagent" },
+        {
+          owner_id: "owner",
+          thread_id: "child",
+          kind: "subagent",
+          expires_at: new Date(Date.now() + 3 * 60_000).toISOString(),
+        },
         { owner_id: "owner", thread_id: "child", kind: "chat" },
         { owner_id: "owner", thread_id: "sibling", kind: "subagent" },
       ],
     };
-    await createStoppedRunDeps({
+    const deps = createStoppedRunDeps({
       ownerId: "owner",
       orchestratorThreadId: "parent",
       threadId: "child",
-    }).clearDeadRun();
+      observedStatusAt: NOW,
+    });
+    const seen = await deps.listOpenItems();
+
+    tables.message_send_queue!.push({ ...item, id: "new", payload: { subagentRun: {} } });
+    await deps.clearDeadRun(seen);
 
     expect(tables.threads![0]!.active_stream_id).toBe(left);
     expect(tables.message_send_queue!.map(({ status }) => status)).toEqual([
       "failed",
+      "dispatching",
       "dispatching",
     ]);
     expect(tables.chat_stream_leases!.map(({ thread_id, kind }) => [thread_id, kind])).toEqual([

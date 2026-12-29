@@ -65,9 +65,10 @@ own Dismiss.
   gathered. The row goes live again rather than a second one appearing. It is also offered when a run
   reported early because of a limit. It isn't offered when a tool needs approval, because the run
   would stop at the same place.
-- Both go through `POST /api/chat/[id]/arcadia/subagents/[subagentThreadId]`. Each applies only if the
-  status is still the one it read, so an old board can't overwrite a newer run and two clicks start
-  one run. Resume passes the same message limit and plan budget as sending a message.
+- Both send the status timestamp shown on the board to
+  `POST /api/chat/[id]/arcadia/subagents/[subagentThreadId]`. The server checks it on arrival and
+  again when updating the row. An old tab can't overwrite a newer run, and two clicks start one run.
+  Resume passes the same message limit and plan budget as sending a message.
 - The buttons live in `components/chat/subagent-stop-actions.tsx`. What a resumed run is given is in
   [Subagent dispatch context](./aion/subagent-context.md#resuming-a-stopped-run).
 

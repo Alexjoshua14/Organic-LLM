@@ -139,6 +139,8 @@ export async function listOpenQueuedMessages(args: {
   ownerId: string;
   threadId?: string;
   limit?: number;
+  /** Resuming work must never mistake a failed lookup for an empty queue. */
+  throwOnError?: boolean;
 }): Promise<MessageSendQueueRow[]> {
   let query = supabaseAdmin
     .from("message_send_queue")
@@ -155,6 +157,7 @@ export async function listOpenQueuedMessages(args: {
   const { data, error } = await query;
 
   if (error) {
+    if (args.throwOnError) throw new Error("Queue unavailable");
     if (isMissingTableError(error.message)) {
       logger.warn("listOpenQueuedMessages", "message_send_queue table missing — run migration");
 

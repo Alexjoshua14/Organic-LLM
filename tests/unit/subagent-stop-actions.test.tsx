@@ -68,7 +68,7 @@ describe("a stopped subagent's row", () => {
     });
     fireEvent.click(resume());
     expect(requests).toEqual([
-      { url: "/api/chat/parent/arcadia/subagents/child", body: { action: "resume" } },
+      { url: "/api/chat/parent/arcadia/subagents/child", body: { action: "resume", statusAt: 1 } },
     ]);
     expect(refreshes).toBe(1);
     expect(resume().disabled).toBe(true);
@@ -132,7 +132,7 @@ describe("the active subagents strip", () => {
       fireEvent.click(dismiss);
     });
     expect(requests).toEqual([
-      { url: "/api/chat/parent/arcadia/subagents/child", body: { action: "dismiss" } },
+      { url: "/api/chat/parent/arcadia/subagents/child", body: { action: "dismiss", statusAt: 1 } },
     ]);
     expect(refreshes).toBe(1);
   });

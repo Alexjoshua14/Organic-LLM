@@ -12,6 +12,8 @@ type SubagentRun = NonNullable<MessageSendQueueRow["payload"]["subagentRun"]>;
 
 /** Everything here is already scoped to one owner, one orchestrator and one subagent thread. */
 export type StoppedRunDeps = {
+  /** Timestamp the user saw on the board, before the request reached the server. */
+  observedStatusAt: number | null;
   loadRow(): Promise<SubagentThreadRow | null>;
   loadMessages(limit: number): Promise<UIMessage[]>;
   loadMessage(id: string): Promise<UIMessage | null>;
@@ -29,7 +31,7 @@ export type StoppedRunDeps = {
     subagentRun: SubagentRun;
   }): Promise<boolean>;
   /** Frees what a killed run could not: its queue item, stream marker and lease. */
-  clearDeadRun(): Promise<void>;
+  clearDeadRun(items: readonly MessageSendQueueRow[]): Promise<void>;
 };
 
 export type StoppedRunResult = { ok: true } | { ok: false; status: 404 | 409 | 503; error: string };
@@ -44,12 +46,13 @@ const WORKING = { ok: false, status: 409, error: "This subagent is already worki
 
 /** Clears "Needs attention". The thread, its messages and the option to resume all stay. */
 export async function dismissStoppedSubagent(
-  deps: Pick<StoppedRunDeps, "loadRow" | "moveStatus">,
+  deps: Pick<StoppedRunDeps, "loadRow" | "moveStatus" | "observedStatusAt">,
   now: number = Date.now()
 ): Promise<StoppedRunResult> {
   const row = await deps.loadRow();
 
   if (!row) return NOT_FOUND;
+  if (row.statusAt && Date.parse(row.statusAt) !== deps.observedStatusAt) return CHANGED;
   const status = resolveEffectiveSubagentStatus(row.status, row.statusAt, now);
 
   if (status === "working") return WORKING;
@@ -72,47 +75,38 @@ export async function resumeStoppedSubagent(
   const row = await deps.loadRow();
 
   if (!row) return NOT_FOUND;
+  if (row.statusAt && Date.parse(row.statusAt) !== deps.observedStatusAt) return CHANGED;
   const status = resolveEffectiveSubagentStatus(row.status, row.statusAt, now);
 
   if (status === "working") return WORKING;
-  const waiting = (await deps.listOpenItems()).some(
-    (item) => item.payload.subagentRun && item.status !== "dispatching"
-  );
+  const runs = (await deps.listOpenItems()).filter((item) => item.payload.subagentRun);
+  const dispatching = runs.filter((item) => item.status === "dispatching");
 
-  // Held for a free slot long enough to look stalled. It only needs another try.
-  if (waiting) return (await deps.moveStatus(row, "working")) ? { ok: true } : CHANGED;
-
-  const recent = await deps.loadMessages(SUBAGENT_THREAD_CONTEXT_MESSAGES);
-  const stop = readSubagentStop(status, recent);
-
-  if (!stop.goalId || !stop.resumable)
-    return { ok: false, status: 409, error: "This subagent has no stopped work to resume." };
-  const [original, item] = await Promise.all([
-    deps.loadMessage(stop.goalId),
-    deps.loadItem(stop.goalId),
-  ]);
-  const settings = item?.payload.subagentRun;
-
+  // A queued assignment can start long after the row was marked working.
   if (
-    (original?.metadata as { source?: string } | undefined)?.source !==
-      SUBAGENT_GOAL_MESSAGE_SOURCE ||
-    !original ||
-    !item ||
-    !settings
+    dispatching.some(
+      (item) =>
+        resolveEffectiveSubagentStatus("working", item.dispatched_at ?? item.updated_at, now) ===
+        "working"
+    )
   )
-    return {
-      ok: false,
-      status: 409,
-      error: "The original assignment is no longer available. Ask Organic to send it again.",
-    };
+    return WORKING;
 
+  // Work held for a free slot only needs dispatching again. Clear any dead predecessor first,
+  // even if Dismiss has already moved the thread to idle.
+  const waiting = runs.length > dispatching.length;
+  const continuation = waiting ? null : await loadContinuation(deps, status);
+
+  if (continuation && !continuation.ok) return continuation;
   const movedAt = await deps.moveStatus(row, "working");
 
   if (!movedAt) return CHANGED;
   let appended = false;
 
   try {
-    if (row.status === "working") await deps.clearDeadRun();
+    if (dispatching.length) await deps.clearDeadRun(dispatching);
+    if (!continuation) return { ok: true };
+    const { original, recent, stop, item, settings } = continuation;
     const message = buildSubagentResumeMessage({
       id: options.newId(),
       original,
@@ -123,7 +117,9 @@ export async function resumeStoppedSubagent(
     appended = await deps.appendMessage(message);
     if (!appended) throw new Error("Could not save the continuation");
     // The first run's spend hold is already settled, so it must not be settled again.
-    const { reservationId: _settled, ...run } = settings;
+    const run = { ...settings };
+
+    delete run.reservationId;
     const queued = await deps.enqueue({
       id: message.id,
       zeroDataRetention: item.payload.zeroDataRetention,
@@ -145,4 +141,36 @@ export async function resumeStoppedSubagent(
       error: "The subagent couldn't be resumed. Nothing was lost; try again.",
     };
   }
+}
+
+async function loadContinuation(deps: StoppedRunDeps, status: SubagentThreadStatus) {
+  const recent = await deps.loadMessages(SUBAGENT_THREAD_CONTEXT_MESSAGES);
+  const stop = readSubagentStop(status, recent);
+
+  if (!stop.goalId || !stop.resumable)
+    return {
+      ok: false,
+      status: 409,
+      error: "This subagent has no stopped work to resume.",
+    } as const;
+  const [original, item] = await Promise.all([
+    deps.loadMessage(stop.goalId),
+    deps.loadItem(stop.goalId),
+  ]);
+  const settings = item?.payload.subagentRun;
+
+  if (
+    (original?.metadata as { source?: string } | undefined)?.source !==
+      SUBAGENT_GOAL_MESSAGE_SOURCE ||
+    !original ||
+    !item ||
+    !settings
+  )
+    return {
+      ok: false,
+      status: 409,
+      error: "The original assignment is no longer available. Ask Organic to send it again.",
+    } as const;
+
+  return { ok: true, original, recent, stop, item, settings } as const;
 }
