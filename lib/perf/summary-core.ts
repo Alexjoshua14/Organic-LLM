@@ -6,7 +6,13 @@ import {
   PERF_DEFAULT_BUDGET_MS,
   perfBudgetFor,
 } from "./budgets";
-import { PERF_DEVICES, PERF_EVENT_KINDS, PERF_ROUTES } from "./events";
+import {
+  PERF_DEVICES,
+  PERF_EVENT_KINDS,
+  PERF_ROUTES,
+  PERF_MAX_MS,
+  PERF_REPORTABLE_PHASES,
+} from "./events";
 import { PERF_JOURNEYS, type PerfJourneyId } from "./journeys";
 
 /**
@@ -27,50 +33,49 @@ export function parsePerfRange(value: unknown): PerfRange {
   return value === "24h" || value === "30d" ? value : "7d";
 }
 
-const num = z.coerce.number().finite();
+// PostgREST may encode a PostgreSQL numeric as a decimal string. Never
+// coerce null, booleans, whitespace or malformed values to zero.
+const num = z
+  .union([z.number(), z.string().regex(/^\d+(?:\.\d+)?$/)])
+  .pipe(z.coerce.number<string | number>().finite().nonnegative());
+const count = num.pipe(z.number().int().positive().safe());
+const ms = num.pipe(z.number().max(PERF_MAX_MS));
 
-const SummaryRowSchema = z.object({
-  journey: z.enum(PERF_JOURNEYS),
-  phase: z.string().max(40),
-  kind: z.enum(PERF_EVENT_KINDS),
-  route: z.enum(PERF_ROUTES),
-  device: z.enum(PERF_DEVICES),
-  samples: num,
-  p50: num,
-  p75: num,
-  p95: num,
-  p99: num,
-  within_budget: num,
-});
+export const PerfStatsSchema = z
+  .object({
+    samples: count,
+    p50: ms,
+    p75: ms,
+    p95: ms,
+    p99: ms,
+    within_budget: num.pipe(z.number().max(1)),
+  })
+  .refine(({ p50, p75, p95, p99 }) => p50 <= p75 && p75 <= p95 && p95 <= p99)
+  .transform(({ within_budget, ...stats }) => ({ ...stats, withinBudget: within_budget }));
 
-const DailyRowSchema = z.object({
-  day: z.string().max(10),
-  journey: z.enum(PERF_JOURNEYS),
-  samples: num,
-  p50: num,
-  p95: num,
-});
+const SummaryRowSchema = z
+  .object({
+    journey: z.enum(PERF_JOURNEYS),
+    phase: z.string().refine((value) => PERF_REPORTABLE_PHASES.includes(value)),
+    kind: z.enum(PERF_EVENT_KINDS),
+    route: z.enum(PERF_ROUTES),
+    device: z.enum(PERF_DEVICES),
+  })
+  .and(PerfStatsSchema);
 
-export type PerfSummaryRow = {
-  journey: PerfJourneyId;
-  phase: string;
-  kind: "journey" | "phase";
-  route: (typeof PERF_ROUTES)[number];
-  device: (typeof PERF_DEVICES)[number];
-  samples: number;
-  p50: number;
-  p75: number;
-  p95: number;
-  p99: number;
-  withinBudget: number;
-};
-export type PerfDailyRow = {
-  day: string;
-  journey: PerfJourneyId;
-  samples: number;
-  p50: number;
-  p95: number;
-};
+const DailyRowSchema = z
+  .object({
+    day: z.iso.date(),
+    journey: z.enum(PERF_JOURNEYS),
+    samples: count,
+    p50: ms,
+    p95: ms,
+  })
+  .refine(({ p50, p95 }) => p50 <= p95);
+
+export type PerfStats = z.infer<typeof PerfStatsSchema>;
+export type PerfSummaryRow = z.infer<typeof SummaryRowSchema>;
+export type PerfDailyRow = z.infer<typeof DailyRowSchema>;
 
 export type PerfSummaryResult =
   | { status: "ok"; since: string; rows: PerfSummaryRow[]; daily: PerfDailyRow[] }
@@ -78,14 +83,14 @@ export type PerfSummaryResult =
   | { status: "pending" }
   | { status: "error" };
 
-type RpcClient = {
+export type RpcClient = {
   rpc: (
     fn: string,
     args: Record<string, unknown>
   ) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 };
 
-const isMissing = (error: { code?: string } | null) =>
+export const isMissing = (error: { code?: string } | null) =>
   error?.code === "42883" ||
   error?.code === "42P01" ||
   error?.code === "PGRST202" ||
@@ -97,34 +102,39 @@ export async function loadPerfSummary(
   now: number = Date.now()
 ): Promise<PerfSummaryResult> {
   const since = new Date(now - PERF_RANGES[range]).toISOString();
-  const [summary, daily] = await Promise.all([
-    client.rpc("perf_summary", { p_since: since, p_budget_ms: PERF_DEFAULT_BUDGET_MS }),
-    client.rpc("perf_daily", { p_since: since }),
-  ]);
 
-  if (isMissing(summary.error) || isMissing(daily.error)) return { status: "pending" };
-  if (summary.error || daily.error) return { status: "error" };
+  try {
+    const [summary, daily] = await Promise.all([
+      client.rpc("perf_summary", { p_since: since, p_budget_ms: PERF_DEFAULT_BUDGET_MS }),
+      client.rpc("perf_daily", { p_since: since }),
+    ]);
 
-  const rows: PerfSummaryRow[] = [];
+    if (isMissing(summary.error) || isMissing(daily.error)) return { status: "pending" };
+    if (summary.error || daily.error || !Array.isArray(summary.data) || !Array.isArray(daily.data))
+      return { status: "error" };
 
-  for (const raw of Array.isArray(summary.data) ? summary.data : []) {
-    const parsed = SummaryRowSchema.safeParse(raw);
+    const rows: PerfSummaryRow[] = [];
 
-    if (!parsed.success) continue;
-    const { within_budget, ...rest } = parsed.data;
+    for (const raw of summary.data) {
+      const parsed = SummaryRowSchema.safeParse(raw);
 
-    rows.push({ ...rest, withinBudget: within_budget });
+      if (parsed.success) rows.push(parsed.data);
+    }
+
+    const dailyRows: PerfDailyRow[] = [];
+    const today = new Date(now).toISOString().slice(0, 10);
+
+    for (const raw of daily.data) {
+      const parsed = DailyRowSchema.safeParse(raw);
+
+      if (parsed.success && parsed.data.day >= since.slice(0, 10) && parsed.data.day <= today)
+        dailyRows.push(parsed.data);
+    }
+
+    return { status: "ok", since, rows, daily: dailyRows };
+  } catch {
+    return { status: "error" };
   }
-
-  const dailyRows: PerfDailyRow[] = [];
-
-  for (const raw of Array.isArray(daily.data) ? daily.data : []) {
-    const parsed = DailyRowSchema.safeParse(raw);
-
-    if (parsed.success) dailyRows.push(parsed.data);
-  }
-
-  return { status: "ok", since, rows, daily: dailyRows };
 }
 
 export type PerfVerdict =

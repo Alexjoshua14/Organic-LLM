@@ -197,5 +197,5 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Exercise migrations, votes, sharing, and ownership in disposable Postgres
+      - name: Exercise memory and performance migrations, grants and aggregates in disposable Postgres
         run: bash scripts/test-memory-feedback-db.sh
