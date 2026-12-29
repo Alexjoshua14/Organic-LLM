@@ -123,10 +123,14 @@ people wait” guidance — or justify the exception in this doc.
 
 ### Chat route loading
 
-Main chat and Arcadia reserve the conversation column and the empty composer as soon as
-the route fallback appears. The composer follows the pane width, the Classic preference
-and touch target sizes. A sidebar or board can change the available width independently
-of the screen. Keep the frame still while the content arrives.
+Main chat and Arcadia show the CoreInput shell in the first HTML and during route changes.
+The hint and familiar controls stay in place while the thread loads. Keep the hint visible
+as the editor takes over. Wait for actual settings before showing a model or selected tools.
+Only the live controls accept actions. An inert shell must never count as an editable composer
+in the performance measurements.
+
+The shell uses the pane width, Classic preference and touch target sizes. A sidebar or board
+can change the available width independently of the screen.
 
 | Token | Value | Rationale |
 |-------|-------|-----------|

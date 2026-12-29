@@ -122,8 +122,8 @@
   display: var(--thread-input-footer, none);
 }
 
-/* Keep the editor mounted and measurable behind its placeholder during hydration. */
-.thread-input-placeholder + [data-core-input-root] {
+/* Keep the editor mounted and measurable behind its static shell during hydration. */
+.thread-input-shell-host + [data-core-input-root] {
   position: absolute;
   inset-inline: 0;
   bottom: 0;

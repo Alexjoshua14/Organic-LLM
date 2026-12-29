@@ -30,12 +30,37 @@ async function handoff(page: Page) {
       const dock = rect(input);
       const measure = rect(column);
       const board = find("[data-multitask-enabled=true] > header");
+      const visible = (selector: string) =>
+        [...input.querySelectorAll<HTMLElement>(selector)].find((el) => el.getClientRects().length);
+      const action = (name: string, live: string) => {
+        const node = visible(`[data-shell-action="${name}"],${live}`);
+
+        return node ? rect(node) : null;
+      };
+      const hint = visible("[data-shell-hint],p[data-placeholder]");
+      const hintStyle = hint && getComputedStyle(hint, hint.matches("p") ? "::before" : null);
+      const controls = {
+        options: action("options", '[aria-label="Composer options"]'),
+        add: action("add", '[data-lesson-target="add"]'),
+        mic: action("mic", '[aria-label="Dictate message"]'),
+        send: action("send", '[data-lesson-target="send"]'),
+        hint: hint &&
+          hintStyle && {
+            // The hint overlays a full-width paragraph after the editor attaches.
+            origin: rect(hint).slice(0, 2),
+            label: hint.dataset.placeholder ?? hint.textContent,
+            color: hintStyle.color,
+            size: hintStyle.fontSize,
+            opacity: hintStyle.opacity,
+          },
+      };
 
       return {
         page: rect(find("[data-page-chrome]")!),
         root: rect(loading ?? find("[data-arcadia-chat-root]")!),
         header: board && rect(board),
         dock,
+        controls,
         radius: getComputedStyle(input).borderRadius,
         column: [measure[0], measure[2]],
         replyBottom: reply?.getBoundingClientRect().bottom ?? null,
@@ -230,6 +255,10 @@ for (const {
         expect(shift).toBeLessThan(0.001);
       }
       expect(ready.loading).toBe(false);
+      expect(ready.controls.hint).toMatchObject({ label: "Drop a thought", opacity: "1" });
+      for (const action of ["add", "mic", "send"] as const) {
+        expect(ready.controls[action]).not.toBeNull();
+      }
       if (!reduce) expect(ready.motion).toBe("thread-arrive");
       await expect(page.locator("[data-loading-composer], [data-thread-loading]")).toHaveCount(0);
 
@@ -238,6 +267,7 @@ for (const {
         expect(frame.root).toEqual(ready.root);
         expect(frame.header).toEqual(ready.header);
         expect(frame.dock).toEqual(ready.dock);
+        expect(frame.controls).toEqual(ready.controls);
         expect(frame.radius).toBe(ready.radius);
         expect(frame.column).toEqual(ready.column);
         expect(frame.overflow).toBeLessThanOrEqual(0);

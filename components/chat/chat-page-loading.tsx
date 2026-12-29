@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { threadLayout } from "./thread-layout";
-import { ThreadLoadingComposer } from "./thread-loading-composer";
+import { CoreInputShell } from "./core-input/core-input-shell";
 import { UserMessageSurface } from "./user-message-surface";
 
 import Page from "@/components/layout/page";
@@ -122,7 +122,7 @@ export function ChatPageLoading({
             <div className={threadLayout.dock}>
               <div className={threadLayout.composer}>
                 {composerSlot}
-                <ThreadLoadingComposer compact={compact} />
+                <CoreInputShell compact={compact} />
               </div>
             </div>
           </div>

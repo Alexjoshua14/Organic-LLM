@@ -30,7 +30,7 @@ import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { CoreInput } from "./core-input";
 import { threadLayout } from "./thread-layout";
-import { ThreadLoadingComposer } from "./thread-loading-composer";
+import { CoreInputShell } from "./core-input/core-input-shell";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
 import { MessageDissectionProvider } from "./dissection/dissection-context";
@@ -1310,9 +1310,9 @@ export const Chat: React.FC<ChatProps> = ({
                 className={prerender ? "relative" : undefined}
                 style={threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined}
               >
-                {/* The server doesn't know the width of the pane. Let the real controls
-                    measure in place behind the same responsive shell until hydration. */}
-                {prerender && <ThreadLoadingComposer compact={compactComposer} />}
+                {/* Paint the same controls as the loading route while CoreInput measures
+                    the pane and attaches the editable surface. */}
+                {prerender && <CoreInputShell compact={compactComposer} />}
                 {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                 <CoreInput

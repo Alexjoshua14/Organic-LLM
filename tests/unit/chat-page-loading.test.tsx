@@ -28,6 +28,12 @@ describe("chat route fallbacks", () => {
           "a,button,input,textarea,[tabindex],[contenteditable],[data-prompt-input-shell]"
         )
       ).toBeNull();
+      const shell = root.querySelector("[data-loading-composer]")!;
+      expect(shell.querySelector("[data-shell-hint]")?.textContent).toBe("Drop a thought");
+      for (const action of ["options", "add", "mic", "send"]) {
+        expect(shell.querySelector(`[data-shell-action="${action}"] svg`)).not.toBeNull();
+      }
+      expect(shell.querySelector(".skeleton, [data-slot=skeleton]")).toBeNull();
       expect(root.querySelector("[data-page-chrome]")).toBeNull();
     });
   }

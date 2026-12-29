@@ -201,7 +201,7 @@ export function wantsExpanded(
   const room = memo.oneLineRoom + (row.clientWidth - memo.rowWidth);
 
   // A static hint has no wrap boundary to oscillate across. Use the same intrinsic fit as
-  // ThreadLoadingComposer, so clearing a draft restores the layout the thread opened with.
+  // CoreInputShell, so clearing a draft restores the layout the thread opened with.
   if (!first.content.size) {
     const width = textWidth(line.getAttribute("data-placeholder") ?? "", line);
     const tooWide = width > 0 && room > 0 && width > room;
