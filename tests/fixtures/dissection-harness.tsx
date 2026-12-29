@@ -12,12 +12,15 @@ import {
   ArcadiaPersistentHost,
   ArcadiaThreadMeta,
 } from "@/app/sandbox/arcadia/_components/multitask-host";
+import { AionPresenceProvider } from "@/app/sandbox/aion/_components/aion-presence-provider";
+import { AionShell } from "@/app/sandbox/aion/_components/aion-shell";
 import { Providers } from "@/app/providers";
 import { Chat } from "@/components/chat/chat";
 import { glass } from "@/components/design-system/primitives";
 import { ControlCluster } from "@/components/layout/countrol-cluster";
 import Page from "@/components/layout/page";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
+import { ArchetypeProvider } from "@/lib/context/archetype-context";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
 import { cn } from "@/lib/utils";
@@ -25,10 +28,12 @@ import { cn } from "@/lib/utils";
 /**
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
  * browser engine (tests/e2e/dissection.spec.ts). Synthetic thread, no server or account.
- * Query params: `surface` (chat | arcadia), `sidebar` (open | closed).
+ * Query params: `surface` (chat | arcadia | aion), `sidebar` (open | closed), `turns` (more than 6 makes
+ * the long replies of a working thread), `stream=1` (the next send streams a reply).
  */
 const params = new URLSearchParams(window.location.search);
-const arcadia = params.get("surface") === "arcadia";
+const surface = params.get("surface");
+const arcadia = surface === "arcadia";
 const sidebarOpen = params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
@@ -71,7 +76,60 @@ const contextBudget = {
   },
 };
 
-const messages = Array.from({ length: 6 }, (_, turn): UIMessage[] => [
+const turns = Number(params.get("turns") ?? 6);
+/** A long working thread: prose, lists, a table and code in every reply. */
+const LONG_REPLY = [
+  "## How sunlight and raindrops create a rainbow",
+  ...Array.from({ length: 5 }, () => PARAGRAPH),
+  "### What each drop does",
+  ...Array.from(
+    { length: 8 },
+    (_, i) => `${i + 1}. **Step ${i + 1}** bends \`light\` by a small, *fixed* angle.`
+  ),
+  "\n| Color | Angle | Band |\n|---|---|---|\n| Red | 42 | Outer |\n| Green | 41 | Middle |\n| Violet | 40 | Inner |",
+  "```ts\nexport function angle(color: string) {\n  const angles: Record<string, number> = { red: 42, violet: 40 };\n\n  return angles[color] ?? 41;\n}\n```",
+  PARAGRAPH,
+].join("\n\n");
+
+/** `stream=1`: the next send streams a synthetic reply, one small chunk every 30ms. */
+if (params.get("stream") === "1") {
+  const realFetch = window.fetch.bind(window);
+
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+
+    if (
+      init?.method !== "POST" ||
+      !/\/api\/(chat|ai\/aion)\/?$/.test(new URL(url, location.href).pathname)
+    ) {
+      return realFetch(input, init);
+    }
+    const encoder = new TextEncoder();
+    const words = `${LONG_REPLY}\n\n`.repeat(6).split(/(?<= )/);
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (part: unknown) =>
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(part)}\n\n`));
+
+        send({ type: "start", messageId: "reply-live" });
+        send({ type: "text-start", id: "t" });
+        for (let i = 0; i < words.length; i += 3) {
+          send({ type: "text-delta", id: "t", delta: words.slice(i, i + 3).join("") });
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        send({ type: "text-end", id: "t" });
+        send({ type: "finish" });
+        controller.close();
+      },
+    });
+
+    return new Response(body, {
+      headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1" },
+    });
+  }) as typeof fetch;
+}
+
+const messages = Array.from({ length: turns }, (_, turn): UIMessage[] => [
   {
     id: `user-${turn}`,
     role: "user",
@@ -83,7 +141,10 @@ const messages = Array.from({ length: 6 }, (_, turn): UIMessage[] => [
     parts: [
       {
         type: "text",
-        text: `## How sunlight and raindrops create a rainbow\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`,
+        text:
+          turns > 6
+            ? LONG_REPLY
+            : `## How sunlight and raindrops create a rainbow\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`,
       },
       { type: "data-context-budget", id: "context-budget", data: contextBudget } as never,
     ],
@@ -136,24 +197,48 @@ const chat = (
   </div>
 );
 
+/** Aion's page around the same Chat: its presence, header and persona. */
+const aion = (
+  <ArchetypeProvider>
+    <AionPresenceProvider initialThreadId={THREAD_ID}>
+      <Page className="overflow-hidden pt-0 px-0">
+        <ArcadiaPersistentHost>
+          <ArcadiaThreadMeta
+            initialHasSubagentThreads={false}
+            initialMultitaskView={false}
+            orchestratorThreadId={THREAD_ID}
+            threadId={THREAD_ID}
+          />
+          <AionShell chatData={chatData} />
+        </ArcadiaPersistentHost>
+      </Page>
+    </AionPresenceProvider>
+  </ArchetypeProvider>
+);
+
+const page =
+  surface === "aion" ? (
+    aion
+  ) : (
+    <Page>
+      {arcadia ? (
+        <ArcadiaPersistentHost>
+          <ArcadiaThreadMeta
+            initialHasSubagentThreads={false}
+            initialMultitaskView={false}
+            orchestratorThreadId={THREAD_ID}
+            threadId={THREAD_ID}
+          />
+          {chat}
+        </ArcadiaPersistentHost>
+      ) : (
+        chat
+      )}
+    </Page>
+  );
+
 createRoot(document.getElementById("root")!).render(
   <Providers>
-    <Shell>
-      <Page>
-        {arcadia ? (
-          <ArcadiaPersistentHost>
-            <ArcadiaThreadMeta
-              initialHasSubagentThreads={false}
-              initialMultitaskView={false}
-              orchestratorThreadId={THREAD_ID}
-              threadId={THREAD_ID}
-            />
-            {chat}
-          </ArcadiaPersistentHost>
-        ) : (
-          chat
-        )}
-      </Page>
-    </Shell>
+    <Shell>{page}</Shell>
   </Providers>
 );

@@ -2,7 +2,7 @@ import type { SpringConfig } from "../schemas/springSolverSchemas";
 
 import { describe, it, expect } from "vitest";
 
-import { ZERO_VECTOR } from "../constants";
+import { SPRING_PRESETS, ZERO_VECTOR } from "../constants";
 import { magnitude } from "../morphUtils";
 
 import { solveSpring, solveSpringVector4 } from "./springSolver";
@@ -64,6 +64,22 @@ describe("solveSpring", () => {
     expect(result.position).toBeLessThan(-50);
     expect(result.position).toBeGreaterThan(-100);
   });
+
+  for (const [name, preset] of Object.entries(SPRING_PRESETS)) {
+    it(`stays bounded and settles on sustained 100ms frames (${name})`, () => {
+      let position = 0;
+      let velocity = 0;
+      let furthest = 0;
+
+      for (let frame = 0; frame < 2000; frame += 1) {
+        ({ position, velocity } = solveSpring(position, 100, velocity, preset, 100));
+        furthest = Math.max(furthest, Math.abs(position));
+      }
+
+      expect(furthest).toBeLessThan(120);
+      expect(position).toBeCloseTo(100, 1);
+    });
+  }
 
   it("should return current position when deltaTime is invalid", () => {
     const result = solveSpring(50, 100, 10, config, -10);

@@ -124,9 +124,9 @@ const BtwPanel = dynamic(() => import("./btw/btw-panel").then((m) => m.BtwPanel)
 const ThreadTuningPanel = dynamic(() =>
   import("./thread-tuning/thread-tuning-panel").then((m) => m.ThreadTuningPanel)
 );
-const MessageDissectionLayer = dynamic(() =>
-  import("./dissection/message-dissection-layer").then((m) => m.MessageDissectionLayer)
-);
+const loadMessageDissectionLayer = () =>
+  import("./dissection/message-dissection-layer").then((m) => m.MessageDissectionLayer);
+const MessageDissectionLayer = dynamic(loadMessageDissectionLayer);
 const PersonaStarters = dynamic(() =>
   import("@/components/personas/persona-starters").then((m) => m.PersonaStarters)
 );
@@ -910,7 +910,7 @@ export const Chat: React.FC<ChatProps> = ({
   const noopStop = useCallback(async () => {}, []);
 
   // Message dissection: a reply morphs into a card that takes the thread's space. The
-  // conversation stays mounted underneath (invisible, inert), so its scroll position survives.
+  // conversation stays mounted underneath (invisible, unreachable), so its scroll position survives.
   const conversationStageRef = useRef<HTMLDivElement | null>(null);
   const dissectScrollTopRef = useRef<number | null>(null);
   const [dissection, setDissection] = useState<{
@@ -928,6 +928,8 @@ export const Chat: React.FC<ChatProps> = ({
     const scroller = conversationScroller();
     const top = dissectScrollTopRef.current;
 
+    // Used once: a send also closes, and a kept position would pull the thread back to this reply.
+    dissectScrollTopRef.current = null;
     if (scroller && top != null && Math.abs(scroller.scrollTop - top) > 1) {
       scroller.scrollTop = top;
     }
@@ -936,14 +938,16 @@ export const Chat: React.FC<ChatProps> = ({
     );
   }, []);
   const finishCloseDissection = useCallback(() => setDissection(null), []);
+  // Every reply reads this, so it must not change when the card opens or closes.
   const dissectionControls = useMemo(
     () => ({
-      activeMessageId: dissection?.messageId ?? null,
       open: openDissection,
-      prefetch: (message: Pick<UIMessage, "id" | "parts">) =>
-        void prefetchDissectionTitle(id, message),
+      prefetch: (message: Pick<UIMessage, "id" | "parts">) => {
+        void loadMessageDissectionLayer().catch(() => undefined);
+        void prefetchDissectionTitle(id, message);
+      },
     }),
-    [dissection?.messageId, openDissection, id]
+    [openDissection, id]
   );
   const dissectionOpen = dissection?.phase === "open";
 
@@ -952,6 +956,7 @@ export const Chat: React.FC<ChatProps> = ({
     if (status === "submitted") requestCloseDissection();
   }, [status, requestCloseDissection]);
   useEffect(() => {
+    dissectScrollTopRef.current = null;
     setDissection(null);
   }, [id]);
 
@@ -1109,7 +1114,10 @@ export const Chat: React.FC<ChatProps> = ({
             >
               <Conversation
                 aria-hidden={conversationHidden || dissectionOpen || undefined}
-                inert={conversationHidden || dissectionOpen || undefined}
+                // An attribute, not a class: Chromium restyles the thread when its class changes.
+                data-dissection-thread={dissectionOpen ? "hidden" : "shown"}
+                // Not for the card: `inert` restyles every node in the thread on open and close.
+                inert={conversationHidden || undefined}
                 className={[
                   "flex-1",
                   "min-h-0",
@@ -1122,8 +1130,6 @@ export const Chat: React.FC<ChatProps> = ({
                   "items-center",
                   "overflow-x-hidden",
                   "overscroll-x-none",
-                  "dissection-fade",
-                  dissectionOpen ? "dissection-under" : "",
                 ].join(" ")}
               >
                 {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
@@ -1195,18 +1201,35 @@ export const Chat: React.FC<ChatProps> = ({
                   }
                 />
               </Conversation>
-              {dissection ? (
-                <MessageDissectionLayer
-                  messageId={dissection.messageId}
-                  messages={messages}
-                  overlayComposer={overlayComposer}
-                  phase={dissection.phase}
-                  stageRef={conversationStageRef}
-                  threadId={id}
-                  onClosed={finishCloseDissection}
-                  onRequestClose={requestCloseDissection}
-                />
-              ) : null}
+              {/*
+               * Always mounted, so the card never arrives or leaves as the thread's sibling: WebKit
+               * restyles every earlier sibling (here, the whole thread) when a last child changes.
+               */}
+              <div className="contents" data-dissection-host>
+                {dissectionOpen ? (
+                  // Takes the thread's pointer input while it is hidden, below the composer dock.
+                  <div
+                    aria-hidden
+                    className={[
+                      "absolute inset-x-0 top-0",
+                      overlayComposer ? "-bottom-(--arcadia-composer-height)" : "bottom-0",
+                    ].join(" ")}
+                    data-dissection-shield
+                  />
+                ) : null}
+                {dissection ? (
+                  <MessageDissectionLayer
+                    messageId={dissection.messageId}
+                    messages={messages}
+                    overlayComposer={overlayComposer}
+                    phase={dissection.phase}
+                    stageRef={conversationStageRef}
+                    threadId={id}
+                    onClosed={finishCloseDissection}
+                    onRequestClose={requestCloseDissection}
+                  />
+                ) : null}
+              </div>
             </div>
           </MessageDissectionProvider>
           <div

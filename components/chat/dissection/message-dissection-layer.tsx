@@ -15,6 +15,7 @@ import { MessageDissectionCard } from "./message-dissection-card";
 import { useDissectionTitle } from "@/hooks/use-dissection-title";
 import { buildMessageDissection } from "@/lib/dissection/model";
 import { DISSECTION_CLOSE_MS } from "@/lib/dissection/motion";
+import { focusLastBefore } from "@/lib/dom/focus-last-before";
 import { triggerInsetY } from "@/lib/layout/nav-chrome";
 import { cn } from "@/lib/utils";
 
@@ -129,6 +130,27 @@ export function MessageDissectionLayer({
 
     return () => observer.disconnect();
   }, [stageRef, phase, measure, morphTo, reduceMotion, reset]);
+
+  // The hidden thread is out of the tab order in effect: focus landing in it moves past it, onto
+  // the card going forward and onto the control before the thread going back.
+  useEffect(() => {
+    const thread = stageRef.current?.querySelector<HTMLElement>("[data-dissection-thread]");
+
+    if (!thread || phase !== "open") return;
+    const onFocusIn = (event: FocusEvent) => {
+      const from = event.relatedTarget;
+      const goingBack =
+        from instanceof Node &&
+        Boolean(thread.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+      if (goingBack && focusLastBefore(thread)) return;
+      elementRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    };
+
+    thread.addEventListener("focusin", onFocusIn);
+
+    return () => thread.removeEventListener("focusin", onFocusIn);
+  }, [stageRef, phase, elementRef]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
