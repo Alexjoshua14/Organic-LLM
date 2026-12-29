@@ -9,6 +9,9 @@ export const PERF_JOURNEYS = [
 
 export type PerfJourneyId = (typeof PERF_JOURNEYS)[number];
 
+/** Unitless score. Keep it outside the list of millisecond marks and durations. */
+export const PERF_CLS_PHASE = "vital:cls";
+
 /** Client-side phase names (relative to trace start unless noted). */
 export const PERF_PHASES = {
   // Navigation / document (load journey)
@@ -156,6 +159,7 @@ export const PERF_PHASE_LABELS: Record<string, string> = {
   [PERF_PHASES.vitalTtfb]: "Time to first byte",
   [PERF_PHASES.vitalFcp]: "First contentful paint",
   [PERF_PHASES.vitalLcp]: "Largest contentful paint",
+  [PERF_CLS_PHASE]: "Cumulative layout shift",
   [PERF_PHASES.vitalInp]: "Interaction to next paint",
   [PERF_DURATIONS.chatWait]: "Wait after conversation appeared",
   [PERF_DURATIONS.historyFetch]: "Earlier messages fetched",

@@ -155,15 +155,15 @@ export default function PrivacyAndSecurityPage() {
           <section id="performance-metrics">
             <h2 className="text-foreground">Anonymous performance metrics</h2>
             <p className="text-foreground">
-              When you are signed in, Organic LLM measures how long things take, like opening a chat
-              or the ⌘K launcher, so I can find what is slow and fix it. Nothing here is used for
-              advertising, profiling, or anything other than making the app faster, and only admins
-              can see the results, as totals.
+              When sharing is on, Organic measures how quickly pages and chats open, how soon the
+              app responds to input and how much the layout shifts. Only admins can see the combined
+              results. We use them to improve performance and stability.
             </p>
             <p className="mt-2 text-foreground">
-              Every stored measurement has exactly these fields and nothing else. This list is
-              generated from the same schema the server validates against, so it cannot say less
-              than what is stored:
+              Each measurement has one value. A timing uses milliseconds. Cumulative Layout Shift
+              (CLS) is a score for unexpected movement on the page. Zero means the layout stayed
+              still. We collect the score without recording the elements that moved or their text.
+              The server validates the following fields.
             </p>
             <ul className="mt-2 space-y-1">
               {PERF_DISCLOSURE.map((entry) => (
@@ -176,26 +176,21 @@ export default function PrivacyAndSecurityPage() {
               ))}
             </ul>
             <p className="mt-2 text-foreground">
-              To say <em>where</em> time goes, a measurement can also be how long a kind of work
-              took: waiting for the server, loading fonts or scripts, requests to the app&apos;s own
-              API, or the browser being busy. These are named by category only (for example
-              &ldquo;fonts&rdquo;), never by address, so no URL, query or id is stored. A visit
-              where the tab was in the background is discarded, because its timings would be
-              misleading.
+              Timings can cover server work, downloads and browser activity. We keep the category of
+              work and discard chat actions that ran in a background tab. A score or a timing is
+              grouped by the hour the server received it.
             </p>
             <p className="mt-2 text-foreground">
-              Not recorded, and not possible to record with this code: your account or any user id,
-              chat or message content, chat IDs, page addresses, your IP address, your browser or
-              device model, or an exact time. A measurement has no account column, so it cannot be
-              linked back to you.
+              Performance events exclude account and chat IDs, messages, page addresses, IP
+              addresses, device models and exact timestamps. The server checks the sharing
+              preference on your account separately. It does not attach your account to a sample.
             </p>
             <p className="mt-2 text-foreground">
-              Your choice is saved on your account and enforced by the server. Turn it off in
-              Settings → Privacy and no new measurements are collected from you on any device.
-              Numbers already collected carry nothing that says whose they were, so they cannot be
-              found or removed individually; they are deleted automatically after 90 days.
+              Turn sharing off in Settings → Privacy to stop new measurements across devices.
+              Previous samples cannot be looked up by account or removed individually. The retention
+              job removes samples older than 90 days.
             </p>
-            <p className="mt-2 text-foreground">Read the code that does this:</p>
+            <p className="mt-2 text-foreground">You can inspect the collection and storage code.</p>
             <ul className="mt-1 space-y-1">
               {PERF_CODE_LINKS.map((item) => (
                 <li key={item.href} className="text-foreground">

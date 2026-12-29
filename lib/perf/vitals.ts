@@ -3,7 +3,7 @@
 import type { PerfRoute } from "./events";
 
 import { getPerfGeneration, isPerfReportingAllowed } from "./enabled";
-import { PERF_PHASES } from "./journeys";
+import { PERF_CLS_PHASE, PERF_PHASES } from "./journeys";
 import { reportPerfPhase } from "./report";
 
 export const VITAL_PHASES = {
@@ -11,6 +11,7 @@ export const VITAL_PHASES = {
   FCP: PERF_PHASES.vitalFcp,
   LCP: PERF_PHASES.vitalLcp,
   INP: PERF_PHASES.vitalInp,
+  CLS: PERF_CLS_PHASE,
 } as const;
 
 type Reading = { name: string; value: number; navigationType?: string };

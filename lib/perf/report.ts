@@ -5,17 +5,21 @@ import type { PerfDurationName, PerfPhaseName } from "./journeys";
 
 import {
   PERF_BUILD_PATTERN,
+  PERF_CLS_PRECISION,
   PERF_MAX_EVENTS_PER_BATCH,
   PERF_MAX_MS,
   PERF_REPORTABLE_PHASES,
   PerfEventSchema,
+  PerfTimingSchema,
+  type PerfTiming,
   perfRouteTemplate,
   perfTriggerKind,
   type PerfConnection,
   type PerfDevice,
   type PerfEvent,
 } from "./events";
-import { isPerfReportingAllowed } from "./enabled";
+import { PERF_CLS_PHASE } from "./journeys";
+import { isLayoutReportingAllowed, isPerfReportingAllowed } from "./enabled";
 
 /**
  * Sends finished journeys to the server as anonymous timings. Everything leaving the browser is
@@ -25,7 +29,8 @@ import { isPerfReportingAllowed } from "./enabled";
  */
 
 const INGEST_URL = "/api/perf/ingest";
-const MAX_QUEUE = 400;
+// Drain while there is still space in the browser's shared keepalive pool.
+const FLUSH_AT = PERF_MAX_EVENTS_PER_BATCH * 2;
 const IDLE_FLUSH_MS = 30_000;
 
 export type PerfReportContext = {
@@ -39,7 +44,7 @@ export type PerfReportContext = {
 const clampMs = (value: number) => Math.min(PERF_MAX_MS, Math.max(0, Math.round(value)));
 
 /** Pure: a completed trace → the validated events that may be sent. */
-export function toPerfEvents(trace: PerfTrace, ctx: PerfReportContext): PerfEvent[] {
+export function toPerfEvents(trace: PerfTrace, ctx: PerfReportContext): PerfTiming[] {
   if (trace.status !== "complete" || trace.headlineMs == null || trace.headlinePhase == null) {
     return [];
   }
@@ -81,10 +86,10 @@ export function toPerfEvents(trace: PerfTrace, ctx: PerfReportContext): PerfEven
     candidates.push({ ...base, kind: "phase", phase: duration.name, ms: clampMs(duration.ms) });
   }
 
-  const events: PerfEvent[] = [];
+  const events: PerfTiming[] = [];
 
   for (const candidate of candidates) {
-    const parsed = PerfEventSchema.safeParse(candidate);
+    const parsed = PerfTimingSchema.safeParse(candidate);
 
     if (parsed.success) events.push(parsed.data);
   }
@@ -178,9 +183,9 @@ function ensureListeners(): void {
 // The request cap is per batch, not per journey. A detailed trace may span batches.
 function enqueue(events: PerfEvent[]) {
   if (!events.length) return;
-  queue = [...queue, ...events].slice(-MAX_QUEUE);
+  queue.push(...events);
   ensureListeners();
-  if (document.visibilityState === "hidden" || queue.length >= MAX_QUEUE) {
+  if (document.visibilityState === "hidden" || queue.length >= FLUSH_AT) {
     // INP and LCP may arrive in the same event that flushed the earlier timings.
     queueMicrotask(flushPerfReports);
   } else {
@@ -188,14 +193,15 @@ function enqueue(events: PerfEvent[]) {
   }
 }
 
-/** Report a late, standalone timing without attaching it to an unrelated active trace. */
+/** Report a late, standalone measurement without attaching it to an unrelated active trace. */
 export function reportPerfPhase(
   context: Pick<PerfEvent, "journey" | "route" | "trigger">,
-  phase: PerfPhaseName | PerfDurationName,
-  ms: number
+  phase: PerfPhaseName | PerfDurationName | typeof PERF_CLS_PHASE,
+  value: number
 ): void {
   try {
-    if (!isPerfReportingAllowed() || !Number.isFinite(ms) || ms < 0) return;
+    if (!isPerfReportingAllowed() || !Number.isFinite(value) || value < 0) return;
+    if (phase === PERF_CLS_PHASE && !isLayoutReportingAllowed()) return;
     const ctx = readContext();
 
     if (!ctx) return;
@@ -206,7 +212,9 @@ export function reportPerfPhase(
       device: ctx.device,
       conn: ctx.conn,
       build: ctx.build,
-      ms: clampMs(ms),
+      ...(phase === PERF_CLS_PHASE
+        ? { cls: Number(value.toFixed(PERF_CLS_PRECISION)) }
+        : { ms: clampMs(value) }),
     });
 
     if (result.success) enqueue([result.data]);

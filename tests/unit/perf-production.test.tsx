@@ -246,11 +246,39 @@ describe("Real conversation measurements", () => {
     report({ name: "__proto__", value: 99 });
     report({ name: "TTFB", value: Number.NaN });
     report({ name: "INP", value: 95 });
-    expect((await readSent()).map((e) => [e.route, e.phase, e.ms])).toEqual([
+    expect((await readSent()).map((e) => [e.route, e.phase, "ms" in e ? e.ms : e.cls])).toEqual([
       ["/arcadia/[id]", "vital:lcp", 345],
       ["/arcadia/[id]", "vital:inp", 95],
     ]);
   });
+  test("CLS requires a confirmed layout capability and preserves decimal scores only", async () => {
+    const before = documentReporter("/chat/[id]");
+    before({ name: "CLS", value: 0.125 });
+    expect(await readSent()).toEqual([]);
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ state: "on", layout: true })
+    );
+    try {
+      await loadPerfConsent("secret-user");
+      const report = documentReporter("/chat/[id]");
+      const metric = {
+        name: "CLS",
+        value: 0.04212346,
+        entries: [{ target: "private-message-id" }],
+      };
+      report(metric);
+      report(metric);
+      expect(await readSent()).toEqual([
+        expect.objectContaining({ phase: "vital:cls", cls: 0.042123 }),
+      ]);
+      const events = await readSent();
+      expect(events[0]).not.toHaveProperty("ms");
+      expect(events[0]).not.toHaveProperty("entries");
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   test("sign-out and opt-out invalidate pending work even after re-enabling", async () => {
     const report = documentReporter("/chat/[id]");
     startJourney("load", "document:" + path);

@@ -22,6 +22,27 @@ const CONSENT_CACHE_MAX = 500;
 const consentCache = new Map<string, { state: PerfConsentState; expiresAt: number }>();
 
 let warnedMissing = false;
+let layoutCapability: { available: boolean; expiresAt: number } | undefined;
+
+/** Schema capability only. No event rows, totals or credentials go to the consent route.
+ * A rolling deploy may still have the timing-only table. */
+export async function supportsLayoutShift(): Promise<boolean> {
+  if (layoutCapability && layoutCapability.expiresAt > Date.now())
+    return layoutCapability.available;
+  try {
+    const { error } = await supabaseAdmin
+      .from("perf_events")
+      .select("cls", { head: true })
+      .limit(0);
+    const available = !error;
+
+    layoutCapability = { available, expiresAt: Date.now() + CONSENT_CACHE_TTL_MS };
+
+    return available;
+  } catch {
+    return false;
+  }
+}
 
 /** Postgres "undefined table" and PostgREST "not in schema cache": the migration is pending. */
 export function isMissingRelation(error: { code?: string } | null): boolean {
@@ -116,9 +137,16 @@ export async function insertPerfEvents(events: readonly PerfEvent[], hour: strin
     device: e.device,
     conn: e.conn,
     build: e.build,
-    ms: e.ms,
+    ...("cls" in e ? { cls: e.cls } : { ms: e.ms }),
   }));
-  const { error } = await supabaseAdmin.from("perf_events").insert(rows);
+  // Omit the new column altogether on timing-only installations. Supabase
+  // expands mixed input to a union of column keys, so never send an unsupported key.
+  const layout = rows.some((row) => "cls" in row);
+  const supported = !layout || (await supportsLayoutShift());
+  const accepted = supported ? rows : rows.filter((row) => "ms" in row);
+
+  if (!accepted.length) return;
+  const { error } = await supabaseAdmin.from("perf_events").insert(accepted);
 
   if (error) {
     if (isMissingRelation(error)) noteMissingOnce("insertPerfEvents");
@@ -129,5 +157,6 @@ export async function insertPerfEvents(events: readonly PerfEvent[], hour: strin
 /** Test seam. */
 export function clearPerfConsentCache() {
   consentCache.clear();
+  layoutCapability = undefined;
   warnedMissing = false;
 }

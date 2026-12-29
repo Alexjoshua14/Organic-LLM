@@ -82,12 +82,11 @@ export function PerfMetricsNotice() {
             "fixed inset-x-3 bottom-3 z-[205] rounded-xl p-4 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[23rem]"
           )}
         >
-          <h2 className="text-sm font-medium text-foreground">Anonymous speed metrics</h2>
+          <h2 className="text-sm font-medium text-foreground">Anonymous performance metrics</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            I time things like opening a chat so I can make Organic faster. That&apos;s all this is:
-            how long something took, the kind of page, and whether you&apos;re on a phone or a
-            desktop. No names, messages, chat IDs or links, and nothing that points back to your
-            account. Only admins can see the totals.
+            Organic shares anonymous measurements of loading speed, responsiveness and how much the
+            page shifts. These include the type of page and device. No names, messages, chat IDs or
+            links are included. Only admins can see the totals.
           </p>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             <a className={link} href={PERF_PRIVACY_ANCHOR}>

@@ -75,6 +75,7 @@ for (const mode of ["direct", "switch"]) {
     ]) {
       const event = events.find((e) => e.phase === phase)!;
       expect(event).toBeDefined();
+      if (!("ms" in event) || !("ms" in journey)) throw Error("Expected millisecond timings");
       expect(event.ms).toBeLessThanOrEqual(journey.ms);
     }
     await page.route("**/arcadia/messages?**", (route) =>

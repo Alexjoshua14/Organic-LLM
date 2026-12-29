@@ -24,9 +24,9 @@ let revision = 0;
 let pendingWrite: Promise<boolean> | undefined;
 const listeners = new Set<() => void>();
 
-function apply(next: PerfConsentUiState) {
+function apply(next: PerfConsentUiState, layout = false) {
   state = next;
-  setPerfConsentOn(next === "on");
+  setPerfConsentOn(next === "on", layout);
   if (next !== "on") clearPerfReportQueue();
   for (const listener of listeners) listener();
 }
@@ -75,6 +75,7 @@ export async function loadPerfConsent(userId: string): Promise<void> {
   primePerfConsent(userId);
   if (pendingWrite) {
     await pendingWrite;
+
     return;
   }
   const request = ++revision;
@@ -85,7 +86,7 @@ export async function loadPerfConsent(userId: string): Promise<void> {
     if (revision !== request) return;
     if (!res.ok) return apply("unavailable");
 
-    const json = (await res.json()) as { state?: string };
+    const json = (await res.json()) as { state?: string; layout?: boolean };
 
     if (revision !== request) return;
     const next = json.state;
@@ -93,7 +94,7 @@ export async function loadPerfConsent(userId: string): Promise<void> {
     if (next === "on" || next === "off" || next === "unset" || next === "unavailable") {
       if (currentUserId === userId) {
         writeHint(userId, next === "on");
-        apply(next);
+        apply(next, json.layout === true);
       }
 
       return;
@@ -147,6 +148,7 @@ export async function setPerfConsent(enabled: boolean): Promise<boolean> {
   };
 
   const write = send();
+
   pendingWrite = write;
   try {
     return await write;

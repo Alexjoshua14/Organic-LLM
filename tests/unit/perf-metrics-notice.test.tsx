@@ -25,7 +25,10 @@ function serve(initial: string, putState?: (enabled: boolean) => string) {
 
       puts.push(body);
 
-      return new Response(JSON.stringify({ state: putState ? putState(body.enabled) : body.enabled ? "on" : "off" }), { status: 200 });
+      return new Response(
+        JSON.stringify({ state: putState ? putState(body.enabled) : body.enabled ? "on" : "off" }),
+        { status: 200 }
+      );
     }
 
     return new Response(JSON.stringify({ state: initial }), { status: 200 });
@@ -54,7 +57,7 @@ describe("PerfMetricsNotice", () => {
     expect(puts).toEqual([]);
     await act(async () => loadPerfConsent("user_test"));
 
-    await waitFor(() => expect(view.getByText("Anonymous speed metrics")).toBeTruthy());
+    await waitFor(() => expect(view.getByText("Anonymous performance metrics")).toBeTruthy());
     await waitFor(() => expect(puts).toEqual([{ enabled: true }]));
     expect(isPerfReportingAllowed()).toBe(true);
   });
@@ -64,13 +67,14 @@ describe("PerfMetricsNotice", () => {
     const view = render(<PerfMetricsNotice />);
 
     await act(async () => loadPerfConsent("user_test"));
-    await waitFor(() => view.getByText("Anonymous speed metrics"));
+    await waitFor(() => view.getByText("Anonymous performance metrics"));
 
     expect(view.getByText(/No names, messages, chat IDs or links/)).toBeTruthy();
     expect(view.getByText(/Only admins can see the totals/)).toBeTruthy();
-    expect(view.getByRole("link", { name: /See exactly what's recorded/ }).getAttribute("href")).toBe(
-      "/privacy-and-security#performance-metrics"
-    );
+    expect(
+      view.getByRole("link", { name: /See exactly what's recorded/ }).getAttribute("href")
+    ).toBe("/privacy-and-security#performance-metrics");
+    expect(view.getByText(/how much the page shifts/)).toBeTruthy();
     const code = view.getByRole("link", { name: /read the code that does it/ });
 
     expect(code.getAttribute("href")).toContain("github.com/Alexjoshua14/Organic-LLM");
@@ -89,15 +93,18 @@ describe("PerfMetricsNotice", () => {
     expect(isPerfReportingAllowed()).toBe(false);
   });
 
-  test.each(["on", "off", "unavailable"])("stays hidden when the choice is already %s", async (initial) => {
-    serve(initial);
-    const view = render(<PerfMetricsNotice />);
+  test.each(["on", "off", "unavailable"])(
+    "stays hidden when the choice is already %s",
+    async (initial) => {
+      serve(initial);
+      const view = render(<PerfMetricsNotice />);
 
-    await act(async () => loadPerfConsent("user_test"));
-    await act(async () => {});
-    expect(view.queryByText("Anonymous speed metrics")).toBeNull();
-    expect(puts).toEqual([]);
-  });
+      await act(async () => loadPerfConsent("user_test"));
+      await act(async () => {});
+      expect(view.queryByText("Anonymous performance metrics")).toBeNull();
+      expect(puts).toEqual([]);
+    }
+  );
 
   test("if the choice cannot be saved, nothing is collected and the notice goes away", async () => {
     serve("unset", () => "unavailable");

@@ -2,6 +2,7 @@ const PERF_STORAGE_KEY = "ol:perf";
 let sessionAllowed = false;
 let consentOn = false;
 let inspectorAllowed = false;
+let layoutSupported = false;
 // Browser-only generation. Invalidates deferred callbacks on sign-out or withdrawal.
 let reportingGeneration = 0;
 
@@ -20,9 +21,10 @@ export function setPerfSessionAllowed(allowed: boolean): void {
  * The signed-in user's account-level choice to share anonymous performance timings. Set from the
  * server-held record (never assumed): no record, no table, or an error all leave it off.
  */
-export function setPerfConsentOn(on: boolean): void {
+export function setPerfConsentOn(on: boolean, layout = false): void {
   if (!on && consentOn) reportingGeneration++;
   consentOn = on;
+  layoutSupported = on && layout;
 }
 
 /**
@@ -36,6 +38,11 @@ export function isPerfCollecting(): boolean {
 /** Whether finished traces may be sent to the server. Requires consent; the debug flag does not. */
 export function isPerfReportingAllowed(): boolean {
   return sessionAllowed && consentOn;
+}
+
+/** A local opt-in hint never enables a new measurement unit on its own. */
+export function isLayoutReportingAllowed() {
+  return isPerfReportingAllowed() && layoutSupported;
 }
 
 /** URL query `?perf=1` enables; `?perf=0` disables. */

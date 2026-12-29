@@ -15,6 +15,7 @@ const mockLimit = mock(async () => ({ success: true }));
 
 type Row = Record<string, unknown>;
 const db = {
+  layout: false,
   inserted: [] as Row[],
   upserts: [] as Row[],
   consent: null as { enabled: boolean } | null,
@@ -24,7 +25,14 @@ const db = {
 
 const fakeAdmin = {
   from: (table: string) => ({
-    select: () => ({
+    select: (column: string, options?: { head?: boolean }) => ({
+      limit: async (n: number) => {
+        expect(table).toBe("perf_events");
+        expect(column).toBe("cls");
+        expect(options?.head).toBe(true);
+        expect(n).toBe(0);
+        return { error: db.layout ? null : { code: "42703" } };
+      },
       eq: () => ({
         maybeSingle: async () => ({
           data: table === "perf_metrics_consent" ? db.consent : null,
@@ -90,6 +98,7 @@ function put(body: unknown, headers: Record<string, string> = {}) {
 
 beforeEach(() => {
   clearPerfConsentCache();
+  db.layout = false;
   db.inserted = [];
   db.upserts = [];
   db.consent = { enabled: true };
@@ -101,6 +110,51 @@ beforeEach(() => {
 });
 
 describe("POST /api/perf/ingest", () => {
+  test.each([false, true])(
+    "timings survive a mixed batch with layout support %s",
+    async (available) => {
+      db.layout = available;
+      expect(await (await consentGet()).json()).toEqual(
+        available ? { state: "on", layout: true } : { state: "on" }
+      );
+      const { ms, ...base } = event;
+      const score = {
+        ...base,
+        journey: "load",
+        kind: "phase",
+        phase: "vital:cls",
+        trigger: "document",
+        cls: 0.042,
+      };
+      const res = await ingest(post({ events: [event, score] }));
+      expect(res.status).toBe(204);
+      expect(db.inserted).toHaveLength(available ? 2 : 1);
+      expect(db.inserted[0]).toMatchObject({ ms });
+      expect(db.inserted[0]).not.toHaveProperty("cls");
+      if (available) {
+        expect(db.inserted[1]).toMatchObject(score);
+        expect(db.inserted[1]).not.toHaveProperty("ms");
+      }
+    }
+  );
+
+  test("the presence of the layout migration never overrides opt-out", async () => {
+    db.layout = true;
+    db.consent = { enabled: false };
+    expect(await (await consentGet()).json()).toEqual({ state: "off" });
+    const { ms, ...base } = event;
+    const score = {
+      ...base,
+      journey: "load",
+      kind: "phase",
+      phase: "vital:cls",
+      trigger: "document",
+      cls: 0,
+    };
+    expect((await ingest(post({ events: [score] }))).status).toBe(204);
+    expect(db.inserted).toEqual([]);
+  });
+
   test("refuses a signed-out caller", async () => {
     mockAuth.mockResolvedValue({ userId: null });
     expect((await ingest(post({ events: [event] }))).status).toBe(401);
