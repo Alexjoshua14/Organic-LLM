@@ -160,6 +160,7 @@ describe("BtwPanel ticket lookups", () => {
   test("keeps a row that brings the ticket back", () => {
     const { view, onShowTicket } = panel([user("Show COA 1"), opened("a", "COA-1")], "ready");
 
+    expect(view.getByRole("status").textContent).toBe("Opened COA-1. Side answer ready");
     fireEvent.click(view.getByRole("button", { name: "Open COA-1: Title of COA-1" }));
     expect(onShowTicket).toHaveBeenCalledWith(ticket("COA-1"));
   });

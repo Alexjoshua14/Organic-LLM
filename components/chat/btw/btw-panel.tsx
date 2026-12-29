@@ -13,7 +13,7 @@ import ShinyText from "@/components/ShinyText";
 import { glass } from "@/components/design-system/primitives";
 import { getChatErrorMessage } from "@/lib/chat/error-messages";
 import { messagePlainText } from "@/lib/chat/btw-message-text";
-import { btwTicketCalls, type SideTicket } from "@/lib/chat/btw-tickets";
+import { btwTicketCalls, latestOpenedTicket, type SideTicket } from "@/lib/chat/btw-tickets";
 import { cn } from "@/lib/utils";
 
 /** Entrance settles; exit clears faster (design backbone principle 2). */
@@ -82,6 +82,7 @@ export function BtwPanel({
   const reduceMotion = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activity = activityLabel(messages, status);
+  const openedId = latestOpenedTicket(messages.slice(-1))?.ticket.issue.id;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -142,7 +143,7 @@ export function BtwPanel({
         {status === "submitted" || status === "streaming"
           ? "Answering side question"
           : status === "ready" && messages.some((m) => m.role === "assistant")
-            ? "Side answer ready"
+            ? `${openedId ? `Opened ${openedId}. ` : ""}Side answer ready`
             : ""}
       </span>
       <div
