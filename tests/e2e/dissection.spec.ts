@@ -393,6 +393,20 @@ test("Arcadia loads earlier messages only on the way up and keeps the reader's p
   expect(requests).toHaveLength(3);
 });
 
+/** WebKit eases a wheel notch over several frames, so the first reading can be mid-scroll. */
+async function waitForScrollToRest(scroller: Locator) {
+  await scroller.evaluate(async (el) => {
+    let still = 0;
+    let previous = el.scrollTop;
+
+    while (still < 5) {
+      await new Promise(requestAnimationFrame);
+      still = el.scrollTop === previous ? still + 1 : 0;
+      previous = el.scrollTop;
+    }
+  });
+}
+
 async function jumpBackDuringHistoryRead(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPage(page, true, "surface=arcadia&paged");
@@ -453,6 +467,7 @@ test("adding history above a reader near the end preserves their reading positio
   await scroller.hover({ position: { x: 10, y: 200 } });
   await page.mouse.wheel(0, -100);
   await expect.poll(fromEnd).toBeGreaterThan(80);
+  await waitForScrollToRest(scroller);
   const before = await fromEnd();
 
   expect(before).toBeLessThanOrEqual(120);
