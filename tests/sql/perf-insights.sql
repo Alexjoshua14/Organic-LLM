@@ -16,6 +16,11 @@ BEGIN
 END;
 $$;
 
+SELECT pg_temp.assert_true((
+  SELECT convalidated FROM pg_catalog.pg_constraint
+  WHERE conrelid = 'public.perf_events'::regclass AND conname = 'perf_events_units_check'
+), 'unit constraint has been validated against historical rows');
+
 SET LOCAL ROLE anon;
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_events', '42501');
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_summary(now())', '42501');
@@ -36,6 +41,13 @@ $q$, '42501');
 
 SET LOCAL ROLE service_role;
 SET LOCAL TIME ZONE 'Pacific/Auckland';
+SELECT pg_temp.assert_true((
+  SELECT count(*) = 1 AND bool_and(ms = 73 AND cls IS NULL) FROM public.perf_events
+), 'the upgrade and retry preserve legacy data');
+SELECT pg_temp.assert_true((
+  SELECT samples = 1 AND p50 = 73 AND within_budget = 1
+  FROM public.perf_summary('2026-12-01T10:00Z')
+), 'old summary callers can still read the legacy row');
 -- Four relevant samples, two out of range and five from different cohorts.
 INSERT INTO public.perf_events(hour,kind,journey,phase,route,trigger,device,conn,build,ms) VALUES
 ('2026-12-27T11:00Z','journey','thread-switch','chat:usable','/arcadia/[id]','link','mobile','4g','1.2.3',999),

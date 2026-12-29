@@ -1,7 +1,10 @@
 -- COA-1051. Review and apply after perf_metrics.sql. No backfill or event
 -- identifiers. Existing millisecond writers continue to work. Re-runnable.
--- The transaction briefly locks perf_events to validate the unit constraint.
+-- Run both transactions in order, without a wrapping transaction. The first
+-- installs the constraint for new writes. The second checks the history while
+-- inserts can continue. On a lock timeout, retry the script.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.perf_events
   ADD COLUMN IF NOT EXISTS cls numeric(9,6),
@@ -12,7 +15,7 @@ ALTER TABLE public.perf_events ADD CONSTRAINT perf_events_units_check CHECK (
   OR
   (ms IS NULL AND cls IS NOT NULL AND cls BETWEEN 0 AND 100 AND phase = 'vital:cls'
     AND kind = 'phase' AND journey = 'load' AND trigger = 'document')
-);
+) NOT VALID;
 
 -- The existing function keeps its signature and all timing units. perf_daily
 -- already restricts itself to whole journeys, which can never be CLS.
@@ -111,4 +114,9 @@ GRANT EXECUTE ON FUNCTION public.perf_insights(timestamptz,timestamptz,boolean,t
   TO service_role;
 
 NOTIFY pgrst, 'reload schema';
+COMMIT;
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE public.perf_events VALIDATE CONSTRAINT perf_events_units_check;
 COMMIT;

@@ -24,9 +24,10 @@ device. Speed gates continue to use milliseconds.
 
 ## Rollout
 
-Apply the migration after the original performance tables. It validates the event constraint
-under a table lock, so allow for the existing table size when scheduling it. No backfill is
-required. A server capability check permits reporting CLS only when the new column is present
+Apply the migration after the original performance tables. Run both transactions in order. The first
+takes a short schema lock and checks new writes. The second [validates existing rows
+while allowing writes](https://www.postgresql.org/docs/current/sql-altertable.html).
+The script limits lock waits to five seconds and can be retried. No backfill is required. A server capability check permits reporting CLS only when the new column is present
 and sharing is enabled. Existing installations can still report timings before the upgrade.
 
 For rollback, revert the application first. Leave the nullable column and constraints in
