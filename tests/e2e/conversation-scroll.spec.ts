@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
+import { NEAR_END_PX } from "../../lib/dom/follow-near-end";
+
 let bundleDirectory: string;
 let javascript: string;
 
@@ -61,6 +63,40 @@ function bottomGap(page: Page) {
 
 function scrollTop(page: Page) {
   return page.locator(".conversation-scroll").evaluate((el) => el.scrollTop);
+}
+
+/** Wait until the slow reply has grown this much further, whatever the machine's pace. */
+async function growReply(page: Page, pixels: number) {
+  const reply = page.locator("[data-reply]");
+  const height = () => reply.evaluate((el) => el.getBoundingClientRect().height);
+  const target = (await height()) + pixels;
+
+  await expect.poll(height, { timeout: 10_000 }).toBeGreaterThanOrEqual(target);
+}
+
+async function drip(page: Page, on: boolean) {
+  await page.evaluate((value) => window.scrollFixture.drip(value), on);
+}
+
+async function hoverThread(page: Page) {
+  await page.locator(".conversation-scroll").hover({ position: { x: 2, y: 2 } });
+}
+
+async function expectFollowing(page: Page) {
+  await growReply(page, 200);
+  await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "true");
+  // Following trails a growing reply slightly, so stop the reply before checking arrival.
+  await drip(page, false);
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+}
+
+async function expectLeftInPlace(page: Page) {
+  await page.waitForTimeout(300);
+  const before = await scrollTop(page);
+
+  await growReply(page, 200);
+  expect(await scrollTop(page)).toBeCloseTo(before, 0);
+  await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "false");
 }
 
 async function startReading(page: Page) {
@@ -281,6 +317,16 @@ test("explicitly disabled resize-following remains disabled", async ({ page }) =
   await expect(page.locator("[data-paragraph]")).toHaveCount(42);
   await expect.poll(() => scrollTop(page)).toBeCloseTo(before, 0);
   await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+
+  // A manual jump should still work without opting the reader back into automatic jumps.
+  await page.getByRole("button", { name: "Scroll to latest message" }).click();
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+  const afterJump = await scrollTop(page);
+
+  await page.evaluate(() => window.scrollFixture.append());
+  await expect(page.locator("[data-paragraph]")).toHaveCount(54);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+  await expect.poll(() => scrollTop(page)).toBeCloseTo(afterJump, 0);
 });
 
 test("new thread mounts at its own latest message", async ({ page }) => {
@@ -319,4 +365,150 @@ test("reduced motion enabled after mount applies to subsequent following", async
   await page.evaluate(() => window.scrollFixture.append());
   await expect(page.locator("[data-paragraph]")).toHaveCount(42);
   await expectInstantArrival(page, before);
+});
+
+test("one wheel notch up during a reply does not end following", async ({ page }) => {
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, -100);
+  await expectFollowing(page);
+});
+
+test("scrolling well away during a reply leaves the reader in place", async ({ page }) => {
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, -500);
+  await expectLeftInPlace(page);
+});
+
+test("a slow, steady scroll up during a reply is never pulled back", async ({ page }, testInfo) => {
+  test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  const positions = [await scrollTop(page)];
+
+  for (let step = 0; step < 8; step += 1) {
+    await page.mouse.wheel(0, -30);
+    await page.waitForTimeout(100);
+    positions.push(await scrollTop(page));
+  }
+
+  // The first step may still include following that was already under way.
+  const pulledBack = positions.filter((top, index) => index > 1 && top > positions[index - 1] + 1);
+
+  expect(pulledBack).toEqual([]);
+  await expectLeftInPlace(page);
+});
+
+test("coming back near the end during a reply resumes following", async ({ page }) => {
+  await startReading(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, (await bottomGap(page)) - 85);
+  await expectFollowing(page);
+});
+
+test("a nudge in an idle thread stays put until the reply grows", async ({ page }, testInfo) => {
+  test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
+  await hoverThread(page);
+  const end = await scrollTop(page);
+
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => scrollTop(page)).toBeLessThan(end - 80);
+  await page.waitForTimeout(800);
+  expect(await scrollTop(page)).toBeLessThan(end - 80);
+  await drip(page, true);
+  await expectFollowing(page);
+});
+
+test("growth above a reader near the end does not pull them to it", async ({ page }, testInfo) => {
+  test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
+  await hoverThread(page);
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(80);
+  await page.waitForTimeout(800);
+  const gap = await bottomGap(page);
+
+  await page.evaluate(() => window.scrollFixture.growEarlier());
+  await page.waitForTimeout(500);
+  expect(Math.abs((await bottomGap(page)) - gap)).toBeLessThanOrEqual(2);
+});
+
+test("a small key press keeps following and PageUp leaves, during a reply", async ({
+  page,
+}, testInfo) => {
+  test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
+  const scroller = page.locator(".conversation-scroll");
+
+  await scroller.evaluate((el) => {
+    el.tabIndex = 0;
+    el.focus();
+  });
+  await drip(page, true);
+  await growReply(page, 60);
+  await scroller.press("ArrowUp");
+  await expectFollowing(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await scroller.press("PageUp");
+  await expectLeftInPlace(page);
+});
+
+test("a small drag keeps following and a long one leaves, during a reply", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile", "Touch only.");
+  const touch = await page.context().newCDPSession(page);
+  // synthesizeScrollGesture can send only pointer events and taps in headless Chromium.
+  // Drag in the gutter (outside the nested reader) and prove each gesture moved the thread.
+  const drag = async (distance: number) => {
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", y: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: 10, y }],
+      });
+
+    await finger("touchStart", 200);
+    const before = await scrollTop(page);
+
+    for (let step = 1; step <= 5; step++) {
+      await finger("touchMove", 200 + (distance * step) / 5);
+    }
+    // Lift after the finger comes to rest to avoid a momentum scroll.
+    await page.waitForTimeout(150);
+    const moved = before - (await scrollTop(page));
+
+    await finger("touchEnd", 0);
+
+    return moved;
+  };
+
+  await drip(page, true);
+  await growReply(page, 60);
+  const nudge = await drag(50);
+
+  expect(nudge).toBeGreaterThan(0);
+  expect(nudge).toBeLessThanOrEqual(NEAR_END_PX);
+  await expectFollowing(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  expect(await drag(450)).toBeGreaterThan(NEAR_END_PX);
+  await expectLeftInPlace(page);
+});
+
+test("a nudge stays detached when resize-following is turned off", async ({ page }, testInfo) => {
+  test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
+  await page.goto("http://scroll-fixture.test?resize=false");
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+  await hoverThread(page);
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(80);
+  const before = await scrollTop(page);
+
+  await drip(page, true);
+  await growReply(page, 200);
+  expect(await scrollTop(page)).toBeCloseTo(before, 0);
 });

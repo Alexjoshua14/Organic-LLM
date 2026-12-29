@@ -32,14 +32,19 @@ export function rememberScrollTop(element: HTMLElement): () => void {
   let requested = 0;
   let landed: number | null = null;
 
+  const current = () => {
+    const position = read();
+
+    return position === landed ? requested : position;
+  };
+
   Object.defineProperty(element, "scrollTop", {
     configurable: true,
-    get() {
-      const position = read();
-
-      return position === landed ? requested : position;
-    },
+    get: current,
     set(next: number) {
+      // The first animation step has zero elapsed time. After a native scroll or zoom,
+      // writing back the rounded reading would move WebKit one pixel in reverse.
+      if (next === current()) return;
       write(next);
       landed = read();
       const end = Math.max(landed, element.scrollHeight - element.clientHeight);
