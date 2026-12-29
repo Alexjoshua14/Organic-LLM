@@ -63,6 +63,40 @@ function scrollTop(page: Page) {
   return page.locator(".conversation-scroll").evaluate((el) => el.scrollTop);
 }
 
+/** Wait until the slow reply has grown this much further, whatever the machine's pace. */
+async function growReply(page: Page, pixels: number) {
+  const reply = page.locator("[data-reply]");
+  const height = () => reply.evaluate((el) => el.getBoundingClientRect().height);
+  const target = (await height()) + pixels;
+
+  await expect.poll(height, { timeout: 10_000 }).toBeGreaterThanOrEqual(target);
+}
+
+async function drip(page: Page, on: boolean) {
+  await page.evaluate((value) => window.scrollFixture.drip(value), on);
+}
+
+async function hoverThread(page: Page) {
+  await page.locator(".conversation-scroll").hover({ position: { x: 2, y: 2 } });
+}
+
+async function expectFollowing(page: Page) {
+  await growReply(page, 400);
+  await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "true");
+  // Following trails a growing reply slightly, so stop the reply before checking arrival.
+  await drip(page, false);
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+}
+
+async function expectLeftInPlace(page: Page) {
+  await page.waitForTimeout(300);
+  const before = await scrollTop(page);
+
+  await growReply(page, 400);
+  expect(await scrollTop(page)).toBeCloseTo(before, 0);
+  await expect(page.locator("#follow-state")).toHaveAttribute("data-at-bottom", "false");
+}
+
 async function startReading(page: Page) {
   const scroller = page.locator(".conversation-scroll");
 
@@ -319,4 +353,125 @@ test("reduced motion enabled after mount applies to subsequent following", async
   await page.evaluate(() => window.scrollFixture.append());
   await expect(page.locator("[data-paragraph]")).toHaveCount(42);
   await expectInstantArrival(page, before);
+});
+
+test("a small upward nudge during a reply does not end following", async ({ page }) => {
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, -40);
+  await expectFollowing(page);
+});
+
+test("scrolling well away during a reply leaves the reader in place", async ({ page }) => {
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, -500);
+  await expectLeftInPlace(page);
+});
+
+test("a slow, steady scroll up during a reply is never pulled back", async ({ page }) => {
+  await hoverThread(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  const positions = [await scrollTop(page)];
+
+  for (let step = 0; step < 12; step += 1) {
+    await page.mouse.wheel(0, -30);
+    await page.waitForTimeout(100);
+    positions.push(await scrollTop(page));
+  }
+
+  // The first step may still include following that was already under way.
+  const pulledBack = positions.filter((top, index) => index > 1 && top > positions[index - 1] + 1);
+
+  expect(pulledBack).toEqual([]);
+  await expectLeftInPlace(page);
+});
+
+test("coming back near the end during a reply resumes following", async ({ page }) => {
+  await startReading(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await page.mouse.wheel(0, (await bottomGap(page)) - 85);
+  await expectFollowing(page);
+});
+
+test("a nudge in an idle thread stays put until the reply grows", async ({ page }) => {
+  await hoverThread(page);
+  const end = await scrollTop(page);
+
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => scrollTop(page)).toBeLessThan(end - 80);
+  await page.waitForTimeout(800);
+  expect(await scrollTop(page)).toBeLessThan(end - 80);
+  await drip(page, true);
+  await expectFollowing(page);
+});
+
+test("growth above a reader near the end does not pull them to it", async ({ page }) => {
+  await hoverThread(page);
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(80);
+  await page.waitForTimeout(800);
+  const gap = await bottomGap(page);
+
+  await page.evaluate(() => window.scrollFixture.growEarlier());
+  await page.waitForTimeout(500);
+  expect(Math.abs((await bottomGap(page)) - gap)).toBeLessThanOrEqual(2);
+});
+
+test("a small key press keeps following and PageUp leaves, during a reply", async ({ page }) => {
+  const scroller = page.locator(".conversation-scroll");
+
+  await scroller.evaluate((el) => {
+    el.tabIndex = 0;
+    el.focus();
+  });
+  await drip(page, true);
+  await growReply(page, 60);
+  await scroller.press("ArrowUp");
+  await expectFollowing(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await scroller.press("PageUp");
+  await expectLeftInPlace(page);
+});
+
+test("a small drag keeps following and a long one leaves, during a reply", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile", "Touch only.");
+  const touch = await page.context().newCDPSession(page);
+  const drag = (yDistance: number) =>
+    touch.send("Input.synthesizeScrollGesture", {
+      x: 10,
+      y: 200,
+      yDistance,
+      gestureSourceType: "touch",
+      preventFling: true,
+    });
+
+  await drip(page, true);
+  await growReply(page, 60);
+  await drag(50);
+  await expectFollowing(page);
+  await drip(page, true);
+  await growReply(page, 60);
+  await drag(450);
+  await expectLeftInPlace(page);
+});
+
+test("a nudge stays detached when resize-following is turned off", async ({ page }) => {
+  await page.goto("http://scroll-fixture.test?resize=false");
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+  await hoverThread(page);
+  await page.mouse.wheel(0, -90);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(80);
+  const before = await scrollTop(page);
+
+  await drip(page, true);
+  await growReply(page, 400);
+  expect(await scrollTop(page)).toBeCloseTo(before, 0);
 });
