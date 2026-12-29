@@ -27,9 +27,9 @@ priority is preserving the reader's place and allowing immediate interruption.
 
 ## Staying with a reply
 
-A reader within **120 pixels** of the end keeps following
+A reader within **160 pixels** of the end keeps following
 ([`NEAR_END_PX`](../../lib/dom/follow-near-end.ts), edge included). One mouse wheel notch (100px)
-or three presses of the up arrow stays inside; a second notch leaves. The library's own 70px
+stays inside, with room for the little that following trails a reply; a second notch leaves. The library's own 70px
 only applies to someone scrolling down, and it skips scrolls that land while the thread is growing,
 which in practice asked for the exact end.
 

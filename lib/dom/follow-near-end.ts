@@ -2,10 +2,10 @@ import { isEditableEventTarget } from "./is-editable-event-target";
 
 /**
  * How far from the end a reader can stop and still be carried along by a growing thread. One
- * mouse wheel notch (100px in Chromium) or three presses of the up arrow stays inside; a second
- * notch leaves.
+ * mouse wheel notch (100px in Chromium) stays inside, with room for the little that following
+ * trails a reply; a second notch leaves.
  */
-export const NEAR_END_PX = 120;
+export const NEAR_END_PX = 160;
 
 /**
  * A reader moving up is done once this long passes without another step. Shorter, and someone
@@ -121,8 +121,10 @@ export function followNearEnd(
   };
 
   const onTouch = (event: TouchEvent) => {
+    // Only the first touch starts a new measurement. Growth under a resting finger isn't distance.
+    if (touching) keepActive();
+    else onInput();
     touching = event.touches.length > 0;
-    onInput();
   };
 
   const page = scroller.ownerDocument;

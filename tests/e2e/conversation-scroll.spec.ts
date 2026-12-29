@@ -355,11 +355,11 @@ test("reduced motion enabled after mount applies to subsequent following", async
   await expectInstantArrival(page, before);
 });
 
-test("a small upward nudge during a reply does not end following", async ({ page }) => {
+test("one wheel notch up during a reply does not end following", async ({ page }) => {
   await hoverThread(page);
   await drip(page, true);
   await growReply(page, 60);
-  await page.mouse.wheel(0, -40);
+  await page.mouse.wheel(0, -100);
   await expectFollowing(page);
 });
 
