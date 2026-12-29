@@ -66,6 +66,7 @@ export type PerfTrace = {
 type Listener = () => void;
 
 let activeTrace: PerfTrace | null = null;
+let pendingPaint: PerformanceObserver | undefined;
 // Keep destination checks local and out of the exported trace.
 let destination: string | undefined;
 let shareGeneration: number | undefined;
@@ -198,6 +199,12 @@ function notify(): void {
   }
 }
 
+function resetActive(): void {
+  pendingPaint?.disconnect();
+  pendingPaint = undefined;
+  activeTrace = null;
+}
+
 function finalizeActive(status: PerfTraceStatus): void {
   if (!activeTrace) return;
 
@@ -211,7 +218,7 @@ function finalizeActive(status: PerfTraceStatus): void {
 
   traceRing = [activeTrace, ...traceRing].slice(0, MAX_TRACES);
   persistTraces();
-  activeTrace = null;
+  resetActive();
   notify();
 }
 
@@ -254,7 +261,7 @@ export function getActiveJourneyId(): PerfJourneyId | null {
 }
 
 export function clearPerfTraces(): void {
-  activeTrace = null;
+  resetActive();
   traceRing = [];
   persistTraces();
   notify();
@@ -263,7 +270,7 @@ export function clearPerfTraces(): void {
 /** Drop an interrupted session's unfinished measurement without logging it. */
 export function discardActivePerfTrace(): void {
   if (!activeTrace) return;
-  activeTrace = null;
+  resetActive();
   notify();
 }
 
@@ -360,6 +367,51 @@ export function isPerfDestination(trace: PerfTrace, pathname: string): boolean {
   return true;
 }
 
+// Two animation frames can run while the browser is still holding the first
+// presentation. Wait only for the measurement, never for rendering or input.
+function deferUntilPaint(trace: PerfTrace, finish: () => void): boolean {
+  if (pendingPaint) return true;
+  if (trace.marks.some((m) => m.name === PERF_PHASES.navFcp)) return false;
+
+  try {
+    const paint = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+
+    if (paint) {
+      markAt(PERF_PHASES.navFcp, paint.startTime);
+
+      return false;
+    }
+    if (
+      typeof PerformanceObserver === "undefined" ||
+      !PerformanceObserver.supportedEntryTypes?.includes("paint")
+    )
+      return false;
+
+    pendingPaint = new PerformanceObserver((list, observer) => {
+      if (observer !== pendingPaint || activeTrace !== trace) return;
+      const entry = list.getEntriesByName("first-contentful-paint", "paint")[0];
+
+      if (!entry) return;
+      if (!isPerfCollecting() || !isPerfDestination(trace, pathAtStart())) {
+        discardActivePerfTrace();
+
+        return;
+      }
+      markAt(PERF_PHASES.navFcp, entry.startTime);
+      finish();
+    });
+    pendingPaint.observe({ type: "paint", buffered: true });
+
+    return true;
+  } catch {
+    // Some browsers expose the API but reject buffered paint observation.
+    pendingPaint?.disconnect();
+    pendingPaint = undefined;
+
+    return false;
+  }
+}
+
 export function completeForJourney(
   expected: PerfJourneyId | PerfJourneyId[],
   name: string,
@@ -376,19 +428,35 @@ export function completeForJourney(
   if (name === PERF_PHASES.homeComposerReady && path !== "/") return;
   if (name === PERF_PHASES.chatUsable && path === "/") return;
 
-  complete(name, detail);
+  const trace = activeTrace;
+  const readyAt = now();
+
+  const finish = () => {
+    if (activeTrace === trace) complete(name, detail, readyAt);
+  };
+
+  if (trace.journey === "load" && deferUntilPaint(trace, finish)) return;
+  finish();
 }
 
-export function complete(name: string, detail?: Record<string, unknown>): void {
+export function complete(name: string, detail?: Record<string, unknown>, readyAt = now()): void {
   if (!isPerfCollecting() || !activeTrace) return;
 
-  const t = now() - activeTrace.startedAt;
+  // Observer delivery may be delayed. Charge only the later prerequisite.
+  const paint =
+    activeTrace.journey === "load"
+      ? activeTrace.marks.find((m) => m.name === PERF_PHASES.navFcp)
+      : undefined;
+  const t = Math.max(readyAt - activeTrace.startedAt, paint?.t ?? 0);
+  const visible = activeTrace.marks.find((m) => m.name === PERF_PHASES.chatVisible);
+
+  if (visible && paint) visible.t = Math.max(visible.t, paint.t);
 
   activeTrace.marks.push({ name, t, detail });
   activeTrace.headlineMs = t;
   activeTrace.headlinePhase = name;
   activeTrace.status = "complete";
-  activeTrace.completedAt = now();
+  activeTrace.completedAt = activeTrace.startedAt + t;
   if (activeTrace.journey !== "load" && t > STALE_JOURNEY_MS) activeTrace.tainted = true;
   activeTrace.durations = collectJourneyDurations({
     journey: activeTrace.journey,
@@ -396,8 +464,6 @@ export function complete(name: string, detail?: Record<string, unknown>): void {
     headlineMs: t,
     marks: activeTrace.marks,
   });
-
-  const visible = activeTrace.marks.find((m) => m.name === PERF_PHASES.chatVisible);
 
   if (visible && name === PERF_PHASES.chatUsable) {
     activeTrace.durations.push({ name: PERF_DURATIONS.chatWait, ms: Math.max(0, t - visible.t) });
@@ -414,7 +480,7 @@ export function complete(name: string, detail?: Record<string, unknown>): void {
     MAX_TRACES
   );
   persistTraces();
-  activeTrace = null;
+  resetActive();
   notify();
 }
 

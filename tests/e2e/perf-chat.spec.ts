@@ -59,6 +59,28 @@ for (const mode of ["direct", "switch"]) {
       if (!("ms" in event) || !("ms" in journey)) throw Error("Expected millisecond timings");
       expect(event.ms).toBeLessThanOrEqual(journey.ms);
     }
+    if (
+      mode === "direct" &&
+      (await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("paint")))
+    ) {
+      // Two animation frames can precede a browser's first presentation of
+      // content. Compare the real beacon against an independent browser clock.
+      const firstPaint = () =>
+        page.evaluate(() =>
+          Math.round(
+            performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime ?? 0
+          )
+        );
+
+      await expect.poll(firstPaint).toBeGreaterThan(0);
+      const fcp = await firstPaint();
+      if (!("ms" in journey)) throw Error("Expected load duration");
+      expect(journey.ms).toBeGreaterThanOrEqual(fcp);
+      expect(events.find((e) => e.phase === "nav:fcp")).toMatchObject({ ms: fcp });
+      const visible = events.find((e) => e.phase === "chat:visible")!;
+      if (!("ms" in visible)) throw Error("Expected visibility time");
+      expect(visible.ms).toBeGreaterThanOrEqual(fcp);
+    }
     await page.route("**/arcadia/messages?**", (route) =>
       route.fulfill({
         json: { messages: arcadiaMessages(1), olderCursor: null, newerCursor: null },

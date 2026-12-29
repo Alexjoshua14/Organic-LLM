@@ -67,6 +67,10 @@ a test feeds in UUID-bearing URLs and checks that only category names come out.
 
 `chat:mounted`, `chat:visible`, `chat:editor` and `chat:unlocked` are offsets from the
 start of a journey. The `chat:usable` headline waits for the last prerequisite.
+The editor can accept text before the stream check enables sending. For direct loads, neither
+the headline nor `chat:visible` can precede the browser’s first contentful paint (`nav:fcp`).
+The reporter uses the later of readiness and paint, even when the paint observer runs late.
+Browsers without paint timing and in-app switches use the conversation checks alone.
 `chat:wait-after-view` measures the remaining delay after the first positioned conversation.
 The old `chat:ready` headline measured mounting only. Compare like for like across releases.
 

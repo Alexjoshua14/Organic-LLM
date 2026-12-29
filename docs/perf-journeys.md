@@ -98,8 +98,10 @@ check has unlocked the composer. The observer waits through a paint, scoped to t
 thread. Empty Arcadia conversations wait for the style picker. Once the reader has seen the
 conversation, scrolling up while the stream check finishes does not invalidate that milestone.
 `chat:ready` is historical and measured an earlier mount. The dashboard identifies it separately.
-Document paint, interaction and layout stability measurements may arrive later and never
-close a chat journey. [Cumulative layout shift](./perf-metrics.md#conversation-and-document-timing)
+On an initial document load, the home and conversation headlines wait for both readiness and
+first contentful paint when the browser exposes it. A late paint notification uses the original
+paint time. A thread switch already has a painted document, so it uses the conversation checks
+alone. The separate document vitals can arrive later. [Cumulative layout shift](./perf-metrics.md#conversation-and-document-timing)
 uses a unitless score with its own p75 reference of 0.1.
 
 ## HUD

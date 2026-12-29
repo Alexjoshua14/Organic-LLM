@@ -120,6 +120,120 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+describe("First contentful paint on a fresh document", () => {
+  const originalObserver = globalThis.PerformanceObserver;
+  const disconnect = mock(() => {});
+  const observe = mock((_options: PerformanceObserverInit) => {});
+  let deliver: (name: string, startTime: number) => void;
+
+  beforeEach(() => {
+    disconnect.mockReset();
+    observe.mockReset();
+    globalThis.PerformanceObserver = class {
+      static supportedEntryTypes = ["paint"];
+      disconnect = disconnect;
+      observe = observe;
+      constructor(callback: PerformanceObserverCallback) {
+        deliver = (name, startTime) =>
+          callback(
+            {
+              getEntriesByName: (wanted: string, type: string) =>
+                wanted === name && type === "paint" ? [{ startTime }] : [],
+            } as unknown as PerformanceObserverEntryList,
+            this as unknown as PerformanceObserver
+          );
+      }
+    } as unknown as typeof PerformanceObserver;
+  });
+
+  afterEach(() => {
+    globalThis.PerformanceObserver = originalObserver;
+  });
+
+  test("readiness and visibility wait for content and use paint time, not notification time", async () => {
+    startJourney("load", "document:" + path, { startedAt: 0 });
+    const trace = getPerfSnapshot().active!;
+    chat(false);
+    frame();
+    frame();
+    const paint = Math.ceil(performance.now()) + 50;
+    expect(observe).toHaveBeenCalledWith({ type: "paint", buffered: true });
+    deliver("first-paint", paint - 1);
+    expect(getPerfSnapshot().active).toBe(trace);
+    expect(await readSent()).toHaveLength(0);
+    deliver("first-contentful-paint", paint);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    deliver("first-contentful-paint", paint + 1);
+    expect(trace.completedAt).toBe(paint);
+    const events = await readSent();
+    expect(events.filter((e) => e.kind === "journey")).toHaveLength(1);
+    for (const phase of ["chat:usable", "chat:visible", "nav:fcp"]) {
+      expect(events.find((e) => e.phase === phase)).toMatchObject({ ms: paint });
+    }
+    expect(events.find((e) => e.phase === "chat:wait-after-view")).toMatchObject({ ms: 0 });
+  });
+
+  test("a late paint callback cannot charge its delivery delay to the home composer", () => {
+    window.history.replaceState(null, "", "/");
+    const clock = spyOn(performance, "now").mockReturnValue(180);
+    try {
+      startJourney("load", "document:/", { startedAt: 0 });
+      completeForJourney("load", "home:composer-ready");
+      clock.mockReturnValue(290);
+      completeForJourney("load", "home:composer-ready");
+      deliver("first-contentful-paint", 115);
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(getPerfSnapshot().traces[0]?.headlineMs).toBe(180);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a paint received between auth and readiness needs no new observer", () => {
+    const entries = spyOn(performance, "getEntriesByName").mockReturnValue([
+      { startTime: 18 } as PerformanceEntry,
+    ]);
+    try {
+      startJourney("load", "document:" + path, { startedAt: 0 });
+      completeForJourney("load", "chat:usable");
+      expect(observe).not.toHaveBeenCalled();
+      expect(getPerfSnapshot().traces[0]?.marks).toContainEqual({
+        name: "nav:fcp",
+        t: 18,
+        detail: undefined,
+      });
+    } finally {
+      entries.mockRestore();
+    }
+  });
+
+  test("a superseded or discarded load cannot report from a queued callback", async () => {
+    startJourney("load", "document:" + path, { startedAt: 0 });
+    completeForJourney("load", "chat:usable");
+    startJourney("thread-switch", "sidebar");
+    const next = getPerfSnapshot().active;
+    deliver("first-contentful-paint", 85);
+    expect(getPerfSnapshot().active).toBe(next);
+    expect(next?.marks).toEqual([]);
+    startJourney("load", "document:" + path, { startedAt: 0 });
+    completeForJourney("load", "chat:usable");
+    clearPerfTraces();
+    deliver("first-contentful-paint", 103);
+    expect(disconnect).toHaveBeenCalledTimes(2);
+    expect(await readSent()).toHaveLength(0);
+  });
+
+  test("unsupported buffered paints fall back to the verified readiness time", () => {
+    observe.mockImplementationOnce(() => {
+      throw Error("unsupported");
+    });
+    startJourney("load", "document:" + path, { startedAt: 0 });
+    completeForJourney("load", "chat:usable");
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(getPerfSnapshot().traces[0]?.headlinePhase).toBe("chat:usable");
+  });
+});
+
 describe("Real conversation measurements", () => {
   test("a late auth decision can start the initial load after the chat mounted", async () => {
     chat(false);
