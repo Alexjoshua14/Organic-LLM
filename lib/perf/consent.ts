@@ -106,7 +106,13 @@ export async function loadPerfConsent(userId: string): Promise<void> {
 }
 
 /** Serialize writes so a slow first-visit opt-in cannot arrive after a newer opt-out. */
-export async function setPerfConsent(enabled: boolean): Promise<boolean> {
+export async function setPerfConsent(
+  enabled: boolean,
+  source: "settings" | "notice" = "settings"
+): Promise<boolean> {
+  const initial = source === "notice";
+
+  if (initial && (!enabled || state !== "unset" || pendingWrite)) return false;
   const request = ++revision;
   const previous = state;
   const userId = currentUserId;
@@ -126,13 +132,19 @@ export async function setPerfConsent(enabled: boolean): Promise<boolean> {
       const res = await fetch("/api/perf/consent", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify(initial ? { enabled, initial } : { enabled }),
       });
       const json = (await res.json().catch(() => null)) as { state?: string } | null;
 
       if (revision !== request) return false;
       const confirmed = enabled ? "on" : "off";
 
+      if (initial && res.ok && json?.state === "off") {
+        if (userId) writeHint(userId, false);
+        apply("off");
+
+        return false;
+      }
       if (res.ok && json?.state === confirmed) {
         if (userId) writeHint(userId, enabled);
         apply(confirmed);

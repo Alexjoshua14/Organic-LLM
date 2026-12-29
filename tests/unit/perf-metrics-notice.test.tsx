@@ -13,7 +13,7 @@ mockModulePreservingReal("@clerk/nextjs", clerk, {
 
 import { PerfMetricsNotice } from "@/components/perf/metrics-notice";
 import { isPerfReportingAllowed, setPerfSessionAllowed } from "@/lib/perf/enabled";
-import { loadPerfConsent, resetPerfConsent } from "@/lib/perf/consent";
+import { getPerfConsentState, loadPerfConsent, resetPerfConsent } from "@/lib/perf/consent";
 
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 let puts: unknown[];
@@ -58,7 +58,7 @@ describe("PerfMetricsNotice", () => {
     await act(async () => loadPerfConsent("user_test"));
 
     await waitFor(() => expect(view.getByText("Anonymous performance metrics")).toBeTruthy());
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }]));
+    await waitFor(() => expect(puts).toEqual([{ enabled: true, initial: true }]));
     expect(isPerfReportingAllowed()).toBe(true);
   });
 
@@ -86,10 +86,12 @@ describe("PerfMetricsNotice", () => {
     const view = render(<PerfMetricsNotice />);
 
     await act(async () => loadPerfConsent("user_test"));
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }]));
+    await waitFor(() => expect(puts).toEqual([{ enabled: true, initial: true }]));
 
     fireEvent.click(view.getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }, { enabled: false }]));
+    await waitFor(() =>
+      expect(puts).toEqual([{ enabled: true, initial: true }, { enabled: false }])
+    );
     expect(isPerfReportingAllowed()).toBe(false);
   });
 
@@ -105,6 +107,15 @@ describe("PerfMetricsNotice", () => {
       expect(puts).toEqual([]);
     }
   );
+
+  test("honors an opt-out saved elsewhere while the notice was on screen", async () => {
+    serve("unset", () => "off");
+    render(<PerfMetricsNotice />);
+    await act(async () => loadPerfConsent("user_test"));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(getPerfConsentState()).toBe("off");
+    expect(isPerfReportingAllowed()).toBe(false);
+  });
 
   test("if the choice cannot be saved, nothing is collected and the notice goes away", async () => {
     serve("unset", () => "unavailable");

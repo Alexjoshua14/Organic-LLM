@@ -309,7 +309,7 @@ describe("Real conversation measurements", () => {
     }) as typeof globalThis.fetch);
     try {
       await loadPerfConsent("test-user");
-      const enable = setPerfConsent(true);
+      const enable = setPerfConsent(true, "notice");
       const disable = setPerfConsent(false);
       expect(isPerfReportingAllowed()).toBe(false);
       expect(puts).toEqual([true]);
@@ -321,6 +321,17 @@ describe("Real conversation measurements", () => {
       expect(isPerfReportingAllowed()).toBe(false);
     } finally {
       resolve(Response.json({ state: "on" }));
+      fetch.mockRestore();
+    }
+  });
+  test("a scheduled first-visit callback loses permission when someone turns sharing off", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ state: "off" }));
+    try {
+      await setPerfConsent(false);
+      expect(await setPerfConsent(true, "notice")).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(isPerfReportingAllowed()).toBe(false);
+    } finally {
       fetch.mockRestore();
     }
   });

@@ -40,8 +40,12 @@ const fakeAdmin = {
         }),
       }),
     }),
-    upsert: async (row: Row) => {
+    upsert: async (row: Row, options: { onConflict: string; ignoreDuplicates?: boolean }) => {
       db.upserts.push(row);
+      expect(options.onConflict).toBe("profile_id");
+      if (!db.upsertError && (!db.consent || !options.ignoreDuplicates)) {
+        db.consent = { enabled: row.enabled === true };
+      }
 
       return { error: db.upsertError };
     },
@@ -282,6 +286,38 @@ describe("/api/perf/consent", () => {
   test("an unreachable table reads as unavailable, so the client does not collect", async () => {
     db.consentError = { code: "42P01" };
     expect(await (await consentGet()).json()).toEqual({ state: "unavailable" });
+  });
+
+  test("a fresh account lookup cannot mistake a remote opt-out for a first visit", async () => {
+    db.consent = null;
+    expect(await (await consentGet()).json()).toEqual({ state: "unset" });
+    db.consent = { enabled: false };
+    expect(await (await consentGet()).json()).toEqual({ state: "off" });
+  });
+
+  test("a delayed first-visit notice cannot replace an explicit opt-out on another device", async () => {
+    db.consent = null;
+    expect(await (await consentGet()).json()).toEqual({ state: "unset" });
+    db.consent = { enabled: false };
+    const res = await consentPut(put({ enabled: true, initial: true }));
+    expect(await res.json()).toEqual({ state: "off" });
+    expect(db.consent).toEqual({ enabled: false });
+    expect(db.upserts).toHaveLength(1);
+    await ingest(post({ events: [event] }));
+    expect(db.inserted).toHaveLength(0);
+
+    // An explicit choice in Settings can still re-enable it.
+    expect(await (await consentPut(put({ enabled: true }))).json()).toEqual({ state: "on" });
+    expect(db.consent).toEqual({ enabled: true });
+  });
+
+  test("the first notice only initializes an absent row", async () => {
+    db.consent = null;
+    const res = await consentPut(put({ enabled: true, initial: true }));
+    expect(await res.json()).toEqual({ state: "on" });
+    expect(db.upserts).toHaveLength(1);
+    expect(db.consent).toEqual({ enabled: true });
+    expect((await consentPut(put({ enabled: false, initial: true }))).status).toBe(400);
   });
 
   test("PUT records the choice for the account and nothing else", async () => {

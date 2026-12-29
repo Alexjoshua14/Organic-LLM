@@ -11,12 +11,16 @@ import {
 import { isSameOriginRequest } from "@/lib/perf/request-guard";
 import { checkPerfLimit } from "@/lib/rate-limit/perf";
 
-const BodySchema = z.object({ enabled: z.boolean() }).strict();
+const BodySchema = z.union([
+  z.object({ enabled: z.boolean() }).strict(),
+  z.object({ enabled: z.literal(true), initial: z.literal(true) }).strict(),
+]);
 
 /**
  * GET /api/perf/consent — whether this account currently shares anonymous timings:
  * `{ state: "on" | "off" | "unset" | "unavailable" }`. Only the signed-in user's own choice, plus layout support when available.
  * PUT /api/perf/consent `{ enabled }` — turns sharing on or off for this account, going forward.
+ * The first-visit notice sends `initial: true` to preserve any existing choice.
  * Past numbers are not touched: they carry no account key, so they cannot be traced back.
  */
 export async function GET() {
@@ -28,7 +32,7 @@ export async function GET() {
 
   if (profile.error || !profile.data) return NextResponse.json({ state: "unavailable" });
 
-  const state = await readPerfConsent(profile.data, true);
+  const state = await readPerfConsent(profile.data);
   const layout = state === "on" && (await supportsLayoutShift());
 
   return NextResponse.json(layout ? { state, layout } : { state }, {
@@ -55,5 +59,9 @@ export async function PUT(request: Request) {
 
   if (profile.error || !profile.data) return NextResponse.json({ state: "unavailable" });
 
-  return NextResponse.json({ state: await writePerfConsent(profile.data, parsed.data.enabled) });
+  const initial = "initial" in parsed.data;
+
+  return NextResponse.json({
+    state: await writePerfConsent(profile.data, parsed.data.enabled, initial),
+  });
 }

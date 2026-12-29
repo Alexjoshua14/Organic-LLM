@@ -27,7 +27,12 @@ const link = "text-foreground underline decoration-foreground/40 hover:decoratio
  * same schema the server validates against.
  */
 export function PerfMetricsNotice() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+
+  return isLoaded && isSignedIn && userId ? <AccountNotice key={userId} /> : null;
+}
+
+function AccountNotice() {
   const state = usePerfConsent();
   const reduceMotion = useReducedMotion();
   const [visible, setVisible] = useState(false);
@@ -37,10 +42,10 @@ export function PerfMetricsNotice() {
 
   // Show once, when the server confirms no choice exists yet.
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || state !== "unset" || claimed.current) return;
+    if (state !== "unset" || claimed.current) return;
     claimed.current = true;
     setVisible(true);
-  }, [isLoaded, isSignedIn, state]);
+  }, [state]);
 
   // A new account sees one first-visit notice at a time: onboarding waits while this is up.
   useEffect(() => (visible ? holdOnboarding("perf-metrics-notice") : undefined), [visible]);
@@ -48,12 +53,14 @@ export function PerfMetricsNotice() {
   // Start collecting only after the notice is on screen.
   useEffect(() => {
     if (!visible || recorded.current) return;
-    recorded.current = true;
-
-    const frame = requestAnimationFrame(() => {
-      void setPerfConsent(true).then((ok) => {
-        // If the choice cannot be saved, nothing is collected, so there is nothing to announce.
-        if (!ok) setVisible(false);
+    // The first frame runs before paint. Let the notice reach the screen and
+    // respect any explicit choice made here or on another device in the meantime.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        recorded.current = true;
+        void setPerfConsent(true, "notice").then((ok) => {
+          if (!ok) setVisible(false);
+        });
       });
     });
 

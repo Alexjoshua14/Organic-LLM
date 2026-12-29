@@ -126,8 +126,10 @@ seconds (the click landed on the page already open, or the tab was parked), or w
 - **Account level, server enforced.** `perf_metrics_consent` holds one boolean per account. The
   ingest route drops events from any account that is not `on`. No row, no table, or a failed read
   all mean *do not collect*.
-- **First run.** When no choice exists, the notice appears; collection starts only after it has
-  painted (the account is then recorded as `on`). "Turn off" stops it at once.
+- **First run.** When no choice exists, the notice appears. Collection starts after the notice
+  has painted and the server confirms sharing. The first write only inserts a missing row.
+  If a choice was saved on another device in the meantime, that choice wins. "Turn off"
+  stops local reporting at once.
 - **Settings → Privacy** has the toggle. Turning it off stops new collection on every device.
   The events carry no account key for deleting an individual's past records. The optional
   `perf_prune()` job uses a default retention period of 90 days.
