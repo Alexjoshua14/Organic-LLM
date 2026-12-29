@@ -227,6 +227,13 @@ for (const {
       page.on("pageerror", (error) => errors.push(error.message));
       await open(page, dark, `surface=${surface}&${flags}`, touch ? 32 : 0);
       await expect(page.locator("[data-loading-composer]")).toBeVisible();
+      // A weight that lands mid-handoff changes the height of lines that mix weights by up to a
+      // pixel. This test is about the layout, so have every face ready before measuring.
+      await page.evaluate(async () => {
+        await Promise.all(
+          [300, 400, 500, 700].map((weight) => document.fonts.load(`${weight} 1em Satoshi`))
+        );
+      });
       const capture = process.env.LOADING_CAPTURES;
       const save = async (state: string) => {
         if (capture && browserName === "chromium") {
@@ -262,6 +269,8 @@ for (const {
       if (!reduce) expect(ready.motion).toBe("thread-arrive");
       await expect(page.locator("[data-loading-composer], [data-thread-loading]")).toHaveCount(0);
 
+      const replyBottoms = `Reply bottoms: ${[start, ...frames].map((frame) => frame.replyBottom)}`;
+
       for (const frame of [start, ...frames]) {
         expect(frame.page).toEqual(ready.page);
         expect(frame.root).toEqual(ready.root);
@@ -275,7 +284,10 @@ for (const {
         if (!frame.loading && !flags.includes("empty")) {
           expect(frame.replyBottom).not.toBeNull();
           // The follower stops within one pixel of the bottom. WebKit also rounds scrollTop.
-          expect(Math.abs(frame.replyBottom! - ready.replyBottom!)).toBeLessThanOrEqual(2);
+          expect(
+            Math.abs(frame.replyBottom! - ready.replyBottom!),
+            replyBottoms
+          ).toBeLessThanOrEqual(2);
           expect(frame.replyBottom!).toBeGreaterThan(0);
           expect(frame.replyBottom!).toBeLessThanOrEqual(frame.dock[1]);
         }
