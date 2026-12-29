@@ -181,7 +181,7 @@ jobs:
         timeout-minutes: 3
         run: bunx playwright test -c tests/e2e/scroll.playwright.config.ts --project webkit-zoom
 
-      - name: Admin performance dashboard and telemetry
+      - name: Chat loading, admin performance dashboard and telemetry
         timeout-minutes: 3
         run: >-
           bun run test:e2e -c tests/e2e/perf-dashboard.playwright.config.ts

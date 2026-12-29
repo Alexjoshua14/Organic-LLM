@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 
 import "./zod-first";
@@ -7,7 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import { arcadiaMessages } from "./arcadia-sample";
 import { chatContextValue } from "./browser-lab";
-import { DESKTOP_SIDEBAR_TRIGGER_CLASS, PHONE_SIDEBAR_TRIGGER_CLASS } from "./shell-chrome";
+import { ChatShell } from "./chat-shell";
 
 import {
   ArcadiaPersistentHost,
@@ -17,15 +16,11 @@ import { Providers } from "@/app/providers";
 import { Chat } from "@/components/chat/chat";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { Conversation } from "@/components/third-party/ai-elements/conversation";
-import { glass } from "@/components/design-system/primitives";
-import { ControlCluster } from "@/components/layout/countrol-cluster";
 import Page from "@/components/layout/page";
-import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
 import { setPerfConsentOn, setPerfSessionAllowed } from "@/lib/perf/enabled";
 import { startJourney } from "@/lib/perf/trace-store";
-import { cn } from "@/lib/utils";
 
 /**
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
@@ -70,32 +65,6 @@ if (benchmark && !params.has("network") && !snapshot)
   throw new Error("Missing Arcadia load fixture");
 const chatData = snapshot ?? example;
 
-/** SessionShell's fixed controls and page box, without its session, cookies and voice. */
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <ChatContext.Provider value={chatContextValue}>
-      <TTSProvider>
-        <SidebarProvider defaultOpen={sidebarOpen}>
-          {sidebarOpen ? <div className="hidden w-64 shrink-0 md:block" /> : null}
-          <ControlCluster />
-          <main className="app-shell grow w-full overflow-hidden bg-transparent h-full min-h-dvh">
-            <div
-              className={cn(glass(), PHONE_SIDEBAR_TRIGGER_CLASS)}
-              data-mobile-nav-chrome="sidebar-trigger"
-            >
-              <SidebarTrigger />
-            </div>
-            <div className={DESKTOP_SIDEBAR_TRIGGER_CLASS}>
-              <SidebarTrigger />
-            </div>
-            {children}
-          </main>
-        </SidebarProvider>
-      </TTSProvider>
-    </ChatContext.Provider>
-  );
-}
-
 function application(data: ChatSnapshot, previous = false) {
   const chat = (
     <div key={data.thread.id} className="w-full h-full">
@@ -108,7 +77,7 @@ function application(data: ChatSnapshot, previous = false) {
 
   return (
     <Providers>
-      <Shell>
+      <ChatShell sidebarOpen={sidebarOpen}>
         {(benchmark || reporting) && previous && (
           <button className="fixed top-1/2 left-1/2 z-50" type="button" onClick={openThread}>
             Open next thread
@@ -129,7 +98,7 @@ function application(data: ChatSnapshot, previous = false) {
             chat
           )}
         </Page>
-      </Shell>
+      </ChatShell>
     </Providers>
   );
 }
