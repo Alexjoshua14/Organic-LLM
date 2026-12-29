@@ -1,11 +1,14 @@
 import type { GatewayProviderOptions } from "@ai-sdk/gateway";
-import type { ModelMessage } from "ai";
+import type { ModelMessage, ToolSet } from "ai";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
-import { smoothStream, streamText } from "ai";
+import { isStepCount, smoothStream, streamText } from "ai";
 
+import { isAdminUser } from "@/lib/admin/read-admin-profile";
+import { prepareChatCompletionStep } from "@/lib/api/chat-step-completion";
 import { GENERIC_SERVER_ERROR, logRouteError } from "@/lib/api/client-safe-error";
 import { BTW_SYSTEM_PROMPT } from "@/lib/chat/btw-context";
+import { createBtwTicketTools } from "@/lib/llm/btw-ticket-tools";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
 import { createLogger } from "@/lib/logger";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
@@ -17,6 +20,8 @@ const logger = createLogger("lib/api/run-btw-stream.ts");
 
 /** Side answers stay short; the main thread is where long work happens. */
 const BTW_MAX_OUTPUT_TOKENS = 2_000;
+/** Find a ticket, show it, one retry, then the answer. */
+const BTW_MAX_STEPS = 4;
 
 export type RunBtwStreamParams = {
   sbUserId: string;
@@ -29,20 +34,37 @@ export type RunBtwStreamParams = {
 };
 
 /**
- * Streams a `/btw` answer: no tools, the thread snapshot in the instructions, and the same
- * plan budget, ZDR, and gateway attribution as a main chat turn.
+ * Streams a `/btw` answer: the thread snapshot in the instructions, read-only ticket lookups as
+ * the only tools, and the same plan budget, ZDR, and gateway attribution as a main chat turn.
  */
 export function runBtwStream(params: RunBtwStreamParams): Response {
   const { sbUserId, clerkUserId, modelId, effort, zeroDataRetention } = params;
 
+  const budgetHooks = createLlmBudgetHooks({
+    ownerId: sbUserId,
+    clerkUserId,
+    modelId,
+    operation: "btw",
+    route: "/api/chat/[id]/btw",
+  });
+  const tools: ToolSet = createBtwTicketTools({
+    ownerId: sbUserId,
+    canUseDeploymentGithub: () => isAdminUser(clerkUserId),
+  });
   const result = streamText({
-    ...createLlmBudgetHooks({
-      ownerId: sbUserId,
-      clerkUserId,
-      modelId,
-      operation: "btw",
-      route: "/api/chat/[id]/btw",
-    }),
+    ...budgetHooks,
+    async prepareStep({ stepNumber, messages }) {
+      await budgetHooks.prepareStep();
+
+      return prepareChatCompletionStep({
+        stepNumber,
+        maxSteps: BTW_MAX_STEPS,
+        hasTools: true,
+        messages,
+      });
+    },
+    tools,
+    stopWhen: isStepCount(BTW_MAX_STEPS),
     model: modelId,
     instructions: appendTurnSystemTail(
       `${BTW_SYSTEM_PROMPT}\n\n<conversation_snapshot>\n${params.snapshotText}\n</conversation_snapshot>`,
