@@ -35,11 +35,12 @@ export default function Page({
       data-page-chrome={chrome}
       className={cn(
         "app-shell relative",
-        `h-dvh w-full max-w-dvw overflow-x-hidden page-transform`,
+        "h-dvh w-full max-w-dvw overflow-x-hidden",
         !transparentBackground && !liquidChromeBackground && "bg-background",
         liquidChromeBackground && "page-liquid-chrome",
         "text-primary",
-        insetChrome && "md:inset-shadow-xs",
+        insetChrome &&
+          "sidebar-motion md:inset-shadow-xs md:transition-[margin-top,height,border-top-left-radius,border-top-width,border-left-width,box-shadow]",
         "flex flex-col items-center justify-center gap-4",
         open &&
           insetChrome &&

@@ -283,6 +283,20 @@ The browser executables must match the installed Playwright version; optional
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` and `PLAYWRIGHT_WEBKIT_EXECUTABLE_PATH` overrides support
 existing compatible test binaries.
 
+## Desktop sidebar
+
+The rail, its reserved width, the inset page and the top controls share `.sidebar-motion` in
+`styles/globals.css`. The Tailwind ease-in-out curve keeps those edges together over 250 ms on
+open and 200 ms on close. A second toggle reverses the native transitions in place. The rail
+uses translate, while the width transition keeps the composer inside its pane.
+
+The fixed toggle sits in the title's path. The title fades out in the first 75 ms of closing
+and fades in over the final 100 ms of opening, after it clears the toggle. Reduced motion
+skips both the travel and the fade. Mobile keeps its separate sheet.
+
+`tests/e2e/sidebar-motion.spec.ts` samples intermediate frames in the actual Arcadia shell
+fixture and checks rapid keyboard reversals, draft focus, a tall desktop and the phone sheet.
+
 ## Multiagent recipient disclosure
 
 The header's recipient pills use the shared `glass()` surface and Framer Motion to expand

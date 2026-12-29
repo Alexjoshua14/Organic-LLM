@@ -329,10 +329,6 @@
   h6 {
     @apply cursor-default select-none font-commissioner;
   }
-
-  .page-transform {
-    @apply transition-all duration-150;
-  }
 }
 
 /* User font preference (applied by FontProvider) */
@@ -437,6 +433,33 @@ body.font-theme-commissioner {
 @media (min-width: 768px) {
   :root {
     --workspace-chrome-top: 0px;
+  }
+
+  /* The rail, its reserved width, the page inset and the corner controls move together.
+     Native transitions reverse from the current position on a second toggle. */
+  .sidebar-motion {
+    @apply duration-200 ease-in-out;
+  }
+
+  [data-sidebar-state="expanded"] .sidebar-motion {
+    @apply duration-250;
+  }
+
+  /* The toggle stays fixed. Clear its hit area before the title travels behind it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar-wordmark {
+      @apply transition-opacity delay-150 duration-100 ease-out;
+    }
+
+    [data-collapsible="offcanvas"] .sidebar-wordmark {
+      @apply opacity-0 delay-0 duration-75;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-motion {
+      transition-property: none;
+    }
   }
 
   main.app-shell:has([data-page-nav-row]) {
