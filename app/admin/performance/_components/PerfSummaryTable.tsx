@@ -1,5 +1,6 @@
 import { Check, Minus, X } from "lucide-react";
 
+import { formatShare } from "./format";
 import { PerfSparkline } from "./PerfSparkline";
 
 import {
@@ -56,18 +57,21 @@ function Verdict({ row }: { row: PerfSummaryRow }) {
 
 /** Thin meter: share of samples at or under the budget. The percentage beside it carries the value. */
 function Meter({ share, budget }: { share: number; budget: number }) {
-  const pct = Math.round(share * 100);
+  const pct = formatShare(share);
 
   return (
     <span className="inline-flex items-center gap-2">
       <span
-        aria-label={`${pct}% of samples at or under ${budget} milliseconds`}
+        aria-label={`${pct} of samples at or under ${budget} milliseconds`}
         className="h-1 w-20 overflow-hidden rounded-full bg-muted"
         role="img"
       >
-        <span className="block h-full rounded-full bg-foreground/70" style={{ width: `${pct}%` }} />
+        <span
+          className="block h-full rounded-full bg-foreground/70"
+          style={{ width: `${share * 100}%` }}
+        />
       </span>
-      <span className="tabular-nums">{pct}%</span>
+      <span className="tabular-nums">{pct}</span>
     </span>
   );
 }
@@ -97,7 +101,7 @@ export function PerfSummaryTable({
           {PERF_MIN_SAMPLES_P99}); until then the verdict says so instead of guessing.
         </p>
         <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[56rem] border-collapse">
+          <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-border">
                 <th className={th}>Action</th>
@@ -117,8 +121,11 @@ export function PerfSummaryTable({
                   key={`${row.journey}|${row.phase}|${row.route}|${row.device}`}
                   className="border-b border-border/60 last:border-0"
                 >
-                  <td className={`${td} font-sans text-foreground`}>
+                  <td className={`${td} min-w-44 font-sans text-foreground`}>
                     {PERF_JOURNEY_LABELS[row.journey]}
+                    <span className="block text-muted-foreground">
+                      {PERF_PHASE_LABELS[row.phase]}
+                    </span>
                   </td>
                   <td className={td}>{row.route}</td>
                   <td className={td}>{row.device}</td>
@@ -160,11 +167,14 @@ export function PerfSummaryTable({
 
       <section aria-labelledby="trend-heading" className="space-y-2">
         <h2 className="text-sm font-medium" id="trend-heading">
-          Daily p95 trend
+          Combined daily p95 across all pages, devices and legacy measurements
         </h2>
         <ul className="divide-y divide-border/60 rounded-lg border border-border">
           {PERF_JOURNEYS.map((journey) => (
-            <li key={journey} className="flex items-center justify-between gap-4 px-3 py-2">
+            <li
+              key={journey}
+              className="flex flex-wrap items-center justify-between gap-inline-md px-3 py-2"
+            >
               <span className="text-xs">{PERF_JOURNEY_LABELS[journey]}</span>
               <PerfSparkline
                 label={PERF_JOURNEY_LABELS[journey]}
@@ -195,9 +205,13 @@ export function PerfSummaryTable({
 
           return (
             <details key={journey} className="rounded-lg border border-border px-3 py-2">
-              <summary className="cursor-pointer text-xs">{PERF_JOURNEY_LABELS[journey]}</summary>
-              <StepsTable kind="Time spent" rows={spent} />
-              <StepsTable kind="Milestone (since the start)" rows={milestones} />
+              <summary className="organic-focus w-fit cursor-pointer rounded-md py-inset-sm text-xs">
+                {PERF_JOURNEY_LABELS[journey]}
+              </summary>
+              <div className="overflow-x-auto">
+                <StepsTable kind="Time spent" rows={spent} />
+                <StepsTable kind="Milestone (since the start)" rows={milestones} />
+              </div>
             </details>
           );
         })}
