@@ -7,6 +7,12 @@ import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
 import { randomUUID } from "crypto";
 
+import {
+  describeSubagentFinish,
+  isSubagentFinishReason,
+  type SubagentFinishReason,
+} from "./finish-reason";
+
 /**
  * Message conventions inside a subagent's own thread. The orchestrator's assignment arrives as a
  * `user` turn tagged `source: "orchestrator"`, so the worker reads its thread like any chat.
@@ -46,8 +52,20 @@ export type SubagentReplyMessageMetadata = {
   goalId: string;
   modelId: string;
   failed?: true;
+  /** Why the run ended. Older replies omit it. */
+  finishReason?: SubagentFinishReason;
   contextUsage?: ContextBudgetUsage;
 };
+
+/** How the run behind a reply ended, or null when it just finished or never said. */
+export function subagentReplyFinish(message: UIMessage | undefined): string | null {
+  const metadata = message?.metadata as Partial<SubagentReplyMessageMetadata> | undefined;
+
+  return metadata?.source === SUBAGENT_REPLY_MESSAGE_SOURCE &&
+    isSubagentFinishReason(metadata.finishReason)
+    ? describeSubagentFinish(metadata.finishReason, metadata.failed !== true)
+    : null;
+}
 
 /** Plain text of a UI message (text parts only). */
 export function uiMessageText(message: UIMessage, trim = true): string {
@@ -123,6 +141,7 @@ export function buildSubagentReplyMessage(args: {
   goalId: string;
   modelId: string;
   failed?: boolean;
+  finishReason?: SubagentFinishReason;
   id?: string;
   toolParts?: UIMessage["parts"];
   contextUsage?: ContextBudgetUsage;
@@ -135,6 +154,7 @@ export function buildSubagentReplyMessage(args: {
       goalId: args.goalId,
       modelId: args.modelId,
       ...(args.failed ? { failed: true as const } : {}),
+      ...(args.finishReason ? { finishReason: args.finishReason } : {}),
       ...(args.contextUsage ? { contextUsage: args.contextUsage } : {}),
     },
     parts: [...(args.toolParts ?? []), { type: "text", text: args.text }],
