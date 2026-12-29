@@ -128,12 +128,14 @@ export type RunSubagentThreadTurnInput = {
 
 /**
  * A run shares its route's 300 seconds with the orchestrator's own reply, so work and report
- * together stay under four minutes. Past the first mark a run stops calling tools; past the
- * second it is stopped, and reports from what it had.
+ * together aim for under four minutes. Past the first mark a run stops calling tools; past the
+ * second it is stopped, and reports from what it had. The SDK waits for a tool that is still
+ * running, so one started late can push past that; the report then gets the shorter time.
  */
 const WRAP_UP_AFTER_MS = 120_000;
 const WORK_TIMEOUT_MS = 180_000;
 const REPORT_TIMEOUT_MS = 40_000;
+const LATE_REPORT_TIMEOUT_MS = 20_000;
 
 const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const {
@@ -219,22 +221,34 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const startedAt = Date.now();
   const abortSignal = AbortSignal.timeout(WORK_TIMEOUT_MS);
   const run: { progress?: SubagentRunProgress } = {};
+  const limitHooks = withSubagentCostLimits(budgetHooks, {
+    instructions,
+    toolSchemaText,
+    research,
+    modelId: options.model,
+    wrapUpAt: startedAt + WRAP_UP_AFTER_MS,
+    onStepReady: (progress) => {
+      run.progress = progress;
+    },
+  });
   // Null when time ran out: what the run had gathered can still become a report.
   const result = await generateText({
     ...options,
     onToolExecutionStart: toolHooks?.onToolExecutionStart,
     onToolExecutionEnd: toolHooks?.onToolExecutionEnd,
     messages,
-    ...withSubagentCostLimits(budgetHooks, {
-      instructions,
-      toolSchemaText,
-      research,
-      modelId: options.model,
-      wrapUpAt: startedAt + WRAP_UP_AFTER_MS,
-      onStepReady: (progress) => {
-        run.progress = progress;
-      },
-    }),
+    ...limitHooks,
+    onStepFinish: async (step) => {
+      // The SDK stops between steps, so time can run out right after a tool returned.
+      if (run.progress) {
+        run.progress = {
+          ...run.progress,
+          steps: [...run.progress.steps, step],
+          messages: [...run.progress.messages, ...step.response.messages],
+        };
+      }
+      await limitHooks.onStepFinish(step);
+    },
     instructions,
     maxOutputTokens: limits.maxOutputTokens,
     tools,
@@ -277,7 +291,10 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
         ...budgetHooks,
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(
-          Math.max(REPORT_TIMEOUT_MS, startedAt + WORK_TIMEOUT_MS - Date.now())
+          Math.max(
+            LATE_REPORT_TIMEOUT_MS,
+            startedAt + WORK_TIMEOUT_MS + REPORT_TIMEOUT_MS - Date.now()
+          )
         ),
       }).catch((error: unknown) => {
         const what = !result

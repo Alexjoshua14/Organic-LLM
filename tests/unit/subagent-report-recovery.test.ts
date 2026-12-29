@@ -219,6 +219,75 @@ describe("a reply cut off at its output limit", () => {
   });
 });
 
+describe("a run that is out of time", () => {
+  const realTimeout = AbortSignal.timeout;
+  let work: AbortController;
+
+  beforeEach(() => {
+    work = new AbortController();
+    AbortSignal.timeout = (ms) =>
+      ms === 180_000 ? work.signal : realTimeout.call(AbortSignal, ms);
+  });
+  afterEach(() => {
+    AbortSignal.timeout = realTimeout;
+  });
+  const timeOut = () => work.abort(new DOMException("Timed out.", "TimeoutError"));
+  /** Time runs out while the model is answering the nth request. */
+  const timeOutDuring = (nth: number) => {
+    const next = gateway.script.shift.bind(gateway.script);
+
+    gateway.script.shift = () => {
+      if (gateway.requests.length !== nth) return next();
+      timeOut();
+      throw work.signal.reason;
+    };
+  };
+
+  test("reports from what it had when a model call is stopped", async () => {
+    gateway.script.push([thinking, readItem()], [says(REPORT)]);
+    timeOutDuring(2);
+    const run = await runAssignment({ items: ["Alpha evidence."] });
+
+    expect(run).toMatchObject({ text: REPORT, failed: false, states: ["working", "done"] });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
+    expect(gateway.requests).toHaveLength(3);
+    expectReportRequest(["Alpha evidence.", "time for this assignment is up"]);
+  });
+
+  test("still answers when no tool had run yet", async () => {
+    gateway.script.push([says(REPORT)]);
+    timeOutDuring(1);
+    const run = await runAssignment();
+
+    expect(run).toMatchObject({ text: REPORT, failed: false });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
+  });
+
+  test("waits for a running tool, so its result is in the report", async () => {
+    gateway.script.push([thinking, readItem()], [says(REPORT)]);
+    const run = await runAssignment({
+      items: ["Alpha evidence."],
+      onActivity: ({ calls }) => {
+        if (calls.length > 0 && !work.signal.aborted) timeOut();
+      },
+    });
+
+    expect(run).toMatchObject({ text: REPORT, failed: false });
+    expect(gateway.requests).toHaveLength(2);
+    expectReportRequest(["Alpha evidence."]);
+  });
+
+  test("is blocked, with the limit named, when that report fails too", async () => {
+    gateway.script.push([thinking, readItem()]);
+    timeOutDuring(2);
+    const run = await runAssignment({ items: ["Alpha evidence."] });
+
+    expect(run.text).toContain("ran out of time, and the report request failed");
+    expect(run).toMatchObject({ failed: true, states: ["working", "blocked"] });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
+  });
+});
+
 test("the stand-in endpoint refuses the request that failed in production", () => {
   const prompt = [
     { role: "user", content: [{ type: "text", text: "Goal." }] },
