@@ -1,5 +1,5 @@
 {
   "title": "Admins can explore real conversation speeds",
-  "detail": "The performance dashboard charts shared timings by page and device. See how often conversations are ready within 250 ms and how long earlier messages take to appear.",
+  "detail": "See how often conversations are ready within 250 ms, how quickly older messages appear and how much pages shift. Compare shared measurements by page, device and app version.",
   "path": "app/admin/performance/page.tsx"
 }
