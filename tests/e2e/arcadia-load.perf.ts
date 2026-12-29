@@ -29,7 +29,7 @@ function fixture(directory: string, thread: LoadThread) {
   const last = snapshot.messages.at(-1);
   // Every final message ends in plain text, including the last paragraph of a rich answer.
   const tail = last?.parts
-    .find((part) => part.type === "text")
+    .findLast((part) => part.type === "text")
     ?.text.trim()
     .split("\n")
     .at(-1)
@@ -177,13 +177,15 @@ async function measure(
     const rows = scroller.locator("[data-dissect-origin], .user-message-surface");
 
     // Check the entire visible page in order, including a cut through the middle of a turn.
-    await expect(rows).toHaveCount(snapshot.messages.length);
+    const visible = snapshot.messages.filter((message) => message.role !== "system");
+
+    await expect(rows).toHaveCount(visible.length);
     const contents = await rows.evaluateAll((elements) =>
       elements.map((el) => el.getAttribute("data-dissect-origin") ?? el.textContent)
     );
 
     expect(contents).toEqual(
-      snapshot.messages.map((message) =>
+      visible.map((message) =>
         message.role === "assistant"
           ? message.id
           : expect.stringContaining(
@@ -199,6 +201,12 @@ async function measure(
     if (thread === "long") await expect(scroller.locator(".user-message-faded")).toHaveCount(5);
     // The field notes exceed the character limit. The short CSV exceeds the line limit.
     if (thread === "mixed") await expect(scroller.locator(".user-message-faded")).toHaveCount(2);
+    if (thread === "tools") {
+      await expect(scroller).not.toContainText("Worker heartbeat");
+      await expect(scroller.getByText("Checked memories", { exact: true })).toBeAttached();
+      await expect(rows.last().getByText("Searched 2 sources", { exact: true })).toBeAttached();
+      await expect(rows.last()).toContainText("I’ll compare two field guides.");
+    }
     if (thread === "report") {
       await expect(rows.last().locator("table").first()).toContainText("42°");
       await expect(

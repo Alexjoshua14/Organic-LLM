@@ -39,6 +39,7 @@ and fresh-open median. A single slow case can trigger the warning or block the r
 | 0, 1, 2 | Empty style picker, first unanswered prompt and an exchange that fits without scrolling |
 | 4, 18 | A long formatted answer, consecutive prompts and code blocks |
 | 9, 10, 11 | Both sides of the ten-message limit, an exact page and a page starting mid-turn |
+| 13 | Saved tool activity, text before and after a search, and a hidden system event |
 | 50 | Three histories with matching replies. Prompts are short, long, or mixed on every page. |
 | 222 | The original reference and a second thread with a large Markdown paste and a formatted reply |
 | 1,400 | A long history with varied lengths, structured text and multilingual content |
@@ -49,7 +50,7 @@ and fresh-open median. A single slow case can trigger the warning or block the r
 | Transcript and composer | The two components mount separately at desktop width with reduced motion. |
 | Fresh open | The shell and chat mount with the actual serialized page for each history. |
 | Switch | A click in a populated shell opens the reference, an empty thread or the large paste. The phone-width case opens the eleven-message thread. |
-| Delayed switch | The 222-message reference, mixed 50-message thread at phone width and 1,400-message history each include their own measured preparation, response parsing, rendering and active-stream check. Playwright adds 50 ms per request. Both round trips count toward the same 250 ms budget. |
+| Delayed switch | The 222-message reference, saved tool results, mixed 50-message thread at phone width and 1,400-message history each include their own measured preparation, response parsing, rendering and active-stream check. Playwright adds 50 ms per request. Both round trips count toward the same 250 ms budget. |
 
 Phone-width cases allow motion. Desktop cases use reduced motion. The browser marks readiness
 on the frame after the newest message is in position and the editor is editable. Empty threads

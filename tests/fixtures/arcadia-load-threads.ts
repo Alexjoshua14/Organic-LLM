@@ -12,6 +12,7 @@ export const LOAD_THREADS = {
   nine: { count: 9, label: "9 messages, last prompt unanswered" },
   ten: { count: 10, label: "10 messages, exactly one page" },
   eleven: { count: 11, label: "11 messages, split turn" },
+  tools: { count: 13, label: "13 messages, saved tool results" },
   short: { count: 50, label: "50 messages, short prompts" },
   long: { count: 50, label: "50 messages, long prompts" },
   mixed: { count: 50, label: "50 messages, mixed prompts" },
@@ -96,7 +97,57 @@ function reply(turn: number) {
   }
 }
 
+/** Completed activity stays in the saved reply. No tool, model or remote source runs. */
+function toolThread() {
+  const messages = arcadiaMessages(6);
+
+  messages[5].parts.unshift({
+    type: "tool-search_memories",
+    toolCallId: "notes",
+    state: "output-available",
+    input: { query: "field notes" },
+    output: {
+      success: true,
+      query: "field notes",
+      count: 1,
+      memories: [{ id: "bank", memory: "We watched from the east bank." }],
+    },
+  });
+  messages[11].parts.unshift(
+    { type: "text", text: "I’ll compare two field guides." },
+    {
+      type: "tool-web_search",
+      toolCallId: "guides",
+      state: "output-available",
+      input: { query: "rainbow optics" },
+      output: {
+        results: [
+          {
+            title: "Reflection",
+            url: "https://example.org/reflection",
+            text: "Light reflects inside a drop.",
+          },
+          {
+            title: "Dispersion",
+            url: "https://example.org/dispersion",
+            text: "Each color leaves at a different angle.",
+          },
+        ],
+      },
+    }
+  );
+  // An internal event occupies a slot on the page without creating a chat bubble.
+  messages.splice(6, 0, {
+    id: "status",
+    role: "system",
+    parts: [{ type: "text", text: "Worker heartbeat" }],
+  });
+
+  return messages;
+}
+
 export function loadThreadMessages(thread: LoadThread): UIMessage[] {
+  if (thread === "tools") return toolThread();
   const { count } = LOAD_THREADS[thread];
   const messages = arcadiaMessages(Math.ceil(count / 2), thread === "paste").slice(0, count);
 

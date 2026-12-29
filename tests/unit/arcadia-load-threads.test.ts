@@ -50,6 +50,19 @@ describe("Arcadia benchmark threads", () => {
     }
   });
 
+  test("the tool case keeps saved activity and the system event on the first page", () => {
+    const page = loadThreadMessages("tools").slice(-10);
+
+    expect(page.filter((m) => m.role === "system")).toHaveLength(1);
+    expect(page.flatMap((m) => m.parts.map((part) => part.type))).toContain("tool-search_memories");
+    expect(
+      page
+        .at(-1)
+        ?.parts.slice(0, 3)
+        .map((p) => p.type)
+    ).toEqual(["text", "tool-web_search", "text"]);
+  });
+
   test("the last page also exercises rich replies, back-to-back prompts and large pastes", () => {
     const followups = loadThreadMessages("followups").slice(-10);
     const report = text(loadThreadMessages("report").at(-1)!);

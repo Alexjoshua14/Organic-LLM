@@ -51,6 +51,7 @@ export const SCENARIOS = [
     name: "Delayed · 50 mixed messages on phone",
     phone: true,
   },
+  { id: "network-tools", stage: "network", thread: "tools", name: "Delayed · saved tool results" },
   { id: "network-large", stage: "network", thread: "large", name: "Delayed · 1,400 messages" },
 ] as const satisfies readonly {
   id: string;
