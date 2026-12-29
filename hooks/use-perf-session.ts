@@ -15,19 +15,19 @@ import {
   subscribePerfConsent,
 } from "@/lib/perf/consent";
 import { perfRouteTemplate } from "@/lib/perf/events";
-import { initPerfObservers } from "@/lib/perf/measure";
+import { initPerfObservers, stopPerfObservers } from "@/lib/perf/measure";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import {
   discardActivePerfTrace,
   getActiveJourneyId,
-  getPerfSnapshot,
+  clearPerfTraces,
   clearPerfHistory,
   mark,
   markAt,
   startJourney,
 } from "@/lib/perf/trace-store";
 
-function seedNavigationTimings(): () => void {
+function seedNavigationTimings(): void {
   const nav = performance.getEntriesByType("navigation")[0] as
     | PerformanceNavigationTiming
     | undefined;
@@ -42,27 +42,10 @@ function seedNavigationTimings(): () => void {
       markAt(PERF_PHASES.navFcp, entry.startTime);
     }
   }
+}
 
-  let disposed = false;
-  let observer: PerformanceObserver | undefined;
-
-  try {
-    observer = new PerformanceObserver((list) => {
-      if (disposed || getActiveJourneyId() !== "load") return;
-      const entries = list.getEntries();
-      const last = entries[entries.length - 1];
-
-      if (last) markAt(PERF_PHASES.navLcp, last.startTime);
-    });
-    observer.observe({ type: "largest-contentful-paint", buffered: true });
-  } catch {
-    // LCP not supported
-  }
-
-  return () => {
-    disposed = true;
-    observer?.disconnect();
-  };
+function markLoadPaint(time: number) {
+  if (getActiveJourneyId() === "load") markAt(PERF_PHASES.navLcp, time);
 }
 
 /** Routes whose first paint is measured when they are the initial document. */
@@ -112,21 +95,26 @@ export function usePerfSession({
 
     setEnabled(isPerfEnabled());
 
+    const stop = () => {
+      setPerfSessionAllowed(false);
+      stopPerfObservers();
+      discardActivePerfTrace();
+    };
+
     if (!collecting) {
       discardActivePerfTrace();
 
-      return () => setPerfSessionAllowed(false);
+      return stop;
     }
 
-    // Before any journey can finish: the long-task and LCP observers, and a larger resource buffer.
-    initPerfObservers();
+    const measureLoad = loadEligible.current && window.location.pathname === initialPath.current;
 
-    let disconnect: (() => void) | undefined;
+    initPerfObservers(measureLoad ? markLoadPaint : undefined);
 
-    if (loadEligible.current && window.location.pathname === initialPath.current) {
+    if (measureLoad) {
       // Only an initially signed-in visit to a measured route times from document navigation.
       startJourney("load", `document:${initialPath.current}`, { startedAt: 0 });
-      disconnect = seedNavigationTimings();
+      seedNavigationTimings();
       mark(PERF_PHASES.appHydrated);
       // When every font the page asked for has arrived. Only counts while this load is the
       // journey being timed; a later interaction must not inherit it.
@@ -137,11 +125,7 @@ export function usePerfSession({
         .catch(() => {});
     }
 
-    return () => {
-      setPerfSessionAllowed(false);
-      disconnect?.();
-      discardActivePerfTrace();
-    };
+    return stop;
   }, [isLoaded, isSignedIn, userId]);
 
   // Consent can arrive after auth, or change in Settings without a remount.
@@ -150,7 +134,10 @@ export function usePerfSession({
     () =>
       subscribePerfConsent(() => {
         if (isPerfCollecting()) initPerfObservers();
-        else if (getPerfSnapshot().active) discardActivePerfTrace();
+        else {
+          stopPerfObservers();
+          clearPerfTraces();
+        }
       }),
     []
   );

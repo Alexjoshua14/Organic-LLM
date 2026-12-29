@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { stopPerfObservers } from "@/lib/perf/measure";
 import {
   isPerfReportingAllowed,
   setPerfEnabled,
@@ -33,7 +34,10 @@ export function usePerfInspector(requested: boolean, sessionId?: string | null) 
         if (!allow) {
           setPerfEnabled(false);
           clearPerfHistory();
-          if (!isPerfReportingAllowed()) discardActivePerfTrace();
+          if (!isPerfReportingAllowed()) {
+            stopPerfObservers();
+            discardActivePerfTrace();
+          }
 
           return;
         }

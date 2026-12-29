@@ -245,7 +245,8 @@ const MAX_LONG_TASKS = 200;
 const RESOURCE_BUFFER = 600;
 let longTasks: LongTask[] = [];
 let observersStarted = false;
-let longTaskSupported = false;
+let taskObserver: PerformanceObserver | undefined;
+let paintObserver: PerformanceObserver | undefined;
 /** Not readable from the performance timeline afterwards, so the observer keeps the latest. */
 let lastLcp: { startTime: number; url?: string } | null = null;
 
@@ -254,7 +255,7 @@ let lastLcp: { startTime: number; url?: string } | null = null;
  * default holds only 250 entries) and a long-task observer. Safe to call repeatedly; does nothing
  * where an API is missing, and a missing API reports nothing rather than zero.
  */
-export function initPerfObservers(): void {
+export function initPerfObservers(onLoadPaint?: (time: number) => void): void {
   if (observersStarted || typeof window === "undefined" || typeof performance === "undefined")
     return;
   observersStarted = true;
@@ -265,30 +266,40 @@ export function initPerfObservers(): void {
     // ignore
   }
 
-  try {
-    if (typeof PerformanceObserver !== "undefined") {
-      const supported = PerformanceObserver.supportedEntryTypes ?? [];
+  if (typeof PerformanceObserver === "undefined") return;
+  const supported = PerformanceObserver.supportedEntryTypes ?? [];
 
-      if (supported.includes("longtask")) {
-        longTaskSupported = true;
-        new PerformanceObserver((list) => {
-          for (const e of list.getEntries()) {
-            longTasks.push({ startTime: e.startTime, duration: e.duration });
-          }
-          if (longTasks.length > MAX_LONG_TASKS) longTasks = longTasks.slice(-MAX_LONG_TASKS);
-        }).observe({ type: "longtask", buffered: true });
-      }
-      if (supported.includes("largest-contentful-paint")) {
-        new PerformanceObserver((list) => {
-          const entries = list.getEntries() as Array<PerformanceEntry & { url?: string }>;
-          const last = entries[entries.length - 1];
-
-          if (last) lastLcp = { startTime: last.startTime, url: last.url || undefined };
-        }).observe({ type: "largest-contentful-paint", buffered: true });
-      }
+  if (supported.includes("longtask")) {
+    try {
+      taskObserver = new PerformanceObserver((list, observer) => {
+        if (observer !== taskObserver) return;
+        for (const e of list.getEntries()) {
+          longTasks.push({ startTime: e.startTime, duration: e.duration });
+        }
+        if (longTasks.length > MAX_LONG_TASKS) longTasks = longTasks.slice(-MAX_LONG_TASKS);
+      });
+      taskObserver.observe({ type: "longtask", buffered: true });
+    } catch {
+      taskObserver = undefined;
     }
-  } catch {
-    // unsupported
+  }
+
+  // One observer feeds the local navigation mark and the resource breakdown.
+  if (onLoadPaint || supported.includes("largest-contentful-paint")) {
+    try {
+      paintObserver = new PerformanceObserver((list, observer) => {
+        if (observer !== paintObserver) return;
+        const entries = list.getEntries() as Array<PerformanceEntry & { url?: string }>;
+        const last = entries[entries.length - 1];
+
+        if (!last) return;
+        lastLcp = { startTime: last.startTime, url: last.url || undefined };
+        onLoadPaint?.(last.startTime);
+      });
+      paintObserver.observe({ type: "largest-contentful-paint", buffered: true });
+    } catch {
+      paintObserver = undefined;
+    }
   }
 }
 
@@ -311,7 +322,7 @@ export function collectJourneyDurations(trace: DurationTrace): PerfDurationValue
       ),
     ];
 
-    if (longTaskSupported) out.push(...longTaskDurations(longTasks, window_));
+    if (taskObserver) out.push(...longTaskDurations(longTasks, window_));
 
     if (trace.journey === "load") {
       const nav = performance.getEntriesByType("navigation")[0] as
@@ -330,10 +341,13 @@ export function collectJourneyDurations(trace: DurationTrace): PerfDurationValue
   }
 }
 
-/** Test seam. */
-export function resetPerfObserversForTest(): void {
+/** Release the buffered timings and any retained LCP URL on withdrawal or sign-out. */
+export function stopPerfObservers(): void {
+  taskObserver?.disconnect();
+  paintObserver?.disconnect();
+  taskObserver = undefined;
+  paintObserver = undefined;
   longTasks = [];
   observersStarted = false;
-  longTaskSupported = false;
   lastLcp = null;
 }
