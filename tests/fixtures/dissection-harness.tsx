@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 
 import "./zod-first";
 
@@ -35,11 +36,8 @@ const sidebarOpen = params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
 const benchmark = params.has("benchmark");
-const turns = benchmark ? 111 : 6;
-
-const messages = arcadiaMessages(turns, params.has("paste"));
-
-const chatData = {
+const messages = arcadiaMessages(6, params.has("paste"));
+const example: ChatSnapshot = {
   thread: {
     id: THREAD_ID,
     title: "Rainbow formation",
@@ -55,6 +53,14 @@ const chatData = {
       }
     : { messages }),
 };
+
+// Only the untimed previous thread and the dissection tests use the local example.
+// The load suite supplies the page's real serialized props, either here or via fetch.
+const snapshot = (window as Window & { arcadiaSnapshot?: ChatSnapshot }).arcadiaSnapshot;
+
+if (benchmark && !params.has("network") && !snapshot)
+  throw new Error("Missing Arcadia load fixture");
+const chatData = snapshot ?? example;
 
 /** SessionShell's fixed controls and page box, without its session, cookies and voice. */
 function Shell({ children }: { children: ReactNode }) {
@@ -82,7 +88,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function application(data: typeof chatData, previous = false) {
+function application(data: ChatSnapshot, previous = false) {
   const chat = (
     <div key={data.thread.id} className="w-full h-full">
       <Chat
@@ -145,9 +151,13 @@ if (params.has("transcript")) {
           <Conversation className="flex h-dvh flex-col">
             <ChatThread
               messages={chatData.messages}
-              chatId={THREAD_ID}
+              chatId={chatData.thread.id}
               status="ready"
-              history={{ threadId: THREAD_ID, cursor: "page-one", prepend: () => {} }}
+              history={{
+                threadId: chatData.thread.id,
+                cursor: chatData.olderCursor ?? null,
+                prepend: () => {},
+              }}
             />
           </Conversation>
         </TTSProvider>
@@ -160,9 +170,9 @@ if (params.has("transcript")) {
   root.render(
     application(
       {
-        ...chatData,
-        thread: { ...chatData.thread, id: "00000000-0000-4000-8000-000000000879" },
-        messages: chatData.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
+        ...example,
+        thread: { ...example.thread, id: "00000000-0000-4000-8000-000000000879" },
+        messages: example.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
       },
       true
     )

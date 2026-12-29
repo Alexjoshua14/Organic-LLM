@@ -1,7 +1,14 @@
 import type { Sample, Scenario } from "../tests/helpers/arcadia-load-budget";
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,14 +38,14 @@ function run(title: string, ...args: string[]) {
 
 try {
   run(
-    "Prepare the latest page",
+    "Prepare each encrypted thread",
     "test:integration",
     "tests/integration/arcadia-message-page.test.ts",
     "-t",
     "prepare the Arcadia performance fixture"
   );
   run(
-    "Measure components, full threads and the delayed switch",
+    "Measure components, opens, switches and delayed responses",
     "test:e2e",
     "--config",
     "tests/e2e/arcadia-load.playwright.config.ts"
@@ -47,16 +54,24 @@ try {
   // Read from a fresh directory. A skipped stage cannot reuse numbers from an earlier run.
   const results: Partial<Record<Scenario, Sample[]>> = {};
 
-  for (const scenario of Object.keys(SCENARIOS) as Scenario[]) {
+  for (const { id: scenario } of SCENARIOS) {
     results[scenario] = JSON.parse(readFileSync(join(directory, `${scenario}.json`), "utf8"));
   }
-  const { rows, failed } = checkLoads(results, target);
+  const { rows: timings, failed } = checkLoads(results, target);
+  const rows = timings.map((row) => ({
+    ...row,
+    pageBytes:
+      row.stage === "data"
+        ? statSync(join(directory, `snapshot-${row.thread}.json`)).size
+        : undefined,
+  }));
+  const passed = rows.filter((row) => row.verdict === "pass").length;
   const summary = [
     "### Arcadia load times",
     "",
-    `Budget of **${ARCADIA_BUDGET_MS} ms** per median across ${SAMPLE_COUNT} measured openings. Overruns ${target === "develop" ? "warn" : "fail this check"}. The network case includes page preparation and two ${NETWORK_ROUND_TRIP_MS} ms round trips.`,
+    `**${passed} of ${rows.length} cases** within ${ARCADIA_BUDGET_MS} ms. Each case uses its own median of ${SAMPLE_COUNT} trials. Overruns ${target === "develop" ? "warn" : "fail this check"}. Each delayed switch includes its own page preparation and two ${NETWORK_ROUND_TRIP_MS} ms round trips.`,
     "",
-    "| Scenario | Median (ms) | Range (ms) | Phase medians (ms) | Result |",
+    "| Scenario | Median (ms) | Range (ms) | Page size or phase medians (ms) | Result |",
     "| --- | ---: | ---: | --- | --- |",
   ];
 
@@ -66,6 +81,7 @@ try {
     min,
     max,
     readyMs,
+    pageBytes,
     firstPaintMs,
     responseMs,
     streamMs,
@@ -74,6 +90,7 @@ try {
   } of rows) {
     const phases = [];
 
+    if (pageBytes) phases.push(`${pageBytes} bytes`);
     if (firstPaintMs || unlockedMs) phases.push(`UI ${readyMs.toFixed(1)}`);
     if (firstPaintMs) phases.push(`paint ${firstPaintMs.toFixed(1)}`);
     if (responseMs) phases.push(`page ${responseMs.toFixed(1)}`);

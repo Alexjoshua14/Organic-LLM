@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
-import { arcadiaMessages } from "../fixtures/arcadia-sample";
-import { SAMPLE_COUNT } from "../helpers/arcadia-load-budget";
+import { THREAD_IDS, loadThreadMessages } from "../fixtures/arcadia-load-threads";
+import { SAMPLE_COUNT, dataId } from "../helpers/arcadia-load-budget";
 
 import { GET } from "@/app/api/chat/[id]/arcadia/messages/route";
 import * as ownership from "@/lib/api/require-owned-thread";
@@ -126,34 +126,39 @@ if (benchmarkDirectory) {
       resolveChatBrowserTabTitlePrimary: async () => null,
     }));
     const { default: ArcadiaChatPage } = await import("@/app/sandbox/arcadia/[slug]/page");
-    // Encrypt the seed rows outside the clock. Only the database transport is local.
-    const rows = arcadiaMessages(111).map((message, index) => row(index + 1, message));
-    const samples = [];
+    // Seed outside the clock. Exercise the actual page for every case, including zero rows.
+    for (const id of THREAD_IDS) {
+      const messages = loadThreadMessages(id);
+      const rows = messages.map((message, index) => row(index + 1, message));
+      const expected = messages.slice(-10);
+      const samples = [];
 
-    readMessages = (params) => Response.json(rows.slice(-Number(params.get("limit"))).reverse());
-    for (let i = 0; i <= SAMPLE_COUNT; i++) {
-      requests = [];
-      body = "";
-      const start = performance.now();
+      readMessages = (params) => Response.json(rows.slice(-Number(params.get("limit"))).reverse());
+      for (let i = 0; i <= SAMPLE_COUNT; i++) {
+        requests = [];
+        body = "";
+        const start = performance.now();
 
-      renderToStaticMarkup(await ArcadiaChatPage({ params: Promise.resolve({ slug: THREAD }) }));
-      const ms = performance.now() - start;
-      const data: ChatSnapshot = JSON.parse(body);
+        renderToStaticMarkup(await ArcadiaChatPage({ params: Promise.resolve({ slug: THREAD }) }));
+        const ms = performance.now() - start;
+        const data: ChatSnapshot = JSON.parse(body);
 
-      expect(data.messages).toHaveLength(10);
-      expect(data.messages.at(-1)?.id).toBe("reply-110");
-      expect(data.olderCursor).toBeTruthy();
-      expect(data.newerCursor).toBeTruthy();
-      expect(requests).toHaveLength(3);
-      expect(requests.filter((u) => u.searchParams.has("parent_thread_id"))).toHaveLength(1);
-      expect(
-        requests.find((u) => u.pathname.endsWith("/messages"))?.searchParams.get("limit")
-      ).toBe("11");
-      if (i > 0) samples.push({ ms });
+        expect(data.messages.map((m) => m.id)).toEqual(expected.map((m) => m.id));
+        expect(data.messages.map((m) => m.parts)).toEqual(expected.map((m) => m.parts));
+        if (messages.length > 10) expect(data.olderCursor).toBeTruthy();
+        else expect(data.olderCursor).toBeNull();
+        expect(data.newerCursor).toBeTruthy();
+        expect(requests).toHaveLength(3);
+        expect(requests.filter((u) => u.searchParams.has("parent_thread_id"))).toHaveLength(1);
+        expect(
+          requests.find((u) => u.pathname.endsWith("/messages"))?.searchParams.get("limit")
+        ).toBe("11");
+        if (i > 0) samples.push({ ms });
+      }
+      await Bun.write(join(benchmarkDirectory, `${dataId(id)}.json`), JSON.stringify(samples));
+      await Bun.write(join(benchmarkDirectory, `snapshot-${id}.json`), body);
     }
-    await Bun.write(join(benchmarkDirectory, "data.json"), JSON.stringify(samples));
-    await Bun.write(join(benchmarkDirectory, "snapshot.json"), body);
-  });
+  }, 30_000);
 }
 
 describe("Arcadia paged reads", () => {

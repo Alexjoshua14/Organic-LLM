@@ -2,6 +2,7 @@ import type { Sample, Scenario } from "../helpers/arcadia-load-budget";
 
 import { describe, expect, test } from "bun:test";
 
+import { THREAD_IDS } from "../fixtures/arcadia-load-threads";
 import {
   ARCADIA_BUDGET_MS,
   NETWORK_ROUND_TRIP_MS,
@@ -15,8 +16,8 @@ import {
 const samples = (ms: number) => Array.from({ length: SAMPLE_COUNT }, () => ({ ms }));
 function measurements() {
   return Object.fromEntries(
-    Object.keys(SCENARIOS).map((stage) => [
-      stage,
+    SCENARIOS.map(({ id, stage }) => [
+      id,
       samples(140).map((sample) => {
         if (stage === "network")
           return {
@@ -130,7 +131,39 @@ describe("Arcadia load budget", () => {
       unlockedMs: ARCADIA_BUDGET_MS + 1,
     }));
     expect(checkLoads(results, "main").failed).toBe(true);
-    expect(checkLoads(results, "develop").rows.at(-1)?.verdict).toBe("warning");
+    expect(checkLoads(results, "develop").rows.find(({ id }) => id === "network")?.verdict).toBe(
+      "warning"
+    );
+  });
+
+  test("each thread has its own data and fresh budget, with a unique output file for every case", () => {
+    expect(new Set(SCENARIOS.map(({ id }) => id)).size).toBe(SCENARIOS.length);
+    for (const stage of ["data", "fresh"]) {
+      expect(
+        SCENARIOS.filter((entry) => entry.stage === stage).map(({ thread }) => thread)
+      ).toEqual(THREAD_IDS);
+    }
+  });
+
+  test("no fast history can mask a single slow one or a missing sample", () => {
+    for (const { id, stage } of SCENARIOS) {
+      const results = measurements();
+
+      results[id] = results[id].map((sample) => ({ ...sample, ms: ARCADIA_BUDGET_MS + 1 }));
+      const dev = checkLoads(results, "develop");
+      const main = checkLoads(results, "main");
+
+      expect(dev.failed).toBe(false);
+      expect(dev.rows.filter((row) => row.verdict === "warning").map((row) => row.id)).toEqual([
+        id,
+      ]);
+      expect(main.failed).toBe(true);
+      expect(main.rows.filter((row) => row.verdict === "error").map((row) => row.id)).toEqual([id]);
+      if (stage === "network") delete results[id][0].unlockedMs;
+      else if (stage === "fresh") delete results[id][0].firstPaintMs;
+      else results[id].pop();
+      expect(() => checkLoads(results, "develop")).toThrow();
+    }
   });
 
   test("even develop rejects missing, partial, invalid or bypassed measurements", () => {

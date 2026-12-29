@@ -1,28 +1,44 @@
 import type { Page } from "@playwright/test";
-import type { Sample, Scenario } from "../helpers/arcadia-load-budget";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
+import type { LoadThread } from "../fixtures/arcadia-load-threads";
+import type { LoadCase, Sample } from "../helpers/arcadia-load-budget";
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { buildComponentPage } from "../fixtures/component-browser";
-import { NETWORK_ROUND_TRIP_MS, SAMPLE_COUNT } from "../helpers/arcadia-load-budget";
+import {
+  NETWORK_ROUND_TRIP_MS,
+  SAMPLE_COUNT,
+  SCENARIOS,
+  dataId,
+} from "../helpers/arcadia-load-budget";
 
 const directory = process.env.ARCADIA_LOAD_DIR;
 
 if (!directory) throw new Error("Run bun run test:arcadia-speed to prepare the encrypted fixture");
-const body = readFileSync(join(directory, "snapshot.json"), "utf8");
-const streamPath = `/api/chat/${JSON.parse(body).thread.id}/stream`;
-const server: Sample[] = JSON.parse(readFileSync(join(directory, "data.json"), "utf8"));
-const cases = {
-  composer: "surface=arcadia&presentation=next&rows=0",
-  transcript: "surface=arcadia&paged&transcript",
-  fresh: "surface=arcadia&paged",
-  switch: "surface=arcadia&paged&switch",
-  paste: "surface=arcadia&paged&switch&paste",
-  network: "surface=arcadia&paged&switch&network",
-} satisfies Record<Exclude<Scenario, "data">, string>;
-type BrowserCase = keyof typeof cases;
+
+function fixture(directory: string, thread: LoadThread) {
+  const body = readFileSync(join(directory, `snapshot-${thread}.json`), "utf8");
+  const snapshot: ChatSnapshot = JSON.parse(body);
+  const server: Sample[] = JSON.parse(
+    readFileSync(join(directory, `${dataId(thread)}.json`), "utf8")
+  );
+  const streamPath = `/api/chat/${snapshot.thread.id}/stream`;
+  const last = snapshot.messages.at(-1);
+  // Every final message ends in plain text, including the last paragraph of a rich answer.
+  const tail = last?.parts
+    .find((part) => part.type === "text")
+    ?.text.trim()
+    .split("\n")
+    .at(-1)
+    ?.slice(-38);
+
+  if (last && !tail) throw new Error(`Missing final text for ${thread}`);
+
+  return { body, snapshot, server, streamPath, last, tail };
+}
 
 let openChat: ReturnType<typeof buildComponentPage>;
 let openComposer: ReturnType<typeof buildComponentPage>;
@@ -32,66 +48,98 @@ test.beforeAll(() => {
   openComposer = buildComponentPage("tests/fixtures/core-input-selector-harness.tsx");
 });
 
-async function measure(page: Page, scenario: BrowserCase, sample: number): Promise<Sample> {
-  const params = cases[scenario] + "&benchmark";
-  const switching = params.includes("&switch");
-  const open = scenario === "composer" ? openComposer : openChat;
+async function measure(
+  page: Page,
+  scenario: LoadCase,
+  data: ReturnType<typeof fixture>,
+  sample: number
+): Promise<Sample> {
+  const { stage, thread } = scenario;
+  const { body, snapshot, server, streamPath, last, tail } = data;
+  const switching = stage === "switch" || stage === "network";
+  const params = ["surface=arcadia", "benchmark", "paged"];
+
+  if (switching) params.push("switch");
+  if (stage === "network" || stage === "transcript") params.push(stage);
+  if (stage === "composer") params.push("presentation=next", "rows=0");
+  const open = stage === "composer" ? openComposer : openChat;
+
+  if ("phone" in scenario && scenario.phone) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
   let requests = 0;
   let streamChecks = 0;
 
   // Measure inside the browser from render start or the click, including any fetch.
   // Playwright's polling interval is outside the clock.
-  await page.addInitScript((mode) => {
-    // Rendering and the active-stream request overlap. Record the actual form
-    // unlock separately so the network case waits for both, in either order.
-    if (mode === "network") {
-      const busy = "data-onboarding-composer-busy";
-      const observer = new MutationObserver((changes) => {
-        if (!performance.getEntriesByName("arcadia:response").length) return;
-        const unlocked = changes.some(
-          ({ target }) =>
-            target instanceof HTMLFormElement &&
-            target.isConnected &&
-            !target.hasAttribute(busy) &&
-            target.querySelector(".editor-surface[contenteditable=true]")
-        );
+  await page.addInitScript(
+    ({ mode, props, latestId, tail }) => {
+      if (props) Object.assign(window, { arcadiaSnapshot: JSON.parse(props) });
 
-        if (unlocked) {
-          performance.measure("arcadia:unlocked", "arcadia:open");
-          observer.disconnect();
+      // Rendering and the active-stream request overlap. Record the actual form
+      // unlock separately so the network case waits for both, in either order.
+      if (mode === "network") {
+        const busy = "data-onboarding-composer-busy";
+        const observer = new MutationObserver((changes) => {
+          if (!performance.getEntriesByName("arcadia:response").length) return;
+          const unlocked = changes.some(
+            ({ target }) =>
+              target instanceof HTMLFormElement &&
+              target.isConnected &&
+              !target.hasAttribute(busy) &&
+              target.querySelector(".editor-surface[contenteditable=true]")
+          );
+
+          if (unlocked) {
+            performance.measure("arcadia:unlocked", "arcadia:open");
+            observer.disconnect();
+          }
+        });
+
+        observer.observe(document, { subtree: true, attributes: true, attributeFilter: [busy] });
+      }
+
+      const check = () => {
+        const [started] = performance.getEntriesByName("arcadia:open");
+        if (!started) {
+          requestAnimationFrame(check);
+          return;
         }
-      });
+        const scroller = document.querySelector(".conversation-scroll");
+        const editor = document.querySelector(".editor-surface[contenteditable=true]");
+        const latest = latestId
+          ? scroller?.querySelector(`[data-dissect-origin="${CSS.escape(latestId)}"]`)
+          : Array.from(scroller?.querySelectorAll(".user-message-surface") ?? []).at(-1);
+        // A short exchange can already fit without scrolling. A switch to an empty
+        // thread must mount its real picker and remove the previous conversation.
+        const positioned =
+          scroller &&
+          !scroller.querySelector('[data-dissect-origin^="prior-"]') &&
+          (tail
+            ? latest?.textContent?.includes(tail) &&
+              Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) < 4
+            : scroller.querySelector('[role="radiogroup"][aria-label="Chat style"]'));
 
-      observer.observe(document, { subtree: true, attributes: true, attributeFilter: [busy] });
+        if ((mode === "composer" || positioned) && (mode === "transcript" || editor)) {
+          requestAnimationFrame(() => performance.measure("arcadia:ready", "arcadia:open"));
+        } else {
+          requestAnimationFrame(check);
+        }
+      };
+
+      requestAnimationFrame(check);
+    },
+    {
+      mode: stage,
+      props: stage === "network" || stage === "composer" ? null : body,
+      latestId: last?.role === "assistant" ? last.id : null,
+      tail,
     }
+  );
+  await open(page, true, params.join("&"));
 
-    const check = () => {
-      const [started] = performance.getEntriesByName("arcadia:open");
-      if (!started) {
-        requestAnimationFrame(check);
-        return;
-      }
-      const scroller = document.querySelector(".conversation-scroll");
-      const latest = document.querySelector('[data-dissect-origin="reply-110"]');
-      const editor = document.querySelector(".editor-surface[contenteditable=true]");
-      const positioned =
-        scroller &&
-        scroller.scrollTop > 0 &&
-        Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) < 4 &&
-        latest?.textContent?.includes("one color to your eye.");
-
-      if ((mode === "composer" || positioned) && (mode === "transcript" || editor)) {
-        requestAnimationFrame(() => performance.measure("arcadia:ready", "arcadia:open"));
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-
-    requestAnimationFrame(check);
-  }, scenario);
-  await open(page, true, params);
-
-  if (scenario === "network") {
+  if (stage === "network") {
     // Deliver the real loader's serialized page after the measured server work and a fixed
     // round trip. No live account, database or app server.
     await page.route("**/__fixture__/arcadia", async (route) => {
@@ -119,24 +167,52 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
       (!network ||
         (performance.getEntriesByName("arcadia:unlocked").length &&
           performance.getEntriesByName(location.origin + streamPath, "resource").length)),
-    { switching, network: scenario === "network", streamPath },
+    { switching, network: stage === "network", streamPath },
     { timeout: 10_000 }
   );
-  expect(requests).toBe(scenario === "network" ? 1 : 0);
-  expect(streamChecks).toBe(scenario === "network" ? 1 : 0);
-  if (scenario !== "composer") {
-    await expect(page.locator("[data-dissect-origin]")).toHaveCount(5);
-    await expect(page.locator('[data-dissect-origin="reply-110"]')).toBeInViewport();
-    await expect(
-      page.locator(".conversation-scroll").getByText(/^How does a rainbow form/)
-    ).toHaveCount(5);
+  expect(requests).toBe(stage === "network" ? 1 : 0);
+  expect(streamChecks).toBe(stage === "network" ? 1 : 0);
+  if (stage !== "composer") {
+    const scroller = page.locator(".conversation-scroll");
+    const rows = scroller.locator("[data-dissect-origin], .user-message-surface");
+
+    // Check the entire visible page in order, including a cut through the middle of a turn.
+    await expect(rows).toHaveCount(snapshot.messages.length);
+    const contents = await rows.evaluateAll((elements) =>
+      elements.map((el) => el.getAttribute("data-dissect-origin") ?? el.textContent)
+    );
+
+    expect(contents).toEqual(
+      snapshot.messages.map((message) =>
+        message.role === "assistant"
+          ? message.id
+          : expect.stringContaining(
+              message.parts.find((part) => part.type === "text")!.text.split("\n")[0]
+            )
+      )
+    );
+    await expect(scroller.getByRole("button", { name: "Load earlier messages" })).toHaveCount(
+      snapshot.olderCursor ? 1 : 0
+    );
+    if (last) await expect(rows.last()).toBeInViewport();
+    else await expect(scroller.getByRole("radiogroup", { name: "Chat style" })).toBeInViewport();
+    if (thread === "long") await expect(scroller.locator(".user-message-faded")).toHaveCount(5);
+    // The field notes exceed the character limit. The short CSV exceeds the line limit.
+    if (thread === "mixed") await expect(scroller.locator(".user-message-faded")).toHaveCount(2);
+    if (thread === "report") {
+      await expect(rows.last().locator("table").first()).toContainText("42°");
+      await expect(
+        rows.last().getByRole("region", { name: "JavaScript code" }).first()
+      ).toContainText("Math.atan2");
+      await expect(rows.last()).toContainText("Observation 18");
+    }
   }
-  if (scenario !== "transcript") {
+  if (stage !== "transcript") {
     await expect(page.locator(".editor-surface[contenteditable=true]")).toBeVisible();
   }
-  if (scenario === "paste") {
+  if (thread === "paste") {
     await expect(page.locator(".user-message-faded")).toHaveCount(1);
-    const reply = page.locator('[data-dissect-origin="reply-109"]');
+    const reply = page.locator("[data-dissect-origin]").nth(-2);
 
     await expect(reply.locator("ol > li")).toHaveCount(3);
     await expect(reply.locator("table")).toContainText("Violet");
@@ -166,21 +242,23 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
   );
 }
 
-for (const scenario of Object.keys(cases) as BrowserCase[]) {
-  test(`Arcadia load · ${scenario}`, async ({ context }) => {
+for (const scenario of SCENARIOS) {
+  if (scenario.stage === "data") continue;
+  test(`Arcadia load · ${scenario.name}`, async ({ context }) => {
+    const data = fixture(directory, scenario.thread);
     const samples: Sample[] = [];
 
     for (let i = 0; i <= SAMPLE_COUNT; i++) {
       const page = await context.newPage();
 
       try {
-        const result = await measure(page, scenario, Math.max(0, i - 1));
+        const result = await measure(page, scenario, data, Math.max(0, i - 1));
 
         if (i > 0) samples.push(result);
       } finally {
         await page.close();
       }
     }
-    writeFileSync(join(directory, `${scenario}.json`), JSON.stringify(samples));
+    writeFileSync(join(directory, `${scenario.id}.json`), JSON.stringify(samples));
   });
 }
