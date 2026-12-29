@@ -82,6 +82,7 @@ export function ArcadiaThreadMeta({
 export function ArcadiaPersistentHost({
   children,
   defaultMultitaskView = false,
+  initialClassicComposer,
 }: {
   children: ReactNode;
   /**
@@ -90,6 +91,7 @@ export function ArcadiaPersistentHost({
    * as the first guess keeps the server's first paint in the right mode.
    */
   defaultMultitaskView?: boolean;
+  initialClassicComposer?: boolean;
 }) {
   const slug = useParams<{ slug?: string }>()?.slug ?? "";
   const [meta, setMeta] = useState<ArcadiaThreadMetaProps | null>(null);
@@ -98,6 +100,7 @@ export function ArcadiaPersistentHost({
     <RegisterThreadMetaContext.Provider value={setMeta}>
       <ArcadiaMultitaskProvider
         awaitingThread={meta === null}
+        initialClassicComposer={initialClassicComposer}
         initialHasSubagentThreads={meta?.initialHasSubagentThreads}
         initialMultitaskView={meta?.initialMultitaskView ?? defaultMultitaskView}
         orchestratorThreadId={meta?.orchestratorThreadId}

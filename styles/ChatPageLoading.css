@@ -1,5 +1,5 @@
 /**
- * Chat page loading — one quiet presence on the same Page frame as the thread.
+ * Main chat and Arcadia share a thread frame. Spark keeps its centered presence.
  * Timing tokens: lib/chat/chat-page-loading-timing.ts (--cpl-* must stay in sync).
  */
 
@@ -95,5 +95,76 @@
   .chat-page-loading--exit .chat-page-loading__presence {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* Until the follower can position the scroller, anchor the single content column at its
+   newest end. The auto margin keeps short conversations at the top. */
+[data-thread-prerender] .conversation-scroll {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+[data-thread-prerender] .conversation-scroll > :first-child {
+  flex-shrink: 0;
+  margin-bottom: auto;
+}
+
+.thread-input-shell {
+  border-radius: var(--thread-input-radius, var(--core-input-shell-radius));
+}
+
+.thread-input-shell .thread-input-row {
+  display: var(--thread-input-compact, grid);
+}
+
+.thread-input-footer {
+  display: var(--thread-input-footer, none);
+}
+
+/* Keep the editor mounted and measurable behind its placeholder during hydration. */
+.thread-input-placeholder + [data-core-input-root] {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  visibility: hidden;
+}
+
+/* The dock is visible immediately. Let a quick navigation finish before brightening
+   the placeholder text. Neither phase holds the route open. */
+@media (prefers-reduced-motion: no-preference) {
+  .thread-preview {
+    animation:
+      thread-preview-enter var(--cpl-enter-s) ease-in-out both,
+      thread-preview-breathe var(--cpl-breathe-s) ease-in-out var(--cpl-enter-s) infinite;
+  }
+
+  [data-thread-surface] .conversation-scroll {
+    animation: thread-arrive var(--cpl-exit-s) ease-out;
+  }
+}
+
+@keyframes thread-preview-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes thread-preview-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes thread-arrive {
+  from {
+    opacity: 0.72;
   }
 }

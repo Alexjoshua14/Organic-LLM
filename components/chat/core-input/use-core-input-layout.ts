@@ -65,11 +65,15 @@ export function useCoreInputLayout(
 
     if (typeof ResizeObserver === "undefined") return;
 
-    const observer = new ResizeObserver((entries) => {
-      applyWidth(entries[0]?.contentRect.width ?? 0);
+    // Match the first measurement. Using the content box here drops the border
+    // and flips a shell exactly at the breakpoint after its first paint.
+    const observer = new ResizeObserver(([entry]) => {
+      applyWidth(
+        entry?.borderBoxSize?.[0]?.inlineSize ?? measureTarget.getBoundingClientRect().width
+      );
     });
 
-    observer.observe(measureTarget);
+    observer.observe(measureTarget, { box: "border-box" });
 
     return () => observer.disconnect();
     // Both layouts retain this prompt shell, even when controls move into the options panel.

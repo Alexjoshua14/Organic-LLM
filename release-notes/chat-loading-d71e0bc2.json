@@ -1,0 +1,5 @@
+{
+  "title": "Chat opens at the latest reply with the composer in place",
+  "detail": "Main chat and Arcadia now keep the message box in position as your conversation loads, including on phones and in narrow panes. With reduced motion enabled, the transition stays still.",
+  "path": "components/chat/chat-page-loading.tsx"
+}

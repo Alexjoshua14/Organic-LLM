@@ -76,6 +76,7 @@ type ProviderProps = {
   viewingSubagentId?: string | null;
   /** Server-hydrated flag when available; default off. */
   initialMultitaskView?: boolean;
+  initialClassicComposer?: boolean;
   /** Owned-thread metadata; undefined preserves discovery if the server read failed. */
   initialHasSubagentThreads?: boolean;
   /**
@@ -95,6 +96,7 @@ export function ArcadiaMultitaskProvider({
   orchestratorThreadId: orchestratorThreadIdProp,
   viewingSubagentId = null,
   initialMultitaskView = false,
+  initialClassicComposer,
   initialHasSubagentThreads,
   awaitingThread = false,
   children,
@@ -802,6 +804,7 @@ export function ArcadiaMultitaskProvider({
   const value = useMemo<ArcadiaMultitaskValue>(
     () => ({
       threadId,
+      initialClassicComposer,
       orchestratorThreadId,
       viewingSubagentId,
       agents,
@@ -832,6 +835,7 @@ export function ArcadiaMultitaskProvider({
     }),
     [
       threadId,
+      initialClassicComposer,
       orchestratorThreadId,
       viewingSubagentId,
       agents,

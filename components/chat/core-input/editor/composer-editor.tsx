@@ -652,7 +652,12 @@ export function ComposerEditor({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <EditorContent editor={editor} />
+      {/* TipTap attaches its first paragraph after the shell is measured. Reserve the same
+          text line, padding and margins until then, even on a server-rendered visit. */}
+      <EditorContent
+        className="empty:box-content empty:h-lh empty:py-stack-sm empty:text-base empty:leading-snug sm:empty:leading-normal"
+        editor={editor}
+      />
       {/* The form field and the ref CoreInput already uses. Focusing it hands focus to the editor. */}
       <textarea
         ref={textareaRef}
