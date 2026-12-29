@@ -151,26 +151,33 @@ describe("First contentful paint on a fresh document", () => {
   });
 
   test("readiness and visibility wait for content and use paint time, not notification time", async () => {
-    startJourney("load", "document:" + path, { startedAt: 0 });
-    const trace = getPerfSnapshot().active!;
-    chat(false);
-    frame();
-    frame();
-    const paint = Math.ceil(performance.now()) + 50;
-    expect(observe).toHaveBeenCalledWith({ type: "paint", buffered: true });
-    deliver("first-paint", paint - 1);
-    expect(getPerfSnapshot().active).toBe(trace);
-    expect(await readSent()).toHaveLength(0);
-    deliver("first-contentful-paint", paint);
-    expect(disconnect).toHaveBeenCalledTimes(1);
-    deliver("first-contentful-paint", paint + 1);
-    expect(trace.completedAt).toBe(paint);
-    const events = await readSent();
-    expect(events.filter((e) => e.kind === "journey")).toHaveLength(1);
-    for (const phase of ["chat:usable", "chat:visible", "nav:fcp"]) {
-      expect(events.find((e) => e.phase === phase)).toMatchObject({ ms: paint });
+    // This document has its own time origin, independent of the suite's runtime.
+    const clock = spyOn(performance, "now").mockReturnValue(180);
+    const paint = 230;
+    try {
+      startJourney("load", "document:" + path, { startedAt: 0 });
+      const trace = getPerfSnapshot().active!;
+      chat(false);
+      frame();
+      frame();
+      clock.mockReturnValue(290);
+      expect(observe).toHaveBeenCalledWith({ type: "paint", buffered: true });
+      deliver("first-paint", paint - 1);
+      expect(getPerfSnapshot().active).toBe(trace);
+      expect(await readSent()).toHaveLength(0);
+      deliver("first-contentful-paint", paint);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      deliver("first-contentful-paint", paint + 1);
+      expect(trace.completedAt).toBe(paint);
+      const events = await readSent();
+      expect(events.filter((e) => e.kind === "journey")).toHaveLength(1);
+      for (const phase of ["chat:usable", "chat:visible", "nav:fcp"]) {
+        expect(events.find((e) => e.phase === phase)).toMatchObject({ ms: paint });
+      }
+      expect(events.find((e) => e.phase === "chat:wait-after-view")).toMatchObject({ ms: 0 });
+    } finally {
+      clock.mockRestore();
     }
-    expect(events.find((e) => e.phase === "chat:wait-after-view")).toMatchObject({ ms: 0 });
   });
 
   test("a late paint callback cannot charge its delivery delay to the home composer", () => {
