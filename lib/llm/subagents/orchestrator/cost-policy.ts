@@ -8,8 +8,11 @@ export const SUBAGENT_MODEL_TIERS = ["micro", "economy", "standard", "frontier"]
 
 export type SubagentModelTier = (typeof SUBAGENT_MODEL_TIERS)[number];
 
-/** Default per-turn hard USD ceiling when no explicit override is provided. */
-export const SUBAGENT_DEFAULT_TURN_HARD_LIMIT_USD = 0.5;
+/**
+ * Default per-turn hard USD ceiling when no explicit override is provided. It is checked against
+ * each dispatch's estimate; what a started run may spend is `SUBAGENT_MAX_RUN_COST_USD`.
+ */
+export const SUBAGENT_DEFAULT_TURN_HARD_LIMIT_USD = 2;
 
 /** Default expected output tokens per worker run when estimating preflight USD cost. */
 export const SUBAGENT_DEFAULT_ESTIMATED_OUTPUT_TOKENS = 1_000;

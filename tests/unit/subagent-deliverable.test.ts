@@ -1,7 +1,7 @@
 import type { JSONValue, LanguageModelUsage, ModelMessage, UIMessage } from "ai";
 
 import { describe, expect, mock, test } from "bun:test";
-import { planReportRecovery } from "@/lib/llm/subagents/worker/deliverable";
+import { planOutOfTimeReport, planReportRecovery } from "@/lib/llm/subagents/worker/deliverable";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
 import { runWorkerGoalWithModel } from "@/lib/llm/subagents/worker/run-with-model";
 import { subagentRunLimits } from "@/lib/llm/subagents/worker/cost-limits";
@@ -132,9 +132,51 @@ describe("worker deliverables", () => {
         { ...input, modelId: models.anthropic.sonnet.id }
       )?.maxOutputTokens;
 
-    expect(after("0.01")()).toBe(subagentRunLimits(false).maxOutputTokens);
-    expect(after("0.23")()).toBe(1_200);
-    expect(after("0.249")).toThrow("spending limit");
+    expect(after("0.01")()).toBe(subagentRunLimits(false, models.anthropic.sonnet.id).maxOutputTokens);
+    expect(after("0.9")()).toBe(1_200);
+    expect(after("0.995")).toThrow("spending limit");
+  });
+
+  test("a cut-off reply gets one request for a shorter report, even before any tool ran", () => {
+    const cut = { ...attempt, text: "Half of the", finishReason: "length" };
+    const plan = planReportRecovery(cut, input)!;
+    const first = planReportRecovery(
+      { ...cut, steps: [{ ...step, toolResults: [] }], content: [], responseMessages: [silence] },
+      input
+    )!;
+
+    for (const { messages } of [plan, first]) {
+      const closing = String(messages.at(-1)!.content);
+
+      expect(closing).toContain("Return the requested report now");
+      expect(closing).toContain("cut off");
+      expect(closing).toContain("Half of the");
+    }
+  });
+
+  test("a cut-off reply that can't be recovered keeps its draft and says which limit it was", () => {
+    const steps = Array(subagentRunLimits(false, input.modelId).maxSteps).fill(step);
+    const attemptAt = () =>
+      planReportRecovery({ ...attempt, text: "Half of the", finishReason: "length", steps }, input);
+
+    let stop: unknown;
+
+    try {
+      attemptAt();
+    } catch (error) {
+      stop = error;
+    }
+    expect(stop).toMatchObject({ finishReason: "step_limit", draft: "Half of the" });
+  });
+
+  test("a run out of time reports briefly from its evidence, or says it has none", () => {
+    const progress = { steps: [step], messages: [...input.messages, ...lookup("Found one.")] };
+    const plan = planOutOfTimeReport(progress, input);
+
+    expect(plan.maxOutputTokens).toBe(4_000);
+    expect(JSON.stringify(plan.messages)).toContain("Found one.");
+    for (const nothing of [undefined, { ...progress, steps: [] }])
+      expect(() => planOutOfTimeReport(nothing, input)).toThrow("ran out of time");
   });
 
   test("unresolved tools, denied approvals, provider stops and exhausted allowances never repeat", () => {
@@ -144,10 +186,9 @@ describe("worker deliverables", () => {
       { content: [{ type: "tool-call", toolCallId: "unsatisfied" }] },
       { steps: [] },
       { finishReason: "content-filter" },
-      { finishReason: "length" },
       { finishReason: "error" },
-      { steps: Array(subagentRunLimits(false).maxSteps).fill(step) },
-      { steps: [{ ...step, providerMetadata: { gateway: { cost: "0.25" } } }] },
+      { steps: Array(subagentRunLimits(false, input.modelId).maxSteps).fill(step) },
+      { steps: [{ ...step, providerMetadata: { gateway: { cost: "1" } } }] },
       { steps: [{ ...step, usage: {} as LanguageModelUsage }] },
     ])
       expect(() => planReportRecovery({ ...attempt, ...change }, input)).toThrow();

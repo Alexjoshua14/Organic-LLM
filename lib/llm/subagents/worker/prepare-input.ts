@@ -316,18 +316,21 @@ export async function inspectWorkerInput(
     assignment: args.assignment,
     toolAllowlist: args.toolAllowlist,
   });
-  const tools: WorkerToolInventory = {
-    available: prepared.availableToolNames,
-    effective: Object.keys(prepared.tools).sort(),
-    callable: subagentToolsCallable(args.modelId, prepared.research),
-  };
-
   const inspection = estimateWorkerInput({
     instructions: prepared.instructions,
     toolSchemaText: prepared.toolSchemaText,
     messages,
     modelId: args.modelId,
   });
+  const tools: WorkerToolInventory = {
+    available: prepared.availableToolNames,
+    effective: Object.keys(prepared.tools).sort(),
+    // Input over the limit is trimmed to it, here or on the run's first step.
+    callable: subagentToolsCallable(
+      args.modelId,
+      Math.min(inspection.budget.estimatedInputTokens, SUBAGENT_MAX_INPUT_TOKENS)
+    ),
+  };
 
   if (!inspection.fits && contextMode === "continue" && history.length > 0) {
     const trimmed = await trimWorkerHistoryToBudget({

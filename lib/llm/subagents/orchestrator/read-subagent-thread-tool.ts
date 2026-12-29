@@ -5,7 +5,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
-import { uiMessageText } from "@/lib/llm/subagents/threads/messages";
+import { subagentReplyFinish, uiMessageText } from "@/lib/llm/subagents/threads/messages";
 import { resolveEffectiveSubagentStatus } from "@/lib/llm/subagents/threads/status";
 
 /** Ceiling on messages returned per call. */
@@ -116,7 +116,16 @@ export function createReadSubagentThreadTool(args: {
       );
       const transcript = capThreadTranscript(
         messages
-          .map((m) => ({ id: m.id, role: m.role, text: uiMessageText(m) }))
+          .map((m) => {
+            const howItEnded = subagentReplyFinish(m);
+
+            return {
+              id: m.id,
+              role: m.role,
+              text: uiMessageText(m),
+              ...(howItEnded ? { howItEnded } : {}),
+            };
+          })
           .filter((m) => m.text.length > 0)
       );
 
