@@ -1569,10 +1569,12 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   // Memory on: the rim breathes (classic and Next). Memory off: classic shows no rim; Next lights
   // it on focus, and on hover in dark (editor-focus-lumen, composer-editor.css).
+  // On a direct thread load, measure the glow after the hidden editor has picked its
+  // real row layout. The server's wide shell can be taller than a phone's entire dock.
   const shell = (
     <HomeComposerLumenShell
       className={next && !useMemories ? "editor-focus-lumen" : "core-input-memory-lumen"}
-      enabled={next || useMemories}
+      enabled={(next || useMemories) && (!chatId || hydrated)}
     >
       {composer}
     </HomeComposerLumenShell>

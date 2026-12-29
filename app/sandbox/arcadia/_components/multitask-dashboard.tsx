@@ -404,8 +404,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             // it from the in-flow desktop toolbar. Never push chat down for one paint.
             pendingViewport &&
               "max-lg:absolute max-lg:inset-x-0 max-lg:top-0 max-lg:z-20 max-lg:max-w-none max-lg:pb-1 max-lg:pt-[max(var(--spacing),var(--workspace-chrome-top))]",
-            headerOverlay &&
-              cn(glass({ border: "none" }), "absolute inset-x-0 top-0 z-20 max-w-none pb-1")
+            headerOverlay && "absolute inset-x-0 top-0 z-20 max-w-none pb-1"
           )}
           style={
             headerOverlay
@@ -413,7 +412,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
               : undefined
           }
         >
-          {pendingViewport && (
+          {(pendingViewport || headerOverlay) && (
             <div
               aria-hidden
               className={cn(glass({ border: "none" }), "absolute inset-0 -z-10 lg:hidden")}
@@ -423,14 +422,9 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             id="arcadia-multiagent"
             showWhen={!viewingNowId && !voiceConnecting && !voiceConnected}
           >
-            <div
-              className={cn(
-                // The lazy recipient picker includes a size-14 voice mark with p-1.
-                "min-h-16 min-w-0 flex-1 select-none",
-                // One line on a phone: the running count sits beside the name, not under it.
-                condensed && "flex items-center gap-inline-sm"
-              )}
-            >
+            {/* Reserve the picker (size-14 voice mark plus p-1) and keep the count
+                beside it on a phone, including the first paint before hydration. */}
+            <div className="min-h-16 min-w-0 flex-1 select-none max-lg:flex max-lg:items-center max-lg:gap-inline-sm">
               <SendTargetPicker
                 agents={agents}
                 sendTarget={viewingNowId ? { kind: "subagent", agentId: viewingNowId } : sendTarget}
@@ -442,12 +436,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 onChange={viewingNowId ? switchChat : setSendTarget}
               />
               {runningCount > 0 ? (
-                <p
-                  className={cn(
-                    "select-none truncate text-xs text-muted-foreground",
-                    condensed ? "shrink-0" : "ps-2"
-                  )}
-                >
+                <p className="select-none truncate text-xs text-muted-foreground max-lg:shrink-0 lg:ps-2">
                   {runningCount} running
                 </p>
               ) : null}
