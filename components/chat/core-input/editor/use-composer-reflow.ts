@@ -108,7 +108,9 @@ export function useComposerReflow(
   useLayoutEffect(() => evaluate(), [evaluate, editor, enabled, forced]);
 
   useEffect(() => {
-    if (!editor || !enabled) return;
+    // A Suspense retry can replace the editor between layout and this passive effect.
+    // Its view disappears immediately, before the parent's ref update reaches this hook.
+    if (!editor || editor.isDestroyed || !enabled) return;
     const onUpdate = () => evaluate();
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
       if (transaction.getMeta(PLACEHOLDER_CHANGED)) requestAnimationFrame(() => evaluate());

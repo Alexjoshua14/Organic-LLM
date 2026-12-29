@@ -114,8 +114,8 @@
   border-radius: var(--thread-input-radius, var(--core-input-shell-radius));
 }
 
-.thread-input-shell .thread-input-row {
-  display: var(--thread-input-compact, grid);
+.thread-input-row {
+  display: var(--thread-input-compact, flex);
 }
 
 .thread-input-footer {
@@ -128,6 +128,9 @@
   inset-inline: 0;
   bottom: 0;
   visibility: hidden;
+  /* Some controls set their own visibility. Keep those behind the shell as well. */
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* The dock is visible immediately. Let a quick navigation finish before brightening

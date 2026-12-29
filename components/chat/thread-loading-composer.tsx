@@ -1,4 +1,4 @@
-import { COMPACT_ROW_BAND, COMPACT_ROW_LINE } from "./core-input/compact-row";
+import { COMPACT_ROW_BAND, COMPOSER_DEFAULT_PLACEHOLDER } from "./core-input/compact-row";
 import { CORE_INPUT_LAYOUT } from "./core-input/layout-breakpoints";
 import "./core-input/compact.css";
 
@@ -19,24 +19,21 @@ const classicLayout = `
 `;
 
 /** One paragraph, its block padding and its margins, just like the empty editor. */
-function DraftLine() {
+function DraftLine({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="box-content flex h-lh items-center py-stack-sm text-base leading-snug sm:leading-normal">
-      <span className="h-2.5 w-24 max-w-full rounded-full bg-muted-foreground/15" />
+    <div className="relative flex grow items-center py-stack-sm text-base leading-snug sm:leading-normal">
+      <span className={cn("invisible whitespace-nowrap", compact && "px-inset-sm")}>
+        {COMPOSER_DEFAULT_PLACEHOLDER}
+      </span>
+      <span className="absolute inset-x-0 flex items-center">
+        {/* When the draft fills the whole row the tools are below it. The space
+            taken by the leading button (row width minus draft width) collapses. */}
+        {compact && <span className="w-8 max-w-[calc(100cqi-100%)] pointer-coarse:w-11" />}
+        <span
+          className={cn("h-2.5 w-24 rounded-full bg-muted-foreground/15", compact && "ml-inset-md")}
+        />
+      </span>
     </div>
-  );
-}
-
-function Tools() {
-  return (
-    <>
-      <span className="grid size-8 place-items-center pointer-coarse:size-11">
-        <span className="size-3 rounded-full bg-muted-foreground/15" />
-      </span>
-      <span className="grid size-8 place-items-center pointer-coarse:size-11">
-        <span className="size-3 rounded-full bg-muted-foreground/15" />
-      </span>
-    </>
   );
 }
 
@@ -55,22 +52,24 @@ export function ThreadLoadingComposer({ compact }: { compact: boolean }) {
         )}
         data-loading-composer=""
       >
-        <div className="core-input-compact-row thread-input-row">
-          <div
-            className={cn(
-              COMPACT_ROW_BAND,
-              "core-input-reflow-lead w-8 justify-center pointer-coarse:w-11"
-            )}
-          >
+        {/* Use the label's intrinsic width and the real touch targets. On narrow phones
+            the tools wrap below the draft, just as the editor's measured row does. */}
+        <div className="thread-input-row @container relative flex-wrap gap-inline-xs p-inset-sm">
+          <DraftLine compact />
+          <div className={COMPACT_ROW_BAND}>
+            <span className="w-8 pointer-coarse:w-11" />
+            <span className="grid size-8 place-items-center pointer-coarse:size-11">
+              <span className="size-3 rounded-full bg-muted-foreground/15" />
+            </span>
+            <span className="grid size-8 place-items-center pointer-coarse:size-11">
+              <span className="size-3 rounded-full bg-muted-foreground/15" />
+            </span>
+            <span className="w-9 pointer-coarse:w-11" />
+          </div>
+          <span className="absolute bottom-inset-sm left-inset-sm grid size-8 place-items-center pointer-coarse:size-11">
             <span className="size-4 rounded-md bg-muted-foreground/15" />
-          </div>
-          <div className={cn(COMPACT_ROW_LINE, "core-input-reflow-area px-inset-sm")}>
-            <DraftLine />
-          </div>
-          <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-trail")}>
-            <Tools />
-          </div>
-          <span className="core-input-reflow-send size-9 rounded-full bg-muted-foreground/15 pointer-coarse:size-11" />
+          </span>
+          <span className="absolute right-inset-sm bottom-inset-sm size-9 rounded-full bg-muted-foreground/15 pointer-coarse:size-11" />
         </div>
         {!compact && (
           <div className="thread-input-footer flex-col px-inset-md">

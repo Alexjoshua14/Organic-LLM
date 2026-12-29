@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo } from "react";
+
 import {
   useMultitaskComposerSlot,
   useMultitaskConversationHidden,
@@ -16,7 +18,11 @@ export function ArcadiaPageLoading({ markPerf = true }: { markPerf?: boolean }) 
   const slot = useMultitaskComposerSlot();
   const hidden = useMultitaskConversationHidden();
   const hydrated = useHydrated();
-  const classic = hydrated ? getSettings().classicArcadiaComposer : board?.initialClassicComposer;
+  const initialClassic = board?.initialClassicComposer;
+  const classic = useMemo(
+    () => (hydrated ? getSettings().classicArcadiaComposer : initialClassic),
+    [hydrated, initialClassic]
+  );
 
   return (
     <ChatPageLoading

@@ -19,6 +19,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 
+import { COMPOSER_DEFAULT_PLACEHOLDER } from "../compact-row";
 import { PANEL_COLLISION_PADDING_PX, PANEL_OVERLAP_PX, panelAlign } from "../panel-placement";
 
 import { ComposerCodeBlock } from "./code-block-editor";
@@ -45,8 +46,6 @@ import {
 import { homeComposerGlassSurface } from "@/components/design-system/primitives";
 import { isImeComposing, plainEnterSends } from "@/lib/core-input/submit-binding";
 import { cn } from "@/lib/utils";
-
-export const COMPOSER_DEFAULT_PLACEHOLDER = "Drop a thought";
 
 const NO_COMMANDS: readonly AppCommand[] = [];
 const COMMAND_GROUPS = [

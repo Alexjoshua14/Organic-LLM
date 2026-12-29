@@ -120,10 +120,18 @@ export const ConversationContent = ({
     return scroller ? rememberScrollTop(scroller) : undefined;
   }, [scrollRef]);
 
-  // Position a freshly opened page before paint. The follower normally waits for a resize
-  // and an animation frame. Leave subsequent resizes and user scrolls to it.
+  // Wait for sibling layout effects (including a compact composer stacking its tools)
+  // to finish this commit, still before paint. Leave later resizes to the follower.
   useLayoutEffect(() => {
-    if (initialBottomKey && state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
+    if (!initialBottomKey) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active && state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
+    });
+
+    return () => {
+      active = false;
+    };
   }, [initialBottomKey, state]);
 
   return (
