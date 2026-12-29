@@ -80,6 +80,8 @@ export function applyAssignedGoalsToRoster(
       latestGoalId: goal.goalId ?? null,
       calls: undefined,
       earlierCalls: undefined,
+      stoppedBecause: undefined,
+      resumable: undefined,
       threadId: goal.threadId ?? agent.threadId,
       progress: "Accepted — starting model run.",
       progressPct: 0,

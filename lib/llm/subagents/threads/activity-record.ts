@@ -32,7 +32,9 @@ export type SubagentToolHooks = {
   onToolExecutionStart: (event: ToolCallEvent) => void;
   onToolExecutionEnd: (
     event: ToolCallEvent & {
-      toolOutput: { type: "tool-result"; output: unknown } | { type: "tool-error" };
+      toolOutput:
+        | { type: "tool-result"; output: unknown }
+        | { type: "tool-error"; error?: unknown };
     }
   ) => void;
 };
@@ -45,10 +47,18 @@ export type SubagentToolHooks = {
 export function createActivityRecorder(args: {
   goalId: string;
   save: SaveSubagentActivity;
+  /** The record a resumed assignment already has. Its calls stay on the board. */
+  previous?: SubagentActivityRecord | null;
   flushMs?: number;
 }): SubagentToolHooks & { flush: () => Promise<void> } {
-  const calls = new Map<string, ActivityCall>();
-  let earlierCalls = 0;
+  const previous = args.previous?.goalId === args.goalId ? args.previous : null;
+  const calls = new Map<string, ActivityCall>(
+    previous?.calls.map((call) => [
+      call.id,
+      call.pending ? { ...call, pending: undefined, unfinished: true } : call,
+    ])
+  );
+  let earlierCalls = previous?.earlierCalls ?? 0;
   let claimed = false;
   let stopped = false;
   let dirty = false;

@@ -69,6 +69,24 @@ export async function hasLiveStreamLease(
   return (data?.length ?? 0) > 0;
 }
 
+/**
+ * Drops the lease of a subagent run known to be dead. A killed run cannot release its own, and the
+ * lease outlives the run's time limit, so a resumed run would otherwise wait for it to expire.
+ */
+export async function releaseDeadSubagentLease(
+  args: { ownerId: string; threadId: string },
+  client: Pick<AdmissionClient, "from"> = supabaseAdmin
+): Promise<void> {
+  const { error } = await client
+    .from("chat_stream_leases")
+    .delete()
+    .eq("owner_id", args.ownerId)
+    .eq("thread_id", args.threadId)
+    .eq("kind", "subagent");
+
+  if (error) throw new Error("Stream lease unavailable");
+}
+
 export type StreamAdmission = Awaited<ReturnType<typeof acquireLease>>;
 
 /** A chat turn (live or queued) on `threadId`. `client` is injectable for tests. */

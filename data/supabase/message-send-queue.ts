@@ -85,6 +85,29 @@ export async function insertQueuedMessage(args: {
   return data as MessageSendQueueRow;
 }
 
+/** One queue item of an owned thread, whatever its status. Null when it is gone. */
+export async function getQueuedMessage(args: {
+  id: string;
+  ownerId: string;
+  threadId: string;
+}): Promise<MessageSendQueueRow | null> {
+  const { data, error } = await supabaseAdmin
+    .from("message_send_queue")
+    .select("*")
+    .eq("id", args.id)
+    .eq("owner_id", args.ownerId)
+    .eq("thread_id", args.threadId)
+    .maybeSingle();
+
+  if (error) {
+    logger.warn("getQueuedMessage", error.message);
+
+    return null;
+  }
+
+  return (data as MessageSendQueueRow | null) ?? null;
+}
+
 /**
  * Worker threads of one orchestrator whose queued assignment is waiting on stream capacity,
  * oldest first. Used to start the next worker when a sibling's lease is released.

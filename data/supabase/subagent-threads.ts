@@ -340,6 +340,41 @@ export async function setSubagentThreadStatus(args: {
   if (error) logQueryError("setSubagentThreadStatus", error.message);
 }
 
+/**
+ * Change a subagent's status only while it is still what the caller read, so acting on an old board
+ * cannot overwrite a run that has started since. Returns the new timestamp, or null when it moved.
+ */
+export async function moveSubagentThreadStatus(args: {
+  threadId: string;
+  ownerId: string;
+  from: Pick<SubagentThreadRow, "status" | "statusAt">;
+  to: SubagentThreadStatus;
+}): Promise<string | null> {
+  const { from } = args;
+  let update = supabaseAdmin
+    .from("threads")
+    .update({ subagent_status: args.to, subagent_status_at: new Date().toISOString() })
+    .eq("id", args.threadId)
+    .eq("owner_id", args.ownerId);
+
+  update =
+    from.status === null
+      ? update.is("subagent_status", null)
+      : update.eq("subagent_status", from.status);
+  update =
+    from.statusAt === null
+      ? update.is("subagent_status_at", null)
+      : update.eq("subagent_status_at", from.statusAt);
+  const { data, error } = await update.select("subagent_status_at");
+
+  if (error) {
+    logQueryError("moveSubagentThreadStatus", error.message);
+    throw new Error("Could not change subagent status");
+  }
+
+  return (data?.[0]?.subagent_status_at as string | undefined) ?? null;
+}
+
 /** Latest `limit` messages of one owned thread, chronological, decrypted. */
 export async function readThreadMessagesWithAdmin(args: {
   threadId: string;

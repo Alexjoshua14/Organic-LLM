@@ -47,6 +47,10 @@ export type ArcadiaSubagent = {
   earlierCalls?: number;
   /** Model recorded for the latest assignment or reply, never inferred from composer defaults. */
   modelId?: string | null;
+  /** What stopped the latest run, as the end of "Stopped because …". Null when it finished. */
+  stoppedBecause?: string | null;
+  /** The latest run left work the user can have it carry on with. */
+  resumable?: boolean;
 };
 
 export type ArcadiaMultitaskSpeakBinding = {
