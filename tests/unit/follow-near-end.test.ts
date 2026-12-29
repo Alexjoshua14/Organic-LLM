@@ -137,6 +137,8 @@ test("a finger resting on the thread holds it in place", async () => {
     scroller.dispatchEvent(Object.assign(new Event(type), { touches: Array(count).fill({}) }));
 
   touch("touchstart", 1);
+  // A spring that keeps writing while a finger is down can cancel the first drag.
+  expect(following).toBe(false);
   move(60);
   await pause(SETTLE_LEAVING_MS + 50);
   grow(40);

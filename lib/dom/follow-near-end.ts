@@ -123,7 +123,12 @@ export function followNearEnd(
   const onTouch = (event: TouchEvent) => {
     // Only the first touch starts a new measurement. Growth under a resting finger isn't distance.
     if (touching) keepActive();
-    else onInput();
+    else {
+      onInput();
+      // A programmatic scroll during touchstart can cancel the browser's drag before even
+      // its first scroll event. Let the finger take over before the follower writes again.
+      if (event.touches.length > 0 && follower.isFollowing()) follower.stop();
+    }
     touching = event.touches.length > 0;
   };
 

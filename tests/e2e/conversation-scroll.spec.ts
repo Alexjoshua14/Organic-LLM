@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
+import { NEAR_END_PX } from "../../lib/dom/follow-near-end";
+
 let bundleDirectory: string;
 let javascript: string;
 
@@ -315,6 +317,16 @@ test("explicitly disabled resize-following remains disabled", async ({ page }) =
   await expect(page.locator("[data-paragraph]")).toHaveCount(42);
   await expect.poll(() => scrollTop(page)).toBeCloseTo(before, 0);
   await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+
+  // A manual jump should still work without opting the reader back into automatic jumps.
+  await page.getByRole("button", { name: "Scroll to latest message" }).click();
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+  const afterJump = await scrollTop(page);
+
+  await page.evaluate(() => window.scrollFixture.append());
+  await expect(page.locator("[data-paragraph]")).toHaveCount(54);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+  await expect.poll(() => scrollTop(page)).toBeCloseTo(afterJump, 0);
 });
 
 test("new thread mounts at its own latest message", async ({ page }) => {
@@ -371,9 +383,7 @@ test("scrolling well away during a reply leaves the reader in place", async ({ p
   await expectLeftInPlace(page);
 });
 
-test("a slow, steady scroll up during a reply is never pulled back", async ({
-  page,
-}, testInfo) => {
+test("a slow, steady scroll up during a reply is never pulled back", async ({ page }, testInfo) => {
   test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
   await hoverThread(page);
   await drip(page, true);
@@ -401,9 +411,7 @@ test("coming back near the end during a reply resumes following", async ({ page 
   await expectFollowing(page);
 });
 
-test("a nudge in an idle thread stays put until the reply grows", async ({
-  page,
-}, testInfo) => {
+test("a nudge in an idle thread stays put until the reply grows", async ({ page }, testInfo) => {
   test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
   await hoverThread(page);
   const end = await scrollTop(page);
@@ -416,9 +424,7 @@ test("a nudge in an idle thread stays put until the reply grows", async ({
   await expectFollowing(page);
 });
 
-test("growth above a reader near the end does not pull them to it", async ({
-  page,
-}, testInfo) => {
+test("growth above a reader near the end does not pull them to it", async ({ page }, testInfo) => {
   test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
   await hoverThread(page);
   await page.mouse.wheel(0, -90);
@@ -456,28 +462,44 @@ test("a small drag keeps following and a long one leaves, during a reply", async
 }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "Touch only.");
   const touch = await page.context().newCDPSession(page);
-  const drag = (yDistance: number) =>
-    touch.send("Input.synthesizeScrollGesture", {
-      x: 10,
-      y: 200,
-      yDistance,
-      gestureSourceType: "touch",
-      preventFling: true,
-    });
+  // synthesizeScrollGesture can send only pointer events and taps in headless Chromium.
+  // Drag in the gutter (outside the nested reader) and prove each gesture moved the thread.
+  const drag = async (distance: number) => {
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", y: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: 10, y }],
+      });
+
+    await finger("touchStart", 200);
+    const before = await scrollTop(page);
+
+    for (let step = 1; step <= 5; step++) {
+      await finger("touchMove", 200 + (distance * step) / 5);
+    }
+    // Lift after the finger comes to rest to avoid a momentum scroll.
+    await page.waitForTimeout(150);
+    const moved = before - (await scrollTop(page));
+
+    await finger("touchEnd", 0);
+
+    return moved;
+  };
 
   await drip(page, true);
   await growReply(page, 60);
-  await drag(50);
+  const nudge = await drag(50);
+
+  expect(nudge).toBeGreaterThan(0);
+  expect(nudge).toBeLessThanOrEqual(NEAR_END_PX);
   await expectFollowing(page);
   await drip(page, true);
   await growReply(page, 60);
-  await drag(450);
+  expect(await drag(450)).toBeGreaterThan(NEAR_END_PX);
   await expectLeftInPlace(page);
 });
 
-test("a nudge stays detached when resize-following is turned off", async ({
-  page,
-}, testInfo) => {
+test("a nudge stays detached when resize-following is turned off", async ({ page }, testInfo) => {
   test.skip(!["desktop", "mobile"].includes(testInfo.project.name), "Same in every viewport.");
   await page.goto("http://scroll-fixture.test?resize=false");
   await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
