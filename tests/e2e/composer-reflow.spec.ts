@@ -288,6 +288,47 @@ test.describe("phone (touch)", () => {
     await expect(draft).toHaveText("Dictated words!");
   });
 
+  test("a wider fallback font does not leave a fitting hint stacked", async ({ page }) => {
+    const row = page.locator("[data-row]");
+    let releaseFont!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFont = resolve;
+    });
+
+    await page.route("**/late.woff2", async (route) => {
+      await gate;
+      await route.fulfill({
+        path: "public/fonts/Satoshi-Regular.woff2",
+        contentType: "font/woff2",
+      });
+    });
+    const requested = page.waitForRequest("**/late.woff2");
+
+    try {
+      await page.addStyleTag({
+        content: `@font-face{font-family:Late;src:url(/late.woff2);font-display:swap}
+        [data-row] .editor-surface p { font-family: Late, monospace }`,
+      });
+      await requested;
+      // Narrow in Satoshi, wider than the row in a monospaced fallback.
+      await page.evaluate(() => {
+        (window as unknown as { __setPlaceholder: (text: string) => void }).__setPlaceholder(
+          "I will fill this in"
+        );
+      });
+      await expect(row).toHaveAttribute("data-expanded", "true");
+    } finally {
+      releaseFont();
+    }
+    await page.evaluate(async () => {
+      await document.fonts.load("1em Late");
+      await document.fonts.ready;
+    });
+    await frames(page, 3);
+    expect(await stacked(page)).toBe(false);
+    expect(await flips(page)).toBe(2);
+  });
+
   test("the same empty hint fits before and after crossing its wrap boundary", async ({ page }) => {
     const row = page.locator("[data-row]");
     const hint = page.locator('[data-row] [role="textbox"] p').first();
