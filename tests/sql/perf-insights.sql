@@ -20,6 +20,7 @@ SET LOCAL ROLE anon;
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_events', '42501');
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_summary(now())', '42501');
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_daily(now())', '42501');
+SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_cls_summary(now(),0.1)', '42501');
 SELECT pg_temp.expect_rejected($q$
   SELECT * FROM public.perf_insights(now(), now(), false, 'load', 'journey', 'chat:usable', '/chat/[id]', 'mobile', 250)
 $q$, '42501');
@@ -28,6 +29,7 @@ SET LOCAL ROLE authenticated;
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_events', '42501');
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_summary(now())', '42501');
 SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_daily(now())', '42501');
+SELECT pg_temp.expect_rejected('SELECT * FROM public.perf_cls_summary(now(),0.1)', '42501');
 SELECT pg_temp.expect_rejected($q$
   SELECT * FROM public.perf_insights(now(), now(), false, 'load', 'journey', 'chat:usable', '/chat/[id]', 'mobile', 250)
 $q$, '42501');
@@ -67,4 +69,45 @@ SELECT pg_temp.assert_true((
     'thread-switch', 'journey', 'chat:usable', '/arcadia/[id]', 'mobile', 250)
   WHERE dimension = 'time'
 ), 'UTC dates include partial days');
+-- A zero score is a real sample. Include both sides of the guide, the exact
+-- boundary and a very unstable page (CLS may legitimately exceed one).
+INSERT INTO public.perf_events(hour, kind, journey, phase, route, trigger, device, conn, build, cls)
+SELECT '2026-12-29T09:00Z', 'phase', 'load', 'vital:cls', '/arcadia/[id]', 'document', 'mobile',
+  '4g', '1.2.4', x FROM unnest(ARRAY[0.0, 0.042, 0.1, 0.100001, 1.12]) AS t(x);
+SELECT pg_temp.assert_true((
+  SELECT samples = 5 AND p50 = 0.1 AND p75 = 0.100001 AND within_budget = 0.6
+  FROM public.perf_cls_summary('2026-12-29T09:00Z',0.1)
+), 'unitless CLS summary with a precise boundary');
+SELECT pg_temp.assert_true((
+  SELECT samples = 5 AND p75 = 0.100001 AND within_budget = 0.6
+  FROM public.perf_insights('2026-12-29T09:00Z','2026-12-29T09:00Z',true,
+    'load','phase','vital:cls','/arcadia/[id]','mobile',0.1) WHERE dimension = 'time'
+), 'filtered trend preserves the unit and threshold');
+SELECT pg_temp.assert_true(NOT EXISTS(
+  SELECT FROM public.perf_summary('2026-12-29T09:00Z',250)
+), 'CLS never enters a millisecond summary');
+SELECT pg_temp.assert_true(NOT EXISTS(
+  SELECT FROM public.perf_daily('2026-12-29T09:00Z')
+), 'CLS never enters the whole-action trend');
+
+DO $$
+DECLARE invalid text;
+BEGIN
+  FOREACH invalid IN ARRAY ARRAY[
+    '''phase'',''load'',''vital:cls'',''document'',5,0.04',
+    '''phase'',''load'',''vital:cls'',''document'',5,NULL',
+    '''phase'',''load'',''vital:lcp'',''document'',NULL,NULL',
+    '''phase'',''load'',''vital:lcp'',''document'',NULL,0.04',
+    '''phase'',''load'',''vital:cls'',''document'',NULL,-0.01',
+    '''phase'',''load'',''vital:cls'',''document'',NULL,101',
+    '''phase'',''load'',''vital:cls'',''link'',NULL,0.04',
+    '''journey'',''load'',''vital:cls'',''document'',NULL,0.04',
+    '''phase'',''thread-switch'',''vital:cls'',''document'',NULL,0.04'
+  ] LOOP
+    PERFORM pg_temp.expect_rejected(
+      'INSERT INTO public.perf_events(hour,route,device,conn,build,kind,journey,phase,trigger,ms,cls)
+       VALUES (now(),''/'',''mobile'',''4g'',''1.2.4'',' || invalid || ')','23514');
+  END LOOP;
+END;
+$$;
 ROLLBACK;

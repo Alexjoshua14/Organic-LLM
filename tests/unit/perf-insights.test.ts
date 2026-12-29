@@ -139,7 +139,7 @@ describe("Performance read boundary", () => {
       p_phase: "chat:usable",
       p_route: "/arcadia/[id]",
       p_device: "mobile",
-      p_budget_ms: 250,
+      p_target: 250,
     });
     expect(result.status === "ok" && result.rows).toHaveLength(4);
     expect(JSON.stringify(result)).not.toContain("secret");

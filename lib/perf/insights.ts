@@ -54,7 +54,7 @@ export async function loadPerfInsights(
       p_phase: selected.phase,
       p_route: selected.route,
       p_device: selected.device,
-      p_budget_ms: metricTarget(selected) ?? 0,
+      p_target: metricTarget(selected) ?? 0,
     });
 
     if (isMissing(error)) return { status: "pending" };
