@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import { marked, type Tokens } from "marked";
 import { createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -47,10 +47,14 @@ function plainProse(block: string) {
   return match && !match[2].endsWith(" ") && !/www\./i.test(block) ? match : null;
 }
 
-function parseMarkdownIntoBlocks(markdown: string): string[] {
+type MarkdownBlock = { raw: string; list?: Tokens.List };
+
+function parseMarkdownIntoBlocks(markdown: string): MarkdownBlock[] {
   const paragraphs = markdown.split(/\n{2,}/);
 
-  if (paragraphs.every((part) => !part || plainProse(part))) return paragraphs.filter(Boolean);
+  if (paragraphs.every((part) => !part || plainProse(part))) {
+    return paragraphs.filter(Boolean).map((raw) => ({ raw }));
+  }
 
   // We only use block boundaries. ReactMarkdown does the inline parsing for blocks on
   // screen. Keep the line-ending normalization that marked.lexer applies before this step.
@@ -59,7 +63,9 @@ function parseMarkdownIntoBlocks(markdown: string): string[] {
   return lexer
     .blockTokens(markdown.replace(/\r\n?/g, "\n"), lexer.tokens)
     .filter((token) => token.type !== "space" && token.type !== "def")
-    .map((token) => token.raw);
+    .map((token) =>
+      token.type === "list" ? { raw: token.raw, list: token as Tokens.List } : { raw: token.raw }
+    );
 }
 
 function CodeBlockWrapper({
@@ -132,8 +138,42 @@ const proseTags = [
   markdownComponents.h4,
 ];
 
+// A whole list is one block, even in a six-line preview. Reuse the block lexer's
+// boundaries only when every item is plain prose. Keep GFM's loose-list paragraphs,
+// line breaks and ordered start, and use the same ticket-aware elements as rich lists.
+function plainList(list: Tokens.List) {
+  const { li: Item, p: Paragraph } = markdownComponents;
+  const children: React.ReactNode[] = ["\n"];
+
+  for (const item of list.items) {
+    if (item.task || item.tokens.length !== 1 || item.tokens[0].type !== "text") return null;
+    const match = plainProse(item.text);
+
+    if (!match || match[1]) return null;
+    const text = match[2];
+
+    children.push(
+      <Item key={children.length}>
+        {list.loose ? (
+          <>
+            {"\n"}
+            <Paragraph>{text}</Paragraph>
+            {"\n"}
+          </>
+        ) : (
+          text
+        )}
+      </Item>,
+      "\n"
+    );
+  }
+  const start = typeof list.start === "number" && list.start !== 1 ? list.start : undefined;
+
+  return list.ordered ? <ol start={start}>{children}</ol> : <ul>{children}</ul>;
+}
+
 const MemoizedMarkdownBlock = memo(
-  ({ content }: { content: string }) => {
+  ({ raw: content, list }: MarkdownBlock) => {
     const plain = plainProse(content);
 
     if (plain) {
@@ -142,17 +182,17 @@ const MemoizedMarkdownBlock = memo(
       return <Tag>{plain[2]}</Tag>;
     }
 
+    const items = list && plainList(list);
+
+    if (items) return items;
+
     return (
       <ReactMarkdown components={markdownComponents} remarkPlugins={[remarkGfm]}>
         {content}
       </ReactMarkdown>
     );
   },
-  (prevProps, nextProps) => {
-    if (prevProps.content !== nextProps.content) return false;
-
-    return true;
-  }
+  (prev, next) => prev.raw === next.raw
 );
 
 MemoizedMarkdownBlock.displayName = "MemoizedMarkdownBlock";
@@ -175,14 +215,16 @@ export const ChatMessageMarkdown = memo(
       <WrapCodeBlocksContext.Provider value={wrapCodeBlocks}>
         {visible.map((block, index) => {
           // Whole marker blocks only: fenced/inline code and ordinary UUID prose stay literal.
-          const threadId = block.trim().startsWith("[thread:") ? parseThreadPointer(block) : null;
+          const threadId = block.raw.trim().startsWith("[thread:")
+            ? parseThreadPointer(block.raw)
+            : null;
 
           return threadId ? (
             <div key={`${id}-block_${index}`} className="my-2">
               <ThreadReferenceCard id={threadId} />
             </div>
           ) : (
-            <MemoizedMarkdownBlock key={`${id}-block_${index}`} content={block} />
+            <MemoizedMarkdownBlock key={`${id}-block_${index}`} {...block} />
           );
         })}
       </WrapCodeBlocksContext.Provider>
