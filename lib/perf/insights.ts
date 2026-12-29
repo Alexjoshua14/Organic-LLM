@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { PERF_BUILD_PATTERN, PERF_CONNECTIONS, PERF_TRIGGERS } from "./events";
+import { PERF_CLS_PHASE } from "./journeys";
+import { PERF_MAX_CLS, PERF_BUILD_PATTERN, PERF_CONNECTIONS, PERF_TRIGGERS } from "./events";
 import {
   isMissing,
   PerfStatsSchema,
@@ -70,6 +71,7 @@ export async function loadPerfInsights(
       const row = result.data;
 
       if (row.dimension === "time" && !valid.has(row.bucket)) continue;
+      if (selected.phase === PERF_CLS_PHASE && row.p99 > PERF_MAX_CLS) continue;
       rows.push(row);
     }
 

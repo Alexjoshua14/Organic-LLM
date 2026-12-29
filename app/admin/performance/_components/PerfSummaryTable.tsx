@@ -1,6 +1,6 @@
 import { Check, Minus, X } from "lucide-react";
 
-import { formatShare } from "./format";
+import { measurement, formatShare } from "./format";
 import { PerfSparkline } from "./PerfSparkline";
 
 import {
@@ -9,6 +9,7 @@ import {
   PERF_PHASE_LABELS,
   PERF_JOURNEYS,
 } from "@/lib/perf/journeys";
+import { VITAL_GUIDES } from "@/lib/perf/dashboard";
 import { perfBudgetFor, PERF_MIN_SAMPLES_P95, PERF_MIN_SAMPLES_P99 } from "@/lib/perf/budgets";
 import {
   isP95Reliable,
@@ -19,10 +20,18 @@ import {
   type PerfSummaryRow,
 } from "@/lib/perf/summary-core";
 
-const ms = (value: number) => `${Math.round(value)} ms`;
-
-function Percentile({ value, reliable, need }: { value: number; reliable: boolean; need: number }) {
-  if (reliable) return <>{ms(value)}</>;
+function Percentile({
+  value,
+  reliable,
+  need,
+  phase = "",
+}: {
+  value: number;
+  reliable: boolean;
+  need: number;
+  phase?: string;
+}) {
+  if (reliable) return <>{measurement(value, phase)}</>;
 
   return (
     <span className="text-muted-foreground" title={`Needs at least ${need} samples`}>
@@ -130,9 +139,10 @@ export function PerfSummaryTable({
                   <td className={td}>{row.route}</td>
                   <td className={td}>{row.device}</td>
                   <td className={`${td} text-right`}>{row.samples}</td>
-                  <td className={`${td} text-right`}>{ms(row.p50)}</td>
+                  <td className={`${td} text-right`}>{measurement(row.p50, row.phase)}</td>
                   <td className={`${td} text-right`}>
                     <Percentile
+                      phase={row.phase}
                       need={PERF_MIN_SAMPLES_P95}
                       reliable={isP95Reliable(row.samples)}
                       value={row.p95}
@@ -140,6 +150,7 @@ export function PerfSummaryTable({
                   </td>
                   <td className={`${td} text-right`}>
                     <Percentile
+                      phase={row.phase}
                       need={PERF_MIN_SAMPLES_P99}
                       reliable={isP99Reliable(row.samples)}
                       value={row.p99}
@@ -197,8 +208,9 @@ export function PerfSummaryTable({
         {PERF_JOURNEYS.map((journey) => {
           const steps = rows.filter((r) => r.kind === "phase" && r.journey === journey);
           const spent = steps.filter((r) => isPerfDuration(r.phase)).sort((a, b) => b.p50 - a.p50);
+          const vitals = steps.filter((r) => VITAL_GUIDES.has(r.phase));
           const milestones = steps
-            .filter((r) => !isPerfDuration(r.phase))
+            .filter((r) => !isPerfDuration(r.phase) && !VITAL_GUIDES.has(r.phase))
             .sort((a, b) => a.p50 - b.p50);
 
           if (steps.length === 0) return null;
@@ -209,6 +221,7 @@ export function PerfSummaryTable({
                 {PERF_JOURNEY_LABELS[journey]}
               </summary>
               <div className="overflow-x-auto">
+                <StepsTable kind="Document vitals" rows={vitals} />
                 <StepsTable kind="Time spent" rows={spent} />
                 <StepsTable kind="Milestone (since the start)" rows={milestones} />
               </div>
@@ -245,9 +258,10 @@ function StepsTable({ kind, rows }: { kind: string; rows: PerfSummaryRow[] }) {
             <td className={td}>{row.route}</td>
             <td className={td}>{row.device}</td>
             <td className={`${td} text-right`}>{row.samples}</td>
-            <td className={`${td} text-right`}>{ms(row.p50)}</td>
+            <td className={`${td} text-right`}>{measurement(row.p50, row.phase)}</td>
             <td className={`${td} text-right`}>
               <Percentile
+                phase={row.phase}
                 need={PERF_MIN_SAMPLES_P95}
                 reliable={isP95Reliable(row.samples)}
                 value={row.p95}

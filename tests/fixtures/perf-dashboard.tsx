@@ -18,14 +18,16 @@ function sampleInsights(buckets: string[], selected: PerfSummaryRow, sparse: boo
         Math.floor(selected.samples / keys.length) + Number(i < selected.samples % keys.length);
 
       if (!samples) return [];
+      const scale = (v: number) =>
+        Number((v * factor).toFixed(selected.phase === "vital:cls" ? 6 : 0));
       const values = {
         dimension,
         bucket,
         samples: sparse && dimension === "time" && i === 5 ? 2 : samples,
-        p50: Math.round(selected.p50 * factor),
-        p75: Math.round(selected.p75 * factor),
-        p95: Math.round(selected.p95 * factor),
-        p99: Math.round(selected.p99 * factor),
+        p50: scale(selected.p50),
+        p75: scale(selected.p75),
+        p95: scale(selected.p95),
+        p99: scale(selected.p99),
         withinBudget: VITAL_GUIDES.has(selected.phase) ? 0.83 : selected.withinBudget,
       };
       return [values as PerfInsight];
@@ -46,7 +48,12 @@ function Fixture() {
   // This fixture's router is an in-memory stub. Simulate the page's next RSC result.
   router.push = (href) => setParams(new URL(href, window.location.origin).searchParams);
   const range = parsePerfRange(params.get("range"));
-  const rows = mode === "empty" || mode === "error" || mode === "pending" ? [] : sampleRows;
+  const rows =
+    mode === "empty" || mode === "error" || mode === "pending"
+      ? []
+      : mode === "legacy"
+        ? sampleRows.filter((r) => r.phase !== "vital:cls")
+        : sampleRows;
   const selected = selectPerformanceRow(rows, Object.fromEntries(params));
   const buckets = timeBuckets(
     range,
@@ -59,6 +66,7 @@ function Fixture() {
       <PerformanceDashboard
         status={mode === "error" || mode === "pending" ? mode : "ok"}
         rows={rows}
+        layout={mode === "legacy" ? "pending" : "ok"}
         selected={selected}
         range={range}
         buckets={buckets}

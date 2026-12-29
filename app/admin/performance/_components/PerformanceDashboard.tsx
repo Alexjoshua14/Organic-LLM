@@ -2,13 +2,25 @@
 
 import type { ReactNode } from "react";
 import type { PerfInsights } from "@/lib/perf/insights";
-import type { PerfRange, PerfSummaryResult, PerfSummaryRow } from "@/lib/perf/summary-core";
+import type {
+  LayoutStatus,
+  PerfRange,
+  PerfSummaryResult,
+  PerfSummaryRow,
+} from "@/lib/perf/summary-core";
 
 import { CalendarDays, ChevronDown, LockKeyhole, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { deviceLabel, formatMs, formatNumber, metricLabel, pageLabel } from "./format";
+import {
+  deviceLabel,
+  measurement,
+  metricNumber,
+  formatNumber,
+  metricLabel,
+  pageLabel,
+} from "./format";
 import { PerfTrend } from "./PerfTrend";
 import { PerfBreakdown, PerfDistribution, WebVitals } from "./PerfBreakdown";
 
@@ -24,12 +36,13 @@ import {
   VITAL_GUIDES,
   type Percentile,
 } from "@/lib/perf/dashboard";
-import { PERF_JOURNEYS, PERF_JOURNEY_LABELS } from "@/lib/perf/journeys";
+import { PERF_CLS_PHASE, PERF_JOURNEYS, PERF_JOURNEY_LABELS } from "@/lib/perf/journeys";
 import { cn } from "@/lib/utils";
 
 type Props = {
   range: PerfRange;
   status: PerfSummaryResult["status"];
+  layout?: LayoutStatus;
   rows: PerfSummaryRow[];
   selected?: PerfSummaryRow;
   insights?: PerfInsights;
@@ -156,7 +169,8 @@ function Measurement({
   buckets,
   rows,
   choose,
-}: Pick<Props, "buckets" | "rows"> & {
+  layout,
+}: Pick<Props, "buckets" | "rows" | "layout"> & {
   selected: PerfSummaryRow;
   insights: PerfInsights;
   choose: (row: PerfSummaryRow) => void;
@@ -164,6 +178,7 @@ function Measurement({
   const [level, setLevel] = useState<Percentile>(
     selected.samples >= SAMPLE_FLOORS.p75 ? "p75" : "p50"
   );
+  const cls = selected.phase === PERF_CLS_PHASE;
   const target = metricTarget(selected);
   const vital = VITAL_GUIDES.has(selected.phase);
   const details = insights.status === "ok" ? insights.rows : [];
@@ -174,7 +189,7 @@ function Measurement({
       <div className="grid min-w-0 gap-inline-lg lg:grid-cols-3">
         <section
           className="min-w-0 rounded-2xl border border-border bg-card/75 p-inset-lg sm:p-inset-xl lg:col-span-2"
-          aria-label="Timing trend"
+          aria-label={cls ? "Layout stability trend" : "Timing trend"}
         >
           <header className="flex flex-wrap items-center justify-between gap-inline-sm">
             <h2 className="text-base font-medium">{metricLabel(selected)}</h2>
@@ -191,7 +206,7 @@ function Measurement({
                   key={p}
                   type="button"
                   aria-pressed={p === level}
-                  aria-label={`${p}, ${timing === null ? "needs " + SAMPLE_FLOORS[p] + " samples" : formatMs(timing)}`}
+                  aria-label={`${p}, ${timing === null ? "needs " + SAMPLE_FLOORS[p] + " samples" : measurement(timing, selected.phase)}`}
                   disabled={timing === null}
                   onClick={() => setLevel(p)}
                   className={cn(
@@ -202,9 +217,9 @@ function Measurement({
                   )}
                 >
                   <span className="text-xs text-muted-foreground">{p}</span>
-                  <span className="text-lg font-medium tracking-tight tabular-nums sm:text-xl">
-                    {timing === null ? "—" : formatNumber(timing)}
-                    {timing !== null && (
+                  <span className="break-all text-lg font-medium tracking-tight tabular-nums sm:text-xl">
+                    {timing === null ? "—" : metricNumber(timing, selected.phase)}
+                    {timing !== null && !cls && (
                       <span className="ml-1 text-xs font-normal text-muted-foreground">ms</span>
                     )}
                   </span>
@@ -218,17 +233,24 @@ function Measurement({
           >
             <span className="inline-flex items-center gap-inline-sm">
               <span className="size-2 rounded-full bg-chart-2" />
-              {level.slice(1)}% finished in {formatMs(value)} or less
+              {level.slice(1)}% {cls ? "scored" : "finished in"}{" "}
+              {measurement(value, selected.phase)} or less
             </span>
             {target !== null && (
               <span className="inline-flex items-center gap-inline-sm">
                 <span className="w-5 border-t border-dashed border-chart-3" />
-                {formatMs(target)} {vital ? "guide" : "budget"}
+                {measurement(target, selected.phase)} {vital ? "guide" : "budget"}
               </span>
             )}
           </div>
           {insights.status === "ok" && details.some((row) => row.dimension === "time") ? (
-            <PerfTrend buckets={buckets} level={level} rows={details} target={target} />
+            <PerfTrend
+              phase={selected.phase}
+              buckets={buckets}
+              level={level}
+              rows={details}
+              target={target}
+            />
           ) : (
             <p className="mt-stack-lg rounded-xl bg-muted/40 p-inset-md text-xs text-muted-foreground">
               {insights.status === "pending" ? (
@@ -248,7 +270,7 @@ function Measurement({
         </section>
         <PerfDistribution selected={selected} details={details} />
       </div>
-      <WebVitals selected={selected} rows={rows} choose={choose} />
+      <WebVitals layout={layout} selected={selected} rows={rows} choose={choose} />
       <PerfBreakdown
         selected={selected}
         rows={rows}
@@ -263,6 +285,7 @@ function Measurement({
 export function PerformanceDashboard({
   range,
   status,
+  layout,
   selected,
   rows,
   insights,
@@ -271,8 +294,8 @@ export function PerformanceDashboard({
 }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const change = (window: PerfRange, row?: PerfSummaryRow) =>
-    start(() => router.push(performanceHref(window, row), { scroll: false }));
+  const change = (period: PerfRange, row?: PerfSummaryRow) =>
+    start(() => router.push(performanceHref(period, row), { scroll: false }));
   const choose = (row: PerfSummaryRow) => change(range, row);
 
   return (
@@ -332,6 +355,7 @@ export function PerformanceDashboard({
             key={performanceHref(range, selected)}
             selected={selected}
             insights={insights}
+            layout={layout}
             buckets={buckets}
             rows={rows}
             choose={choose}

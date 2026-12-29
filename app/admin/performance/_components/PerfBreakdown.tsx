@@ -1,10 +1,17 @@
 import type { PerfInsight } from "@/lib/perf/insights";
-import type { PerfStats, PerfSummaryRow } from "@/lib/perf/summary-core";
+import type { LayoutStatus, PerfStats, PerfSummaryRow } from "@/lib/perf/summary-core";
 
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 
-import { formatMs, formatNumber, formatShare, deviceLabel, pageLabel, metricLabel } from "./format";
+import {
+  measurement,
+  formatNumber,
+  formatShare,
+  deviceLabel,
+  pageLabel,
+  metricLabel,
+} from "./format";
 
 import {
   metricKey,
@@ -14,7 +21,7 @@ import {
   VITAL_GUIDES,
   type Percentile,
 } from "@/lib/perf/dashboard";
-import { isPerfDuration, PERF_DURATIONS, PERF_PHASES } from "@/lib/perf/journeys";
+import { PERF_CLS_PHASE, isPerfDuration, PERF_DURATIONS, PERF_PHASES } from "@/lib/perf/journeys";
 import { cn } from "@/lib/utils";
 
 type ComparisonProps = {
@@ -48,11 +55,12 @@ export function PerfDistribution({
   // metric-specific time buckets count against a document vital's own guide.
   const times = details.filter((r) => r.dimension === "time");
   const samples = times.reduce((sum, r) => sum + r.samples, 0);
-  const share = vital
-    ? samples === selected.samples
-      ? times.reduce((sum, r) => sum + Math.round(r.samples * r.withinBudget), 0) / samples
-      : null
-    : selected.withinBudget;
+  const share =
+    vital && selected.phase !== PERF_CLS_PHASE
+      ? samples === selected.samples
+        ? times.reduce((sum, r) => sum + Math.round(r.samples * r.withinBudget), 0) / samples
+        : null
+      : selected.withinBudget;
 
   if (target === null || share === null) {
     return (
@@ -66,7 +74,7 @@ export function PerfDistribution({
             <div key={p} className="flex flex-col gap-stack-sm">
               <div className={rule}>
                 <span>{p}</span>
-                <span>{formatMs(value)}</span>
+                <span>{measurement(value, selected.phase)}</span>
               </div>
               <Meter share={(value ?? 0) / Math.max(selected.p99, 1)} />
             </div>
@@ -83,7 +91,7 @@ export function PerfDistribution({
       <div className={rule}>
         <h2 className="text-base font-medium">{vital ? "Within guide" : "Within budget"}</h2>
         <span className="rounded-md bg-foreground/5 px-inset-sm py-1 text-xs">
-          {formatMs(target)}
+          {measurement(target, selected.phase)}
         </span>
       </div>
       <div className="relative mx-auto my-auto flex size-44 shrink-0 flex-col items-center justify-center sm:size-48">
@@ -112,20 +120,20 @@ export function PerfDistribution({
         <span className="text-3xl font-medium tracking-tight tabular-nums">
           {formatShare(share)}
         </span>
-        <span className={hint}>≤ {formatMs(target)}</span>
+        <span className={hint}>≤ {measurement(target, selected.phase)}</span>
       </div>
       <div className="flex flex-col gap-stack-sm">
         <div className={rule}>
           <span className="flex items-center gap-inline-sm">
             <span className="size-2 rounded-full bg-chart-2" />
-            Within {formatMs(target)}
+            Within {measurement(target, selected.phase)}
           </span>
           {formatNumber(within)}
         </div>
         <div className={rule}>
           <span className="flex items-center gap-inline-sm">
             <span className="size-2 rounded-full bg-chart-3" />
-            Over {formatMs(target)}
+            Over {measurement(target, selected.phase)}
           </span>
           {formatNumber(misses)}
         </div>
@@ -139,7 +147,12 @@ export function PerfDistribution({
   );
 }
 
-export function WebVitals({ selected, rows, choose }: ComparisonProps) {
+export function WebVitals({
+  selected,
+  rows,
+  choose,
+  layout,
+}: ComparisonProps & { layout?: LayoutStatus }) {
   return (
     <section className={panel} aria-labelledby="document-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-inline-sm">
@@ -150,7 +163,7 @@ export function WebVitals({ selected, rows, choose }: ComparisonProps) {
           Initial page · {pageLabel(selected.route)} · {deviceLabel(selected.device)} · p75
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-inline-md md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-inline-md sm:grid-cols-3 lg:grid-cols-5">
         {Array.from(VITAL_GUIDES, ([phase, guide]) => {
           const row = rows.find(
             (r) =>
@@ -171,6 +184,7 @@ export function WebVitals({ selected, rows, choose }: ComparisonProps) {
               onClick={() => row && choose(row)}
               className={cn(
                 "organic-focus flex min-w-0 flex-col items-start gap-stack-sm rounded-xl border p-inset-md text-left sm:p-inset-lg",
+                phase === PERF_CLS_PHASE && "col-span-2 sm:col-span-1",
                 selected.phase === phase ? "border-chart-2/60 bg-chart-2/5" : "border-border"
               )}
             >
@@ -179,9 +193,17 @@ export function WebVitals({ selected, rows, choose }: ComparisonProps) {
                 {row && <ArrowUpRight aria-hidden className="size-4 text-muted-foreground" />}
               </span>
               <span className="text-xl font-medium tracking-tight tabular-nums">
-                {formatMs(value)}
+                {measurement(value, phase)}
               </span>
-              <span className={hint}>{row ? metricLabel(row) : "No samples"}</span>
+              <span className={hint}>
+                {row
+                  ? metricLabel(row)
+                  : phase === PERF_CLS_PHASE && layout === "pending"
+                    ? "Awaiting migration"
+                    : phase === PERF_CLS_PHASE && layout === "error"
+                      ? "Unavailable"
+                      : "No samples"}
+              </span>
               <span className="mt-auto flex flex-wrap items-center gap-inline-sm text-xs tabular-nums">
                 {value !== null && (
                   <span
@@ -194,20 +216,21 @@ export function WebVitals({ selected, rows, choose }: ComparisonProps) {
                 {row &&
                   (value === null
                     ? "Needs 4 samples"
-                    : `${value <= guide.target ? "Within" : "Over"} ${formatMs(guide.target)}`)}
+                    : `${value <= guide.target ? "Within" : "Over"} ${measurement(guide.target, phase)}`)}
               </span>
             </button>
           );
         })}
       </div>
       <p className={hint}>
-        Measured once per document. Interaction timing needs a supported browser and an input.
+        CLS is a unitless score for unexpected movement. Lower is better. Interaction timing
+        requires input in a supported browser.
       </p>
     </section>
   );
 }
 
-type Bar = { label: string; stats: PerfStats; target?: PerfSummaryRow };
+type Bar = { phase?: string; label: string; stats: PerfStats; target?: PerfSummaryRow };
 function Bars({
   items,
   level,
@@ -223,7 +246,7 @@ function Bars({
 
   return (
     <ul className="flex flex-col gap-stack-sm">
-      {items.map(({ label, stats, target }) => {
+      {items.map(({ label, stats, target, phase }) => {
         const value = percentile(stats, level);
         const content = (
           <>
@@ -231,7 +254,9 @@ function Bars({
               <span>
                 {label} <span className={hint}>· {formatNumber(stats.samples)}</span>
               </span>
-              <span className="shrink-0 tabular-nums">{formatMs(value)}</span>
+              <span className="shrink-0 tabular-nums">
+                {measurement(value, target?.phase ?? phase ?? "")}
+              </span>
             </span>
             <Meter share={(value ?? 0) / max} />
           </>
@@ -309,7 +334,9 @@ export function PerfBreakdown({
             stats: r,
             target: r,
           }))
-      : details.filter((r) => r.dimension === group).map((r) => ({ label: r.bucket, stats: r }));
+      : details
+          .filter((r) => r.dimension === group)
+          .map((r) => ({ phase: selected.phase, label: r.bucket, stats: r }));
   const ranked = comparison.sort((a, b) => b.stats.samples - a.stats.samples);
 
   return (

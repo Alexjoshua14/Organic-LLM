@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  PERF_CLS_GUIDE,
   PERF_MIN_SAMPLES_P95,
   PERF_MIN_SAMPLES_P99,
   PERF_DEFAULT_BUDGET_MS,
@@ -10,10 +11,11 @@ import {
   PERF_DEVICES,
   PERF_EVENT_KINDS,
   PERF_ROUTES,
+  PERF_MAX_CLS,
   PERF_MAX_MS,
   PERF_REPORTABLE_PHASES,
 } from "./events";
-import { PERF_JOURNEYS, type PerfJourneyId } from "./journeys";
+import { PERF_CLS_PHASE, PERF_JOURNEYS, type PerfJourneyId } from "./journeys";
 
 /**
  * Aggregates only. Everything here reads the database's percentile functions (which return one row
@@ -63,6 +65,17 @@ const SummaryRowSchema = z
   })
   .and(PerfStatsSchema);
 
+const LayoutRowSchema = z
+  .object({
+    journey: z.literal("load"),
+    phase: z.literal(PERF_CLS_PHASE),
+    kind: z.literal("phase"),
+    route: z.enum(PERF_ROUTES),
+    device: z.enum(PERF_DEVICES),
+  })
+  .and(PerfStatsSchema)
+  .refine((row) => row.p99 <= PERF_MAX_CLS);
+
 const DailyRowSchema = z
   .object({
     day: z.iso.date(),
@@ -77,8 +90,15 @@ export type PerfStats = z.infer<typeof PerfStatsSchema>;
 export type PerfSummaryRow = z.infer<typeof SummaryRowSchema>;
 export type PerfDailyRow = z.infer<typeof DailyRowSchema>;
 
+export type LayoutStatus = "ok" | "pending" | "error";
 export type PerfSummaryResult =
-  | { status: "ok"; since: string; rows: PerfSummaryRow[]; daily: PerfDailyRow[] }
+  | {
+      status: "ok";
+      since: string;
+      rows: PerfSummaryRow[];
+      daily: PerfDailyRow[];
+      layout: LayoutStatus;
+    }
   /** The migration has not been applied, so there is nothing to read yet. */
   | { status: "pending" }
   | { status: "error" };
@@ -96,6 +116,33 @@ export const isMissing = (error: { code?: string } | null) =>
   error?.code === "PGRST202" ||
   error?.code === "PGRST205";
 
+// Keep layout failures independent of the existing millisecond summaries during rollout.
+async function layoutSummary(
+  client: RpcClient,
+  since: string
+): Promise<{ status: LayoutStatus; rows: PerfSummaryRow[] }> {
+  try {
+    const { data, error } = await client.rpc("perf_cls_summary", {
+      p_since: since,
+      p_threshold: PERF_CLS_GUIDE,
+    });
+
+    if (isMissing(error)) return { status: "pending", rows: [] };
+    if (error || !Array.isArray(data)) return { status: "error", rows: [] };
+
+    return {
+      status: "ok",
+      rows: data.flatMap((raw) => {
+        const parsed = LayoutRowSchema.safeParse(raw);
+
+        return parsed.success ? [parsed.data] : [];
+      }),
+    };
+  } catch {
+    return { status: "error", rows: [] };
+  }
+}
+
 export async function loadPerfSummary(
   client: RpcClient,
   range: PerfRange,
@@ -104,9 +151,10 @@ export async function loadPerfSummary(
   const since = new Date(now - PERF_RANGES[range]).toISOString();
 
   try {
-    const [summary, daily] = await Promise.all([
+    const [summary, daily, layout] = await Promise.all([
       client.rpc("perf_summary", { p_since: since, p_budget_ms: PERF_DEFAULT_BUDGET_MS }),
       client.rpc("perf_daily", { p_since: since }),
+      layoutSummary(client, since),
     ]);
 
     if (isMissing(summary.error) || isMissing(daily.error)) return { status: "pending" };
@@ -131,7 +179,13 @@ export async function loadPerfSummary(
         dailyRows.push(parsed.data);
     }
 
-    return { status: "ok", since, rows, daily: dailyRows };
+    return {
+      status: "ok",
+      since,
+      rows: rows.concat(layout.rows),
+      daily: dailyRows,
+      layout: layout.status,
+    };
   } catch {
     return { status: "error" };
   }

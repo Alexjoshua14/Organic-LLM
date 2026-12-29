@@ -34,6 +34,7 @@ export default async function PerformancePage({
     <PerformanceDashboard
       range={range}
       status={result.status}
+      layout={result.status === "ok" ? result.layout : undefined}
       rows={rows}
       selected={selected}
       insights={insights}

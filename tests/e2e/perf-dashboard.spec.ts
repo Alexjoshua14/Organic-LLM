@@ -24,7 +24,9 @@ for (const mobile of [false, true]) {
     await expect(
       page.getByRole("heading", { name: "Conversation ready", exact: true })
     ).toBeVisible();
-    await expect(page.getByText("91.4%")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Target attainment" }).getByText("91.4%")
+    ).toBeVisible();
     await expect(page.getByText("75% finished in 184 ms or less")).toBeVisible();
     await fits(page);
     const captures = process.env.PERF_CAPTURES;
@@ -54,7 +56,9 @@ for (const mobile of [false, true]) {
     await page.getByLabel("Step type").selectOption("mark");
     await expect(page.getByRole("button", { name: /Conversation in view/ })).toBeVisible();
     await page.getByRole("combobox", { name: "Device", exact: true }).selectOption("mobile");
-    await expect(page.getByText("67.3%")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Target attainment" }).getByText("67.3%")
+    ).toBeVisible();
     await page.getByRole("button", { name: "24 hours" }).click();
     await expect(page.getByText("Hourly samples · UTC")).toBeVisible();
     await page.getByRole("button", { name: /^LCP/ }).click();
@@ -69,6 +73,43 @@ for (const mobile of [false, true]) {
     await fits(page);
   });
 }
+
+test("CLS keeps scores separate from milliseconds throughout the dashboard", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 1320, height: 960 });
+  await open(page, false, "");
+  await page.getByRole("button", { name: /^CLS/ }).click();
+  const chart = page.getByRole("region", { name: "Layout stability trend" });
+  const donut = page.getByRole("region", { name: "Target attainment" });
+  await expect(chart).toContainText("75% scored 0.042 or less");
+  await expect(chart).toContainText("0.1 guide");
+  await expect(chart).not.toContainText(" ms");
+  await expect(donut).toContainText("92.1%");
+  await expect(donut).not.toContainText(" ms");
+  const captures = process.env.PERF_CAPTURES;
+  if (captures && browserName === "chromium")
+    await page.screenshot({ path: `${captures}/layout-desktop.png`, fullPage: true });
+  const slider = chart.getByRole("slider");
+  await slider.focus();
+  await slider.press("Home");
+  await expect(slider).toHaveAttribute("aria-valuetext", /p75 0.05376,/);
+  await page.getByRole("combobox", { name: "Device", exact: true }).selectOption("mobile");
+  await expect(chart).toContainText("75% scored 0.100001 or less");
+  await expect(page.getByRole("button", { name: /^CLS/ })).toContainText("Over 0.1");
+  await page.getByLabel("Compare by").selectOption("build");
+  await expect(
+    page.getByRole("heading", { name: /Comparisons/ }).locator("../..")
+  ).not.toContainText(" ms");
+  await page.getByText("All measurements across pages and devices").click();
+  await page.locator("summary").filter({ hasText: "Page load" }).click();
+  const scores = page.getByRole("row").filter({ hasText: "Cumulative layout shift" });
+  await expect(scores).toHaveCount(2);
+  await expect(scores.first()).not.toContainText(" ms");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await fits(page);
+});
 
 test("a quiet day and an unreliable interval leave gaps, including on narrow screens", async ({
   page,
@@ -95,5 +136,7 @@ for (const [mode, text] of [
     await open(page, false, `mode=${mode}`);
     await expect(page.getByText(text!, { exact: false })).toBeVisible();
     await expect(page.getByRole("slider")).toHaveCount(0);
-    await expect(page.getByText("91.4%")).toHaveCount(mode === "legacy" ? 1 : 0);
+    await expect(
+      page.getByRole("region", { name: "Target attainment" }).getByText("91.4%")
+    ).toHaveCount(mode === "legacy" ? 1 : 0);
   });

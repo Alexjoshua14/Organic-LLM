@@ -67,6 +67,15 @@ for (const device of ["desktop", "mobile"] as const) {
       ...fields,
       ...(phase.startsWith("history:") ? { samples: phase === "history:error" ? 3 : 144 } : {}),
     });
+  add("vital:cls", device === "desktop" ? 0.042 : 0.100001, {
+    ...fields,
+    journey: "load",
+    samples: 714,
+    p50: 0,
+    p95: 0.142,
+    p99: 0.314,
+    withinBudget: device === "desktop" ? 0.921 : 0.743,
+  });
   for (const [phase, ms] of Object.entries({
     "vital:ttfb": 421,
     "vital:fcp": 1130,

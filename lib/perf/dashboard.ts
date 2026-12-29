@@ -1,7 +1,12 @@
 import type { PerfRange, PerfStats, PerfSummaryRow } from "./summary-core";
 
-import { PERF_MIN_SAMPLES_P95, PERF_MIN_SAMPLES_P99, perfBudgetFor } from "./budgets";
-import { PERF_DURATIONS, PERF_PHASES } from "./journeys";
+import {
+  PERF_CLS_GUIDE,
+  PERF_MIN_SAMPLES_P95,
+  PERF_MIN_SAMPLES_P99,
+  perfBudgetFor,
+} from "./budgets";
+import { PERF_CLS_PHASE, PERF_DURATIONS, PERF_PHASES } from "./journeys";
 
 export const RANGE_LABELS: Record<PerfRange, string> = {
   "24h": "24 hours",
@@ -29,6 +34,7 @@ export const VITAL_GUIDES: ReadonlyMap<string, { name: string; target: number }>
   [PERF_PHASES.vitalFcp, { name: "FCP", target: 1800 }],
   [PERF_PHASES.vitalLcp, { name: "LCP", target: 2500 }],
   [PERF_PHASES.vitalInp, { name: "INP", target: 200 }],
+  [PERF_CLS_PHASE, { name: "CLS", target: PERF_CLS_GUIDE }],
 ]);
 
 export function metricTarget(row: PerfSummaryRow) {

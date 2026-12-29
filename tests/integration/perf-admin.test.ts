@@ -75,6 +75,7 @@ describe("Performance is admin-only", () => {
     expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
       "perf_summary",
       "perf_daily",
+      "perf_cls_summary",
       "perf_insights",
     ]);
     rpc.mockClear();
@@ -90,6 +91,10 @@ describe("Performance is admin-only", () => {
     });
     expect(JSON.stringify(page?.props)).not.toContain("secret");
     expect(JSON.stringify(rpc.mock.calls)).not.toContain("secret");
-    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual(["perf_summary", "perf_daily"]);
+    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "perf_summary",
+      "perf_daily",
+      "perf_cls_summary",
+    ]);
   });
 });

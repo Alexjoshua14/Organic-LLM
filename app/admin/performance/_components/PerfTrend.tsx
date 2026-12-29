@@ -3,8 +3,9 @@ import type { PerfInsight } from "@/lib/perf/insights";
 
 import { useId, useState } from "react";
 
-import { formatMs, formatNumber } from "./format";
+import { measurement, metricNumber, formatNumber } from "./format";
 
+import { PERF_CLS_PHASE } from "@/lib/perf/journeys";
 import { percentile, SAMPLE_FLOORS } from "@/lib/perf/dashboard";
 
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -30,7 +31,9 @@ export function PerfTrend({
   rows,
   level,
   target,
+  phase,
 }: {
+  phase: string;
   buckets: string[];
   rows: PerfInsight[];
   level: Percentile;
@@ -49,12 +52,19 @@ export function PerfTrend({
   const last = points.length - 1;
   const active = hover ?? (focused ? cursor : null);
   const focus = active === null ? null : points[active];
-  const top = chartTop(Math.max(1, target ?? 0, ...points.map((p) => p.value ?? 0)) * 1.08);
+  const top = chartTop(
+    Math.max(phase === PERF_CLS_PHASE ? 0.1 : 1, target ?? 0, ...points.map((p) => p.value ?? 0)) *
+      1.08
+  );
   const x = (i: number) => (last > 0 ? (100 * i) / last : 50);
   const y = (v: number) => 100 * (1 - v / top);
   const runs: string[][] = [];
   const text = (point: (typeof points)[number]) =>
-    point.value !== null ? formatMs(point.value) : point.samples ? "Too few samples" : "No samples";
+    point.value !== null
+      ? measurement(point.value, phase)
+      : point.samples
+        ? "Too few samples"
+        : "No samples";
 
   for (const point of points) {
     if (point.value === null) continue;
@@ -87,7 +97,7 @@ export function PerfTrend({
             style={{ top: `${t * 100}%` }}
           >
             <span className="absolute right-full -translate-y-1/2 pr-inset-sm whitespace-nowrap">
-              {formatNumber((1 - t) * top)}
+              {metricNumber((1 - t) * top, phase)}
             </span>
           </div>
         ))}

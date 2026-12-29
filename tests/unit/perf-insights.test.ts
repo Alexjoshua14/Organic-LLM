@@ -58,6 +58,7 @@ describe("Admin performance selectors", () => {
     expect(metricTarget({ ...phase, phase: "srv:query" })).toBeNull();
     expect(metricTarget({ ...phase, phase: "vital:lcp" })).toBe(2500);
     expect(metricTarget({ ...phase, phase: "vital:inp" })).toBe(200);
+    expect(metricTarget({ ...phase, phase: "vital:cls" })).toBe(0.1);
   });
 
   test("a 24-hour period uses UTC hours, a 7-day window includes both partial days", () => {
@@ -156,4 +157,52 @@ describe("Performance read boundary", () => {
     expect(await loadPerfInsights(failed, row, "24h", since, now)).toEqual({ status: "error" });
     expect(await loadPerfSummary(failed, "24h", now)).toEqual({ status: "error" });
   });
+});
+
+test("CLS is independent of millisecond summaries, including during rollout", async () => {
+  const layout = {
+    ...base,
+    phase: "vital:cls",
+    kind: "phase",
+    journey: "load",
+    samples: 100,
+    p50: 0,
+    p75: "0.042",
+    p95: "0.1095",
+    p99: "1.42",
+    within_budget: "0.88",
+  };
+  const response = (status: string) => ({
+    rpc: async (name: string) => {
+      if (name === "perf_cls_summary") {
+        if (status === "pending") return { data: null, error: { code: "PGRST202" } };
+        if (status === "error") throw new Error("no database");
+        return {
+          data: [
+            layout,
+            { ...layout, kind: "journey" },
+            { ...layout, phase: "vital:ttfb" },
+            { ...layout, p99: 101 },
+          ],
+          error: null,
+        };
+      }
+      return { data: name === "perf_summary" ? [{ ...base, ...raw }, layout] : [], error: null };
+    },
+  });
+  for (const status of ["ok", "pending", "error"]) {
+    const result = await loadPerfSummary(response(status), "24h", now);
+    if (result.status !== "ok") throw Error("timing query failed");
+    expect(result.layout).toBe(status);
+    expect(result.rows[0]).toEqual(row);
+    expect(result.rows).toHaveLength(status === "ok" ? 2 : 1);
+    if (status === "ok")
+      expect(result.rows[1]).toMatchObject({
+        phase: "vital:cls",
+        p50: 0,
+        p75: 0.042,
+        p95: 0.1095,
+        p99: 1.42,
+      });
+  }
 });
