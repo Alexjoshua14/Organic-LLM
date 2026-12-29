@@ -25,6 +25,21 @@ priority is preserving the reader's place and allowing immediate interruption.
   and the thread bounced for as long as a reply was streaming. It also covers an end that
   rounding puts just past the furthest position the browser can reach.
 
+- The end stays in view when the space around the thread changes, not only when the thread does
+  ([`keepEndInView`](../../lib/dom/keep-end-in-view.ts)). The library watches the content's own
+  height, so a composer that grew with its draft slid over the last reply's actions. The thread
+  moves by exactly the room it lost, before the frame is painted. A reader who has scrolled away
+  is never moved.
+
+## The composer's height
+
+Where the composer floats over the transcript, Chat publishes its height as
+`--arcadia-composer-height`. The property is registered as **not inherited**
+([`composer-clearance.css`](../../components/chat/composer-clearance.css)): an inherited value
+restyled every node in the thread each time a draft gained a line. An element that needs it takes
+it from its parent with `.composer-clearance`, so every element between it and the chat root has to
+carry that class too.
+
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
 
@@ -50,7 +65,15 @@ The desktop, reduced-motion, mobile-viewport, and short-viewport projects check:
 - Keyboard PageUp and instant arrival under reduced motion.
 - Following at 85% zoom, which also runs in Safari's engine (`--project webkit-zoom`).
 
-The fixture uses its own minimal layout styles. These checks cover the shared component's
+The composer in a real thread has its own spec, in Chromium and WebKit: the last reply's actions
+stay reachable as a draft grows, shrinks and is resized, the text and caret stay put, and typing
+while a reply streams loses nothing.
+
+```bash
+bunx playwright test composer-in-thread -c tests/e2e/composer-resize.playwright.config.ts
+```
+
+The scroll suite's fixture uses its own minimal layout styles. These checks cover the shared component's
 scrolling contract; they do not establish full Arcadia layout, Safari/iOS touch behavior,
 physical trackpad feel, or production performance. Validate those in the real app before
 changing inertia, anchoring policy, or automatic-follow thresholds.

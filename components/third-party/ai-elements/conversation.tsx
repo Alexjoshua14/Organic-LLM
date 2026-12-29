@@ -7,6 +7,7 @@ import { ArrowDownIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
+import { keepEndInView } from "@/lib/dom/keep-end-in-view";
 import { rememberScrollTop } from "@/lib/dom/remember-scroll-top";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/third-party/ui/button";
@@ -68,7 +69,7 @@ export const ConversationContent = ({
   scrollClassName,
   ...props
 }: ConversationContentProps) => {
-  const { scrollRef } = useStickToBottomContext();
+  const { contentRef, scrollRef, state } = useStickToBottomContext();
 
   // The follower steps from the position it reads, so that has to be the one it last asked for.
   useLayoutEffect(() => {
@@ -76,6 +77,13 @@ export const ConversationContent = ({
 
     return scroller ? rememberScrollTop(scroller) : undefined;
   }, [scrollRef]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+
+    return scroller && content ? keepEndInView(scroller, content, state) : undefined;
+  }, [contentRef, scrollRef, state]);
 
   return (
     <StickToBottom.Content

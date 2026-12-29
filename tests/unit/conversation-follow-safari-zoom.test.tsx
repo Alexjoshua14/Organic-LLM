@@ -18,13 +18,16 @@ const VIEW = 700;
 const START = 4000;
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
-let reportHeight = (_height: number) => {};
+/** Like a browser, a resize reaches every observer: the library's and the thread's own. */
+const observers = new Set<(height: number) => void>();
+const reportHeight = (height: number) => observers.forEach((report) => report(height));
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
     constructor(callback: ResizeObserverCallback) {
-      reportHeight = (height) =>
-        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
+      observers.add((height) =>
+        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver)
+      );
     }
     observe() {}
     unobserve() {}
@@ -34,6 +37,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  observers.clear();
   METRICS.forEach((name, index) =>
     Object.defineProperty(Element.prototype, name, originals[index]!)
   );

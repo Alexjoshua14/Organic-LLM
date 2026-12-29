@@ -115,6 +115,8 @@ import {
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 
+import "./composer-clearance.css";
+
 /** Optional overlays — loaded when opened so the first chat paint stays lean. */
 const ArcadiaChatSettingsDialog = dynamic(() =>
   import("./arcadia-chat-settings-dialog").then((m) => m.ArcadiaChatSettingsDialog)
@@ -1105,7 +1107,7 @@ export const Chat: React.FC<ChatProps> = ({
             <div
               ref={conversationStageRef}
               className={[
-                "relative min-h-0 w-full flex-1 flex-col",
+                "composer-clearance relative min-h-0 w-full flex-1 flex-col",
                 conversationHidden ? "hidden" : "flex",
               ].join(" ")}
               style={
@@ -1123,7 +1125,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
+                    ? "composer-clearance absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1154,7 +1156,7 @@ export const Chat: React.FC<ChatProps> = ({
                       contentClassName={
                         overlayComposer
                           ? [
-                              "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
+                              "composer-clearance pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
                               // The multiagent header floats over the transcript on a phone: clear it,
                               // so the first message starts below it and later ones scroll under it.
                               // Never less than the thread's own top padding (pt-16) beside the chrome.
@@ -1196,7 +1198,7 @@ export const Chat: React.FC<ChatProps> = ({
                 <ConversationScrollButton
                   className={
                     overlayComposer
-                      ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                      ? "composer-clearance bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
                       : "bottom-14"
                   }
                 />
@@ -1205,14 +1207,16 @@ export const Chat: React.FC<ChatProps> = ({
                * Always mounted, so the card never arrives or leaves as the thread's sibling: WebKit
                * restyles every earlier sibling (here, the whole thread) when a last child changes.
                */}
-              <div className="contents" data-dissection-host>
+              <div className="composer-clearance contents" data-dissection-host>
                 {dissectionOpen ? (
                   // Takes the thread's pointer input while it is hidden, below the composer dock.
                   <div
                     aria-hidden
                     className={[
                       "absolute inset-x-0 top-0",
-                      overlayComposer ? "-bottom-(--arcadia-composer-height)" : "bottom-0",
+                      overlayComposer
+                        ? "composer-clearance -bottom-(--arcadia-composer-height)"
+                        : "bottom-0",
                     ].join(" ")}
                     data-dissection-shield
                   />
