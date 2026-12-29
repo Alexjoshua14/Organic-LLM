@@ -199,12 +199,12 @@ export function wantsExpanded(
   }
   // A resize while stacked moves the one-line room by as much as the row changed.
   const room = memo.oneLineRoom + (row.clientWidth - memo.rowWidth);
-  const slack = expanded ? COMPOSER_FIT_SLACK_PX : 0;
 
-  // An empty line shows the placeholder, which has to fit the one-line layout like typed text.
+  // A static hint has no wrap boundary to oscillate across. Use the same intrinsic fit as
+  // ThreadLoadingComposer, so clearing a draft restores the layout the thread opened with.
   if (!first.content.size) {
     const width = textWidth(line.getAttribute("data-placeholder") ?? "", line);
-    const tooWide = width > 0 && room > 0 && width > room - slack;
+    const tooWide = width > 0 && room > 0 && width > room;
 
     return tooWide ? expanded || stack(false, 0) : false;
   }
@@ -221,5 +221,5 @@ export function wantsExpanded(
   if (!expanded) return wraps ? stack(true, length) : false;
   if (wraps || length >= memo.lengthAtStack) return true;
 
-  return box.width > room - slack;
+  return box.width > room - COMPOSER_FIT_SLACK_PX;
 }

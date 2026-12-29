@@ -138,6 +138,7 @@ function ReflowHarness() {
   );
 }
 
+document.body.classList.add("p-inset-lg");
 createRoot(document.getElementById("root")!).render(
   <PromptInputProvider>
     <ReflowHarness />

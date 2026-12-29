@@ -16,8 +16,10 @@ settings, attachments and mic along the left underneath, Send on the right.
 - A single line wider than the room beside the actions.
 - Live voice or Markdown source.
 
-It returns to one line only once the text clears the narrow width by 16px, so a line sitting at the
-boundary cannot flap between the two.
+A nonempty draft returns to one line once it clears the narrow width by 16px, so typing at the
+boundary cannot make the layout flap. An empty composer uses the hint's actual width in both
+directions. Clearing a draft restores the same layout as opening the thread, even when the hint
+leaves less than 16px to spare.
 
 ## The motion
 
