@@ -10,7 +10,7 @@ export const SCENARIOS = {
   fresh: "Fresh shell and thread",
   switch: "Switch populated threads",
   paste: "Switch with a large paste",
-  network: "Switch with delayed response",
+  network: "Switch with network latency",
 } as const;
 
 export type Scenario = keyof typeof SCENARIOS;
@@ -18,6 +18,7 @@ export type Sample = {
   ms: number;
   firstPaintMs?: number;
   responseMs?: number;
+  streamMs?: number;
 };
 
 export function median(values: number[]) {
@@ -59,24 +60,26 @@ export function checkLoads(results: Partial<Record<Scenario, Sample[]>>, target:
         : undefined;
     const timing = assess(samples, target);
 
+    let responseMs, streamMs;
+
     if (id === "network") {
-      for (const { ms, responseMs } of samples) {
+      const pages = samples.map((sample) => sample.responseMs ?? NaN);
+      const streams = samples.map((sample) => sample.streamMs ?? NaN);
+
+      responseMs = median(pages);
+      streamMs = median(streams);
+      samples.forEach(({ ms }, i) => {
         if (
-          !(
-            typeof responseMs === "number" &&
-            responseMs >= NETWORK_ROUND_TRIP_MS &&
-            responseMs < ms
-          )
+          pages[i] < NETWORK_ROUND_TRIP_MS ||
+          streams[i] < NETWORK_ROUND_TRIP_MS ||
+          pages[i] + streams[i] >= ms
         ) {
-          throw new Error("Network measurement must include the delayed response and rendering");
+          throw new Error("Network measurement must include the page, stream check and rendering");
         }
-      }
+      });
     }
 
-    const responseMs =
-      id === "network" ? median(samples.map((sample) => sample.responseMs ?? NaN)) : undefined;
-
-    return { id, name: SCENARIOS[id], ...timing, firstPaintMs, responseMs, samples };
+    return { id, name: SCENARIOS[id], ...timing, firstPaintMs, responseMs, streamMs, samples };
   });
 
   return { rows, failed: rows.some((row) => row.verdict === "error") };

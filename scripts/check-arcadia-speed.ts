@@ -54,15 +54,15 @@ try {
   const summary = [
     "### Arcadia load times",
     "",
-    `Budget of **${ARCADIA_BUDGET_MS} ms** per median across ${SAMPLE_COUNT} measured openings. Overruns ${target === "develop" ? "warn" : "fail this check"}. The network case includes the ${NETWORK_ROUND_TRIP_MS} ms round trip and page preparation.`,
+    `Budget of **${ARCADIA_BUDGET_MS} ms** per median across ${SAMPLE_COUNT} measured openings. Overruns ${target === "develop" ? "warn" : "fail this check"}. The network case includes page preparation and two ${NETWORK_ROUND_TRIP_MS} ms round trips.`,
     "",
-    "| Scenario | Median (ms) | Range (ms) | Ready | First paint | Response | Result |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    "| Scenario | Median (ms) | Range (ms) | Ready | First paint | Page | Stream | Result |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
   ];
 
-  for (const { name, ms, min, max, readyMs, firstPaintMs, responseMs, verdict } of rows) {
+  for (const { name, ms, min, max, readyMs, firstPaintMs, responseMs, streamMs, verdict } of rows) {
     summary.push(
-      `| ${name} | ${ms.toFixed(2)} | ${min.toFixed(1)}–${max.toFixed(1)} | ${readyMs.toFixed(1)} | ${firstPaintMs?.toFixed(1) ?? "—"} | ${responseMs?.toFixed(1) ?? "—"} | ${verdict} |`
+      `| ${name} | ${ms.toFixed(2)} | ${min.toFixed(1)}–${max.toFixed(1)} | ${readyMs.toFixed(1)} | ${firstPaintMs?.toFixed(1) ?? "—"} | ${responseMs?.toFixed(1) ?? "—"} | ${streamMs?.toFixed(1) ?? "—"} | ${verdict} |`
     );
     if (verdict !== "pass") {
       process.stdout.write(

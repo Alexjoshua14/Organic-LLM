@@ -12,6 +12,7 @@ const directory = process.env.ARCADIA_LOAD_DIR;
 
 if (!directory) throw new Error("Run bun run test:arcadia-speed to prepare the encrypted fixture");
 const body = readFileSync(join(directory, "snapshot.json"), "utf8");
+const streamPath = `/api/chat/${JSON.parse(body).thread.id}/stream`;
 const server: Sample[] = JSON.parse(readFileSync(join(directory, "data.json"), "utf8"));
 const cases = {
   composer: "surface=arcadia&presentation=next&rows=0",
@@ -36,30 +37,46 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
   const switching = params.includes("&switch");
   const open = scenario === "composer" ? openComposer : openChat;
   let requests = 0;
+  let streamChecks = 0;
 
   // Measure inside the browser from render start or the click, including any fetch.
   // Playwright's polling interval is outside the clock.
-  await page.addInitScript((mode) => {
-    const check = () => {
-      const started = performance.getEntriesByName("arcadia:open").length;
-      const scroller = document.querySelector(".conversation-scroll");
-      const latest = document.querySelector('[data-dissect-origin="reply-110"]');
-      const editor = document.querySelector(".editor-surface[contenteditable=true]");
-      const positioned =
-        scroller &&
-        scroller.scrollTop > 0 &&
-        Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) < 4 &&
-        latest?.textContent?.includes("one color to your eye.");
+  await page.addInitScript(
+    ({ mode, streamPath }) => {
+      const check = () => {
+        const [started] = performance.getEntriesByName("arcadia:open");
+        if (!started) {
+          requestAnimationFrame(check);
+          return;
+        }
+        // The draft accepts typing before the stream check releases the send button.
+        const checkedStream =
+          mode !== "network" ||
+          performance.getEntriesByName(location.origin + streamPath, "resource").length > 0;
+        const scroller = document.querySelector(".conversation-scroll");
+        const latest = document.querySelector('[data-dissect-origin="reply-110"]');
+        const editor = document.querySelector(".editor-surface[contenteditable=true]");
+        const positioned =
+          scroller &&
+          scroller.scrollTop > 0 &&
+          Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) < 4 &&
+          latest?.textContent?.includes("one color to your eye.");
 
-      if (started && (mode === "composer" || positioned) && (mode === "transcript" || editor)) {
-        requestAnimationFrame(() => performance.measure("arcadia:ready", "arcadia:open"));
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
+        if (
+          checkedStream &&
+          (mode === "composer" || positioned) &&
+          (mode === "transcript" || editor)
+        ) {
+          requestAnimationFrame(() => performance.measure("arcadia:ready", "arcadia:open"));
+        } else {
+          requestAnimationFrame(check);
+        }
+      };
 
-    requestAnimationFrame(check);
-  }, scenario);
+      requestAnimationFrame(check);
+    },
+    { mode: scenario, streamPath }
+  );
   await open(page, true, params);
 
   if (scenario === "network") {
@@ -71,6 +88,11 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
 
       await new Promise((resolve) => setTimeout(resolve, delay));
       await route.fulfill({ body, contentType: "application/json" });
+    });
+    await page.route(`**${streamPath}`, async (route) => {
+      streamChecks++;
+      await new Promise((resolve) => setTimeout(resolve, NETWORK_ROUND_TRIP_MS));
+      await route.fulfill({ status: 204 });
     });
   }
   if (switching) {
@@ -86,6 +108,7 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
     { timeout: 10_000 }
   );
   expect(requests).toBe(scenario === "network" ? 1 : 0);
+  expect(streamChecks).toBe(scenario === "network" ? 1 : 0);
   if (scenario !== "composer") {
     await expect(page.locator("[data-dissect-origin]")).toHaveCount(5);
     await expect(page.locator('[data-dissect-origin="reply-110"]')).toBeInViewport();
@@ -98,20 +121,25 @@ async function measure(page: Page, scenario: BrowserCase, sample: number): Promi
   }
   if (scenario === "paste") await expect(page.locator(".user-message-faded")).toHaveCount(1);
 
-  return page.evaluate((isSwitch) => {
-    const [ready] = performance.getEntriesByName("arcadia:ready");
-    const [response] = performance.getEntriesByName("arcadia:response");
-    const [paint] = performance.getEntriesByName("first-contentful-paint");
+  return page.evaluate(
+    ({ switching, streamPath }) => {
+      const [ready] = performance.getEntriesByName("arcadia:ready");
+      const [response] = performance.getEntriesByName("arcadia:response");
+      const [stream] = performance.getEntriesByName(location.origin + streamPath, "resource");
+      const [paint] = performance.getEntriesByName("first-contentful-paint");
 
-    return {
-      ms: ready.duration,
-      ...(response && { responseMs: response.startTime - ready.startTime }),
-      ...(!isSwitch &&
-        paint && {
-          firstPaintMs: paint.startTime - ready.startTime,
-        }),
-    };
-  }, switching);
+      return {
+        ms: ready.duration,
+        ...(response && { responseMs: response.startTime - ready.startTime }),
+        ...(stream && { streamMs: stream.duration }),
+        ...(!switching &&
+          paint && {
+            firstPaintMs: paint.startTime - ready.startTime,
+          }),
+      };
+    },
+    { switching, streamPath }
+  );
 }
 
 for (const scenario of Object.keys(cases) as BrowserCase[]) {

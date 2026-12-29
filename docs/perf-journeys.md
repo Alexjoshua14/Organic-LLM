@@ -36,7 +36,7 @@ Keep that check name in sync with the `main` ruleset.
 | Page preparation | The Arcadia page reads a synthetic settings cookie and queries a local database double for the thread, messages and worker presence. Timing includes query construction, decryption, conversion and serialization of the chat props. The fixture has 222 encrypted messages. The loader may read eleven message rows and must return ten. |
 | Transcript and composer | The two components mount separately at desktop width with reduced motion. |
 | Combined | Fresh shell and thread, switching from another populated thread, and switching with a large Markdown paste. Only the fresh case mounts the shell. |
-| Delayed switch | A real button click, a fetch intercepted by Playwright, the measured page preparation time plus a fixed 50 ms round trip, parsing the serialized response and rendering. All of it counts toward the same budget. |
+| Delayed switch | A real button click, the measured page preparation, fetching and parsing the serialized response, rendering, and the check for a reply in progress. Playwright adds 50 ms to each of the two requests. Both round trips count toward the same 250 ms budget. |
 
 The browser marks readiness on the frame after the latest reply is at the bottom and the
 editor is editable. Isolated cases wait only for the component they render. Each fresh

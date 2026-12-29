@@ -15,10 +15,10 @@ import {
 import { Providers } from "@/app/providers";
 import { Chat } from "@/components/chat/chat";
 import { ChatThread } from "@/components/chat/chat-thread";
+import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import { glass } from "@/components/design-system/primitives";
 import { ControlCluster } from "@/components/layout/countrol-cluster";
 import Page from "@/components/layout/page";
-import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";

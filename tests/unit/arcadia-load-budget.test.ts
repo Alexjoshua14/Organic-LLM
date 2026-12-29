@@ -18,7 +18,12 @@ function measurements() {
     Object.keys(SCENARIOS).map((stage) => [
       stage,
       samples(140).map((sample) => {
-        if (stage === "network") return { ...sample, responseMs: NETWORK_ROUND_TRIP_MS + 5 };
+        if (stage === "network")
+          return {
+            ...sample,
+            responseMs: NETWORK_ROUND_TRIP_MS + 5,
+            streamMs: NETWORK_ROUND_TRIP_MS + 3,
+          };
         if (["composer", "transcript", "fresh"].includes(stage))
           return { ...sample, firstPaintMs: 120 };
         return sample;
@@ -121,11 +126,13 @@ describe("Arcadia load budget", () => {
     for (const invalid of [[], samples(1).slice(1), samples(0), samples(NaN), samples(Infinity)]) {
       expect(() => checkLoads({ ...measurements(), fresh: invalid }, "develop")).toThrow();
     }
-    for (const responseMs of [undefined, NETWORK_ROUND_TRIP_MS - 1, 141]) {
-      const results = measurements();
+    for (const phase of ["responseMs", "streamMs"] as const) {
+      for (const duration of [undefined, NETWORK_ROUND_TRIP_MS - 1, 100]) {
+        const results = measurements();
 
-      results.network[0].responseMs = responseMs;
-      expect(() => checkLoads(results, "develop")).toThrow();
+        results.network[0][phase] = duration;
+        expect(() => checkLoads(results, "develop")).toThrow();
+      }
     }
   });
 });
