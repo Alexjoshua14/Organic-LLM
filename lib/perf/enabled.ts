@@ -1,6 +1,7 @@
 const PERF_STORAGE_KEY = "ol:perf";
 let sessionAllowed = false;
 let consentOn = false;
+let inspectorAllowed = false;
 // Browser-only generation. Invalidates deferred callbacks on sign-out or withdrawal.
 let reportingGeneration = 0;
 
@@ -11,6 +12,7 @@ export function getPerfGeneration() {
 /** Runtime auth gate; never persisted alongside the user's debug preference. */
 export function setPerfSessionAllowed(allowed: boolean): void {
   if (!allowed && sessionAllowed) reportingGeneration++;
+  if (!allowed) inspectorAllowed = false;
   sessionAllowed = allowed;
 }
 
@@ -51,7 +53,16 @@ export function readPerfFlagFromSearch(search: string): boolean | null {
   }
 }
 
-/** The local debug flag (HUD, console log, sessionStorage history). Signed-in sessions only. */
+export function setPerfInspectorAllowed(allowed: boolean) {
+  inspectorAllowed = allowed;
+}
+
+export function canInspectPerf() {
+  return inspectorAllowed && isPerfEnabled();
+}
+
+/** A local debugging request. Browsers may buffer the first paint while permission
+ * resolves, but the flag cannot authorize the HUD, logs, storage or reporting. */
 export function isPerfEnabled(): boolean {
   if (typeof window === "undefined" || !sessionAllowed) return false;
 

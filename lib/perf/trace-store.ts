@@ -5,7 +5,7 @@ import type { PerfJourneyId } from "./journeys";
 import {
   getPerfGeneration,
   isPerfCollecting,
-  isPerfEnabled,
+  canInspectPerf,
   isPerfReportingAllowed,
 } from "./enabled";
 import { collectJourneyDurations, type PerfDurationValue } from "./measure";
@@ -102,7 +102,12 @@ function traceId(): string {
 }
 
 function emitUserTimingMark(journey: PerfJourneyId, phase: string): void {
-  if (typeof performance === "undefined" || typeof performance.mark !== "function") return;
+  if (
+    !canInspectPerf() ||
+    typeof performance === "undefined" ||
+    typeof performance.mark !== "function"
+  )
+    return;
 
   try {
     performance.mark(`ol:${journey}:${phase}`);
@@ -113,6 +118,7 @@ function emitUserTimingMark(journey: PerfJourneyId, phase: string): void {
 
 function emitUserTimingMeasure(trace: PerfTrace): void {
   if (
+    !canInspectPerf() ||
     typeof performance === "undefined" ||
     typeof performance.measure !== "function" ||
     trace.headlineMs == null
@@ -134,7 +140,7 @@ function emitUserTimingMeasure(trace: PerfTrace): void {
 
 function logCompletion(trace: PerfTrace): void {
   // The console line carries the raw path, so it stays behind the local debug flag.
-  if (!isPerfEnabled()) return;
+  if (!canInspectPerf()) return;
 
   logger.log(
     "complete",
@@ -153,7 +159,7 @@ function logCompletion(trace: PerfTrace): void {
 }
 
 function persistTraces(): void {
-  if (typeof window === "undefined" || !isPerfEnabled()) return;
+  if (typeof window === "undefined" || !canInspectPerf()) return;
 
   try {
     sessionStorage.setItem(TRACES_STORAGE_KEY, JSON.stringify(traceRing));
@@ -163,7 +169,7 @@ function persistTraces(): void {
 }
 
 function loadTracesFromStorage(): void {
-  if (typeof window === "undefined" || !isPerfEnabled()) return;
+  if (typeof window === "undefined" || !canInspectPerf()) return;
 
   try {
     const raw = sessionStorage.getItem(TRACES_STORAGE_KEY);
@@ -172,7 +178,13 @@ function loadTracesFromStorage(): void {
     const parsed = JSON.parse(raw) as PerfTrace[];
 
     if (Array.isArray(parsed)) {
-      traceRing = parsed.slice(0, MAX_TRACES);
+      // Traces can finish while access is being verified.
+      const ids = new Set(traceRing.map((trace) => trace.id));
+
+      traceRing = [...traceRing, ...parsed.filter((trace) => !ids.has(trace.id))].slice(
+        0,
+        MAX_TRACES
+      );
     }
   } catch {
     traceRing = [];
@@ -223,7 +235,18 @@ export function getPerfSnapshot(): { active: PerfTrace | null; traces: PerfTrace
 
 export function initPerfTraceStore(): void {
   loadTracesFromStorage();
-  refreshSnapshot();
+  persistTraces();
+  notify();
+}
+
+export function clearPerfHistory() {
+  traceRing = [];
+  try {
+    sessionStorage.removeItem(TRACES_STORAGE_KEY);
+  } catch {
+    // A browser can disable storage.
+  }
+  notify();
 }
 
 export function getActiveJourneyId(): PerfJourneyId | null {

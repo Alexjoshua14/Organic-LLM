@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 
 import { PerfWebVitals } from "./perf-web-vitals";
 
+import { usePerfInspector } from "@/hooks/use-perf-inspector";
 import { usePerfSession } from "@/hooks/use-perf-session";
 import { perfRouteTemplate } from "@/lib/perf/events";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -20,8 +21,9 @@ function isModifiedClick(event: MouseEvent): boolean {
 
 export function PerfHudGate() {
   const pathname = usePathname() ?? "";
-  const { isLoaded, isSignedIn, userId } = useAuth();
-  const hudEnabled = usePerfSession({ isLoaded, isSignedIn, pathname, userId });
+  const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
+  const requested = usePerfSession({ isLoaded, isSignedIn, pathname, userId });
+  const hudEnabled = usePerfInspector(requested, sessionId);
   // Journey triggers run for any signed-in session; they record only if collection is allowed.
   const enabled = isLoaded && isSignedIn === true;
   const prevPathRef = useRef<string | null>(null);

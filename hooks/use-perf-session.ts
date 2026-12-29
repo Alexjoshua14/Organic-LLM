@@ -21,7 +21,7 @@ import {
   discardActivePerfTrace,
   getActiveJourneyId,
   getPerfSnapshot,
-  initPerfTraceStore,
+  clearPerfHistory,
   mark,
   markAt,
   startJourney,
@@ -71,7 +71,7 @@ const LOAD_JOURNEY_ROUTES = new Set(["/", "/chat/[id]", "/arcadia/[id]"]);
 /**
  * Owned by the persistent root HUD gate, including while auth is unresolved. Collection (marks,
  * traces, anonymous reporting) depends on a signed-in session plus the account's consent; the
- * returned boolean is only whether the local debug HUD (`?perf=1`) should render.
+ * returned boolean is only whether an admin check for the local debug HUD (`?perf=1`) was requested.
  */
 export function usePerfSession({
   isLoaded,
@@ -88,7 +88,6 @@ export function usePerfSession({
   const initialPath = useRef(pathname);
   const authResolved = useRef(false);
   const loadEligible = useRef(LOAD_JOURNEY_ROUTES.has(perfRouteTemplate(pathname)));
-  const initialized = useRef(false);
   const firstAccount = useRef(userId);
 
   // Layout effects run before the composer's passive effect schedules its ready mark.
@@ -101,6 +100,7 @@ export function usePerfSession({
     }
     if (isLoaded) {
       if (authResolved.current && userId !== firstAccount.current) loadEligible.current = false;
+      if (!signedIn || userId !== firstAccount.current) clearPerfHistory();
       firstAccount.current = userId;
       authResolved.current = true;
     }
@@ -118,10 +118,6 @@ export function usePerfSession({
       return () => setPerfSessionAllowed(false);
     }
 
-    if (!initialized.current) {
-      initPerfTraceStore();
-      initialized.current = true;
-    }
     // Before any journey can finish: the long-task and LCP observers, and a larger resource buffer.
     initPerfObservers();
 
