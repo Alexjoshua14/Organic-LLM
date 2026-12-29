@@ -140,8 +140,7 @@ describe("Real conversation measurements", () => {
     expect(beacon).not.toHaveBeenCalled();
     scroller.scrollTop = 30;
     view.rerender(<Chat checking={false} />);
-    frame();
-    frame();
+    // Already painted. The unlock is the last condition, without a second paint delay.
     expect(getPerfSnapshot().active).toBeNull();
     expect(trace.headlinePhase).toBe("chat:usable");
     expect(trace.durations?.some((d) => d.name === "chat:wait-after-view")).toBe(true);
@@ -162,6 +161,16 @@ describe("Real conversation measurements", () => {
     );
     expect(events.every((e) => e.route === "/arcadia/[id]")).toBe(true);
   });
+  test("an unlock between frames preserves the paint already scheduled", () => {
+    startJourney("load", "document:" + path);
+    const { view } = chat(true);
+    frame();
+    view.rerender(<Chat checking={false} />);
+    expect(getPerfSnapshot().active).not.toBeNull();
+    frame();
+    expect(getPerfSnapshot().active).toBeNull();
+  });
+
   test("empty chats wait for the style picker, and visible content must be positioned", async () => {
     startJourney("load", "document:" + path);
     const { scroller } = chat(false, true);
@@ -254,6 +263,38 @@ describe("Real conversation measurements", () => {
     setPerfSessionAllowed(true);
     fresh({ name: "LCP", value: 90 });
     expect(await readSent()).toEqual([]);
+  });
+  test("an immediate opt-out is written after the in-flight first-visit opt-in", async () => {
+    const puts: boolean[] = [];
+    let resolve!: (r: Response) => void;
+    const pending = new Promise<Response>((r) => {
+      resolve = r;
+    });
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(((
+      _url: unknown,
+      init?: RequestInit
+    ) => {
+      if (init?.method !== "PUT") return Promise.resolve(Response.json({ state: "unset" }));
+      const { enabled } = JSON.parse(String(init.body));
+      puts.push(enabled);
+      return enabled ? pending : Promise.resolve(Response.json({ state: "off" }));
+    }) as typeof globalThis.fetch);
+    try {
+      await loadPerfConsent("test-user");
+      const enable = setPerfConsent(true);
+      const disable = setPerfConsent(false);
+      expect(isPerfReportingAllowed()).toBe(false);
+      expect(puts).toEqual([true]);
+      resolve(Response.json({ state: "on" }));
+      expect(await enable).toBe(false);
+      expect(await disable).toBe(true);
+      expect(puts).toEqual([true, false]);
+      expect(getPerfConsentState()).toBe("off");
+      expect(isPerfReportingAllowed()).toBe(false);
+    } finally {
+      resolve(Response.json({ state: "on" }));
+      fetch.mockRestore();
+    }
   });
   test("a stale read cannot re-enable an opted-out account", async () => {
     let resolve!: (r: Response) => void;

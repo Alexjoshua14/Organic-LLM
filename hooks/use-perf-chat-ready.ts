@@ -2,7 +2,7 @@
 
 import type { RefObject } from "react";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { isPerfCollecting } from "@/lib/perf/enabled";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -19,6 +19,8 @@ import {
 const CHAT_JOURNEYS = ["load", "to-chat", "to-arcadia", "thread-switch"] as const;
 const BOTTOM_TOLERANCE = 4;
 const MAX_OBSERVATION_MS = 30_000;
+
+type StreamGate = { checking: boolean; onChange?: () => void };
 
 type ChatReadyOptions = {
   threadId: string;
@@ -38,6 +40,15 @@ export function usePerfChatReady({
   hidden,
   emptyPicker,
 }: ChatReadyOptions) {
+  // Unlock and paint race one another. Preserve the in-flight paint when the
+  // request settles and finish immediately if both visual checks already passed.
+  const stream = useRef<StreamGate>({ checking: checkingStream });
+
+  useEffect(() => {
+    stream.current.checking = checkingStream;
+    stream.current.onChange?.();
+  }, [checkingStream]);
+
   useEffect(() => {
     const view = stage.current;
     const dock = composer.current;
@@ -55,7 +66,7 @@ export function usePerfChatReady({
       stop?.();
       stop =
         active && isPerfCollecting()
-          ? watchChat(active, view, dock, threadId, checkingStream, emptyPicker)
+          ? watchChat(active, view, dock, threadId, stream.current, emptyPicker)
           : undefined;
     };
 
@@ -66,7 +77,7 @@ export function usePerfChatReady({
       unsubscribe();
       stop?.();
     };
-  }, [threadId, stage, composer, checkingStream, hidden, emptyPicker]);
+  }, [threadId, stage, composer, hidden, emptyPicker]);
 }
 
 function watchChat(
@@ -74,7 +85,7 @@ function watchChat(
   view: HTMLElement,
   dock: HTMLElement,
   threadId: string,
-  checkingStream: boolean,
+  stream: StreamGate,
   emptyPicker: boolean
 ) {
   if (!CHAT_JOURNEYS.some((id) => id === trace.journey)) return;
@@ -89,13 +100,14 @@ function watchChat(
   };
 
   once(PERF_PHASES.chatMounted);
-  if (!checkingStream) once(PERF_PHASES.chatUnlocked);
+  if (!stream.checking) once(PERF_PHASES.chatUnlocked);
 
   let frame = 0;
   let disposed = false;
   let observer: MutationObserver | undefined;
   const stop = () => {
     disposed = true;
+    stream.onChange = undefined;
     cancelAnimationFrame(frame);
     clearTimeout(deadline);
     observer?.disconnect();
@@ -105,52 +117,61 @@ function watchChat(
   const current = () =>
     isPerfCollecting() && getPerfSnapshot().active === trace && window.location.pathname === here;
 
+  const scroller = () => view.querySelector<HTMLElement>(".conversation-scroll");
+  const editor = () =>
+    dock.querySelector<HTMLElement>(
+      '.editor-surface[contenteditable="true"], textarea:not([disabled])'
+    );
+  const finish = () => {
+    if (stream.checking || !seen(PERF_PHASES.chatVisible) || !seen(PERF_PHASES.chatEditor)) return;
+    const surface = scroller();
+
+    if (!surface || !editor()?.getClientRects().length) return;
+    stop();
+    rememberChatJourney(surface, trace);
+    completeForJourney([...CHAT_JOURNEYS], PERF_PHASES.chatUsable);
+  };
+
+  stream.onChange = () => {
+    if (!current()) return stop();
+    if (stream.checking) return;
+    once(PERF_PHASES.chatUnlocked);
+    finish();
+    schedule();
+  };
+
   function schedule() {
     if (disposed || frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!current()) {
-        stop();
+      if (!current()) return stop();
+      const surface = scroller();
+      const visible =
+        surface &&
+        surface.clientHeight > 0 &&
+        (!emptyPicker || surface.querySelector('[role="radiogroup"][aria-label="Chat style"]')) &&
+        Math.abs(surface.scrollHeight - surface.clientHeight - surface.scrollTop) <
+          BOTTOM_TOLERANCE;
+      const editable = Boolean(editor()?.getClientRects().length);
 
+      if (
+        (!visible || seen(PERF_PHASES.chatVisible)) &&
+        (!editable || seen(PERF_PHASES.chatEditor))
+      ) {
+        finish();
         return;
       }
-      const scroller = view.querySelector<HTMLElement>(".conversation-scroll");
-      const editor = dock.querySelector<HTMLElement>(
-        '.editor-surface[contenteditable="true"], textarea:not([disabled])'
-      );
-      const visible =
-        scroller &&
-        scroller.clientHeight > 0 &&
-        (!emptyPicker || scroller.querySelector('[role="radiogroup"][aria-label="Chat style"]')) &&
-        Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) <
-          BOTTOM_TOLERANCE;
-      const editable = editor && editor.getClientRects().length > 0;
 
-      // Wait through a paint, just as the browser benchmark does. After the first
-      // view, a reader scrolling up while the stream check runs is still ready.
-      if (
-        (visible && !seen(PERF_PHASES.chatVisible)) ||
-        (editable && !seen(PERF_PHASES.chatEditor)) ||
-        (!checkingStream && editable && seen(PERF_PHASES.chatVisible))
-      ) {
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          if (!current()) {
-            stop();
-
-            return;
-          }
-          if (visible) once(PERF_PHASES.chatVisible);
-          if (editable) once(PERF_PHASES.chatEditor);
-          if (!checkingStream && editable && scroller && seen(PERF_PHASES.chatVisible)) {
-            stop();
-            rememberChatJourney(scroller, trace);
-            completeForJourney([...CHAT_JOURNEYS], PERF_PHASES.chatUsable);
-          } else {
-            schedule();
-          }
-        });
-      }
+      // Wait through a paint, just as the browser benchmark does. A reader
+      // scrolling up after that paint while waiting for unlock is still ready.
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!current()) return stop();
+        if (visible) once(PERF_PHASES.chatVisible);
+        if (editable) once(PERF_PHASES.chatEditor);
+        finish();
+        schedule();
+      });
     });
   }
 

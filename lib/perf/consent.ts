@@ -21,6 +21,7 @@ let state: PerfConsentUiState = "loading";
 let currentUserId: string | null = null;
 // A delayed GET must not undo a newer opt-out or apply to the next account.
 let revision = 0;
+let pendingWrite: Promise<boolean> | undefined;
 const listeners = new Set<() => void>();
 
 function apply(next: PerfConsentUiState) {
@@ -55,6 +56,7 @@ export function subscribePerfConsent(listener: () => void): () => void {
 export function primePerfConsent(userId: string) {
   if (currentUserId === userId) return;
   revision++;
+  pendingWrite = undefined;
   clearPerfReportQueue();
   currentUserId = userId;
   state = "loading";
@@ -71,6 +73,10 @@ export function primePerfConsent(userId: string) {
 /** Fetches the account's server-held choice. Fails closed: any error means "do not collect". */
 export async function loadPerfConsent(userId: string): Promise<void> {
   primePerfConsent(userId);
+  if (pendingWrite) {
+    await pendingWrite;
+    return;
+  }
   const request = ++revision;
 
   try {
@@ -98,46 +104,61 @@ export async function loadPerfConsent(userId: string): Promise<void> {
   }
 }
 
-/**
- * Turns sharing on or off for this account, going forward. Applied immediately; reverted if the
- * server cannot record it, so the toggle never claims something that is not true.
- */
+/** Serialize writes so a slow first-visit opt-in cannot arrive after a newer opt-out. */
 export async function setPerfConsent(enabled: boolean): Promise<boolean> {
   const request = ++revision;
   const previous = state;
   const userId = currentUserId;
+  const earlier = pendingWrite;
 
   // Stop immediately. Do not start sharing until the server confirms the choice.
-  if (!enabled) apply("off");
-
-  try {
-    const res = await fetch("/api/perf/consent", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    });
-    const json = (await res.json().catch(() => null)) as { state?: string } | null;
-
-    if (revision !== request) return false;
-    const confirmed = enabled ? "on" : "off";
-
-    if (res.ok && json?.state === confirmed) {
-      if (userId) writeHint(userId, enabled);
-      apply(confirmed);
-
-      return true;
-    }
-  } catch {
-    // fall through to the revert
+  if (!enabled) {
+    if (userId) writeHint(userId, false);
+    apply("off");
   }
-  if (revision === request) apply(previous === "loading" ? "unavailable" : previous);
 
-  return false;
+  const send = async () => {
+    if (earlier) await earlier;
+    if (revision !== request || currentUserId !== userId) return false;
+
+    try {
+      const res = await fetch("/api/perf/consent", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const json = (await res.json().catch(() => null)) as { state?: string } | null;
+
+      if (revision !== request) return false;
+      const confirmed = enabled ? "on" : "off";
+
+      if (res.ok && json?.state === confirmed) {
+        if (userId) writeHint(userId, enabled);
+        apply(confirmed);
+
+        return true;
+      }
+    } catch {
+      // A failed save cannot grant sharing permission.
+    }
+    if (revision === request) apply(previous === "off" ? "off" : "unavailable");
+
+    return false;
+  };
+
+  const write = send();
+  pendingWrite = write;
+  try {
+    return await write;
+  } finally {
+    if (pendingWrite === write) pendingWrite = undefined;
+  }
 }
 
 /** Sign-out: forget everything account-specific. */
 export function resetPerfConsent() {
   revision++;
+  pendingWrite = undefined;
   currentUserId = null;
   apply("loading");
 }
