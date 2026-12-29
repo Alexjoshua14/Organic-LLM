@@ -54,7 +54,7 @@ flight). Durations are phases with a prefix, all in `PERF_DURATIONS`
 | Prefix | What it is |
 |--------|-----------|
 | `seg:` | Opening or switching a chat in five back-to-back segments (click to request, waiting for the server, downloading, route commit, render to ready). They add up to the total. Not reported when the page-payload request is missing from the window (a prefetch or cache hit) rather than guessed. With a streamed payload the server's own work lands in `seg:download`. |
-| `srv:` | The server's steps inside that wait: sign-in and database client, database reads, decrypt and parse, composer settings, tab title. Timed in place, shipped with the page. |
+| `srv:` | Timings for sign-in and database client setup, thread and message reads, decryption and parsing, composer settings and the tab title. Arcadia also times the worker lookup (`srv:workers`) that follows the thread read. The page carries durations only. |
 | `load:`, `lcp:` | The document request (DNS and connect only when they happened) and Largest Contentful Paint split into waiting, loading and rendering. |
 | `res:`, `api:`, `net:busy` | Time with at least one request of that kind in flight (overlap counted once): fonts, scripts, stylesheets, Clerk, page payloads, other third parties, and the app's own API by category. `net:busy` is any request. A kind with no request is absent, not 0. |
 | `main:` | Main-thread time blocked by long tasks (beyond 50 ms each) and the single longest one. Chromium only; elsewhere nothing is reported. |

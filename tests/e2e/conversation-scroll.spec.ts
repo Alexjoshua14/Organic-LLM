@@ -281,6 +281,16 @@ test("explicitly disabled resize-following remains disabled", async ({ page }) =
   await expect(page.locator("[data-paragraph]")).toHaveCount(42);
   await expect.poll(() => scrollTop(page)).toBeCloseTo(before, 0);
   await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+
+  // A manual jump should still work without opting the reader back into automatic jumps.
+  await page.getByRole("button", { name: "Scroll to latest message" }).click();
+  await expect.poll(() => bottomGap(page)).toBeLessThanOrEqual(2);
+  const afterJump = await scrollTop(page);
+
+  await page.evaluate(() => window.scrollFixture.append());
+  await expect(page.locator("[data-paragraph]")).toHaveCount(54);
+  await expect.poll(() => bottomGap(page)).toBeGreaterThan(100);
+  await expect.poll(() => scrollTop(page)).toBeCloseTo(afterJump, 0);
 });
 
 test("new thread mounts at its own latest message", async ({ page }) => {

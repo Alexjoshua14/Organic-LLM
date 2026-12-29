@@ -30,13 +30,9 @@ export function useMultitaskHeaderInset(overlay: boolean) {
     const root = rootRef.current;
     const header = headerRef.current;
 
-    if (!root) return;
-
-    if (!overlay || !header) {
-      root.style.setProperty(MULTITASK_HEADER_HEIGHT_VAR, "0px");
-
-      return;
-    }
+    // The dashboard already renders the in-flow inset. Writing it a second time invalidates
+    // inherited styles across the entire conversation.
+    if (!root || !overlay || !header) return;
 
     const update = () => {
       const height = header.offsetHeight;

@@ -451,7 +451,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // A send sequence's first step was pressed; the hint names the second.
   const [submitPending, setSubmitPending] = useState(false);
   const submitKeyButtonProps = useSubmitKeyButtonProps(submitBinding);
-  const { showLabels, isCondensed } = useCoreInputLayout(toolsRef);
+  // The Next and compact composers always use the compact row, with no responsive footer.
+  const next = presentation === "next";
+  const fixedCompact = next || variant === "compact";
+  const { showLabels, isCondensed } = useCoreInputLayout(fixedCompact ? null : toolsRef);
   const { enabled: experimentalContextEffort, level: savedContextEffort } =
     useContextEffortSettings(
       seed
@@ -1242,8 +1245,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     return editBody;
   };
 
-  const next = presentation === "next";
-  const useCondensedLayout = next || variant === "compact" || isCondensed;
+  const useCondensedLayout = fixedCompact || isCondensed;
   // Which footer controls render, and where. The rules live in footer/footer-placement.ts.
   const footerPlacement = resolveFooterPlacement({
     condensed: useCondensedLayout,

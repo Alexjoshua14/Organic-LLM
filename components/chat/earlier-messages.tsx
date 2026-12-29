@@ -45,7 +45,7 @@ function capturePosition(marker: HTMLElement, scroller: HTMLElement) {
 
 /** Automatic on upward scroll, with a keyboard and retry path even on a short first page. */
 export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesProps) {
-  const { scrollRef, stopScroll } = useStickToBottomContext();
+  const { scrollRef, stopScroll, state: follower } = useStickToBottomContext();
   const marker = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
   const restore = useRef<(() => void) | null>(null);
@@ -109,7 +109,8 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
     const scroller = scrollRef.current;
 
     if (!scroller || !cursor || state !== "idle") return;
-    let last = scroller.scrollTop;
+    // Reuse the position just written on open instead of forcing another layout.
+    let last = follower.ignoreScrollToTop ?? scroller.scrollTop;
     const onScroll = () => {
       const top = scroller.scrollTop;
 
@@ -143,7 +144,7 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
       scroller.removeEventListener("touchstart", onTouchStart);
       scroller.removeEventListener("touchmove", onTouchMove);
     };
-  }, [cursor, load, scrollRef, state]);
+  }, [cursor, follower, load, scrollRef, state]);
 
   if (!cursor) return null;
 

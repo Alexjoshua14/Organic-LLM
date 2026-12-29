@@ -241,6 +241,168 @@ async function waitForInitialScroll(scroller: Locator) {
   );
 }
 
+test("switching Arcadia threads opens at the latest reply with a working editor and actions", async ({
+  page,
+}) => {
+  await openPage(page, true, "surface=arcadia&paged&switch");
+  const scroller = thread(page);
+
+  await waitForInitialScroll(scroller);
+  await scroller.evaluate((node) => {
+    node.scrollTop = node.scrollTop / 2;
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("switch-thread")));
+  const latest = page.locator('[data-dissect-origin="reply-5"]');
+
+  await expect(latest).toBeInViewport();
+  await expect(page.locator('[data-dissect-origin^="prior-"]')).toHaveCount(0);
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(4);
+
+  const editor = page.locator(".editor-surface[contenteditable=true]");
+
+  await editor.click();
+  await page.keyboard.type("New thread draft");
+  await expect(editor).toHaveText("New thread draft");
+
+  const dissect = latest.getByRole("button", { name: /^Dissect:/ });
+  await dissect.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Dissect");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await editor.focus();
+  await dissect.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Dissect");
+  await page.keyboard.press("Enter");
+  await expect(closeButton(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card(page)).toHaveCount(0);
+  await expect(editor).toHaveText("New thread draft");
+});
+
+test("a large pasted prompt keeps whole Markdown blocks through Show more and Show less", async ({
+  page,
+}) => {
+  await openPage(page, true, "surface=arcadia&paged&paste");
+  await waitForInitialScroll(thread(page));
+  const preview = page.locator(".user-message-faded");
+  const end = page.getByRole("link", { name: "observations" });
+
+  await expect(preview).toContainText("Red light");
+  await expect(preview).toContainText("Violet light");
+  await expect(page.getByText("Sample 240")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
+  await expect(page.getByText("Sample 240")).toBeAttached();
+  await expect(end).toHaveAttribute("href", "https://example.org/optics");
+  await page.getByRole("button", { name: "Show less", exact: true }).click();
+  await expect(end).toHaveCount(0);
+  await expect(preview).toContainText("Violet light");
+});
+
+test("deferred settings open on first use and reopen after dismissal", async ({ page }) => {
+  await openPage(page, true, "surface=arcadia&paged");
+  await waitForInitialScroll(thread(page));
+  for (const name of ["Chat settings", "Quick settings"]) {
+    const dialog = page.getByRole("dialog", { name });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (name === "Chat settings") await page.keyboard.press("Control+.");
+      else await page.getByRole("button", { name: "Open quick settings" }).click();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  }
+});
+
+// Opt in to timings on an idle machine. CI asserts behavior above, never a wall-clock budget.
+test.describe("Arcadia opening benchmark", () => {
+  test.use({ viewport: { width: 1512, height: 982 }, hasTouch: false });
+
+  for (const mode of ["fresh", "switch"]) {
+    test(`latest ten of 222 messages, ${mode}`, async ({ context }) => {
+      test.skip(!process.env.ARCADIA_BENCHMARK, "set ARCADIA_BENCHMARK=1 to time openings");
+      test.setTimeout(180_000);
+      const paste = process.env.ARCADIA_BENCHMARK === "paste";
+      const times: number[] = [];
+      const paints: number[] = [];
+
+      for (let i = 0; i <= 9; i++) {
+        const page = await context.newPage();
+
+        try {
+          await page.addInitScript(() => {
+            const check = () => {
+              const scroller = document.querySelector(".conversation-scroll");
+              const latest = document.querySelector('[data-dissect-origin="reply-110"]');
+              const editor = document.querySelector(".editor-surface[contenteditable=true]");
+
+              if (
+                !latest?.textContent?.includes("one color to your eye.") ||
+                !editor ||
+                !scroller ||
+                scroller.scrollTop <= 0
+              ) {
+                requestAnimationFrame(check);
+                return;
+              }
+
+              requestAnimationFrame(() => performance.measure("arcadia:ready", "arcadia:open"));
+            };
+
+            requestAnimationFrame(check);
+          });
+          await openPage(
+            page,
+            true,
+            "surface=arcadia&paged&benchmark" +
+              (mode === "switch" ? "&switch" : "") +
+              (paste ? "&paste" : "")
+          );
+          if (mode === "switch") {
+            await waitForInitialScroll(thread(page));
+            await page.evaluate(() => window.dispatchEvent(new Event("switch-thread")));
+          }
+          await page.waitForFunction(() => performance.getEntriesByName("arcadia:ready").length);
+          const duration = await page.evaluate(
+            () => performance.getEntriesByName("arcadia:ready")[0].duration
+          );
+
+          if (i > 0) times.push(Math.round(duration));
+          await expect(page.locator("[data-dissect-origin]")).toHaveCount(5);
+          await expect(page.locator('[data-dissect-origin="reply-110"]')).toBeInViewport();
+          await expect(thread(page).getByText(/^How does a rainbow form/)).toHaveCount(5);
+          if (paste) await expect(page.locator(".user-message-faded")).toHaveCount(1);
+          if (i > 0 && mode === "fresh") {
+            const paint = await page.evaluate(() => {
+              const [entry] = performance.getEntriesByName("first-contentful-paint");
+
+              return (
+                entry && entry.startTime - performance.getEntriesByName("arcadia:open")[0].startTime
+              );
+            });
+
+            if (paint >= 0) paints.push(Math.round(paint));
+          }
+        } finally {
+          await page.close();
+        }
+      }
+
+      times.sort((a, b) => a - b);
+      paints.sort((a, b) => a - b);
+      console.info("Arcadia opening (ms, local render only)", {
+        mode,
+        paste,
+        median: times[4],
+        times,
+        ...(paints.length === times.length && { firstContentfulPaintMedian: paints[4] }),
+      });
+    });
+  }
+});
+
 /** Exercise history in the real Arcadia scroller, including the overlays and the SDK's follower. */
 test("Arcadia loads earlier messages only on the way up and keeps the reader's place", async ({
   page,

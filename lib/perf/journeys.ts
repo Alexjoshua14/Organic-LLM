@@ -60,6 +60,7 @@ export const PERF_DURATIONS = {
   srvAuth: "srv:auth",
   srvQuery: "srv:query",
   srvDecrypt: "srv:decrypt",
+  srvWorkers: "srv:workers",
   srvSettings: "srv:settings",
   srvTitle: "srv:title",
 
@@ -143,6 +144,7 @@ export const PERF_PHASE_LABELS: Record<string, string> = {
   [PERF_DURATIONS.srvAuth]: "Server: sign-in and database client",
   [PERF_DURATIONS.srvQuery]: "Server: database reads",
   [PERF_DURATIONS.srvDecrypt]: "Server: decrypt and parse",
+  [PERF_DURATIONS.srvWorkers]: "Server: Arcadia worker lookup",
   [PERF_DURATIONS.srvSettings]: "Server: composer settings",
   [PERF_DURATIONS.srvTitle]: "Server: tab title",
   [PERF_DURATIONS.loadDns]: "DNS lookup",

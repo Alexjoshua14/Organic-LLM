@@ -19,7 +19,8 @@ type ControlClusterProps = {
 };
 
 export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The settings sheet owns other dialogs. Mount on first use and keep them through close.
+  const [settingsOpen, setSettingsOpen] = useState<boolean>();
   const { open } = useSidebar();
 
   return (
@@ -36,7 +37,7 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
         <GuideTrigger className="min-w-8 w-8 h-8" />
         <UsageOverlay triggerClassName="min-w-8 w-8 h-8" />
         <button
-          aria-expanded={settingsOpen}
+          aria-expanded={settingsOpen ?? false}
           aria-label={settingsOpen ? "Close quick settings" : "Open quick settings"}
           className="organic-focus organic-lumen-interactive group size-8 min-w-8 grid cursor-pointer place-content-center rounded-md border-0"
           type="button"
@@ -51,7 +52,9 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
           <ThemeSwitch variant="compact" />
         </div>
       </div>
-      <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {settingsOpen !== undefined && (
+        <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />
+      )}
     </>
   );
 };

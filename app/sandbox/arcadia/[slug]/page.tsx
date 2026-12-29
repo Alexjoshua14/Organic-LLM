@@ -84,10 +84,13 @@ export default async function ArcadiaChatPage({ params }: { params: Promise<{ sl
   const parentId = chatData.thread.parent_thread_id;
   const agentId = chatData.thread.subagent_agent_id;
   const orchestratorThreadId = parentId && agentId ? parentId : id;
+  const ownerId = chatData.thread.owner_id;
   // Board metadata and composer cookie are independent once the thread is known.
   const [hasSubagents, parentView, initialComposerSettings] = await Promise.all([
-    chatData.thread.owner_id
-      ? hasSubagentThreadRows(orchestratorThreadId, chatData.thread.owner_id)
+    ownerId
+      ? timeServerPhase(getPhaseCollector(), PERF_DURATIONS.srvWorkers, () =>
+          hasSubagentThreadRows(orchestratorThreadId, ownerId)
+        )
       : Promise.resolve(null),
     orchestratorThreadId !== id
       ? getThreadArcadiaMultitaskView(orchestratorThreadId)

@@ -1,12 +1,16 @@
 "use client";
 
-import { Button } from "@heroui/button";
 import { Check, CheckIcon, Copy, Microscope, Pin, Volume2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Loader } from "@/components/third-party/ai-elements/loader";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/third-party/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/third-party/ui/tooltip";
 import { glass } from "@/components/design-system/primitives";
 import { useAssistantTtsAction } from "@/hooks/use-assistant-tts-action";
 import { copyTextToClipboard } from "@/lib/clipboard/copy";
@@ -26,7 +30,7 @@ const messageActionGlassHover =
   "hover:bg-background-tertiary/75 dark:hover:bg-background-tertiary/75 hover:backdrop-blur-2xl hover:backdrop-brightness-110 dark:hover:backdrop-brightness-200 hover:border-foreground/10";
 
 const messageActionButtonClass = cn(
-  "h-8 w-8 min-w-8 touch-manipulation shrink-0 rounded-md border border-border/30 bg-transparent text-foreground",
+  "relative z-0 inline-flex h-8 w-8 min-w-8 shrink-0 transform-gpu cursor-pointer touch-manipulation select-none appearance-none items-center justify-center overflow-hidden rounded-md border border-border/30 bg-transparent text-xs text-foreground disabled:pointer-events-none disabled:opacity-50",
   "transition-colors duration-200 motion-reduce:transition-none",
   messageActionGlassHover,
   "organic-focus",
@@ -71,25 +75,35 @@ function MessageActionIconButton({
   ariaBusy?: boolean;
   children: ReactNode;
 }) {
+  // Mount the portal on first hover or focus. An activated action can open another
+  // surface immediately. Its Escape must not go to a tooltip still fading out.
+  const [used, setUsed] = useState(false);
+
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          aria-busy={ariaBusy}
-          aria-label={ariaLabel}
-          className={messageActionButtonClass}
-          isDisabled={disabled}
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          onPress={onPress}
-        >
-          {children}
-        </Button>
+    <Tooltip
+      withinProvider
+      onOpenChange={(open) => {
+        if (open) setUsed(true);
+      }}
+    >
+      <TooltipTrigger
+        aria-busy={ariaBusy}
+        aria-label={ariaLabel}
+        className={messageActionButtonClass}
+        disabled={disabled}
+        type="button"
+        onClick={() => {
+          setUsed(false);
+          onPress();
+        }}
+      >
+        {children}
       </TooltipTrigger>
-      <TooltipContent className={tooltipGlassClass} side="top" sideOffset={6}>
-        {tooltip}
-      </TooltipContent>
+      {used && (
+        <TooltipContent className={tooltipGlassClass} side="top" sideOffset={6}>
+          {tooltip}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }
@@ -98,6 +112,51 @@ const TTS_ARIA = "Read aloud";
 const PIN_ARIA = "Pin to Speak — save on the Speak page to generate or download audio.";
 const COPY_ARIA = "Copy this message.";
 const DISSECT_ARIA = "Dissect: see what went into this reply";
+
+// Only the playback button needs to update when the audio dock or playing clip changes.
+function ReadAloudAction({ text }: { text: string }) {
+  const { handleSpeak, isProcessingThisClip, showOverlay } = useAssistantTtsAction(text);
+
+  return (
+    <div className="relative inline-flex" data-message-action-tier="1">
+      <MessageActionIconButton
+        ariaBusy={isProcessingThisClip}
+        ariaLabel={TTS_ARIA}
+        disabled={isProcessingThisClip}
+        tooltip={
+          <span className="text-xs text-balance">
+            <span className="font-medium text-foreground">{TTS_ARIA}</span>
+            <span className="mt-1 block text-muted-foreground font-normal leading-snug">
+              Uses your TTS settings (whole message or first section).
+            </span>
+          </span>
+        }
+        onPress={handleSpeak}
+      >
+        {isProcessingThisClip ? (
+          <Loader className="size-4 shrink-0" />
+        ) : (
+          <Volume2 className="size-4" />
+        )}
+      </MessageActionIconButton>
+
+      <div
+        className={cn(
+          glass(),
+          "absolute top-10 md:top-4 left-1/2 z-10 -translate-x-1/2 flex items-center gap-2 px-6 py-2 rounded-xl transition-opacity pointer-events-none",
+          showOverlay ? "visible opacity-100" : "invisible opacity-0"
+        )}
+      >
+        {showOverlay && (
+          <div className="flex items-center gap-2 shrink-0">
+            <Loader className="w-5 h-5 shrink-0" />
+            <span className="text-sm text-foreground">Loading audio…</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function AssistantMessageActions({
   text,
@@ -112,7 +171,6 @@ export function AssistantMessageActions({
   /** Hover / focus on the action: warm the dissection title. */
   onDissectIntent?: () => void;
 }) {
-  const { handleSpeak, isProcessingThisClip, showOverlay } = useAssistantTtsAction(text);
   const [pinAck, setPinAck] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -154,85 +212,51 @@ export function AssistantMessageActions({
   const hasTier2 = showPinAndCopy || Boolean(onDissect);
 
   return (
-    <div
-      className="organic-focus-scope flex h-8 w-full gap-2"
-      data-message-actions=""
-      data-message-actions-tier1="read-aloud"
-      data-message-actions-tier2={hasTier2 ? "pin,copy,dissect" : undefined}
-    >
-      <div className="relative inline-flex" data-message-action-tier="1">
-        <MessageActionIconButton
-          ariaBusy={isProcessingThisClip}
-          ariaLabel={TTS_ARIA}
-          disabled={isProcessingThisClip}
-          tooltip={
-            <span className="text-xs text-balance">
-              <span className="font-medium text-foreground">{TTS_ARIA}</span>
-              <span className="mt-1 block text-muted-foreground font-normal leading-snug">
-                Uses your TTS settings (whole message or first section).
-              </span>
-            </span>
-          }
-          onPress={handleSpeak}
-        >
-          {isProcessingThisClip ? (
-            <Loader className="size-4 shrink-0" />
-          ) : (
-            <Volume2 className="size-4" />
-          )}
-        </MessageActionIconButton>
+    <TooltipProvider>
+      <div
+        className="organic-focus-scope flex h-8 w-full gap-2"
+        data-message-actions=""
+        data-message-actions-tier1="read-aloud"
+        data-message-actions-tier2={hasTier2 ? "pin,copy,dissect" : undefined}
+      >
+        <ReadAloudAction text={text} />
 
-        <div
-          className={cn(
-            glass(),
-            "absolute top-10 md:top-4 left-1/2 z-10 -translate-x-1/2 flex items-center gap-2 px-6 py-2 rounded-xl transition-opacity pointer-events-none",
-            showOverlay ? "visible opacity-100" : "invisible opacity-0"
-          )}
-        >
-          {showOverlay && (
-            <div className="flex items-center gap-2 shrink-0">
-              <Loader className="w-5 h-5 shrink-0" />
-              <span className="text-sm text-foreground">Loading audio…</span>
-            </div>
-          )}
-        </div>
-      </div>
+        {showPinAndCopy ? (
+          <div className={cn("inline-flex gap-2", tier2RevealClass)} data-message-action-tier="2">
+            <MessageActionIconButton ariaLabel={PIN_ARIA} tooltip={PIN_ARIA} onPress={handlePin}>
+              {pinAck ? <Check className="size-4" /> : <Pin className="size-4" />}
+            </MessageActionIconButton>
+            <MessageActionIconButton ariaLabel={COPY_ARIA} tooltip={COPY_ARIA} onPress={handleCopy}>
+              {copied ? <CheckIcon className="size-4" /> : <Copy className="size-4" />}
+            </MessageActionIconButton>
+          </div>
+        ) : null}
 
-      {showPinAndCopy ? (
-        <div className={cn("inline-flex gap-2", tier2RevealClass)} data-message-action-tier="2">
-          <MessageActionIconButton ariaLabel={PIN_ARIA} tooltip={PIN_ARIA} onPress={handlePin}>
-            {pinAck ? <Check className="size-4" /> : <Pin className="size-4" />}
-          </MessageActionIconButton>
-          <MessageActionIconButton ariaLabel={COPY_ARIA} tooltip={COPY_ARIA} onPress={handleCopy}>
-            {copied ? <CheckIcon className="size-4" /> : <Copy className="size-4" />}
-          </MessageActionIconButton>
-        </div>
-      ) : null}
-
-      {onDissect ? (
-        <span
-          className={cn("inline-flex", tier2RevealClass)}
-          data-dissect-action
-          data-message-action-tier="2"
-          onFocusCapture={onDissectIntent}
-          onPointerEnter={onDissectIntent}
-        >
-          <MessageActionIconButton
-            ariaLabel={DISSECT_ARIA}
-            tooltip={
-              <span className="text-xs text-balance">
-                <span className="font-medium text-foreground">Dissect</span>
-                <span className="mt-1 block font-normal leading-snug text-muted-foreground">
-                  The context, model, tokens and cost behind this reply.
-                </span>
-              </span>
-            }
-            onPress={onDissect}
+        {onDissect ? (
+          <span
+            className={cn("inline-flex", tier2RevealClass)}
+            data-dissect-action
+            data-message-action-tier="2"
+            onFocusCapture={onDissectIntent}
+            onPointerEnter={onDissectIntent}
           >
-            <Microscope className="size-4" />
-          </MessageActionIconButton>
-        </span>
-      ) : null}
-    </div>
+            <MessageActionIconButton
+              ariaLabel={DISSECT_ARIA}
+              tooltip={
+                <span className="text-xs text-balance">
+                  <span className="font-medium text-foreground">Dissect</span>
+                  <span className="mt-1 block font-normal leading-snug text-muted-foreground">
+                    The context, model, tokens and cost behind this reply.
+                  </span>
+                </span>
+              }
+              onPress={onDissect}
+            >
+              <Microscope className="size-4" />
+            </MessageActionIconButton>
+          </span>
+        ) : null}
+      </div>
+    </TooltipProvider>
   );
 }

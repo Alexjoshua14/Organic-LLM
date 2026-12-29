@@ -103,7 +103,10 @@ import { safeParseKanbanCommand } from "@/lib/schemas/kanban";
 import { applyMiseCommand } from "@/lib/mise/store";
 import { safeParseMiseCommand } from "@/lib/schemas/mise";
 import { DiagramNodeLinksProvider } from "@/lib/mermaid/diagram-node-links-context";
-import { DiagramTakeoverProvider } from "@/lib/mermaid/diagram-takeover-context";
+import {
+  DiagramTakeoverProvider,
+  useDiagramTakeover,
+} from "@/lib/mermaid/diagram-takeover-context";
 import { isEditableEventTarget } from "@/lib/dom/is-editable-event-target";
 import { useThreadHistory } from "@/hooks/use-thread-history";
 import { useBackgroundThreadMessages } from "@/hooks/use-background-thread-messages";
@@ -131,12 +134,18 @@ const MessageDissectionLayer = dynamic(() =>
 const PersonaStarters = dynamic(() =>
   import("@/components/personas/persona-starters").then((m) => m.PersonaStarters)
 );
-const DiagramTakeoverShell = dynamic(() =>
+const LazyDiagramTakeoverShell = dynamic(() =>
   import("@/components/mermaid/diagram-takeover-shell").then((m) => m.DiagramTakeoverShell)
 );
 const MemoryLens = dynamic(() =>
   import("@/components/memory/memory-lens").then((m) => m.MemoryLens)
 );
+
+function DiagramTakeoverShell() {
+  const { takeover } = useDiagramTakeover();
+
+  return takeover ? <LazyDiagramTakeoverShell /> : null;
+}
 
 const logger = createLogger("components/chat/chat");
 
@@ -261,8 +270,9 @@ export const Chat: React.FC<ChatProps> = ({
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
 
-    updateClearance();
-    observer?.observe(dock);
+    // The observer supplies the initial size before paint, after the editor has mounted.
+    if (observer) observer.observe(dock);
+    else updateClearance();
 
     return () => {
       observer?.disconnect();
@@ -397,7 +407,8 @@ export const Chat: React.FC<ChatProps> = ({
     getLatestContextBudgetFromMessages(chatData?.messages ?? [])
   );
   const [contextBudgetRefreshKey, setContextBudgetRefreshKey] = useState(0);
-  const [arcadiaSettingsOpen, setArcadiaSettingsOpen] = useState(false);
+  // Mount on first use and keep the dialog mounted through its closing transition.
+  const [arcadiaSettingsOpen, setArcadiaSettingsOpen] = useState<boolean>();
   const wasStreamingRef = useRef(false);
   const diagramNodeLinksRef = useRef<DiagramNodeLink[]>([]);
   const [resumeCheck, setResumeCheck] = useState({
@@ -1122,7 +1133,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
+                    ? "absolute inset-x-0 top-0 -bottom-[var(--arcadia-composer-height,0px)] [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1222,7 +1233,7 @@ export const Chat: React.FC<ChatProps> = ({
             className={[
               "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
               overlayComposer
-                ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
+                ? "pointer-events-none relative z-10 mt-auto [--arcadia-composer-height:initial] before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
                 : conversationHidden
                   ? ""
                   : "-mt-10",
@@ -1400,7 +1411,7 @@ export const Chat: React.FC<ChatProps> = ({
             </div>
           </div>
           <DiagramTakeoverShell />
-          {experience === "arcadia" && id ? (
+          {experience === "arcadia" && id && arcadiaSettingsOpen !== undefined ? (
             <ArcadiaChatSettingsDialog
               chatId={id}
               initialTitle={chatData?.thread.title}

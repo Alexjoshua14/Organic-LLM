@@ -36,10 +36,30 @@ function ticketAware(
   };
 }
 
-function parseMarkdownIntoBlocks(markdown: string): string[] {
-  const tokens = marked.lexer(markdown);
+// Only single-line prose and simple ATX headings can skip both Markdown parsers. Start
+// with a letter to exclude list markers and rules. Punctuation that can introduce inline
+// syntax, escapes, entities or autolinks stays on the full GFM path.
+const PLAIN_BLOCK = /^(?:(#{1,4}) )?([\p{L}][\p{L}\p{M}\p{N} ,.!?'’"“”()…–—-]*)\n*$/u;
 
-  return tokens.map((token) => token.raw);
+function plainProse(block: string) {
+  const match = PLAIN_BLOCK.exec(block);
+
+  return match && !match[2].endsWith(" ") && !/www\./i.test(block) ? match : null;
+}
+
+function parseMarkdownIntoBlocks(markdown: string): string[] {
+  const paragraphs = markdown.split(/\n{2,}/);
+
+  if (paragraphs.every((part) => !part || plainProse(part))) return paragraphs.filter(Boolean);
+
+  // We only use block boundaries. ReactMarkdown does the inline parsing for blocks on
+  // screen. Keep the line-ending normalization that marked.lexer applies before this step.
+  const lexer = new marked.Lexer();
+
+  return lexer
+    .blockTokens(markdown.replace(/\r\n?/g, "\n"), lexer.tokens)
+    .filter((token) => token.type !== "space" && token.type !== "def")
+    .map((token) => token.raw);
 }
 
 function CodeBlockWrapper({
@@ -104,8 +124,24 @@ const markdownComponents = {
   h4: ticketAware("h4"),
 };
 
+const proseTags = [
+  markdownComponents.p,
+  markdownComponents.h1,
+  markdownComponents.h2,
+  markdownComponents.h3,
+  markdownComponents.h4,
+];
+
 const MemoizedMarkdownBlock = memo(
   ({ content }: { content: string }) => {
+    const plain = plainProse(content);
+
+    if (plain) {
+      const Tag = proseTags[plain[1]?.length ?? 0];
+
+      return <Tag>{plain[2]}</Tag>;
+    }
+
     return (
       <ReactMarkdown components={markdownComponents} remarkPlugins={[remarkGfm]}>
         {content}
@@ -124,17 +160,20 @@ MemoizedMarkdownBlock.displayName = "MemoizedMarkdownBlock";
 export type ChatMessageMarkdownProps = {
   content: string;
   id: string;
+  /** A line-clamped preview only needs this many complete blocks. Never split a link or fence. */
+  maxBlocks?: number;
   /** Fenced code wraps within the container (e.g. narrow composer preview). */
   wrapCodeBlocks?: boolean;
 };
 
 export const ChatMessageMarkdown = memo(
-  ({ content, id, wrapCodeBlocks = false }: ChatMessageMarkdownProps) => {
+  ({ content, id, maxBlocks, wrapCodeBlocks = false }: ChatMessageMarkdownProps) => {
     const blocks = useMemo(() => parseMarkdownIntoBlocks(content), [content]);
+    const visible = maxBlocks === undefined ? blocks : blocks.slice(0, maxBlocks);
 
     return (
       <WrapCodeBlocksContext.Provider value={wrapCodeBlocks}>
-        {blocks.map((block, index) => {
+        {visible.map((block, index) => {
           // Whole marker blocks only: fenced/inline code and ordinary UUID prose stay literal.
           const threadId = block.trim().startsWith("[thread:") ? parseThreadPointer(block) : null;
 
@@ -152,6 +191,7 @@ export const ChatMessageMarkdown = memo(
   (prev, next) =>
     prev.content === next.content &&
     prev.id === next.id &&
+    prev.maxBlocks === next.maxBlocks &&
     prev.wrapCodeBlocks === next.wrapCodeBlocks
 );
 

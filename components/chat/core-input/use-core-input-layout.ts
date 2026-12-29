@@ -25,14 +25,16 @@ export type CoreInputLayout = {
  * `toolsRef` is the footer's tools row or the compact composer row. The width is measured on the closest
  * `[data-prompt-input-shell]` ancestor, so the ref must stay inside `PromptInput`.
  */
-export function useCoreInputLayout(toolsRef: RefObject<HTMLElement | null>): CoreInputLayout {
+export function useCoreInputLayout(
+  toolsRef: RefObject<HTMLElement | null> | null
+): CoreInputLayout {
   const showLabelsRef = useRef(false);
   const isCondensedRef = useRef(false);
   const [showLabels, setShowLabels] = useState(false);
   const [isCondensed, setIsCondensed] = useState(false);
 
   useLayoutEffect(() => {
-    const el = toolsRef.current;
+    const el = toolsRef?.current;
 
     if (!el) return;
 

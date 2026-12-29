@@ -182,11 +182,14 @@ export const ChatThread: FC<ChatThreadProps> = ({
           contentClassName,
           className
         )}
+        initialBottomKey={history?.threadId}
         scrollClassName="min-h-0 flex-1 touch-manipulation w-full min-w-0 [scrollbar-gutter:stable]! overflow-x-hidden"
       >
         <div
           className={cn(
             "mx-auto flex w-full max-w-232 flex-col",
+            // Dock clearance belongs to the scroll container. Keep it out of message styles.
+            "[--arcadia-composer-height:initial]",
             renderEmptyState && messages.length === 0 ? "gap-0" : "gap-8"
           )}
         >

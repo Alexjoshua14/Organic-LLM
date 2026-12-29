@@ -30,9 +30,14 @@ introduce custom wheel inertia, a new scroll engine, or different spring constan
 
 ## Earlier Arcadia messages
 
-Arcadia and Aion start with the latest ten messages. Scrolling upward within half a viewport
-of the top requests one older page. A short first page waits for an upward gesture or the
-**Load earlier messages** button. The same button offers a retry after a failed read.
+Arcadia and Aion start with the latest ten messages. Position the first page at the follower's
+target before paint so the oldest visible message does not flash first. Only a new thread gets
+this initial positioning. Leave subsequent resizes, new replies and manual scrolling to the
+follower.
+
+Scrolling upward within half a viewport of the top requests one older page. A short first
+page waits for an upward gesture or the **Load earlier messages** button. The same button
+offers a retry after a failed read.
 
 Capture the first visible row when a page arrives, since the reader can move during a request.
 After prepending, restore that row's screen position before paint. If the reader already jumped
@@ -40,6 +45,25 @@ to the latest reply, leave following in charge. Loading history never replaces t
 
 The paged cases in `tests/e2e/dissection.spec.ts` exercise these behaviors in the real Arcadia
 thread with synthetic messages and intercepted requests.
+
+To time the latest ten of 222 synthetic messages, run on an idle machine.
+
+```bash
+ARCADIA_BENCHMARK=1 bun run test:e2e --config tests/e2e/dissection.playwright.config.ts --grep "Arcadia opening benchmark"
+```
+
+Compare medians in the same browser on the same machine. The fixture uses a desktop viewport
+and reduced motion. Each mode discards one warmup and measures nine openings. A fresh mount
+includes the shell. A switch keeps the shell and remounts the thread.
+
+The timer starts with data already available and ends on the frame following a positioned
+transcript with the last reply and editor mounted. The browser can present pixels later.
+Fresh runs also report first contentful paint when the browser exposes it. For navigation,
+network and server time, use the [performance journeys](../perf-journeys.md).
+
+Set `ARCADIA_BENCHMARK=paste` to include a large Markdown prompt in the last ten messages.
+The six-line user preview mounts up to six complete blocks per text part. **Show more** renders
+the rest. A list or code fence stays intact even when it runs past the visible lines.
 
 ## Regression checks
 

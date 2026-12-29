@@ -71,11 +71,31 @@ const contextBudget = {
   },
 };
 
-const messages = Array.from({ length: 6 }, (_, turn): UIMessage[] => [
+const benchmark = params.has("benchmark");
+const turns = benchmark ? 111 : 6;
+
+function question(turn: number) {
+  const title = `How does a rainbow form? Part ${turn + 1}`;
+
+  if (!params.has("paste") || turn !== turns - 2) return title;
+
+  // A large paste within the most recent page, including a blank line inside a fence.
+  return [
+    title,
+    "~~~text\nRed light\n\nViolet light\n~~~",
+    ...Array.from(
+      { length: 240 },
+      (_, i) => `## Sample ${i + 1}\n\n**Observation** — ${PARAGRAPH}`
+    ),
+    "End of the [observations](https://example.org/optics).",
+  ].join("\n\n");
+}
+
+const messages = Array.from({ length: turns }, (_, turn): UIMessage[] => [
   {
     id: `user-${turn}`,
     role: "user",
-    parts: [{ type: "text", text: `How does a rainbow form? Part ${turn + 1}` }],
+    parts: [{ type: "text", text: question(turn) }],
   },
   {
     id: `reply-${turn}`,
@@ -133,33 +153,59 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-const chat = (
-  <div className="w-full h-full">
-    <Chat
-      chatData={chatData}
-      {...(arcadia ? { endpoint: "/api/chat", experience: "arcadia" as const } : {})}
-    />
-  </div>
-);
+function application(data: typeof chatData) {
+  const chat = (
+    <div key={data.thread.id} className="w-full h-full">
+      <Chat
+        chatData={data}
+        {...(arcadia ? { endpoint: "/api/chat", experience: "arcadia" as const } : {})}
+      />
+    </div>
+  );
 
-createRoot(document.getElementById("root")!).render(
-  <Providers>
-    <Shell>
-      <Page>
-        {arcadia ? (
-          <ArcadiaPersistentHost>
-            <ArcadiaThreadMeta
-              initialHasSubagentThreads={false}
-              initialMultitaskView={false}
-              orchestratorThreadId={THREAD_ID}
-              threadId={THREAD_ID}
-            />
-            {chat}
-          </ArcadiaPersistentHost>
-        ) : (
-          chat
-        )}
-      </Page>
-    </Shell>
-  </Providers>
-);
+  return (
+    <Providers>
+      <Shell>
+        <Page>
+          {arcadia ? (
+            <ArcadiaPersistentHost>
+              <ArcadiaThreadMeta
+                initialHasSubagentThreads={false}
+                initialMultitaskView={false}
+                orchestratorThreadId={data.thread.id}
+                threadId={data.thread.id}
+              />
+              {chat}
+            </ArcadiaPersistentHost>
+          ) : (
+            chat
+          )}
+        </Page>
+      </Shell>
+    </Providers>
+  );
+}
+
+const root = createRoot(document.getElementById("root")!);
+
+function openThread() {
+  const view = application(chatData);
+
+  if (benchmark) performance.mark("arcadia:open");
+  root.render(view);
+}
+
+if (params.has("switch")) {
+  // Keep the persistent host and shell, remount the thread like a new [slug] segment.
+  // Different row IDs prevent the previous thread from satisfying the readiness check.
+  root.render(
+    application({
+      ...chatData,
+      thread: { ...chatData.thread, id: "00000000-0000-4000-8000-000000000879" },
+      messages: chatData.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
+    })
+  );
+  window.addEventListener("switch-thread", openThread, { once: true });
+} else {
+  openThread();
+}

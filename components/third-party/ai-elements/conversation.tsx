@@ -39,9 +39,40 @@ const settledEnd: GetTargetScrollTop = (end, { scrollElement }) => {
   return position < end && end - position < 1 ? position : end;
 };
 
-export type ConversationProps = ComponentProps<typeof StickToBottom>;
+type FollowerProps = ComponentProps<typeof StickToBottom>;
+
+export type ConversationProps = Omit<FollowerProps, "resize"> & {
+  resize?: FollowerProps["resize"] | false;
+};
+
+// The follower supports initial={false}, but treats a false resize animation as a spring.
+// In manual mode, cancel the queued follow before its frame. Its own observer still keeps
+// the jump button and the initial position in sync. Ordinary threads need no extra observer.
+function ManualResize() {
+  const { contentRef, stopScroll } = useStickToBottomContext();
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+
+    if (!content) return;
+    let previousHeight: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height;
+
+      if (previousHeight !== undefined && height > previousHeight) stopScroll();
+      previousHeight = height;
+    });
+
+    observer.observe(content);
+
+    return () => observer.disconnect();
+  }, [contentRef, stopScroll]);
+
+  return null;
+}
 
 export const Conversation = ({
+  children,
   className,
   initial = "instant",
   resize = "smooth",
@@ -53,22 +84,34 @@ export const Conversation = ({
     <StickToBottom
       className={cn("relative flex-1 overflow-y-hidden", className)}
       initial={reduceMotion && initial !== false ? "instant" : initial}
-      resize={reduceMotion ? "instant" : resize}
+      resize={reduceMotion || resize === false ? "instant" : resize}
       role="log"
       targetScrollTop={settledEnd}
       {...props}
-    />
+    >
+      {resize === false
+        ? (context) => (
+            <>
+              {typeof children === "function" ? children(context) : children}
+              <ManualResize />
+            </>
+          )
+        : children}
+    </StickToBottom>
   );
 };
 
-export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content>;
+export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content> & {
+  initialBottomKey?: string;
+};
 
 export const ConversationContent = ({
   className,
+  initialBottomKey,
   scrollClassName,
   ...props
 }: ConversationContentProps) => {
-  const { scrollRef } = useStickToBottomContext();
+  const { scrollRef, state } = useStickToBottomContext();
 
   // The follower steps from the position it reads, so that has to be the one it last asked for.
   useLayoutEffect(() => {
@@ -76,6 +119,12 @@ export const ConversationContent = ({
 
     return scroller ? rememberScrollTop(scroller) : undefined;
   }, [scrollRef]);
+
+  // Position a freshly opened page before paint. The follower normally waits for a resize
+  // and an animation frame. Leave subsequent resizes and user scrolls to it.
+  useLayoutEffect(() => {
+    if (initialBottomKey && state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
+  }, [initialBottomKey, state]);
 
   return (
     <StickToBottom.Content

@@ -37,6 +37,7 @@ import {
 import "./composer-editor.css";
 
 import { useSubmitOnEnter } from "@/hooks/use-mobile";
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   usePromptInputAttachments,
   usePromptInputController,
@@ -251,6 +252,7 @@ export function ComposerEditor({
     setActive(0);
   };
 
+  const hydrated = useHydrated();
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
@@ -273,7 +275,9 @@ export function ComposerEditor({
     ],
     content: value,
     contentType: "markdown",
-    immediatelyRender: false,
+    // On client navigations, mount the editor with the shell in one pass. Server output
+    // and the first hydration pass must both keep the editor empty.
+    immediatelyRender: hydrated,
     shouldRerenderOnTransaction: false,
     editable: !disabled,
     onUpdate: ({ editor: target }) => {
@@ -430,7 +434,7 @@ export function ComposerEditor({
   }, [editor, onEditor]);
 
   useEffect(() => {
-    editor?.setEditable(!disabled);
+    if (editor && editor.isEditable !== !disabled) editor.setEditable(!disabled);
   }, [editor, disabled]);
 
   // The editor's attributes are set when it is created; keep the ones that follow props current.
@@ -440,7 +444,7 @@ export function ComposerEditor({
 
     dom.setAttribute("aria-label", ariaLabel ?? placeholder);
     dom.setAttribute("enterkeyhint", enterSends ? "send" : "enter");
-    // Redraw the placeholder decoration with the new text.
+    // Reflow listens for this transaction even if Tiptap has already updated the DOM.
     editor.view.dispatch(
       editor.state.tr.setMeta("addToHistory", false).setMeta(PLACEHOLDER_CHANGED, true)
     );
