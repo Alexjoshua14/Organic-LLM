@@ -5,8 +5,8 @@ share them, as anonymous production timings (see [performance metrics](./perf-me
 
 1. **Page load** — document load of `/`, `/chat/[id]` or `/sandbox/arcadia/[id]` (signed in)
 2. **Home → Chat** — Let's Chat / sidebar Chat rail
-3. **Home → Arcadia** — any link to `/sandbox/arcadia…`
-4. **Switch thread** — a sidebar thread click (`thread-switch`)
+3. **Home → Arcadia** — open a new thread from the rail or Arcadia index
+4. **Switch thread** — a sidebar click, link to an existing conversation or launcher card (`thread-switch`)
 5. **Open ⌘K launcher** — keydown to the frame after the surface paints (`launcher-open`)
 
 Phase names and journey ids live in [`lib/perf/journeys.ts`](../lib/perf/journeys.ts).
@@ -58,7 +58,7 @@ wait for the style picker. The test also verifies message order and the earlier-
 Isolated cases wait only for the component they render. Each fresh document counts the later
 of readiness and first contentful paint before taking the median.
 Switches start at the click and use readiness because the previous thread already painted.
-Each delayed case also times when the form unlocks after the stream check. It counts the later
+Each delayed case runs the anonymous timing collector and also times when the form unlocks after the stream check. It counts the later
 of the visible thread and the unlocked form, since those two operations overlap.
 The `arcadia-load` artifact contains per-run timings and serialized page sizes. Thread bodies
 stay on the runner. The job summary lists medians, ranges, byte counts and phase timings.
@@ -72,43 +72,37 @@ those costs on a deployment.
 
 ## Enable
 
-**Collection** is on for every signed-in account that shares anonymous timings (the default after
-the first-run notice; Settings → Privacy turns it off). **The HUD, the console log and the
-per-tab trace history** remain opt-in: add `?perf=1` to any URL. The flag is sticky per tab (`sessionStorage`). Disable with `?perf=0`.
+The production collector follows the signed-in account's sharing choice. Settings → Privacy
+turns it off. The first-run notice, client hint and server checks are described in
+[performance metrics](./perf-metrics.md). Signing in partway through a document enables
+subsequent actions only. A direct load can start on the signed-in home page or either thread
+route. Document vitals cover other initial pages too.
 
-Works in `bun dev`, `bun start`, and deployed builds. The HUD is **not** auto-on in development.
-
-**Locked — 2026-09-10, amended 2026-11-12 (owner):** The local collector previously required
-the perf flag. The owner asked for production metrics without `?perf=1`, so collection now
-requires resolved, signed-in auth plus *either* the flag *or* the account's consent to share
-anonymous timings. Reporting to the server requires consent specifically; the flag alone never
-sends anything. The HUD, console log and sessionStorage history still require the flag.
-Original rule: Collection and the HUD require resolved, signed-in auth as well as
-the perf flag. Signed-out visits emit no custom perf marks or traces, even with a stored flag.
-Sign-out discards the active trace and disconnects the page-load observer. The debug preference
-and completed history remain stored per tab.
-
-Signing in within a document enables subsequent navigation journeys, but does not start a
-page-load trace for time spent signed out. Load traces only start for initially signed-in
-home visits; direct loads of other routes do not create an unfinished home-load trace.
-Auth initialization runs before the composer's ready effect, including when auth resolves late.
-This scope applies to the custom perf collector; Vercel Analytics is unchanged.
+Admins can request local diagnostics with `?perf=1` and switch them off with `?perf=0`.
+The preference is per tab. The HUD, console output, User Timing marks and stored history
+require an independent, uncached server admin check. A requested first paint can be
+buffered locally during this check. A failed check clears the history and flag. Sign-out drops
+the active trace, clears history and disconnects the load observer. Debugging alone never
+authorizes reporting. Vercel Analytics is unchanged.
 
 ## Headline metric
 
-**Destination composer painted** — when the user can type in the target composer:
+| Journey | Headline |
+| --- | --- |
+| Home load | `home:composer-ready` |
+| Direct load of Chat or Arcadia, new conversation, switch | `chat:usable` |
+| Launcher | `launcher:ready` |
 
-| Journey | Headline phase |
-|---------|----------------|
-| Page load (signed in) | `home:composer-ready` |
-| Home → Chat | `chat:ready` |
-| Home → Arcadia | `chat:ready` (`experience: arcadia`) |
-
-Secondary phases (WebGL first frame, sidebar chat list, FCP/LCP) are recorded but do not define the headline.
+A chat is ready once its conversation is positioned, its editor is editable and the stream
+check has unlocked the composer. The observer waits through a paint, scoped to the destination
+thread. Empty Arcadia conversations wait for the style picker. Once the reader has seen the
+conversation, scrolling up while the stream check finishes does not invalidate that milestone.
+`chat:ready` is historical and measured an earlier mount. The dashboard identifies it separately.
+Document paint and interaction metrics may arrive later and never close a chat journey.
 
 ## HUD
 
-A collapsible glass drawer appears on the right when perf is enabled. It survives client navigation.
+A collapsible glass drawer appears on the right after the admin check succeeds. It survives client navigation.
 
 - **Trace list** — newest first; journey, trigger, headline ms, path at start
 - **Expanded row** — client timeline (`+t` from trace start, `Δ` from previous mark) and server phases
@@ -138,7 +132,7 @@ unattributed client time between click and route commit.
 
 ## Console logs
 
-Each completed journey logs one JSON line:
+With authorized local diagnostics enabled, each completed journey logs one JSON line.
 
 ```json
 { "event": "perf_journey_complete", "journey": "to-chat", "headlineMs": 842, ... }

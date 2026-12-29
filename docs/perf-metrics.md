@@ -1,7 +1,7 @@
 # Performance metrics
 
 Anonymous production timings, so the owner can tell whether the things designed to feel instant
-(budget: 250 ms) really are. Tracked in COA-602. Journey and phase names live in
+(budget: 250 ms) really are. Tracked in COA-602 and COA-1051. Journey and phase names live in
 [perf-journeys](./perf-journeys.md); this page covers what leaves the browser, what is stored,
 who can see it, and how a person opts out.
 
@@ -13,7 +13,8 @@ who can see it, and how a person opts out.
 [`perf-metrics.ts`](../data/supabase/perf-metrics.ts) (tables) ·
 [`summary-core.ts`](../lib/perf/summary-core.ts) and
 [`/admin/performance`](../app/admin/performance/page.tsx) (reading) ·
-[migration](./migrations/perf_metrics.sql)
+[collection migration](./migrations/perf_metrics.sql) ·
+[filtered aggregate query](./migrations/perf_insights.sql)
 
 ## What is collected: privacy by construction
 
@@ -45,7 +46,7 @@ a row came from; that is why time is bucketed to the hour and nothing finer is k
 
 ## Where the time goes: durations
 
-A **milestone** is when something happened, counted from the start of the action (`chat:ready` at
+A **milestone** is when something happened, counted from the start of the action (`chat:visible` at
 184 ms). A **duration** is how long something took (`api:messages`: 120 ms with a message read in
 flight). Durations are phases with a prefix, all in `PERF_DURATIONS`
 ([`journeys.ts`](../lib/perf/journeys.ts)), computed in the browser by
@@ -63,14 +64,57 @@ Durations overlap, so they do not add up to the total. Request URLs are read **o
 to pick one of the closed categories in [`resource-category.ts`](../lib/perf/resource-category.ts);
 a test feeds in UUID-bearing URLs and checks that only category names come out.
 
+### Conversation and document timing
+
+`chat:mounted`, `chat:visible`, `chat:editor` and `chat:unlocked` are offsets from the
+start of a journey. The `chat:usable` headline waits for the last prerequisite.
+`chat:wait-after-view` measures the remaining delay after the first positioned conversation.
+The old `chat:ready` headline measured mounting only. Compare like for like across releases.
+
+Loading earlier messages produces `history:fetch`, `history:render` and `history:ready` under
+the opening action. The spans cover the request through decoding, decoding through the painted
+prepend, and the whole operation. A failed request records `history:error` separately. Cancelled
+requests and background-tab spans are dropped. These phases do not increment the open count.
+
+Next's [Web Vitals hook](https://nextjs.org/docs/app/api-reference/functions/use-report-web-vitals)
+reports document timings after collection is permitted. Only the name and milliseconds are read
+from the metric for reporting. The initial route template stays fixed across client navigation.
+Soft navigations, restored pages and duplicate callbacks are excluded. Each supported reading
+is sent once. INP requires an interaction. Late LCP and INP can arrive as the tab hides.
+A trace longer than 40 events is split into multiple bounded batches.
+
+| Phase | Reference for p75 |
+| --- | ---: |
+| [Time to first byte](https://web.dev/articles/ttfb) (`vital:ttfb`) | 800 ms |
+| [First contentful paint](https://web.dev/articles/fcp) (`vital:fcp`) | 1,800 ms |
+| [Largest contentful paint](https://web.dev/articles/vitals) (`vital:lcp`) | 2,500 ms |
+| [Interaction to next paint](https://web.dev/articles/vitals) (`vital:inp`) | 200 ms |
+
+### Reading the admin charts
+
+The dashboard selects one measurement, page template and device. The default favors a switch
+to Arcadia. The time axis covers the last 24 hours, 7 days or 30 days, using the server's UTC
+receipt hour. Daily views can include partial first and last days. Missing or undersampled
+intervals remain gaps. The sample floors are 1 for p50, 4 for p75, 20 for p95 and 100 for p99.
+The keyboard-accessible range control and expandable table expose individual intervals.
+
+The chart and comparisons use percentiles from the underlying event groups. The overall
+percentile is calculated independently of the interval percentiles. The budget ring shows the
+fraction at or below the target, including samples exactly at 250 ms. The CI check uses
+medians of controlled trials. These real-world samples instead reflect the browsers, networks
+and releases of people sharing measurements. They count actions, never unique people.
+
+The phase breakdown uses the same journey, route and device. Phase rows can come from
+different opens, including versions with an older headline. There is no identifier to join
+them. A version, connection or trigger comparison uses just the selected measurement.
+The combined daily p95 in the expanded table retains the historical all-device, all-route view.
+
 ### What is thrown away
 
 An action is **not reported** when the tab was hidden at any point during it (browsers throttle
 background tabs, so the number measures that, not the app), when an interaction ran longer than 30
 seconds (the click landed on the page already open, or the tab was parked), or when a navigation
 "finished" on the page it started from. The `?perf=1` panel still shows it, marked as not reported.
-
-The dashboard's trend line leaves a day as a gap when it has fewer samples than the p95 needs.
 
 ## Consent
 
@@ -80,12 +124,14 @@ The dashboard's trend line leaves a day as a gap when it has fewer samples than 
 - **First run.** When no choice exists, the notice appears; collection starts only after it has
   painted (the account is then recorded as `on`). "Turn off" stops it at once.
 - **Settings → Privacy** has the toggle. Turning it off stops new collection on every device.
-  Past numbers are *not* deleted, by design: they carry nothing that says whose they were, so
-  there is nothing to find. They are pruned after 90 days (`perf_prune()`).
+  The events carry no account key for deleting an individual's past records. The optional
+  `perf_prune()` job uses a default retention period of 90 days.
 - The client keeps an `"on"` hint in localStorage per account only so the first page view of a
   visit is not missed while the server answers. The server answer overrides it, and nothing in it
   is ever sent.
-- Local collection for the `?perf=1` HUD never reports; reporting needs consent.
+- Every ingest request verifies an enabled choice against the database, including after an opt-out
+  on a different server. Local opt-out clears the queue immediately. Delayed callbacks lose their
+  permission across sign-out and opt-out. Admin HUD access never grants permission to share.
 
 ## Security
 
@@ -102,10 +148,14 @@ The dashboard's trend line leaves a day as a gap when it has fewer samples than 
 
 ## Operating it
 
-1. Apply [`docs/migrations/perf_metrics.sql`](./migrations/perf_metrics.sql) in Supabase. Until
-   then the app collects nothing and the dashboard shows "migration pending".
-2. Optionally schedule `perf_prune()` nightly (statement at the end of the migration).
-3. Budgets live in [`budgets.ts`](../lib/perf/budgets.ts): one default (250 ms), per-journey
+1. [`perf_metrics.sql`](./migrations/perf_metrics.sql) creates the existing collection tables and
+   summary functions. Missing tables disable collection.
+2. [`perf_insights.sql`](./migrations/perf_insights.sql) adds a read-only, service-role-only
+   aggregate function for filtered trends and breakdowns. Existing installations only need this
+   second script. Until it is available, the dashboard still shows validated summary data,
+   percentiles, action budget shares and the combined daily history.
+3. Optionally schedule `perf_prune()` nightly (statement at the end of the migration).
+4. Budgets live in [`budgets.ts`](../lib/perf/budgets.ts): one default (250 ms), per-journey
    overrides. Change a target there, with the reason, never to flatter a number.
 
 ## Adding a metric
@@ -116,11 +166,9 @@ free-text or id-bearing field: the schema test will fail the build.
 
 ## Not covered yet
 
-- INP/CLS and other Web Vitals need a dependency (`web-vitals`) or a careful local implementation.
 - Server-side phase rows (e.g. `loadChat`) are reported with the journey that triggered them, so
   they are only as complete as the journey that carried them.
-- Launcher open/card journeys are wired once the launcher PR lands.
-- Counts and bytes (requests before ready, payload size), CLS, INP, navigation type and prefetch
+- Counts and bytes (requests before ready, payload size), unitless layout shift, navigation type and prefetch
   hit versus network: each needs a unit or dimension the table does not have, so they need a
   migration (COA-617, tier 2).
 - A `Server-Timing` header from `proxy.ts` (auth wiring; needs approval).
