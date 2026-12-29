@@ -19,21 +19,27 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ inputs.browser }}
 
-    - name: Install the browser and its system libraries
-      # Each attempt is capped, and a stuck attempt is retried once, because apt mirrors and
-      # the browser CDN occasionally stall. With a cache hit only the system libraries install.
+    - name: Install the browser and check its system libraries
       shell: bash
       env:
         BROWSER: ${{ inputs.browser }}
         CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
       run: |
-        if [ "$CACHE_HIT" = "true" ]; then
-          install=(install-deps)
-        else
-          install=(install --with-deps)
+        # The Linux runner often has everything headless Chromium needs. Check the
+        # pinned executable before spending minutes updating apt and downloading fonts.
+        if [[ "$BROWSER" == chromium ]] &&
+          { [[ "$CACHE_HIT" == true ]] || timeout 60 bunx playwright install --only-shell chromium; } &&
+          timeout 20 node --input-type=module -e '
+            import { chromium } from "@playwright/test";
+            const browser = await chromium.launch({ timeout: 10000 });
+            await browser.close();
+          '; then
+          exit 0
         fi
-        for attempt in 1 2; do
-          timeout 180 bunx playwright "${install[@]}" "$BROWSER" && exit 0
-          echo "::warning::Browser install attempt $attempt failed or stalled; retrying."
-        done
-        exit 1
+
+        # A timed-out installer can leave apt finishing a transaction. Allow the
+        # package lock to clear before the single bounded retry.
+        timeout 250 bunx playwright install --with-deps "$BROWSER" && exit 0
+        echo "::warning::Browser install failed or stalled. Retrying after a short delay."
+        sleep 15
+        timeout 150 bunx playwright install --with-deps "$BROWSER"

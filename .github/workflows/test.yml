@@ -100,18 +100,19 @@ jobs:
           bun-version: "latest"
       - run: bun install --frozen-lockfile
       - name: Install Chromium and its system libraries
-        timeout-minutes: 8
+        timeout-minutes: 9
         uses: ./.github/actions/install-playwright
         with:
           browser: chromium
 
       - name: Measure components, assembled threads and a delayed response
+        id: measure
         env:
           ARCADIA_LOAD_REPORT: ${{ runner.temp }}/arcadia-load.json
         run: bun run test:arcadia-speed
 
       - name: Upload timings, including budget failures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: arcadia-load
@@ -147,7 +148,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install the browser and its system libraries
-        timeout-minutes: 8
+        timeout-minutes: 9
         uses: ./.github/actions/install-playwright
         with:
           browser: ${{ matrix.browser }}
