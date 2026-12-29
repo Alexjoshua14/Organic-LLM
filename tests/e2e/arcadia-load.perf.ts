@@ -60,6 +60,8 @@ async function measure(
   const params = ["surface=arcadia", "benchmark", "paged"];
 
   if (switching) params.push("switch");
+  // Charge the full network case for the same telemetry as a sharing browser.
+  if (stage === "network") params.push("reporting");
   if (stage === "network" || stage === "transcript") params.push(stage);
   if (stage === "composer") params.push("presentation=next", "rows=0");
   const open = stage === "composer" ? openComposer : openChat;

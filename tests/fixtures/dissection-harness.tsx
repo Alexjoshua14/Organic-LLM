@@ -23,6 +23,8 @@ import Page from "@/components/layout/page";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
+import { setPerfConsentOn, setPerfSessionAllowed } from "@/lib/perf/enabled";
+import { startJourney } from "@/lib/perf/trace-store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,6 +38,12 @@ const sidebarOpen = params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
 const benchmark = params.has("benchmark");
+const reporting = params.has("reporting");
+
+if (reporting) {
+  setPerfSessionAllowed(true);
+  setPerfConsentOn(true);
+}
 const messages = arcadiaMessages(6, params.has("paste"));
 const example: ChatSnapshot = {
   thread: {
@@ -101,7 +109,7 @@ function application(data: ChatSnapshot, previous = false) {
   return (
     <Providers>
       <Shell>
-        {benchmark && previous && (
+        {(benchmark || reporting) && previous && (
           <button className="fixed top-1/2 left-1/2 z-50" type="button" onClick={openThread}>
             Open next thread
           </button>
@@ -130,6 +138,7 @@ const root = createRoot(document.getElementById("root")!);
 
 async function openThread() {
   if (benchmark) performance.mark("arcadia:open");
+  if (reporting && params.has("switch")) startJourney("thread-switch", "sidebar-thread");
   let data = chatData;
 
   if (params.has("network")) {
@@ -138,6 +147,11 @@ async function openThread() {
     if (!response.ok) throw new Error("Thread response failed");
     data = await response.json();
     performance.mark("arcadia:response");
+  }
+  if (reporting) {
+    history.replaceState(null, "", `/sandbox/arcadia/${data.thread.id}`);
+    if (!params.has("switch"))
+      startJourney("load", "document:" + location.pathname, { startedAt: 0 });
   }
   root.render(application(data));
 }
