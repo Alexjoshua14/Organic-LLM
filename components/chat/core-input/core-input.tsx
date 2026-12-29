@@ -128,7 +128,6 @@ import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
 
-
 type CoreInputProps = {
   /** Validated display seed for this scope, supplied by the request page. */
   initialSettings?: CoreInputInitialSettings | null;

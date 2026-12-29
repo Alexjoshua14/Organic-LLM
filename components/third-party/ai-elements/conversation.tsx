@@ -125,6 +125,7 @@ export const ConversationContent = ({
   useLayoutEffect(() => {
     if (!initialBottomKey) return;
     let active = true;
+
     queueMicrotask(() => {
       if (active && state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
     });

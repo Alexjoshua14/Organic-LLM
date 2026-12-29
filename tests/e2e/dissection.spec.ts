@@ -393,9 +393,7 @@ test("Arcadia loads earlier messages only on the way up and keeps the reader's p
   expect(requests).toHaveLength(3);
 });
 
-test("Arcadia stays at the latest reply when the reader jumps back during a history read", async ({
-  page,
-}) => {
+async function jumpBackDuringHistoryRead(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPage(page, true, "surface=arcadia&paged");
   const scroller = thread(page);
@@ -429,9 +427,50 @@ test("Arcadia stays at the latest reply when the reader jumps back during a hist
   await expect(page.getByText("Loading earlier messages…")).toBeVisible();
   await page.getByRole("button", { name: "Scroll to latest message" }).click();
   await expect.poll(fromEnd).toBeLessThanOrEqual(1);
-  release();
-  await expect(page.locator('[data-dissect-origin="older"]')).toBeAttached();
+
+  const finishRead = async () => {
+    release();
+    await expect(page.locator('[data-dissect-origin="older"]')).toBeAttached();
+  };
+
+  return { finishRead, fromEnd, scroller };
+}
+
+test("Arcadia stays at the latest reply when the reader jumps back during a history read", async ({
+  page,
+}) => {
+  const { finishRead, fromEnd } = await jumpBackDuringHistoryRead(page);
+
+  await finishRead();
   await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+});
+
+test("adding history above a reader near the end preserves their reading position", async ({
+  page,
+}) => {
+  const { finishRead, fromEnd, scroller } = await jumpBackDuringHistoryRead(page);
+
+  await scroller.hover({ position: { x: 10, y: 200 } });
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fromEnd).toBeGreaterThan(80);
+  const before = await fromEnd();
+
+  expect(before).toBeLessThanOrEqual(120);
+  await finishRead();
+  // A history response must not look like a growing reply, even after scrolling settles.
+  const maxDrift = await scroller.evaluate(async (el, gap) => {
+    const until = performance.now() + 650;
+    let largest = 0;
+
+    do {
+      await new Promise(requestAnimationFrame);
+      largest = Math.max(largest, Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop - gap));
+    } while (performance.now() < until);
+
+    return largest;
+  }, before);
+
+  expect(maxDrift).toBeLessThanOrEqual(2);
 });
 
 test("a short Arcadia page waits for an upward gesture", async ({ page }) => {

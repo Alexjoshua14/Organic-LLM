@@ -126,6 +126,7 @@ function textWidth(text: string, element: Element) {
   // A computed shorthand can be empty. Assigning it leaves the canvas on its
   // default or the previous line's font, so a clipped hint can appear to fit.
   const style = getComputedStyle(element);
+
   measurer.font =
     style.font || `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
 
