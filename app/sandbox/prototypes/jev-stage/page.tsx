@@ -14,10 +14,12 @@ export const metadata: Metadata = {
 };
 
 export default function JevStagePrototypePage() {
+  // Page hides overflow on x alone, making y scrollable when the compact editor runs
+  // past the grid. Only the reply, pieces and panels should scroll, even on focus.
   return (
     <Page
       chrome="full-bleed"
-      className="isolate !gap-0 !items-stretch !justify-start"
+      className="isolate overflow-clip !gap-0 !items-stretch !justify-start"
       liquidChromeBackground
     >
       <div
