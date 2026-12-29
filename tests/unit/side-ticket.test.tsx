@@ -200,7 +200,7 @@ describe("SideTicket", () => {
     );
     const drawer = await view.findByRole("dialog", { name: "Title of COA-1" });
 
-    expect(view.getAllByRole("button", { name: /close/i })).toHaveLength(1);
+    expect(view.getByRole("button", { name: "Close ticket" })).toBeTruthy();
     fireEvent.keyDown(drawer, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

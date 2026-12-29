@@ -46,7 +46,6 @@ function SheetContent({
   children,
   side = "right",
   overlayPriority,
-  showClose = true,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
@@ -56,8 +55,6 @@ function SheetContent({
    * - `"chrome"` → above the control cluster (`z-[220]`) so overlay click-away works
    */
   overlayPriority?: boolean | "chrome";
-  /** Off when the sheet lays out its own `SheetClose`. */
-  showClose?: boolean;
 }) {
   const zClass = overlayPriority === "chrome" ? "z-[220]" : overlayPriority ? "z-[100]" : "z-50";
 
@@ -82,12 +79,10 @@ function SheetContent({
         {...props}
       >
         {children}
-        {showClose ? (
-          <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
-            <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
-          </SheetPrimitive.Close>
-        ) : null}
+        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
+          <XIcon className="size-4" />
+          <span className="sr-only">Close</span>
+        </SheetPrimitive.Close>
       </SheetPrimitive.Content>
     </SheetPortal>
   );

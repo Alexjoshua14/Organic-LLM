@@ -71,6 +71,17 @@ function CloseButton(props: ComponentProps<typeof Button>) {
   );
 }
 
+/** The heading and ✕ stay put; only the ticket's contents scroll. */
+function TicketScroll({ issue, pullRequests }: Pick<SideTicketData, "issue" | "pullRequests">) {
+  return (
+    <div className="mobile-safe-bottom min-h-0 overflow-y-auto overscroll-contain">
+      <div className="px-inset-md pb-inset-md">
+        <ErgonTicketBody issue={issue} pullRequests={pullRequests} />
+      </div>
+    </div>
+  );
+}
+
 type TicketViewProps = Pick<SideTicketProps, "ticket" | "onClose">;
 
 /** Not a dialog: it takes no focus, so the person can keep typing while it is open. */
@@ -104,10 +115,10 @@ function TicketPanel({ ticket: { issue, pullRequests }, onClose }: TicketViewPro
       <div
         className={cn(
           glass({ opaque: true }),
-          "flex h-full flex-col gap-stack-md overflow-y-auto overscroll-contain rounded-xl p-inset-md"
+          "flex h-full flex-col gap-stack-md overflow-hidden rounded-xl pt-inset-md"
         )}
       >
-        <div className="flex items-start gap-inline-sm">
+        <div className="flex shrink-0 items-start gap-inline-sm pe-inset-sm ps-inset-md">
           <div className="min-w-0 flex-1">
             <ErgonTicketHeading
               detail={<p className={ERGON_TICKET_DETAIL}>{ticketDetail(issue)}</p>}
@@ -116,7 +127,7 @@ function TicketPanel({ ticket: { issue, pullRequests }, onClose }: TicketViewPro
           </div>
           <CloseButton onClick={close} />
         </div>
-        <ErgonTicketBody issue={issue} pullRequests={pullRequests} />
+        <TicketScroll issue={issue} pullRequests={pullRequests} />
       </div>
     </motion.aside>
   );
@@ -181,12 +192,12 @@ function TicketDrawer({
       <SheetContent
         ref={drawerRef}
         className={cn(
-          glass({ opaque: true }),
           "mx-auto max-h-5/6 w-full max-w-2xl gap-stack-md rounded-t-xl border-b-0",
-          "data-[state=closed]:duration-200 data-[state=open]:duration-300"
+          "data-[state=closed]:duration-200 data-[state=open]:duration-300",
+          // The sheet's own small ✕; the header has a full-size one.
+          "[&>button]:hidden"
         )}
         overlayPriority="chrome"
-        showClose={false}
         side="bottom"
         onCloseAutoFocus={(event) => {
           if (focusTicketRow(issue.id)) event.preventDefault();
@@ -210,9 +221,7 @@ function TicketDrawer({
             <CloseButton />
           </SheetClose>
         </div>
-        <div className="mobile-safe-bottom min-h-0 overflow-y-auto overscroll-contain px-inset-md">
-          <ErgonTicketBody issue={issue} pullRequests={pullRequests} />
-        </div>
+        <TicketScroll issue={issue} pullRequests={pullRequests} />
       </SheetContent>
     </Sheet>
   );

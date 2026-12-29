@@ -177,8 +177,9 @@ shell wants enqueue-only submits; do not enable it for the Arcadia multitask orc
 window if visible streaming is required. See [`docs/message-send-queue.md`](./message-send-queue.md).
 
 **Side questions (`/btw`):** `/btw <question>` opens an unsaved side thread above the composer.
-It answers from a compact snapshot of the thread (summary plus recent turns, no tools) and
-works while the main turn streams. CoreInput takes the side thread's settings while it is
+It answers from a compact snapshot of the thread (summary plus recent turns) and works while
+the main turn streams. Its only tools read Ergon tickets: ask for one and it opens beside the
+chat, or in a drawer where the chat is narrow. CoreInput takes the side thread's settings while it is
 open and morphs back on close. See
 [Composer preferences → `/btw`](../content/dev-docs/composer-preferences.md#btw-side-questions-arcadia).
 
