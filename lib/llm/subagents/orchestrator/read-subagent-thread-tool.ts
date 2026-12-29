@@ -22,7 +22,7 @@ export type ReadSubagentThreadDeps = {
 };
 
 export const READ_SUBAGENT_THREAD_TOOL_INSTRUCTIONS =
-  "Use read_subagent_thread to read a subagent's own thread when its status summary is not enough — for example to quote its result or check what it was asked. Pass the agentId (or name) from [Subagent threads]; call it with no agentId to list subagents and their status. Message ids it returns can pin a specific reply as subagent_output context.";
+  "Use read_subagent_thread to read a subagent's own thread when its status summary is not enough — for example to quote its result or check what it was asked. Pass the agentId (or name) from [Subagent threads]; call it with no agentId to list subagents and their status. A message that comes back with nextOffset is longer than shown: call again with its messageId and that offset. Message ids it returns can pin a specific reply as subagent_output context.";
 
 const ReadSubagentThreadInputSchema = z.object({
   agentId: z
@@ -38,14 +38,36 @@ const ReadSubagentThreadInputSchema = z.object({
     .max(READ_SUBAGENT_THREAD_MAX_MESSAGES)
     .optional()
     .describe(`Most recent messages to return (default ${READ_SUBAGENT_THREAD_DEFAULT_MESSAGES}).`),
+  messageId: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe("Read only this message, by an id returned earlier."),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("With messageId: where to continue, from that message's nextOffset."),
 });
 
-/** Newest-last messages trimmed from the oldest end until they fit the character budget. */
+function page(text: string, maxChars: number, offset = 0): { text: string; nextOffset?: number } {
+  const end = offset + maxChars;
+
+  return { text: text.slice(offset, end), ...(end < text.length ? { nextOffset: end } : {}) };
+}
+
+/**
+ * Newest-last messages trimmed from the oldest end until they fit the character budget. One that
+ * only partly fits keeps its opening, where a report leads with its answer and a failure with
+ * its cause, and says where to read on.
+ */
 export function capThreadTranscript<T extends { role: string; text: string }>(
   messages: ReadonlyArray<T>,
   maxChars = READ_SUBAGENT_THREAD_MAX_CHARS
-): { messages: T[]; truncated: boolean } {
-  const kept: T[] = [];
+): { messages: Array<T & { nextOffset?: number }>; truncated: boolean } {
+  const kept: Array<T & { nextOffset?: number }> = [];
   let used = 0;
 
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -53,11 +75,10 @@ export function capThreadTranscript<T extends { role: string; text: string }>(
     const remaining = maxChars - used;
 
     if (remaining <= 0) break;
-    const text =
-      message.text.length > remaining ? `…${message.text.slice(-(remaining - 1))}` : message.text;
+    const shown = page(message.text, remaining);
 
-    kept.unshift({ ...message, text });
-    used += text.length;
+    kept.unshift({ ...message, ...shown });
+    used += shown.text.length;
   }
 
   return { messages: kept, truncated: kept.length < messages.length || used >= maxChars };
@@ -78,7 +99,7 @@ export function createReadSubagentThreadTool(args: {
     description:
       "Read messages from one of your subagents' own threads (assignments and their replies), or list your subagents and their status when agentId is omitted.",
     inputSchema: ReadSubagentThreadInputSchema,
-    execute: async ({ agentId, limit }) => {
+    execute: async ({ agentId, limit, messageId, offset }) => {
       const children = await args.deps.listChildren(args.orchestratorThreadId);
       const describe = (row: SubagentThreadRow) => {
         const identity = resolveSubagentIdentity(row.agentId);
@@ -112,22 +133,42 @@ export function createReadSubagentThreadTool(args: {
 
       const messages = await args.deps.loadMessages(
         row.threadId,
-        limit ?? READ_SUBAGENT_THREAD_DEFAULT_MESSAGES
+        messageId
+          ? READ_SUBAGENT_THREAD_MAX_MESSAGES
+          : (limit ?? READ_SUBAGENT_THREAD_DEFAULT_MESSAGES)
       );
-      const transcript = capThreadTranscript(
-        messages
-          .map((m) => {
-            const howItEnded = subagentReplyFinish(m);
+      const readable = messages
+        .map((m) => {
+          const howItEnded = subagentReplyFinish(m);
 
-            return {
-              id: m.id,
-              role: m.role,
-              text: uiMessageText(m),
-              ...(howItEnded ? { howItEnded } : {}),
-            };
-          })
-          .filter((m) => m.text.length > 0)
-      );
+          return {
+            id: m.id,
+            role: m.role,
+            text: uiMessageText(m),
+            ...(howItEnded ? { howItEnded } : {}),
+          };
+        })
+        .filter((m) => m.text.length > 0);
+
+      if (messageId) {
+        const message = readable.find((m) => m.id === messageId);
+
+        if (!message) {
+          return {
+            success: false,
+            error: `No message "${messageId}" among this subagent's last ${READ_SUBAGENT_THREAD_MAX_MESSAGES}.`,
+          };
+        }
+        const shown = page(message.text, READ_SUBAGENT_THREAD_MAX_CHARS, offset);
+
+        return {
+          success: true,
+          ...describe(row),
+          truncated: shown.nextOffset !== undefined,
+          messages: [{ ...message, ...shown }],
+        };
+      }
+      const transcript = capThreadTranscript(readable);
 
       return {
         success: true,
