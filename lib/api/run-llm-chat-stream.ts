@@ -3,22 +3,27 @@ import type { Logger } from "@/lib/logger";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { Result } from "@/types";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
+import type { TurnTraceStep } from "@/lib/thread-metrics/trace";
 
-import { smoothStream, isStepCount, streamText } from "ai";
+import { isToolUIPart, smoothStream, isStepCount, streamText } from "ai";
 import { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { OpenAIResponsesProviderOptions } from "@ai-sdk/openai";
+import { after } from "next/server";
 
-import { chatUsageSurface } from "@/lib/usage/surfaces";
+import { chatUsageOperation, chatUsageSurface } from "@/lib/usage/surfaces";
 import { shouldSkipMemoryWriteForExperience } from "@/lib/chat/chat-experience";
 import { getMessageCount, markChatStreamStarted } from "@/data/supabase/chat";
 import { recordThreadActivityWithAdmin } from "@/data/supabase/chat-admin";
 import { shouldAttemptInitialTitle } from "@/lib/chat/summary-title-cadence";
 import { saveChat } from "@/lib/chat/chat-store";
+import { persistDissectionTitle } from "@/lib/dissection/title-server";
+import { getChatTurnStopReason } from "@/lib/chat/chat-turn-stop";
 import { createActivityTrailTimer } from "@/lib/chat/activity-trail";
 import { finalizeStreamingParts } from "@/lib/chat/finalize-message-parts";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import { CHAT_MODEL, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
+import { renderedGenUiChoice } from "@/lib/llm/gen-ui-tool";
 import { serializeError } from "@/lib/llm/log-error";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { buildChatReasoningProviderOptions, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
@@ -35,6 +40,7 @@ import {
   summarizeContextBudgetUsage,
   type ContextBudgetUsageStep,
 } from "@/lib/chat/context-budget-usage";
+import { traceStep, withTurnTrace } from "@/lib/thread-metrics/record-turn";
 
 export type RunLLMChatStreamParams = {
   writer: UIMessageStreamWriter<ChatUIMessage>;
@@ -96,6 +102,11 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
   const toolNames = Object.keys(tools);
   let contextBudget = params.contextBudget;
   const usageSteps: ContextBudgetUsageStep[] = [];
+  const traceSteps: TurnTraceStep[] = [];
+  const sentMessages = messages;
+  const turnStartedAt = new Date().toISOString();
+  let finalStepHadText = false;
+  let awaitingChoice = false;
   const publishContextBudget = (complete = false) => {
     if (!contextBudget?.lastTurn) return;
 
@@ -155,12 +166,13 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
 
   logger.debug("streamText", "providerOptions", providerOptionsSummary);
 
+  const operation = chatUsageOperation(experience);
   const budgetHooks = createLlmBudgetHooks({
     ownerId: sbUserId,
     clerkUserId,
     modelId: selectedModel.id,
     surface: chatUsageSurface(experience),
-    operation: "chat",
+    operation,
     route: "/api/chat",
   });
   const result = streamText({
@@ -193,6 +205,8 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     async onStepEnd(step) {
       await budgetHooks.onStepFinish(step);
       usageSteps.push({ usage: step.usage, providerMetadata: step.providerMetadata });
+      traceSteps.push(traceStep(step));
+      finalStepHadText = Boolean(step.text?.trim());
 
       if (contextBudget) {
         contextBudget = {
@@ -260,14 +274,21 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         zeroDataRetention: isZeroDataRetention,
         // Anthropic caches only with markers; the Gateway adds them (COA-554).
         ...GATEWAY_PROMPT_CACHING,
-        ...gatewayAttribution({ userId: sbUserId, operation: "chat" }),
+        ...gatewayAttribution({ userId: sbUserId, operation }),
       } satisfies GatewayProviderOptions,
       ...(effortProviderOptions.anthropic ? { anthropic: effortProviderOptions.anthropic } : {}),
       ...(effortProviderOptions.google ? { google: effortProviderOptions.google } : {}),
     },
     tools,
     toolChoice: hasTools ? "auto" : "none",
-    stopWhen: isStepCount(maxSteps),
+    stopWhen: [
+      (state) => {
+        awaitingChoice = renderedGenUiChoice(state);
+
+        return awaitingChoice;
+      },
+      isStepCount(maxSteps),
+    ],
   });
 
   void Promise.resolve(result.totalUsage)
@@ -326,7 +347,28 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
 
         return "An unexpected error occurred";
       },
-      onEnd: async ({ messages, isAborted, finishReason }) => {
+      onEnd: async ({ messages, responseMessage, isAborted, finishReason }) => {
+        const stopReason =
+          experience === "arcadia"
+            ? getChatTurnStopReason({
+                finishReason,
+                isAborted,
+                stoppedForBudget,
+                awaitingChoice,
+                incompleteToolCalls: responseMessage.parts.some(
+                  (part) =>
+                    isToolUIPart(part) &&
+                    (part.state === "input-streaming" || part.state === "input-available")
+                ),
+                reachedStepLimit: usageSteps.length >= maxSteps,
+                finalStepHadText,
+              })
+            : undefined;
+        const stopPart = stopReason
+          ? { type: "data-turn-stop" as const, id: "turn-stop", data: stopReason }
+          : undefined;
+
+        if (stopPart) writer.write(stopPart);
         logger.log("POST", "Stream finished", {
           finishReason: finishReason ?? "unknown",
           isAborted,
@@ -392,16 +434,29 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
         );
 
         try {
+          const savedContextBudget = await withTurnTrace(contextBudget, {
+            chatId,
+            startedAt: turnStartedAt,
+            effort,
+            steps: traceSteps,
+            system: systemPromptWithLength,
+            tools,
+            messages: sentMessages,
+          });
           // Saved after the stream ends, so any part still `streaming` was cut off.
           const messagesWithModel = messages.map((message) => {
-            const savedMessage =
+            const finalized =
               message.role === "assistant" ? finalizeStreamingParts(message) : message;
+            const savedMessage =
+              finalized.id === assistantMessageId && stopPart
+                ? { ...finalized, parts: [...finalized.parts, stopPart] }
+                : finalized;
 
             return savedMessage.role === "assistant"
               ? {
                   ...savedMessage,
                   model: selectedModel.id,
-                  ...(savedMessage.id === assistantMessageId && contextBudget
+                  ...(savedMessage.id === assistantMessageId && savedContextBudget
                     ? {
                         parts: [
                           ...savedMessage.parts.filter(
@@ -410,7 +465,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
                           {
                             type: "data-context-budget" as const,
                             id: "context-budget",
-                            data: contextBudget,
+                            data: savedContextBudget,
                           },
                         ],
                       }
@@ -439,6 +494,26 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
             logger.error("POST", `Error saving chat: ${msg}`);
 
             return; // Don't continue if save fails
+          }
+
+          // Message dissection: the card's one-line title, written before anyone opens it.
+          const savedReply = messagesWithModel.find((saved) => saved.id === assistantMessageId);
+
+          if (savedReply?.role === "assistant") {
+            const titleJob = persistDissectionTitle({
+              chatId,
+              ownerId: sbUserId,
+              clerkUserId,
+              message: savedReply,
+              route: "/api/chat",
+            }).catch(() => undefined);
+
+            // Keep the request alive until the title is stored, not just until the stream ends.
+            try {
+              after(() => titleJob);
+            } catch {
+              // Outside a request scope (tests): the job still runs, unregistered.
+            }
           }
 
           if (onAssistantMessage) {

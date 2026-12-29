@@ -4,6 +4,7 @@ import type {
   SubagentPlanBudgetInput,
 } from "@/lib/llm/subagents/orchestrator/cost-policy";
 
+import { GEN_UI_CHOICE_GUIDANCE } from "@/lib/system-prompt/gen-ui";
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 import {
   getHardSetSubagent,
@@ -19,6 +20,7 @@ import {
   formatConnectorSpecialistRouting,
   type UserConnectorsProfile,
 } from "@/lib/schemas/user-connectors";
+import { EVIDENCE_CLAIMS_INSTRUCTIONS } from "@/lib/system-prompt/evidence-claims";
 
 function autonomyLine(
   autonomous: boolean,
@@ -81,6 +83,7 @@ export function formatOrchestratorFragment(args: {
   return [
     "[Orchestrator]",
     "You orchestrate Arcadia's subagents. Nothing reaches a subagent unless you send it with dispatch_subagent; each sees only its own thread — never this conversation or the other subagents' threads.",
+    EVIDENCE_CLAIMS_INSTRUCTIONS,
     formatSubagentCostPolicy(args.budget),
     "- Write each brief in your own words so it stands alone: the actual task (not the user's message pasted), why it matters, constraints, the deliverable, and when it is done.",
     "- Attach what the subagent needs: the user's exact words where they matter (user_message), other subagents' results (subagent_output), relevant memories (memory), and your own notes.",
@@ -93,6 +96,7 @@ export function formatOrchestratorFragment(args: {
       args.autonomousStop
     )}`,
     "- After dispatching, don't recap who is doing what: the user sees each assignment and its status. Add at most one sentence about anything they need beyond that. Do not do delegated work inline.",
+    `- When render_gen_ui is available, surface your own or a subagent's question to the user. ${GEN_UI_CHOICE_GUIDANCE} Pause any dispatch that would perform an action awaiting approval.`,
     "Roster:",
     ...roster,
     "",

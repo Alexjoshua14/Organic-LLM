@@ -6,6 +6,8 @@ import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { NextConnectedAgents } from "./next-connected-agents";
+import { NextLivingAgent } from "./next-living-agent";
 import { NextSubagentCard } from "./next-subagent-card";
 import { StateSelector } from "./state-selector";
 
@@ -159,9 +161,11 @@ export function SubagentCardLab() {
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-x-inline-lg gap-y-stack-md sm:grid-cols-2 sm:gap-y-stack-lg">
+      <NextLivingAgent />
+      <NextConnectedAgents />
       <section
         aria-label="Preview controls"
-        className="col-span-full mx-auto flex w-full max-w-xl flex-col items-center gap-stack-sm rounded-xl border border-border/50 bg-background/40 p-inset-md"
+        className="col-span-full mx-auto flex select-none w-full max-w-xl flex-col items-center gap-stack-sm rounded-xl border border-border/50 bg-background/40 p-inset-md"
       >
         <StateSelector value={status} onChange={setStatus} />
         <div className="grid w-full grid-cols-3 gap-inline-sm border-t border-border/40 pt-inset-md">
@@ -191,7 +195,7 @@ export function SubagentCardLab() {
       </section>
 
       {VERSIONS.map(({ name, Card }) => (
-        <section key={name} aria-label={`${name} version`} className="min-w-0">
+        <section key={name} aria-label={`${name} version`} className="min-w-0 select-none">
           <h2 className="mb-stack-xs text-base font-semibold tracking-tight sm:mb-stack-sm sm:text-lg">
             {name}
           </h2>

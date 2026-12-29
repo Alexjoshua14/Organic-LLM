@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { SubagentActivityRecord } from "./activity-record";
 
 import { createHash } from "crypto";
 
@@ -21,6 +22,8 @@ export type SubagentThreadRow = {
   agentId: string;
   status: string | null;
   statusAt: string | null;
+  /** Read for the board only. Kept out of snapshots, which feed the heartbeat and prompts. */
+  activity?: SubagentActivityRecord | null;
 };
 
 /**

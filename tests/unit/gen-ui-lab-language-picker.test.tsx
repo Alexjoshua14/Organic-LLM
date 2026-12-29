@@ -38,8 +38,12 @@ afterEach(() => {
   Element.prototype.scrollIntoView = originalScrollIntoView;
 });
 
+/**
+ * Mounts the Code page only: every test here is about it, and mounting the other pages costs about
+ * a second per test in jsdom on the Pi. The archetype list still names every page.
+ */
 function renderShell() {
-  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} />);
+  const view = render(<GenUiLabShell initialBlocks={buildDefaultBlockMap()} pages={["code-diff"]} />);
   const page = (archetype: string) =>
     view.container.querySelector<HTMLElement>(`[data-archetype="${archetype}"]`)!;
 
@@ -55,6 +59,18 @@ function selectPage(view: ReturnType<typeof renderShell>["view"], name: RegExp) 
 
 /** The code block itself, so a language name in the toolbar is not mistaken for its header. */
 const codeBlock = (section: HTMLElement) => section.querySelector<HTMLElement>("[data-wrap]")!;
+
+/**
+ * What the language trigger shows. The trigger is found once and read after each step: finding it
+ * by role again after every change made jsdom recompute styles for the whole section each time,
+ * most of each test's time on the Pi. Were the trigger replaced, its text would go stale and the
+ * "never repeats" checks would fail, so holding it cannot hide a change.
+ */
+function languageShown(section: HTMLElement) {
+  const trigger = within(section).getByRole("button", { name: /^Language:/ });
+
+  return () => trigger.textContent;
+}
 
 /** Radix opens its menu on Enter; jsdom has no pointer-capture, so the keyboard is the way in. */
 function openLanguageMenu(section: HTMLElement) {
@@ -90,6 +106,7 @@ describe("Code page language picker", () => {
   test("the language controls live on the Snippet and Diff slides only, and the row keeps its space", () => {
     const { page } = renderShell();
     const section = page("code-diff");
+    const presets = within(within(section).getByRole("group", { name: "Code presets" }));
     const controls = () => within(section).queryByRole("group", { name: "Language" });
     const next = () =>
       fireEvent.click(within(section).getByRole("button", { name: "Next preset" }));
@@ -98,10 +115,10 @@ describe("Code page language picker", () => {
 
     expect(controls()).not.toBeNull();
     next();
-    expect(within(section).getByText("Diff")).toBeTruthy();
+    expect(presets.getByText("Diff")).toBeTruthy();
     expect(controls()).not.toBeNull();
     next();
-    expect(within(section).getByText("Fixture")).toBeTruthy();
+    expect(presets.getByText("Fixture")).toBeTruthy();
     expect(controls()).toBeNull();
     // The reserved row stays in the toolbar, so the arrows and the preview do not move.
     expect(section.querySelector(".min-h-9")).not.toBeNull();
@@ -117,7 +134,7 @@ describe("Code page language picker", () => {
 
     selectPage(view, /code diff$/i);
     const shuffle = within(section).getByRole("button", { name: "Shuffle" });
-    const shown = () => within(section).getByRole("button", { name: /^Language:/ }).textContent;
+    const shown = languageShown(section);
 
     expect(shuffle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(shuffle);
@@ -158,7 +175,7 @@ describe("Code page language picker", () => {
     jest.useFakeTimers();
     const { view, page } = renderShell();
     const section = page("code-diff");
-    const shown = () => within(section).getByRole("button", { name: /^Language:/ }).textContent;
+    const shown = languageShown(section);
 
     selectPage(view, /code diff$/i);
     fireEvent.click(within(section).getByRole("button", { name: "Shuffle" }));
@@ -212,7 +229,7 @@ describe("Diff slide language picker", () => {
 
     fireEvent.click(within(section).getByRole("button", { name: "Next preset" }));
     selectPage(view, /code diff$/i);
-    const shown = () => within(section).getByRole("button", { name: /^Language:/ }).textContent;
+    const shown = languageShown(section);
 
     fireEvent.click(within(section).getByRole("button", { name: "Shuffle" }));
     const seen = [shown()];
@@ -224,7 +241,9 @@ describe("Diff slide language picker", () => {
       seen.push(shown());
     }
     for (let i = 1; i < seen.length; i += 1) expect(seen[i]).not.toBe(seen[i - 1]);
-    expect(within(section).getByText("Diff")).toBeTruthy();
+    const presets = within(section).getByRole("group", { name: "Code presets" });
+
+    expect(within(presets).getByText("Diff")).toBeTruthy();
   });
 
   test("Shuffle stops when the reader leaves for the Fixture slide", () => {

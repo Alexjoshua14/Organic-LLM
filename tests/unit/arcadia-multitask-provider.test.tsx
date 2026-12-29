@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+
+import { waitUntil } from "../helpers/wait";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 
@@ -79,6 +81,48 @@ afterEach(() => {
 });
 
 describe("Arcadia multitask view", () => {
+  test("entering Multiagent applies at once and saves without a stream check first", async () => {
+    const read = deferredResponse();
+    const methods: string[] = [];
+
+    fetchSpy.mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/multitask-view")) return Response.json({ subagents: [] });
+      methods.push(options?.method ?? "GET");
+
+      return options?.method === "PATCH" ? viewResponse(true) : read.promise;
+    });
+
+    const app = render(<App initialHasSubagentThreads={false} />);
+
+    fireEvent.click(app.getByRole("button", { name: "overlay" }));
+    expect(app.getByRole("button").textContent).toBe("dashboard");
+    await waitFor(() => expect(methods).toEqual(["PATCH"]));
+  });
+
+  test("leaving Multiagent still checks for a running stream first", async () => {
+    fetchSpy.mockImplementation(async (url, options) => {
+      if (!String(url).endsWith("/multitask-view")) return Response.json({ subagents: [] });
+      if (options?.method === "PATCH") return viewResponse(false);
+
+      return Response.json({ enabled: true, activeStreamId: "stream-1" });
+    });
+
+    const app = render(
+      <ArcadiaMultitaskProvider
+        initialHasSubagentThreads={false}
+        initialMultitaskView
+        threadId={THREAD_ID}
+      >
+        <View />
+      </ArcadiaMultitaskProvider>
+    );
+
+    fireEvent.click(app.getByRole("button", { name: "dashboard" }));
+    await act(async () => {});
+    expect(app.getByRole("button").textContent).toBe("dashboard");
+    expect(fetchSpy.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
+  });
+
   test("a poll started before opening cannot close the dashboard while the toggle is saved", async () => {
     const oldPoll = deferredResponse();
     const patch = deferredResponse();
@@ -95,7 +139,7 @@ describe("Arcadia multitask view", () => {
     const app = render(<App />);
 
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     await act(async () => {
       oldPoll.resolve(viewResponse(false));
     });
@@ -123,7 +167,7 @@ describe("Arcadia multitask view", () => {
 
     await act(async () => {});
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     const readsBeforePoll = reads;
 
     act(() => poll());
@@ -147,7 +191,7 @@ describe("Arcadia multitask view", () => {
     const app = render(<App />);
 
     fireEvent.click(app.getByRole("button", { name: "overlay" }));
-    await waitFor(() => expect(app.getByRole("button").textContent).toBe("dashboard"));
+    await waitUntil(() => app.queryByRole("button")?.textContent === "dashboard");
     serverEnabled = false;
     await act(async () => poll());
     expect(app.getByRole("button").textContent).toBe("overlay");

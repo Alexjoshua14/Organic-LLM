@@ -1,5 +1,6 @@
 "use client";
 
+import type { Editor } from "@tiptap/core";
 import type { UIMessage } from "ai";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
 import type { ChatStyle } from "@/lib/chat/chat-style";
@@ -8,6 +9,7 @@ import type { ContextEffortLevel } from "@/lib/memory/context-effort";
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
 import type { CoreInputScope } from "@/lib/core-input/scopes";
 import type { CoreInputSettings, CoreInputSettingField } from "@/lib/core-input/settings";
+import type { SubmitBinding } from "@/lib/core-input/submit-binding";
 import type { SteerAction } from "./footer/steer-action";
 
 import {
@@ -54,6 +56,7 @@ import { CoreInputSteerTab, CoreInputStrip } from "./steer-tab";
 import { ComposerAddFilesButton } from "./controls/add-files-button";
 import { ComposerEditor, focusDraftFromShell } from "./editor/composer-editor";
 import { LumenSubmit } from "./editor/lumen-submit";
+import { isComposerKeySubmit } from "./editor/submit-keys";
 import { useContainedScroll } from "./editor/contained-scroll";
 import { useComposerReflow } from "./editor/use-composer-reflow";
 import {
@@ -66,12 +69,18 @@ import { ComposerMicButton } from "./controls/mic-button";
 import "./compact.css";
 import { organicGlassSubmitClassName, PromptInputSubmit } from "./submit/submit-button";
 import { SubmitGlyph } from "./submit/submit-glyph";
+import { SubmitKeyHint, useSubmitKeyButtonProps } from "./submit/submit-key-hint";
 import { useCoreInputLayout } from "./use-core-input-layout";
 
 import { PersonaSpark } from "@/components/personas/persona-spark";
 import { usePersonaSessionOptional } from "@/components/personas/persona-session-provider";
 import { DiagramNodeChip } from "@/components/mermaid/diagram-node-chip";
 import { CoreInputVoiceDrawerSlot } from "@/components/voice/core-input-voice-drawer-slot";
+import {
+  ComposerLessonLayer,
+  type ComposerLessonsConfig,
+} from "@/components/onboarding/lessons/composer-lesson-layer";
+import { createComposerSignals } from "@/lib/onboarding/composer-signals";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_COMPOSER_EFFORT,
@@ -110,6 +119,7 @@ import {
 import { useSharedChatContext } from "@/lib/context/chat-context";
 import { useComposerDraft } from "@/hooks/use-composer-draft";
 import { useAutoModelPreview } from "@/hooks/use-auto-model-preview";
+import { formatCompactModelLabel, isAutoModelSelectorId } from "@/lib/llm/auto-model-router";
 import { useDiagramNodeLinksOptional } from "@/lib/mermaid/diagram-node-links-context";
 import { useMessageSendQueue } from "@/hooks/use-message-send-queue";
 import { MessageSendQueueStrip } from "@/components/chat/message-send-queue-strip";
@@ -117,7 +127,7 @@ import { shouldEnqueueInsteadOfSend } from "@/lib/message-queue/dispatch-gates";
 import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
-import type { Editor } from "@tiptap/core";
+
 
 type CoreInputProps = {
   /** Validated display seed for this scope, supplied by the request page. */
@@ -166,7 +176,8 @@ type CoreInputProps = {
   /** Initial web search toggle when no stored preference exists. */
   defaultWebSearch?: boolean;
   /** When `id` changes, replaces composer text (e.g. assist reply injection). */
-  composerInject?: { id: number; text: string } | null;
+  /** `onlyIfEmpty`: restore text (e.g. a rejected side input) without overwriting a new draft. */
+  composerInject?: { id: number; text: string; onlyIfEmpty?: boolean } | null;
   /** Cmd/Ctrl+Enter runs this instead of sending chat; primary submit unchanged. */
   onSecondarySubmit?: (text: string) => void | Promise<void>;
   secondarySubmitLabel?: string;
@@ -179,6 +190,15 @@ type CoreInputProps = {
    * are the default composer's, so Stage and Arcadia show the same thing.
    */
   variant?: "default" | "compact" | "stage-beta";
+  /**
+   * `next` is CoreInput Next (promoted from the CoreInput lab, COA-934): the compact row at every
+   * width, settings that leave the focused draft in place, and a Lumen
+   * rim that answers focus and hover. Behaviour is the same composer. Arcadia uses it by default
+   * (Settings → Labs → Classic Arcadia composer switches it back); other surfaces stay `classic`.
+   */
+  presentation?: "classic" | "next";
+  /** A synthetic lab story has no thread, thread references, saved preferences or draft routing. */
+  labPreview?: boolean;
   /** Optional realtime start/stop control. It takes the dictation mic's place. */
   voiceControl?: ReactNode;
   /**
@@ -219,15 +239,36 @@ type CoreInputProps = {
   contextEffortRef?: React.RefObject<ContextEffortLevel>;
   /**
    * `/name argument` commands run instead of sending. They pass the busy-stream gate, so a
-   * command still works while the thread is answering.
+   * command still works while the thread is answering. A command that can't run here returns
+   * `false` (after telling the person why), so it doesn't count as a use of it.
    */
-  slashCommands?: Partial<Record<string, (argument: string) => void>>;
+  slashCommands?: Partial<Record<string, (argument: string) => void | false>>;
   /**
    * Set while a side thread (e.g. `/btw`) owns the composer: drafts are not saved to
    * `chatId` and the context budget hides. Changing it clears the composer text.
    */
   sideThreadKey?: string | null;
   placeholder?: string;
+  /**
+   * The user's send key (Arcadia: `useSubmitBinding`). The button names it and only a pending
+   * two-key shortcut prompts for the next key. Omit to keep Enter.
+   */
+  submitBinding?: SubmitBinding;
+  /**
+   * Composer lessons (Chat and Arcadia): short in-place lessons on this composer's edge. They
+   * replace the `featureHints` tip. Omit everywhere else.
+   */
+  lessons?: ComposerLessonsConfig;
+  /**
+   * Thread tuning (experimental, Arcadia): shows the edit control beside Auto, and while an
+   * intent is pinned the Auto pill and context budget show the pinned model.
+   */
+  threadTuning?: {
+    enabled: boolean;
+    panelOpen: boolean;
+    pinned: { label: string; modelId: string; modelName: string } | null;
+    onEdit: () => void;
+  };
 };
 
 /** Settings currently on screen in any CoreInput: the starting frame for the next morph. */
@@ -288,7 +329,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   status,
   disabled,
   className,
-  chatId,
+  chatId: threadId,
   isBlankChat,
   enableMarkdownInputPreview = false,
   initialDraft,
@@ -309,6 +350,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   secondarySubmitDisabled = false,
   secondarySubmitPending = false,
   variant = "default",
+  presentation = "classic",
+  labPreview = false,
   voiceControl,
   featureHints = false,
   showContextBudget = true,
@@ -320,14 +363,23 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   queueSendMode = false,
   queueTargetAgentId,
   personaEnabled = false,
-  snapshotScope,
+  snapshotScope: settingsScope,
   initialSettings,
   contextEffortRef,
   slashCommands,
   sideThreadKey = null,
   placeholder,
+  submitBinding,
+  lessons,
+  threadTuning,
 }) => {
+  const chatId = labPreview ? undefined : threadId;
+  const snapshotScope = labPreview ? undefined : settingsScope;
   const { refreshSidebarChats } = useSharedChatContext();
+  // What this composer just did, for its lessons. Free when nothing listens.
+  const [lessonSignals] = useState(createComposerSignals);
+  /** Set in the synchronous submit capture: the send key (not a click) sent this. */
+  const submitViaKeyRef = useRef(false);
   const persona = usePersonaSessionOptional();
   const personaActive = personaEnabled && Boolean(persona?.session);
   const diagramNodeLinks = useDiagramNodeLinksOptional();
@@ -352,7 +404,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [pendingSend, setPendingSend] = useState<typeof pendingSendRef.current>(null);
   const hydrated = useHydrated();
   const seed =
-    initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
+    !labPreview && initialSettings?.scopeKey === snapshotScope?.key && !snapshotScope?.ephemeral
       ? initialSettings
       : null;
   // Client navigation starts from the last displayed frame; hydration must use the server seed.
@@ -381,11 +433,12 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [threadReferences, setThreadReferences] = useState<string[]>([]);
   const addThreadReference = (id: string) => {
     const pointer = parseThreadPointer(id);
+    const cap = variant === "stage-beta" ? 3 : 8;
 
-    if (pointer)
-      setThreadReferences((current) =>
-        [...new Set([...current, pointer])].slice(0, variant === "stage-beta" ? 3 : 8)
-      );
+    // Already attached, or no room: nothing changes, so it isn't a use of the feature either.
+    if (!pointer || threadReferences.includes(pointer) || threadReferences.length >= cap) return;
+    setThreadReferences((current) => [...new Set([...current, pointer])].slice(0, cap));
+    lessonSignals.emit({ type: "thread-reference" });
   };
 
   useEffect(() => {
@@ -393,6 +446,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   }, [chatId, sideThreadKey]);
   const toolsRef = useRef<HTMLDivElement | null>(null);
   const [composerEditor, setComposerEditor] = useState<Editor | null>(null);
+  // A send sequence's first step was pressed; the hint names the second.
+  const [submitPending, setSubmitPending] = useState(false);
+  const submitKeyButtonProps = useSubmitKeyButtonProps(submitBinding);
   const { showLabels, isCondensed } = useCoreInputLayout(toolsRef);
   const { enabled: experimentalContextEffort, level: savedContextEffort } =
     useContextEffortSettings(
@@ -403,8 +459,11 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const [contextEffort, setContextEffort] = useState<ContextEffortLevel>(
     initialFrame.contextEffort
   );
-  const showContextEffort = experience === "arcadia" && useMemories && experimentalContextEffort;
+  // A story shows the fullest panel whatever this browser's beta setting says.
+  const contextEffortEnabled = labPreview || experimentalContextEffort;
+  const showContextEffort = experience === "arcadia" && useMemories && contextEffortEnabled;
   const [inputMarkdownMode, setInputMarkdownMode] = useState<InputMarkdownMode>("edit");
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const morphRootRef = useRef<HTMLDivElement | null>(null);
   const morphRef = useRef<MorphTimeline | null>(null);
@@ -522,6 +581,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     if (!composerInject) return;
     if (appliedComposerInjectId.current === composerInject.id) return;
     appliedComposerInjectId.current = composerInject.id;
+    if (composerInject.onlyIfEmpty && (textareaRef.current?.value ?? "").trim()) return;
     setText(composerInject.text);
     onComposerTextChange?.(composerInject.text);
     const el = textareaRef.current;
@@ -580,7 +640,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       const settled = { ...next, modelId: nextModel.id };
 
       settingsRef.current = settled;
-      if (variant !== "stage-beta") lastDisplayedSettings = settled;
+      if (!labPreview && variant !== "stage-beta") lastDisplayedSettings = settled;
       setModel((current) => (current.id === nextModel.id ? current : nextModel));
       setEffort(settled.effort);
       setContextEffort(settled.contextEffort);
@@ -600,6 +660,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffortRef,
       defaultModel,
       effortRef,
+      labPreview,
       modelRef,
       useMemoriesRef,
       useSpeechFriendlyRef,
@@ -610,6 +671,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   const persistUserSettings = useCallback(
     (next: CoreInputSettings, previous: CoreInputSettings) => {
+      if (labPreview) return;
       const scope = snapshotScopeRef.current;
 
       // A side thread's changes end with it: no cache, no sync, no legacy prefs.
@@ -630,7 +692,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         setSettings({ contextEffortLevel: next.contextEffort });
       }
     },
-    [legacyPrefKeys, variant]
+    [labPreview, legacyPrefKeys, variant]
   );
 
   /** The only path that persists: settings the user chose, never settings they were shown. */
@@ -653,9 +715,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   const commitToggle = useCallback(
     (field: "webSearch" | "memories" | "speechFriendly", action: SetStateAction<boolean>) => {
       morphRef.current?.finish();
-      commitUserChange({ [field]: resolveAction(action, settingsRef.current[field]) });
+      const previous = settingsRef.current[field];
+      const next = resolveAction(action, previous);
+
+      commitUserChange({ [field]: next });
+      if (field !== "speechFriendly" && next !== previous) {
+        lessonSignals.emit({ type: "toggle", field, on: next });
+      }
     },
-    [commitUserChange]
+    [commitUserChange, lessonSignals]
   );
   const setUseWebSearchFromUser = useCallback(
     (action: SetStateAction<boolean>) => commitToggle("webSearch", action),
@@ -726,6 +794,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Resolve settings on mount and on every scope change, morphing from what was on screen.
   useLayoutEffect(() => {
     const scope = snapshotScopeRef.current;
+
+    if (labPreview) {
+      hasHydratedRef.current = true;
+      // Stories remount for each preset. Keep edits if a caller passes a new control ref.
+      applySettings(settingsRef.current);
+
+      return;
+    }
+
     const defaults: CoreInputSettings = {
       modelId: defaultModel.id,
       effort: defaultEffort,
@@ -761,6 +838,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       writeLegacyComposerPrefs(localStorage, legacyPrefKeys, target);
     morphTo(target, from);
   }, [
+    applySettings,
+    labPreview,
     scopeKey,
     initialFrame,
     legacyPrefKeys,
@@ -789,10 +868,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   // Unscoped composers follow the global context-effort setting (e.g. changed in Settings).
   useEffect(() => {
-    if (scopeKey || !hasHydratedRef.current) return;
+    if (labPreview || scopeKey || !hasHydratedRef.current) return;
     if (savedContextEffort === settingsRef.current.contextEffort) return;
     applySettings({ ...settingsRef.current, contextEffort: savedContextEffort });
-  }, [savedContextEffort, scopeKey, applySettings]);
+  }, [labPreview, savedContextEffort, scopeKey, applySettings]);
 
   // Snap effort when the selected model doesn't support the current level. A correction,
   // not a choice, so it is applied without persisting.
@@ -856,6 +935,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   };
 
   const handleSubmitCapture = (event: FormEvent<HTMLFormElement>) => {
+    // The send key dispatches synchronously; PromptInput calls `handleSubmit` after an await.
+    submitViaKeyRef.current = isComposerKeySubmit();
     // Commands never send to the thread, so a busy thread must not swallow them.
     if (matchSlashCommand(textareaRef.current?.value ?? text)) return;
     if (!isSubmitBlocked()) return;
@@ -871,6 +952,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     const textFromState = text.trim();
     const textToSend = textFromForm || textFromState || (textareaRef.current?.value ?? "").trim();
     const slashCommand = matchSlashCommand(textToSend);
+    const viaKey = submitViaKeyRef.current;
+
+    submitViaKeyRef.current = false;
 
     if (slashCommand) {
       flushSync(() => {
@@ -878,7 +962,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         onComposerTextChange?.("");
       });
       clearDraftOnSend();
-      slashCommand.run(slashCommand.argument);
+      if (slashCommand.run(slashCommand.argument) !== false) {
+        lessonSignals.emit({ type: "slash", name: parseSlashCommand(textToSend)?.name ?? "" });
+      }
 
       return;
     }
@@ -910,6 +996,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     // user message before status flips to "submitted"; an unmount in that window must
     // not treat this thread as an abandoned blank chat.
     isBlankChatRef.current = false;
+
+    // An earlier failure must not read as this send's, or its text would return to the composer.
+    clearError?.();
+    onErrorCleared?.();
 
     // Store the text of the recently sent message for failed/aborted sends (ref = no race with effect)
     recentlySentTextRef.current = finalText;
@@ -957,6 +1047,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
     diagramNodeLinks?.clearLinks();
     clearDraftOnSend();
+    lessonSignals.emit({ type: "sent", via: viaKey ? "key" : "button", text: textToSend });
   };
 
   // Restored prefs may hold an admin-only model; downgrade once admin status resolves.
@@ -986,13 +1077,33 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     [commitUserChange]
   );
 
-  const autoModelPreview = useAutoModelPreview({
+  const routedAutoPreview = useAutoModelPreview({
+    enableNetworkPreview: !labPreview,
     selectedModelId: model.id,
     text,
     experience,
     webSearch: useWebSearch,
     memory: useMemories,
   });
+  // A pinned thread intent replaces Auto's per-draft guess: the server will use this model.
+  const pinnedAutoModel =
+    threadTuning?.enabled && isAutoModelSelectorId(model.id) ? threadTuning.pinned : null;
+  const autoModelPreview = useMemo(
+    () =>
+      pinnedAutoModel
+        ? {
+            ...routedAutoPreview,
+            decision: {
+              ...routedAutoPreview.decision,
+              routedModelId: pinnedAutoModel.modelId,
+              routedModelLabel: formatCompactModelLabel(pinnedAutoModel.modelName),
+              routedModelFullTitle: pinnedAutoModel.modelName,
+              reason: `Pinned for "${pinnedAutoModel.label}"`,
+            },
+          }
+        : routedAutoPreview,
+    [routedAutoPreview, pinnedAutoModel]
+  );
 
   const handleInputChange: ChangeEventHandler<HTMLTextAreaElement> = useCallback(
     (e) => {
@@ -1037,7 +1148,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     ? "ready"
     : pendingSend !== null && pendingSend.threadId === chatId && status === "ready"
       ? "submitted"
-      : status;
+      : // An error must not lock the composer: with something to send, the button sends it.
+        status === "error" && (text.trim() || threadReferences.length > 0)
+        ? "ready"
+        : status;
   const showSentShimmer =
     !queueEnabled &&
     sentMessageShimmer === true &&
@@ -1105,15 +1219,20 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {...(placeholder ? { placeholder } : {})}
         onChange={handleInputChange}
         onModEnter={onSecondarySubmit ? runSecondarySubmit : undefined}
+        submitBinding={submitBinding}
+        onSubmitPendingChange={setSubmitPending}
         onPasteCapture={(event) => {
           const id = parseThreadPointer(event.clipboardData.getData("text/plain"));
 
           if (!id || threadReferences.length >= (variant === "stage-beta" ? 3 : 8)) return;
+          // A story has no threads to look up; the pointer stays plain text.
+          if (labPreview) return;
           event.preventDefault();
           event.stopPropagation();
           addThreadReference(id);
         }}
         onEditor={setComposerEditor}
+        onMenuOpenChange={setSlashMenuOpen}
         onSelect={autoModelPreview.notifySelectionOrCursorMove}
       />
     );
@@ -1121,7 +1240,8 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     return editBody;
   };
 
-  const useCondensedLayout = variant === "compact" || isCondensed;
+  const next = presentation === "next";
+  const useCondensedLayout = next || variant === "compact" || isCondensed;
   // Which footer controls render, and where. The rules live in footer/footer-placement.ts.
   const footerPlacement = resolveFooterPlacement({
     condensed: useCondensedLayout,
@@ -1134,6 +1254,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     hasSteer: Boolean(onSecondarySubmit),
     showContextEffort,
     hasAttachments: variant !== "stage-beta",
+    hasThreadReferences: !labPreview,
   }); // Compact: one line until the draft needs more room, then stacked (see the reflow design doc).
   const stacked = useComposerReflow(toolsRef, composerEditor, {
     enabled: useCondensedLayout,
@@ -1161,6 +1282,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffort,
       onContextEffortChange: handleContextEffortChange,
       autoModelPreview,
+      threadTuning: threadTuning?.enabled
+        ? {
+            show: isAutoModelSelectorId(model.id),
+            active: threadTuning.panelOpen,
+            pinnedLabel: threadTuning.pinned?.label,
+            onEdit: threadTuning.onEdit,
+          }
+        : undefined,
     }),
     [
       showLabels,
@@ -1181,6 +1310,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
       contextEffort,
       handleContextEffortChange,
       autoModelPreview,
+      threadTuning,
     ]
   );
 
@@ -1193,7 +1323,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         experience={experience}
         memoryEnabled={useMemories}
         messageSearchEnabled
-        modelId={model.id}
+        modelId={pinnedAutoModel?.modelId ?? model.id}
         refreshKey={contextBudgetRefreshKey}
         speechFriendly={useSpeechFriendly}
         streamBudget={streamContextBudget}
@@ -1218,6 +1348,9 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         : personaActive && status === "ready"
           ? { "aria-label": "Send to Artist assistant" }
           : {})}
+      {...submitKeyButtonProps}
+      // Composer lessons point their cue at this (see `composer-lesson-layer.tsx`).
+      data-lesson-target="send"
       className={cn(
         submitVariant === "organic-glass" &&
           variant !== "stage-beta" &&
@@ -1344,9 +1477,14 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         {useCondensedLayout ? (
           <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-lead")} data-reflow="lead">
             <CoreInputOptions
+              presentation={presentation}
+              slashMenuOpen={slashMenuOpen}
               placement={footerPlacement}
               ready={settingsReady}
               contextBudget={contextBudgetControl}
+              onOpenChange={
+                lessons ? (open) => lessonSignals.emit({ type: "options", open }) : undefined
+              }
             />
           </div>
         ) : null}
@@ -1378,6 +1516,15 @@ export const CoreInput: React.FC<CoreInputProps> = ({
                 ) : null)}
             </div>
             <div className={cn(COMPACT_ROW_BAND, "core-input-reflow-send")} data-reflow="send">
+              {/* No room for the hint here (the send button's title names the key), but a
+                  sequence's second step is still announced. */}
+              {submitBinding ? (
+                <SubmitKeyHint
+                  binding={submitBinding}
+                  className="sr-only"
+                  pending={submitPending}
+                />
+              ) : null}
               {submitControl}
             </div>
           </>
@@ -1388,9 +1535,18 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           locked={Boolean(disabled) || showSentShimmer}
           placement={footerPlacement}
           settingsReady={settingsReady}
-          featureTip={featureHints && status === "ready" && text.trim().length === 0}
+          featureTip={featureHints && !lessons && status === "ready" && text.trim().length === 0}
           steer={steer}
-          submit={submitControl}
+          submit={
+            submitBinding ? (
+              <>
+                <SubmitKeyHint binding={submitBinding} pending={submitPending} />
+                {submitControl}
+              </>
+            ) : (
+              submitControl
+            )
+          }
           textareaRef={textareaRef}
           toolsRef={toolsRef}
           voiceControl={voiceControl}
@@ -1406,8 +1562,13 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // Compact steer: a tab in the strip above the shell, beside the live voice bar's drawer.
   const tabSteer = useCondensedLayout && footerPlacement.steer === "tab" ? steer : null;
 
+  // Memory on: the rim breathes (classic and Next). Memory off: classic shows no rim; Next lights
+  // it on focus, and on hover in dark (editor-focus-lumen, composer-editor.css).
   const shell = (
-    <HomeComposerLumenShell className="core-input-memory-lumen" enabled={useMemories}>
+    <HomeComposerLumenShell
+      className={next && !useMemories ? "editor-focus-lumen" : "core-input-memory-lumen"}
+      enabled={next || useMemories}
+    >
       {composer}
     </HomeComposerLumenShell>
   );
@@ -1420,6 +1581,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         ref={morphRootRef}
         className="relative z-40 w-full min-w-0"
         data-core-input-morph={morphing ? "running" : undefined}
+        data-core-input-presentation={presentation}
         data-core-input-root=""
         style={{ "--core-input-morph-pulse-ms": `${CORE_INPUT_MORPH_PULSE_MS}ms` } as CSSProperties}
         onKeyDownCapture={fastForwardMorph}
@@ -1448,6 +1610,17 @@ export const CoreInput: React.FC<CoreInputProps> = ({
           {shell}
           {morphing ? <span aria-hidden className="core-input-morph-sheen" /> : null}
         </div>
+        {lessons && variant !== "stage-beta" ? (
+          <ComposerLessonLayer
+            {...lessons}
+            binding={submitBinding}
+            condensed={useCondensedLayout}
+            draftEmpty={text.trim().length === 0}
+            signals={lessonSignals}
+            status={status ?? "ready"}
+            threadKey={sideThreadKey ?? chatId ?? null}
+          />
+        ) : null}
       </div>
     </CoreInputControlsProvider>
   );

@@ -7,10 +7,10 @@ export type RabbitHoleToolCategory = "read" | "create";
 const READ_INSTRUCTIONS = `Rabbit hole library (read):
 - list_rabbit_holes: browse the user's rabbit holes, newest first.
 - search_rabbit_holes: keyword search over titles, questions, takeaways and summaries. Use a few topical keywords, not a sentence.
-- get_rabbit_hole: one session by id. Start at detail "high_level" (title, description, date, node graph with ids and titles); use "overview" to add key takeaways; use "detailed" only when you need the full content, because it can be very large.
-- get_rabbit_hole_node: one node by id, same detail levels. Its high_level read includes a section outline.
-- get_rabbit_hole_node_section: one section of an article as plain text, by index from that outline.
-Read narrowly and escalate: high_level, then overview, then one node or section, then detailed. Do not quote or summarize rabbit hole content you have not read.`;
+- get_rabbit_hole: use "high_level" to choose the relevant branch from the root question and each branch's orientation. Treat orientation as a routing hint.
+- get_rabbit_hole_node: use "high_level" for one article's outline. Use view "summary" for the stored summary and takeaways, or "sources" for source links and captured passages. Pass an exact sourceId to inspect a single source.
+- get_rabbit_hole_node_section: read the relevant section for details and caveats. Use its exact id from the outline, or its index if it has no id.
+Copy exact nodeId and section id values from tool results, including earlier turns. If you lack a node id, reopen the map, and if you lack a section id or index, reopen the outline. Read the smallest sufficient section. Attribute article assertions to the article, source links as links, and captured passages to their source. If a relevant passage is missing, say so. If passages disagree, surface the conflict.`;
 
 const CREATE_INSTRUCTIONS = `Rabbit hole creation:
 - create_rabbit_hole starts a new session; create_rabbit_hole_node adds one article to an existing one. Both generate in the background and return a url.

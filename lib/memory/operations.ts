@@ -20,6 +20,7 @@ import { auth } from "@clerk/nextjs/server";
 import {
   searchMemories as storeSearchMemories,
   getAllMemories as storeGetAllMemories,
+  getMemoryById as storeGetMemoryById,
   deleteMemory as storeDeleteMemory,
   wipeMemory as storeWipeMemory,
   addLatestMessagesToMemory as storeAddLatestMessagesToMemory,
@@ -32,7 +33,14 @@ import {
   recordMemoryEvent,
 } from "./quality-events";
 
-import { SearchResult as SearchResultSchema, type SearchResultType } from "@/lib/schemas/memory";
+import { confirmWrite, pendingReceipt, type WriteReceipt } from "@/lib/llm/write-receipts";
+import { publicMemoryFailure } from "@/lib/memory/memory-store-failure";
+import { isRedactPIIInMemoryEnabled, redactPII } from "@/lib/pii/redact";
+import {
+  MemoryItem,
+  SearchResult as SearchResultSchema,
+  type SearchResultType,
+} from "@/lib/schemas/memory";
 import { Result } from "@/types";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import {
@@ -115,7 +123,7 @@ export async function searchMemoriesForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -158,12 +166,39 @@ export async function addLatestMessagesToMemoryForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
 
 const MAX_EXPLICIT_MEMORY_MESSAGE_CHARS = 12_000;
+
+// Keep this private to the rate-limited write. A caller cannot supply an arbitrary read-back id.
+async function confirmVerbatimMemory(
+  userId: string,
+  id: string | undefined,
+  text: string
+): Promise<WriteReceipt> {
+  if (!id?.trim()) return pendingReceipt("memory", null, "missing");
+
+  const expected = isRedactPIIInMemoryEnabled() ? redactPII(text) : text;
+
+  return confirmWrite({
+    store: "memory",
+    id,
+    read: async () => {
+      const row = await storeGetMemoryById(id);
+
+      // Mem0 promotes payload.userId to the top level at runtime. Its MemoryItem type and
+      // our parsed schema omit it. Never fall back to metadata or distinguish a foreign id.
+      if (!row || row.id !== id || !("userId" in row) || row.userId !== userId) return null;
+
+      return MemoryItem.parse(row);
+    },
+    mismatched: (row) => (row.memory === expected ? [] : ["text"]),
+    timestamp: (row) => row.createdAt,
+  });
+}
 
 /**
  * Server-internal explicit Mem0 add for a pre-resolved user id (Delphi commits, future callers).
@@ -175,8 +210,10 @@ export async function addMemoryForUser(
     messages: Message[];
     metadata: Record<string, unknown>;
     infer?: boolean;
+    /** Check a single infer-off write against its stored, possibly redacted text. */
+    verifyVerbatim?: boolean;
   }
-): Promise<Result<SearchResultType, string>> {
+): Promise<Result<SearchResultType, string> & { receipt?: WriteReceipt }> {
   try {
     if (!userId) {
       return { data: null, error: "User ID is required" };
@@ -190,6 +227,10 @@ export async function addMemoryForUser(
 
     if (!Array.isArray(params.messages) || params.messages.length === 0) {
       return { data: null, error: "At least one message is required" };
+    }
+
+    if (params.verifyVerbatim && (params.infer !== false || params.messages.length !== 1)) {
+      return { data: null, error: "Verification requires one verbatim message" };
     }
 
     for (const m of params.messages) {
@@ -213,6 +254,10 @@ export async function addMemoryForUser(
     });
     const validated = validateSearchResult(result);
 
+    if (params.verifyVerbatim && !validated.data) {
+      return { data: null, error: null, receipt: pendingReceipt("memory", null) };
+    }
+
     if (validated.data?.results?.length) {
       await recordIngestEventsForResults({
         userId,
@@ -224,11 +269,21 @@ export async function addMemoryForUser(
       });
     }
 
+    if (params.verifyVerbatim) {
+      const receipt = await confirmVerbatimMemory(
+        userId,
+        validated.data?.results[0]?.id,
+        params.messages[0].content as string
+      );
+
+      return { ...validated, receipt };
+    }
+
     return validated;
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -264,7 +319,7 @@ export async function searchMemoriesServer(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -293,7 +348,7 @@ export async function getCurrentUserMemories(): Promise<Result<SearchResultType,
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -323,7 +378,7 @@ export async function getMemoriesForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -347,7 +402,7 @@ export async function getMemoriesOwnershipSnapshotForUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -386,7 +441,7 @@ export async function getCurrentUserMemoriesBySearch(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -445,7 +500,7 @@ export async function deleteMemoryForCurrentUser(
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }
@@ -474,7 +529,7 @@ export async function wipeMemoryForCurrentUser(): Promise<Result<boolean, string
   } catch (error) {
     return {
       data: null,
-      error: error instanceof Error ? error.message : "Unknown error",
+      error: publicMemoryFailure(error),
     };
   }
 }

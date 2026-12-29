@@ -216,8 +216,8 @@ describe("what reaches the model", () => {
 
   test("the prompt teaches the contract and no longer forbids code in structured blocks", () => {
     expect(GEN_UI_TOOL_INSTRUCTIONS).toContain("code-diff");
-    expect(GEN_UI_TOOL_INSTRUCTIONS).toContain("unified diff");
-    expect(GEN_UI_TOOL_INSTRUCTIONS).toContain("changes to existing code");
+    expect(GEN_UI_TOOL_INSTRUCTIONS).toContain("`git diff` prints it");
+    expect(GEN_UI_TOOL_INSTRUCTIONS).toContain("change to existing code");
     expect(GEN_UI_TOOL_INSTRUCTIONS).not.toContain("code-only responses, follow-up");
   });
 });

@@ -23,7 +23,8 @@ export function getSubagentTierModel(tier: SubagentModelTier): ChatModel {
     case "standard":
       return models.anthropic.sonnet;
     case "frontier":
-      return models.anthropic.opus;
+      // Opus 5.6 has no ZDR route, and a tier is one model whatever the user's setting.
+      return models.anthropic.opus_5_5;
   }
 }
 
@@ -138,7 +139,8 @@ export type SubagentBudgetPolicy = {
   hardLimitUsd: number;
   snapshot(): SubagentBudgetSnapshot;
   checkDispatch(args: {
-    tier: SubagentModelTier;
+    /** Absent for a model the user named: no cheaper model is suggested in its place. */
+    tier?: SubagentModelTier;
     modelId?: string;
     estimatedInputTokens: number;
     maxOutputTokens?: number;
@@ -197,11 +199,13 @@ function suggestCheaperTier(args: {
   maxOutputTokens?: number;
   remainingUsd: number;
 }): SubagentModelTier | null {
-  const order: SubagentModelTier[] = ["micro", "economy", "standard", "frontier"];
-  const idx = order.indexOf(args.currentTier);
+  // Micro and economy can trade places on price. Only a frontier request already
+  // has the justification needed for standard.
+  const candidates: SubagentModelTier[] = ["economy", "micro"];
 
-  for (let i = idx - 1; i >= 0; i -= 1) {
-    const candidate = order[i]!;
+  if (args.currentTier === "frontier") candidates.unshift("standard");
+  for (const candidate of candidates) {
+    if (candidate === args.currentTier) continue;
     const cost = estimateCallCostUsd({
       tier: candidate,
       estimatedInputTokens: args.estimatedInputTokens,
@@ -211,7 +215,7 @@ function suggestCheaperTier(args: {
     if (cost <= args.remainingUsd) return candidate;
   }
 
-  return idx > 0 ? "micro" : null;
+  return null;
 }
 
 export function createSubagentBudgetPolicy(options?: {
@@ -288,12 +292,14 @@ export function createSubagentBudgetPolicy(options?: {
       }
 
       if (projectedTurnSpendUsd > effectiveHardLimitUsd) {
-        const suggestedTier = suggestCheaperTier({
-          currentTier: tier,
-          estimatedInputTokens,
-          maxOutputTokens,
-          remainingUsd: remainingBefore,
-        });
+        const suggestedTier = tier
+          ? suggestCheaperTier({
+              currentTier: tier,
+              estimatedInputTokens,
+              maxOutputTokens,
+              remainingUsd: remainingBefore,
+            })
+          : null;
         const downshiftHint = suggestedTier
           ? `Downshift modelTier to "${suggestedTier}" or trim context bundles.`
           : 'Trim context bundles, use history="fresh", or handle the remaining synthesis inline.';
@@ -307,7 +313,7 @@ export function createSubagentBudgetPolicy(options?: {
           remainingUsd: remainingBefore,
           suggestedTier,
           zeroDataRetention,
-          error: `Estimated worker cost ($${estimatedCostUsd.toFixed(4)} on ${tier}) would push turn spend to $${projectedTurnSpendUsd.toFixed(4)}, exceeding the $${effectiveHardLimitUsd.toFixed(4)} hard budget limit ($${remainingBefore.toFixed(4)} remaining). ${downshiftHint}`,
+          error: `Estimated worker cost ($${estimatedCostUsd.toFixed(4)} on ${tier ?? modelId}) would push turn spend to $${projectedTurnSpendUsd.toFixed(4)}, exceeding the $${effectiveHardLimitUsd.toFixed(4)} hard budget limit ($${remainingBefore.toFixed(4)} remaining). ${downshiftHint}`,
         };
       }
 
@@ -332,7 +338,7 @@ export function createSubagentBudgetPolicy(options?: {
 
 export const createSubagentBudgetLedger = createSubagentBudgetPolicy;
 
-function formatTierCostSummary(): string {
+export function formatTierCostSummary(): string {
   return SUBAGENT_MODEL_TIERS.map((tier) => {
     const model = getSubagentTierModel(tier);
     const cost = getModelCost(model.id);
@@ -348,7 +354,7 @@ export function formatSubagentCostPolicy(
     "- Budget first: answer in this thread when your existing context and tools can produce the requested result. Routine drafting, summarizing, planning, explanations and small edits do not need a specialist.",
     "- Delegate only when the user explicitly asks for a specialist, its tools or expertise are needed, or a distinct substantial deliverable benefits from isolation. Prefer the smallest suitable specialist; do not split one task across several agents merely because their roles overlap.",
     "- Start with one specialist. A second dispatch requires additionalDispatchReason explaining the independent work it adds. Do not start unsolicited review, judging, polishing or redundant research cycles.",
-    `- Workers use ${models.anthropic.haiku.name} by default (modelTier=economy), independently of your model. Use modelTier=micro (${models.google.flashLite.name}) for fast triage/formatting, modelTier=standard (${models.anthropic.sonnet.name}) for demanding implementation, architecture or complex evidence synthesis, or modelTier=frontier (${models.anthropic.opus.name}) only when the hardest multi-invariant reasoning is needed and budget allows. Both standard and frontier require modelReason (>=20 chars). A long brief or a prestigious role alone does not justify an upgrade.`,
+    `- Workers use ${models.anthropic.haiku.name} by default (modelTier=economy), independently of your model. Use modelTier=micro (${models.google.flashLite.name}) for fast triage/formatting, modelTier=standard (${models.anthropic.sonnet.name}) for demanding implementation, architecture or complex evidence synthesis, or modelTier=frontier (${models.anthropic.opus_5_5.name}) only when the hardest multi-invariant reasoning is needed and budget allows. Both standard and frontier require modelReason (>=20 chars). A long brief or a prestigious role alone does not justify an upgrade.`,
     `- Tier pricing: ${formatTierCostSummary()}.`,
     "- Reuse relevant completed results and saved evidence. Check the status summary before dispatch: wait for a working specialist instead of queueing more work for it, and never repeat an assignment just to get an update.",
     "- Give the specialist a bounded deliverable and the minimum sufficient context. Stop once the user's requested result is covered; report missing inputs or unfinished work instead of silently starting another cycle.",

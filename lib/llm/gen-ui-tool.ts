@@ -2,20 +2,46 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { createLogger } from "@/lib/logger";
-import { GenUIBlockSchema, type GenUIBlock } from "@/lib/schemas/gen-ui";
+import {
+  ChoiceBlockSchema,
+  DisplayGenUIBlockSchema,
+  extractGenUIBlockFromToolOutput,
+  GenUIBlockSchema,
+  GenUIChatBlockSchema,
+  peekGenUIBlockType,
+  type GenUIChatBlock,
+} from "@/lib/schemas/gen-ui";
+import { COMPOSITION_TOOL_GUIDANCE } from "@/lib/schemas/gen-ui/composition";
+import { GEN_UI_CHOICE_GUIDANCE } from "@/lib/system-prompt/gen-ui";
 
 const logger = createLogger("lib/llm/gen-ui-tool.ts");
 
 export const RENDER_GEN_UI_TOOL_NAME = "render_gen_ui";
 
-export function createRenderGenUiTool() {
+export function createRenderGenUiTool(
+  config: { allowComposition?: boolean } | "all" | "choice-only" | "display-only" = {}
+) {
+  const mode = typeof config === "string" ? config : "all";
+  const allowComposition = typeof config === "object" && config.allowComposition;
+  const schema =
+    mode === "choice-only"
+      ? ChoiceBlockSchema
+      : mode === "display-only"
+        ? DisplayGenUIBlockSchema
+        : allowComposition
+          ? GenUIChatBlockSchema
+          : GenUIBlockSchema;
   let callsThisTurn = 0;
-  let firstBlock: GenUIBlock | null = null;
+  let firstBlock: GenUIChatBlock | null = null;
 
   return tool({
     description:
-      "Render a structured UI block in the chat thread. Use at most once per assistant turn when a structured block clearly helps. Pass the block as `block`. Types: answer-card (multi-point answers), decision-matrix (comparisons), plan-timeline (sequential plans), audio-snippet (listen/recap requests only), recipe-card, shopping-list, restaurant-card (use gather_restaurant first for verified venue data), code-diff (a change to existing code: pass unified-diff text per file; the app parses it). Respect schema size caps.",
-    inputSchema: z.object({ block: GenUIBlockSchema }),
+      // Which type to use, and when, lives in one place: the Structured UI section of the
+      // system prompt (lib/system-prompt/gen-ui.ts). The schema carries the shapes.
+      "Render one structured UI block in the chat thread, at most once per assistant turn, and only when its shape fits the answer better than prose. Pass it as `block`. Choose the type with the Structured UI instructions in the system prompt; use only the types they allow." +
+      (mode === "display-only" ? "" : `\n${GEN_UI_CHOICE_GUIDANCE}`) +
+      (allowComposition ? `\n${COMPOSITION_TOOL_GUIDANCE}` : ""),
+    inputSchema: z.object({ block: schema }),
     execute: async ({ block }) => {
       callsThisTurn += 1;
 
@@ -32,7 +58,7 @@ export function createRenderGenUiTool() {
 
       firstBlock = block;
 
-      const blockSizeBytes = JSON.stringify(block).length;
+      const blockSizeBytes = new TextEncoder().encode(JSON.stringify(block)).length;
 
       logger.log("render_gen_ui", "[render_gen_ui] rendered structured block", {
         event: "gen_ui_rendered",
@@ -45,4 +71,21 @@ export function createRenderGenUiTool() {
       return { block };
     },
   });
+}
+
+/** A rendered question ends the model loop until the next user message. */
+export function renderedGenUiChoice({
+  steps,
+}: {
+  steps: ReadonlyArray<{ toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }>;
+}): boolean {
+  return (
+    steps
+      .at(-1)
+      ?.toolResults.some(
+        ({ toolName, output }) =>
+          toolName === RENDER_GEN_UI_TOOL_NAME &&
+          peekGenUIBlockType(extractGenUIBlockFromToolOutput(output)) === "choice"
+      ) ?? false
+  );
 }

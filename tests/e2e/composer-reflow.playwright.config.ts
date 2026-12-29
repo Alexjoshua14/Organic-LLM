@@ -5,7 +5,15 @@ import { defineConfig } from "@playwright/test";
 // Compact CoreInput in real engines: reflow stability, button geometry, tap-to-focus. No server or account.
 export default defineConfig({
   testDir: ".",
-  testMatch: "composer-reflow.spec.ts",
+  testMatch: [
+    "composer-reflow.spec.ts",
+    "core-input-selector-latency.spec.ts",
+    "core-input-capture.spec.ts",
+    "arcadia-shell.spec.ts",
+    "submit-key-recorder.spec.ts",
+    "platform-explorer.spec.ts",
+    "core-input-lab.spec.ts",
+  ],
   outputDir: join(tmpdir(), "organic-composer-reflow-results"),
   timeout: 120_000,
   workers: 1,

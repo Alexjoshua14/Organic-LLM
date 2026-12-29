@@ -30,7 +30,7 @@ export default function MoleculesPage() {
                   ))}
                 </ul>
               </nav>
-              <div className="grid gap-stack-lg">
+              <div className="grid gap-stack-lg justify-center">
                 {moleculePreviews.map(({ id, title, Preview }) => (
                   <section
                     key={id}

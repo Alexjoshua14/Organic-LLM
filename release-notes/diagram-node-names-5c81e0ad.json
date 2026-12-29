@@ -1,0 +1,5 @@
+{
+  "title": "Diagram menus show the right step name",
+  "detail": "Clicking a step in a diagram, such as In Progress, now shows the name drawn on it instead of a stray mark. Linking a step to your message uses that name too.",
+  "path": "lib/mermaid/node-graph.ts"
+}

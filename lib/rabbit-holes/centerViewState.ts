@@ -5,7 +5,8 @@ export type CenterViewState =
   | { kind: "loading_previous_session" }
   | { kind: "empty" }
   | { kind: "article_loaded"; nodeId: string }
-  | { kind: "generating_new_node"; variant: "initial" | "branch" }
+  | { kind: "generating_new_node"; variant: "initial" | "branch" | "article" }
+  | { kind: "article_unavailable" }
   | { kind: "loading_source_analysis" }
   | { kind: "viewing_source_analysis"; sourceId: string };
 
@@ -14,16 +15,12 @@ export type RabbitHoleCenterViewInput = {
   isAnalyzingSource: boolean;
   selectedSourceId: string | null;
   hasSourceAnalysis: boolean;
-  activeNode: { id: string; articleHtml?: string | null } | null;
+  activeNode: { id: string; articleHtml?: string | null; sources?: readonly unknown[] } | null;
+  generatingNodeId: string | null;
   /** True when the active node continues an existing path rather than opening the session. */
   isBranch: boolean;
 };
 
-/**
- * A node without article HTML is still generating (or waiting to resume).
- * Returning `article_loaded` for that node blanks the center, because the article
- * view only renders when `articleHtml` is present.
- */
 export function resolveRabbitHoleCenterView(input: RabbitHoleCenterViewInput): CenterViewState {
   if (input.loadingPrevious) return { kind: "loading_previous_session" };
   if (input.isAnalyzingSource) return { kind: "loading_source_analysis" };
@@ -32,14 +29,13 @@ export function resolveRabbitHoleCenterView(input: RabbitHoleCenterViewInput): C
     return { kind: "viewing_source_analysis", sourceId: input.selectedSourceId };
   }
 
-  if (input.activeNode && !input.activeNode.articleHtml?.trim()) {
-    return {
-      kind: "generating_new_node",
-      variant: input.isBranch ? "branch" : "initial",
-    };
-  }
+  const node = input.activeNode;
 
-  if (input.activeNode) return { kind: "article_loaded", nodeId: input.activeNode.id };
+  if (!node) return { kind: "empty" };
+  if (node.articleHtml?.trim()) return { kind: "article_loaded", nodeId: node.id };
+  if (input.generatingNodeId !== node.id) return { kind: "article_unavailable" };
 
-  return { kind: "empty" };
+  const variant = node.sources?.length ? "article" : input.isBranch ? "branch" : "initial";
+
+  return { kind: "generating_new_node", variant };
 }

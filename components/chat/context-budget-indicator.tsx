@@ -61,6 +61,29 @@ function formatResolvedModelLabel(budget: ContextBudgetEstimate): string {
   return formatModelLabel(resolvedId);
 }
 
+/** The context-usage pill. Exported so message dissection lists tools with the same component. */
+export function ContextPill({
+  children,
+  title,
+  className,
+}: {
+  children: React.ReactNode;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <li
+      className={cn(
+        "inline-flex items-center rounded-full border border-border/60 bg-background-tertiary/40 px-1.5 py-px text-2xs font-medium text-foreground shadow-sm",
+        className
+      )}
+      title={title}
+    >
+      {children}
+    </li>
+  );
+}
+
 function ToolCategoryPills({ toolNames }: { toolNames?: string[] }) {
   const categories = getActiveToolCategories(toolNames);
 
@@ -72,12 +95,7 @@ function ToolCategoryPills({ toolNames }: { toolNames?: string[] }) {
       className="flex max-w-[14rem] flex-wrap justify-end gap-1 font-sans"
     >
       {categories.map((category) => (
-        <li
-          key={category}
-          className="inline-flex items-center rounded-full border border-border/60 bg-background-tertiary/40 px-1.5 py-px text-2xs font-medium text-foreground shadow-sm"
-        >
-          {category}
-        </li>
+        <ContextPill key={category}>{category}</ContextPill>
       ))}
     </ul>
   );
@@ -236,7 +254,8 @@ export function ContextDonut({
   );
 }
 
-function ContextCompositionBar({ budget }: { budget: ContextBudgetEstimate }) {
+/** The segmented, glowing composition bar. Exported for message dissection. */
+export function ContextCompositionBar({ budget }: { budget: ContextBudgetEstimate }) {
   const rows = budget.segments.filter((segment) => segment.id !== "free");
   const total = rows.reduce((sum, segment) => sum + segment.tokens, 0);
   const [selectedId, setSelectedId] = useState<string | null>(null);

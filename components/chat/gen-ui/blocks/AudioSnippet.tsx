@@ -12,6 +12,7 @@ import { AudioSeekBar } from "./AudioSeekBar";
 import { copyTextToClipboard } from "@/lib/clipboard/copy";
 import { spacing } from "@/lib/design-tokens/spacing";
 import { getTTSCacheKey, getTTSFromCache, setTTSInCache } from "@/lib/tts/audio-cache";
+import { ELEVENLABS_SYNTHESIS_SPEED } from "@/lib/tts/elevenlabs-synthesis-speed";
 import { calculateTokenUsage, type TTSModel } from "@/lib/tts/token-calculator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/third-party/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -108,14 +109,15 @@ function isIgnorablePlayError(err: unknown): boolean {
 }
 
 const META_CONTROL_CLASS =
-  "rounded-sm text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2 focus-visible:outline-none focus-visible:text-foreground focus-visible:underline focus-visible:underline-offset-2 motion-reduce:transition-none";
+  "rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2 focus-visible:outline-none focus-visible:text-foreground focus-visible:underline focus-visible:underline-offset-2 motion-reduce:transition-none";
 
 type AudioSnippetProps = {
   block: AudioSnippetBlock;
   partial?: boolean;
+  condensed?: boolean;
 };
 
-export function AudioSnippet({ block, partial }: AudioSnippetProps) {
+export function AudioSnippet({ block, partial, condensed = false }: AudioSnippetProps) {
   const scriptPanelId = useId();
   const cost = useMemo(
     () => calculateTokenUsage(block.script, AUDIO_SNIPPET_TTS_MODEL),
@@ -127,7 +129,12 @@ export function AudioSnippet({ block, partial }: AudioSnippetProps) {
       : `~$${cost.estimatedCost.toFixed(2)}`;
 
   const resolvedVoice = block.voiceId ?? block.meta?.voice;
-  const memoryCacheKey = `${AUDIO_SNIPPET_TTS_MODEL}:${resolvedVoice ?? "default"}:${block.script}`;
+  const memoryCacheKey = JSON.stringify([
+    AUDIO_SNIPPET_TTS_MODEL,
+    ELEVENLABS_SYNTHESIS_SPEED,
+    resolvedVoice?.trim() || "default",
+    block.script,
+  ]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<{ url: string; revocable: boolean } | null>(null);
@@ -271,10 +278,14 @@ export function AudioSnippet({ block, partial }: AudioSnippetProps) {
       return;
     }
 
+    // Keep flash model (Gen UI cost tier). Include synthesis speed so IDB matches /api/ai/tts
+    // ElevenLabs output after the shared speed constant — OpenAI path ignores speed.
     const idbCacheKey = await getTTSCacheKey({
       text: scriptText,
       model: AUDIO_SNIPPET_TTS_MODEL,
       skipTransform: true,
+      speed: ELEVENLABS_SYNTHESIS_SPEED,
+      voiceId: resolvedVoice,
     }).catch(() => null);
 
     if (idbCacheKey) {
@@ -423,24 +434,30 @@ export function AudioSnippet({ block, partial }: AudioSnippetProps) {
               block.preview.title
             )}
           </p>
-          <p className="text-sm text-muted-foreground leading-snug">{block.preview.teaser}</p>
+          {!condensed ? (
+            <p className="text-sm text-muted-foreground leading-snug">{block.preview.teaser}</p>
+          ) : null}
 
           <div
             className={cn(
-              "flex flex-wrap items-center gap-y-stack-xs text-[11px] text-muted-foreground",
+              "flex flex-wrap items-center gap-y-stack-xs text-xs text-muted-foreground",
               spacing.gap.sm
             )}
           >
-            {metaItems.map((item) => (
-              <span
-                key={item.key}
-                className="inline-flex items-center gap-inline-sm whitespace-nowrap"
-              >
-                <span className={item.tabularNums ? "tabular-nums" : undefined}>{item.label}</span>
-                {/* Trailing sep keeps · off the next line start when the row wraps. */}
-                <span aria-hidden="true">·</span>
-              </span>
-            ))}
+            {metaItems
+              .filter((item) => !condensed || item.key !== "tone")
+              .map((item) => (
+                <span
+                  key={item.key}
+                  className="inline-flex items-center gap-inline-sm whitespace-nowrap"
+                >
+                  <span className={item.tabularNums ? "tabular-nums" : undefined}>
+                    {item.label}
+                  </span>
+                  {/* Trailing sep keeps · off the next line start when the row wraps. */}
+                  <span aria-hidden="true">·</span>
+                </span>
+              ))}
             <button
               type="button"
               className={cn(META_CONTROL_CLASS, "whitespace-nowrap")}
@@ -480,10 +497,10 @@ export function AudioSnippet({ block, partial }: AudioSnippetProps) {
           {scriptOpen ? (
             <div id={scriptPanelId} className={cn("pt-stack-sm", spacing.card.labelStack)}>
               <div className="flex items-center justify-between gap-inline-sm">
-                <p className="text-[11px] text-muted-foreground">Transcript</p>
+                <p className="text-xs text-muted-foreground">Transcript</p>
                 <button
                   type="button"
-                  className={cn(META_CONTROL_CLASS, "inline-flex items-center gap-1")}
+                  className={cn(META_CONTROL_CLASS, "inline-flex items-center gap-inline-xs")}
                   aria-label={scriptCopied ? "Script copied" : "Copy script"}
                   onClick={() => void handleCopyScript()}
                 >

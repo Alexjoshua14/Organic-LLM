@@ -225,6 +225,8 @@ export const ChatRequestSchema = z.object({
   speechFriendly: z.boolean().optional(),
   /** When false, chat history retrieval tools are omitted. Default true for backward compatibility. */
   messageSearch: z.boolean().optional().default(true),
+  /** The browser's IANA time zone, used only to resolve and echo reminder times. */
+  timeZone: z.string().max(64).optional(),
   /** Strata page assistant: optional knowledge graph tools (stubbed persistence). */
   knowledgeSearch: z.boolean().optional().default(false),
   /** Strata page assistant: persona affecting system prompt and default model client-side. */
@@ -286,6 +288,16 @@ export const ChatRequestSchema = z.object({
    * Only honored while the saved Multiagent flag is on; omitted then means orchestrator.
    */
   multitaskSendTarget: ArcadiaMultitaskSendTargetSchema.optional(),
+  /**
+   * Thread tuning (experimental, Arcadia): server-signed intent and persona tokens for this
+   * thread. The server verifies both; unsigned or foreign tokens are ignored.
+   */
+  threadTuning: z
+    .object({
+      intentToken: z.string().max(4096).optional(),
+      personaToken: z.string().max(4096).optional(),
+    })
+    .optional(),
 });
 
 export const ThreadSummarySchema = z.object({

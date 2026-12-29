@@ -16,8 +16,17 @@ const MAX_COOKIE_LENGTH = 512;
 export type CoreInputCookieFlags = {
   experimentalContextEffort: boolean;
   experimentalArcadiaMarkdownPreview: boolean;
+  experimentalThreadTuning: boolean;
+  /** Arcadia's classic-layout fallback, so the first paint picks the same layout as hydration. */
+  classicArcadiaComposer: boolean;
 };
-export type CoreInputCookie = CoreInputCookieFlags & { entries: Array<[number, number]> };
+/**
+ * Stored inverted, so a cookie written before the bit existed (or none at all) reads as the
+ * schema default: Multiagent on.
+ */
+export type ArcadiaMultiagentCookieFlag = { arcadiaMultiagentDefaultOff: boolean };
+export type CoreInputCookie = CoreInputCookieFlags &
+  ArcadiaMultiagentCookieFlag & { entries: Array<[number, number]> };
 export type CoreInputInitialSettings = CoreInputCookieFlags & {
   scopeKey: string;
   settings: CoreInputSettings;
@@ -34,7 +43,10 @@ export function selectCookieEntries(entries: SnapshotEntries): Array<[number, nu
 export function encodeSettingsCookie(cookie: CoreInputCookie): string {
   const flags =
     Number(cookie.experimentalContextEffort) |
-    (Number(cookie.experimentalArcadiaMarkdownPreview) << 1);
+    (Number(cookie.experimentalArcadiaMarkdownPreview) << 1) |
+    (Number(cookie.experimentalThreadTuning) << 2) |
+    (Number(cookie.arcadiaMultiagentDefaultOff) << 3) |
+    (Number(cookie.classicArcadiaComposer) << 4);
 
   return [
     "1",
@@ -50,7 +62,8 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   if (!raw || raw.length > MAX_COOKIE_LENGTH) return null;
   const [version, flags, ...rows] = raw.split("_");
 
-  if (version !== "1" || !/^[0-3]$/.test(flags ?? "") || rows.length > MAX_ENTRIES) return null;
+  if (version !== "1" || !/^(?:[0-9]|[12][0-9]|3[01])$/.test(flags ?? "") || rows.length > MAX_ENTRIES)
+    return null;
   const entries: Array<[number, number]> = [];
   const seen = new Set<number>();
 
@@ -69,6 +82,9 @@ export function decodeSettingsCookie(raw: string | undefined): CoreInputCookie |
   return {
     experimentalContextEffort: (Number(flags) & 1) !== 0,
     experimentalArcadiaMarkdownPreview: (Number(flags) & 2) !== 0,
+    experimentalThreadTuning: (Number(flags) & 4) !== 0,
+    arcadiaMultiagentDefaultOff: (Number(flags) & 8) !== 0,
+    classicArcadiaComposer: (Number(flags) & 16) !== 0,
     entries,
   };
 }
@@ -90,6 +106,8 @@ export function resolveCookieSettings(
         scopeKey: scope.key,
         experimentalContextEffort: cookie.experimentalContextEffort,
         experimentalArcadiaMarkdownPreview: cookie.experimentalArcadiaMarkdownPreview,
+        experimentalThreadTuning: cookie.experimentalThreadTuning,
+        classicArcadiaComposer: cookie.classicArcadiaComposer,
         settings: {
           ...stored,
           modelId: stored.modelId,
@@ -102,19 +120,25 @@ export function resolveCookieSettings(
   return null;
 }
 
+function readBrowserCookie(): string | undefined {
+  return document.cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${CORE_INPUT_COOKIE_NAME}=`))
+    ?.slice(CORE_INPUT_COOKIE_NAME.length + 1);
+}
+
 /** Merge either snapshots or flags without erasing the other half of the mirror. */
 export function writeSettingsCookie(update: Partial<CoreInputCookie>): void {
   if (typeof document === "undefined") return;
   try {
-    const raw = document.cookie
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${CORE_INPUT_COOKIE_NAME}=`))
-      ?.slice(CORE_INPUT_COOKIE_NAME.length + 1);
-    const previous = decodeSettingsCookie(raw) ?? {
+    const previous = decodeSettingsCookie(readBrowserCookie()) ?? {
       entries: [],
       experimentalContextEffort: false,
       experimentalArcadiaMarkdownPreview: false,
+      experimentalThreadTuning: false,
+      arcadiaMultiagentDefaultOff: false,
+      classicArcadiaComposer: false,
     };
     const value = encodeSettingsCookie({ ...previous, ...update });
     const secure = document.location.protocol === "https:" ? "; Secure" : "";
@@ -123,4 +147,16 @@ export function writeSettingsCookie(update: Partial<CoreInputCookie>): void {
   } catch {
     // A blocked cookie must never prevent a preference change or a send.
   }
+}
+
+/** The Quick Settings Multiagent default as the server sees it; no cookie means the default. */
+export function resolveArcadiaMultiagentDefault(cookie: CoreInputCookie | null): boolean {
+  return !cookie?.arcadiaMultiagentDefaultOff;
+}
+
+/** Read the mirrored default back in the browser, to tell when the cookie has fallen behind. */
+export function readArcadiaMultiagentDefaultCookie(): boolean | null {
+  if (typeof document === "undefined") return null;
+
+  return resolveArcadiaMultiagentDefault(decodeSettingsCookie(readBrowserCookie()));
 }

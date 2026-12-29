@@ -47,6 +47,11 @@ export function resolveThreadLiveAiAction(input: {
 }): ThreadLiveAiAction {
   const { lastMessageRole, lastMessageHasContent = true, status, aiActionPayload } = input;
 
+  // A failure is not progress. Without this the tail falls back to a "Thinking..." shimmer.
+  if (aiActionPayload?.action === ChatAIActionEnum.Errored) {
+    return { payload: undefined, placement: "none" };
+  }
+
   if (lastMessageRole === "assistant" && lastMessageHasContent) {
     return aiActionPayload
       ? { payload: aiActionPayload, placement: "last-message" }

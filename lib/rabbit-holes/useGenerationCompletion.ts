@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { getSessionById } from "@/data/supabase/rabbitholes";
 import { nudgeSidebarActivity } from "@/hooks/use-sidebar-activity";
+import { rabbitHoleGenerationHasStalled } from "@/lib/rabbit-holes/generation-step";
 
 const POLL_INTERVAL_MS = 2500;
 
@@ -14,7 +15,7 @@ const POLL_DEBUG = typeof process !== "undefined" && process.env.NODE_ENV === "d
 
 /**
  * Polls for session completion when a node is generating. When the server clears
- * generating_node_id (or the node has content), calls onSessionUpdated and stops.
+ * generating_node_id, the article arrives, or the generation stalls, reports the session.
  * Cleanup on unmount. Swap-ready for Realtime later.
  */
 export function useGenerationCompletion(
@@ -46,9 +47,12 @@ export function useGenerationCompletion(
       const done =
         session.generatingNodeId === null ||
         session.generatingNodeId === undefined ||
-        (session.nodesById[generatingNodeId]?.articleHtml?.length ?? 0) > 0;
+        Boolean(session.nodesById[generatingNodeId]?.articleHtml?.trim()) ||
+        rabbitHoleGenerationHasStalled(session.updatedAt ?? session.createdAt, Date.now());
 
       if (done) {
+        cancelled = true;
+        clearInterval(intervalId);
         nudgeSidebarActivity();
         onSessionUpdatedRef.current(session);
       }

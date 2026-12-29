@@ -95,6 +95,7 @@ export function PhysicsAgentDotGrid({
   performanceId,
   intensity,
   dotWeight,
+  dotClassName,
 }: {
   state?: AgentDotState;
   seed?: string;
@@ -103,6 +104,8 @@ export function PhysicsAgentDotGrid({
   performanceId?: string;
   intensity?: number;
   dotWeight?: number;
+  /** Ink for the dots, as a text-colour class; defaults to `text-foreground`. */
+  dotClassName?: string;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [active, setActive] = useState(false);
@@ -127,13 +130,17 @@ export function PhysicsAgentDotGrid({
   return (
     <svg
       aria-hidden
-      className="organic-agent-dot-grid pointer-events-none size-full text-foreground"
+      className={cn(
+        "organic-agent-dot-grid pointer-events-none size-full text-foreground",
+        dotClassName
+      )}
       focusable="false"
       height="100%"
       ref={ref}
       viewBox="0 0 40 40"
       width="100%"
       data-dot-renderer="physics"
+      data-dot-tone={dotClassName ? "" : undefined}
     >
       {AGENT_DOTS.map((_, index) => (
         <PhysicsDot

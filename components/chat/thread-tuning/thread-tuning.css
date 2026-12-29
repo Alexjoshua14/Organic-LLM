@@ -1,0 +1,112 @@
+/*
+ * Thread tuning motion. Timings come from lib/thread-tuning/motion.ts through --tt-* properties;
+ * the why and the approved range live in docs/design/thread-tuning.md.
+ */
+
+/* Edit icon: the pencil leans in on hover/focus and its underline draws itself. */
+.tt-edit .tt-pencil {
+  transform-box: view-box;
+  transform-origin: left bottom;
+  transition: transform var(--tt-icon-tilt-ms) var(--tt-icon-ease);
+}
+
+.tt-edit .tt-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset var(--tt-icon-draw-ms) ease-out;
+}
+
+.tt-edit .tt-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  scale: 0.4;
+  fill: rgb(var(--cl-lumen));
+  transition:
+    opacity var(--tt-icon-tilt-ms) ease-out,
+    scale var(--tt-icon-tilt-ms) ease-out;
+}
+
+.tt-edit:hover .tt-pencil,
+.tt-edit:focus-visible .tt-pencil {
+  transform: rotate(-8deg);
+}
+
+.tt-edit:active .tt-pencil {
+  transform: rotate(-14deg) scale(0.92);
+}
+
+.tt-edit:hover .tt-draw,
+.tt-edit:focus-visible .tt-draw,
+.tt-edit[data-active="true"] .tt-draw {
+  stroke-dashoffset: 0;
+}
+
+/* A pinned intent leaves a Lumen point at the nib. */
+.tt-edit[data-pinned="true"] .tt-dot {
+  opacity: 1;
+  scale: 1;
+}
+
+/* The panel's pinned-model marker. */
+.tt-lumen-dot {
+  background: rgb(var(--cl-lumen));
+}
+
+/* Rejected input: one damped shake while the text returns to the composer. */
+.tt-reject {
+  animation: tt-reject-shake var(--tt-reject-ms) var(--tt-reject-ease) both;
+}
+
+@keyframes tt-reject-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  20% {
+    translate: calc(var(--spacing) * -1.5) 0;
+  }
+
+  40% {
+    translate: calc(var(--spacing) * 1.25) 0;
+  }
+
+  60% {
+    translate: calc(var(--spacing) * -0.75) 0;
+  }
+
+  80% {
+    translate: calc(var(--spacing) * 0.5) 0;
+  }
+}
+
+@keyframes tt-reject-dim {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  40% {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-edit .tt-pencil,
+  .tt-edit .tt-draw,
+  .tt-edit .tt-dot {
+    transition: none;
+  }
+
+  .tt-edit:hover .tt-pencil,
+  .tt-edit:focus-visible .tt-pencil,
+  .tt-edit:active .tt-pencil {
+    transform: none;
+  }
+
+  /* No movement: a brief dim says the same thing. */
+  .tt-reject {
+    animation-name: tt-reject-dim;
+  }
+}

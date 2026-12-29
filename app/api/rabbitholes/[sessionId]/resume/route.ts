@@ -1,26 +1,28 @@
 import { auth } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
-import { claimRabbitHoleGeneration, getSessionById } from "@/data/supabase/rabbitholes";
+import { getSessionById } from "@/data/supabase/rabbitholes";
 import { clientErrorJson, logRouteError } from "@/lib/api/client-safe-error";
 import { createLogger } from "@/lib/logger";
-import { incompleteGenerationStep } from "@/lib/rabbit-holes/generation-step";
+import {
+  incompleteGenerationStep,
+  rabbitHoleGenerationHasStalled,
+} from "@/lib/rabbit-holes/generation-step";
 import { runGenerationAndPersist } from "@/lib/rabbit-holes/runGenerationAndPersist";
-import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
+import { supabaseServer } from "@/lib/supabase/server";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const logger = createLogger("app/api/rabbitholes/[sessionId]/resume/route.ts");
 
 /**
  * POST /api/rabbitholes/[sessionId]/resume
  *
- * Resumes generation for a session that has generating_node_id set.
- * Used by Aion or manual retry when generation was interrupted.
+ * Restarts an interrupted article at its first unfinished step.
  */
-export async function POST(_req: Request, { params }: { params: Promise<{ sessionId: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ sessionId: string }> }) {
   const clerkUser = await auth();
 
   if (!clerkUser?.userId) {
@@ -41,8 +43,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ sessio
   if (planGate) return planGate;
 
   const { sessionId } = await params;
-
-  const res = await getSessionById(sessionId);
+  const body = (await req.json().catch(() => null)) as { nodeId?: unknown } | null;
+  const supabase = await supabaseServer();
+  const res = await getSessionById(sessionId, supabase);
 
   if (res.error || !res.data) {
     logger.error("POST", "Session not found or error loading");
@@ -51,27 +54,56 @@ export async function POST(_req: Request, { params }: { params: Promise<{ sessio
   }
 
   const session = res.data;
-  let nodeId = session.generatingNodeId ?? null;
+  const nodeId = body?.nodeId ?? session.generatingNodeId ?? session.activeNodeId;
+  const node =
+    typeof nodeId === "string" && Object.hasOwn(session.nodesById, nodeId)
+      ? session.nodesById[nodeId]
+      : undefined;
 
-  if (!nodeId && session.activeNodeId) {
-    const active = session.nodesById[session.activeNodeId];
-
-    if (active && !active.articleHtml?.trim()) {
-      nodeId = active.id;
-      const step = incompleteGenerationStep(active) ?? "sources";
-
-      await claimRabbitHoleGeneration(sessionId, nodeId, step, supabaseAdmin);
-    }
+  if (!node) {
+    return NextResponse.json({ error: "Node not found" }, { status: 404 });
   }
 
-  if (!nodeId) {
-    return NextResponse.json({ message: "No generation in progress", sessionId }, { status: 200 });
+  if (node.articleHtml?.trim()) {
+    return NextResponse.json({ message: "Article already available" });
+  }
+
+  const now = Date.now();
+
+  if (
+    session.generatingNodeId &&
+    !rabbitHoleGenerationHasStalled(session.updatedAt ?? session.createdAt, now)
+  ) {
+    return NextResponse.json({ error: "Generation already in progress" }, { status: 409 });
   }
 
   try {
-    await runGenerationAndPersist(sessionId, nodeId);
+    // Match the snapshot we checked so overlapping retries schedule one job.
+    const claim = supabase
+      .from("rabbit_hole_sessions")
+      .update({
+        generating_node_id: node.id,
+        generation_step: incompleteGenerationStep(node),
+        active_node_id: node.id,
+        updated_at: new Date(now).toISOString(),
+      })
+      .eq("session_id", sessionId);
+    const matchingNode = session.generatingNodeId
+      ? claim.eq("generating_node_id", session.generatingNodeId)
+      : claim.is("generating_node_id", null);
+    const matchingSession = session.updatedAt
+      ? matchingNode.eq("updated_at", session.updatedAt)
+      : matchingNode.is("updated_at", null);
+    const { data, error } = await matchingSession.select("session_id").maybeSingle();
 
-    return NextResponse.json({ message: "Resume completed", sessionId, nodeId }, { status: 200 });
+    if (error) throw error;
+    if (!data) {
+      return NextResponse.json({ error: "Session changed during retry" }, { status: 409 });
+    }
+
+    after(() => runGenerationAndPersist(sessionId, node.id));
+
+    return NextResponse.json({ sessionId, nodeId: node.id }, { status: 202 });
   } catch (error) {
     logRouteError(logger, "POST", error);
 

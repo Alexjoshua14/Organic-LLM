@@ -15,12 +15,18 @@ import {
   decryptFromStorage,
   encryptForStorage,
 } from "@/lib/crypto/message-encryption";
+import { stampTrustedMessageCreatedAt } from "@/lib/chat/arcadia-idle-compaction";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
 import { threadHrefFromRow, type ThreadListRow } from "@/lib/chat/thread-routing-candidates";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
 import { recordRequestPhase } from "@/lib/perf/server-phase";
 import { supabaseServer } from "@/lib/supabase/server";
 import { createLogger } from "@/lib/logger";
+import {
+  SETTINGS_CHATS_ORDER,
+  settingsChatsRange,
+  type SettingsChatsQuery,
+} from "@/lib/chat/settings-chats-query";
 
 const logger = createLogger("data/supabase/chat.ts");
 
@@ -79,9 +85,17 @@ function decryptMessageRowContent(message: Message, ownerId: string): Message {
   };
 }
 
+function rowCreatedAt(message: Message): unknown {
+  return (message as Message & { created_at?: string }).created_at;
+}
+
 function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[] {
   const uiMessages = messages
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null);
 
   if (uiMessages.length !== messages.length) {
@@ -94,13 +108,13 @@ function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[]
 /** Newest-first rows (as queried) → chronological `UIMessage`s, decrypted for `ownerId`. */
 function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] {
   return rows
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
+    .map((message) => {
+      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
+
+      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
+    })
     .filter((message) => message !== null)
     .reverse();
-}
-
-function encryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
-  return encryptForStorage(summaryText, buildThreadSummaryContext(ownerId, chatId));
 }
 
 function decryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
@@ -222,15 +236,23 @@ export type ChatThreadSettingsRow = {
   conversationSummary: string | null;
 };
 
+export type ChatThreadSettingsPage = {
+  rows: ChatThreadSettingsRow[];
+  /** Threads matching the filter across all pages. */
+  total: number;
+};
+
 /**
- * All threads for a single owner (Supabase `profiles.id`) with fields needed by Settings → Chats.
- * Decrypts `threads.conversation_summary` per row when present.
+ * One page of threads for a single owner (Supabase `profiles.id`) with fields needed by
+ * Settings → Chats, filtered and sorted in the query, plus the matching total.
+ * Decrypts `threads.conversation_summary` per row when present (only for the page's rows).
  *
  * Always pass an explicit `ownerId`; never query without filtering by owner.
  */
 export async function getChatsForSettings(
-  ownerId: string
-): Promise<Result<ChatThreadSettingsRow[]>> {
+  ownerId: string,
+  query: SettingsChatsQuery
+): Promise<Result<ChatThreadSettingsPage>> {
   const owner = ownerId.trim();
 
   if (owner === "") {
@@ -238,13 +260,24 @@ export async function getChatsForSettings(
   }
 
   const sb = await supabaseServer();
-  const { data, error } = await sb
+  const order = SETTINGS_CHATS_ORDER[query.sortBy] ?? SETTINGS_CHATS_ORDER.updated_at;
+  const { from, to } = settingsChatsRange(query.page);
+  let request = sb
     .from("threads")
     .select(
-      "id, title, owner_id, created_at, updated_at, pinned, archived, feature, path, conversation_summary"
+      "id, title, owner_id, created_at, updated_at, pinned, archived, feature, path, conversation_summary",
+      { count: "exact" }
     )
-    .eq("owner_id", owner)
-    .order("updated_at", { ascending: false });
+    .eq("owner_id", owner);
+
+  // `archived` is nullable: threads that were never archived hold null, not false.
+  if (query.archive === "archived") request = request.eq("archived", true);
+  else if (query.archive === "active") request = request.or("archived.is.null,archived.eq.false");
+
+  const { data, error, count } = await request
+    .order(order.column, { ascending: order.ascending, nullsFirst: false })
+    .order("id", { ascending: true })
+    .range(from, to);
 
   if (error) {
     return { data: null, error: new Error(error.message ?? "Unknown error") };
@@ -294,13 +327,13 @@ export async function getChatsForSettings(
     };
   });
 
-  return { data: rows, error: null };
+  return { data: { rows, total: count ?? rows.length }, error: null };
 }
 
-/** Settings → Chats: threads for the signed-in Clerk user only (resolves Supabase profile id). */
-export async function getChatsForSettingsForCurrentUser(): Promise<
-  Result<ChatThreadSettingsRow[]>
-> {
+/** Settings → Chats: one page of threads for the signed-in Clerk user (resolves Supabase profile id). */
+export async function getChatsForSettingsForCurrentUser(
+  query: SettingsChatsQuery
+): Promise<Result<ChatThreadSettingsPage>> {
   const { userId } = await auth();
 
   if (!userId) {
@@ -316,7 +349,7 @@ export async function getChatsForSettingsForCurrentUser(): Promise<
     };
   }
 
-  return getChatsForSettings(ownerResult.data);
+  return getChatsForSettings(ownerResult.data, query);
 }
 
 // Message management functions
@@ -480,7 +513,11 @@ export async function saveChat(params: {
  * @param chatId - The chat ID
  * @returns Chat ID
  */
-export async function createChat(chatId?: string, experience?: "arcadia"): Promise<Result<string>> {
+export async function createChat(
+  chatId?: string,
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
   if (experience !== undefined && experience !== "arcadia") {
     return { data: null, error: new Error("Invalid chat experience") };
   }
@@ -510,7 +547,14 @@ export async function createChat(chatId?: string, experience?: "arcadia"): Promi
     .insert({
       id,
       owner_id: supabaseUserId.data,
-      ...(experience === "arcadia" ? { feature: "arcadia", path: `/sandbox/arcadia/${id}` } : {}),
+      ...(experience === "arcadia"
+        ? {
+            feature: "arcadia",
+            path: `/sandbox/arcadia/${id}`,
+            // Decided once, here, from the user's default, so the first render is already right.
+            arcadia_multitask_view: options?.arcadiaMultitaskView === true,
+          }
+        : {}),
     })
     .select("id")
     .single();
@@ -1361,7 +1405,8 @@ export async function getConversationSummary(chatId: string): Promise<Result<str
 
 export async function updateConversationSummary(
   chatId: string,
-  conversationSummary: string
+  conversationSummary: string,
+  expectedOwnerId?: string
 ): Promise<SimpleResult> {
   if (conversationSummary.trim().length === 0) {
     return {
@@ -1380,16 +1425,21 @@ export async function updateConversationSummary(
     };
   }
 
+  const ownerId = threadOwnerContext.data.ownerId;
+
+  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) {
+    return { ok: false, error: new Error("Thread owner changed") };
+  }
+
   const { error } = await sb
     .from("threads")
     .update({
-      conversation_summary: encryptConversationSummaryValue(
-        conversationSummary,
-        threadOwnerContext.data.ownerId,
-        chatId
-      ),
+      conversation_summary: encryptConversationSummaryValue(conversationSummary, ownerId, chatId),
     })
-    .eq("id", chatId);
+    .eq("id", chatId)
+    .eq("owner_id", ownerId)
+    .select("id")
+    .single();
 
   if (error) {
     return {

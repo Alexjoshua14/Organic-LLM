@@ -21,7 +21,7 @@ import { getContext } from "@/lib/llm/context";
 import { requireLlmChatActor } from "@/lib/api/chat-llm-gate";
 import { ChatRequestSchema } from "@/lib/schemas/chat";
 import { models, providerModelSlug } from "@/lib/schemas/chat-models";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 
 // Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
@@ -97,7 +97,9 @@ export async function POST(req: Request) {
       operation: "/api/chat/prometheus",
     })),
     model: model,
-    instructions: appendCurrentDate(prompt),
+    instructions: appendTurnSystemTail(prompt, {
+      modelRoute: budgetModelId(model),
+    }).prompt,
     messages: await convertToModelMessages(messages),
     maxOutputTokens: GUARDRAIL_MAX_OUTPUT_TOKENS,
     experimental_transform: smoothStream({

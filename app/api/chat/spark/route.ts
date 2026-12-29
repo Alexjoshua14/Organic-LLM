@@ -23,7 +23,7 @@ import { ensureChatHasTitle, estimateTokenCount, updateChatSummary } from "@/lib
 import { createLogger } from "@/lib/logger";
 // import SYSTEM_PROMPT from "@/lib/system-prompt";
 import SYSTEM_PROMPT from "@/lib/system-prompt";
-import { appendCurrentDate } from "@/lib/system-prompt/current-date";
+import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { models, providerModelSlug } from "@/lib/schemas/chat-models";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
@@ -162,7 +162,9 @@ export async function POST(req: Request) {
     })),
     model: openai(providerModelSlug(models.openai.terra.id)),
     messages: await convertToModelMessages(validatedMessages),
-    instructions: appendCurrentDate(systemPrompt),
+    instructions: appendTurnSystemTail(systemPrompt, {
+      modelRoute: budgetModelId(openai(providerModelSlug(models.openai.terra.id))),
+    }).prompt,
     maxOutputTokens: GUARDRAIL_MAX_OUTPUT_TOKENS,
     tools: {
       web_search_preview: openai.tools.webSearchPreview({}),

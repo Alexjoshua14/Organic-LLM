@@ -267,6 +267,7 @@ export function useThreadContextBudget(
       threadMessages,
       experience,
       contextMessageLimit: scaffold.contextMessageLimit,
+      lastSummarizedMessageId: scaffold.lastSummarizedMessageId ?? null,
     };
     const controller = new AbortController();
     const cancelIdle = runInIdleSlices(() => {

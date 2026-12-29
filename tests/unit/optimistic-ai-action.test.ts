@@ -111,15 +111,18 @@ describe("resolveThreadLiveAiAction", () => {
 
     expect(result).toEqual({ payload: undefined, placement: "none" });
   });
+});
 
-  test("shows stream error payload after the user row", () => {
-    const result = resolveThreadLiveAiAction({
-      lastMessageRole: "user",
-      status: "error",
-      aiActionPayload: { action: ChatAIActionEnum.Errored },
-    });
-
-    expect(result.placement).toBe("after-user");
-    expect(result.payload?.action).toBe(ChatAIActionEnum.Errored);
-  });
+test("a failure is never shown as live progress", () => {
+  for (const status of ["error", "ready", "streaming"] as const) {
+    for (const lastMessageRole of ["user", "assistant"] as const) {
+      expect(
+        resolveThreadLiveAiAction({
+          lastMessageRole,
+          status,
+          aiActionPayload: { action: ChatAIActionEnum.Errored },
+        })
+      ).toEqual({ payload: undefined, placement: "none" });
+    }
+  }
 });

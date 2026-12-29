@@ -6,7 +6,7 @@ import { RabbitHoleBranchGrid } from "./RabbitHoleBranchGrid";
 
 export interface RabbitHoleBranchSuggestionsBlockProps {
   branches: RabbitHoleBranchSuggestion[];
-  onBranchClick: (branchId: string) => void;
+  onBranchClick?: (branchId: string) => void;
   isLoading: boolean;
   hasSources?: boolean;
 }

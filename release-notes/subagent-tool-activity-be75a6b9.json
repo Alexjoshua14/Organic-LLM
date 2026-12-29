@@ -1,0 +1,5 @@
+{
+  "title": "See what every subagent is doing",
+  "detail": "Coding, planning and other subagents now show their tool calls as they run, with git, ticket and web results in their own form. Calls that fail or never finish say so.",
+  "path": "lib/llm/subagents/threads/activity-record.ts"
+}

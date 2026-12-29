@@ -8,6 +8,7 @@ type GenUIToolResultProps = {
   output: unknown;
   messageId: string;
   partIndex: number;
+  toolCallId?: string;
 };
 
 /**
@@ -19,6 +20,13 @@ export const GenUIToolResult = memo(function GenUIToolResult({
   output,
   messageId,
   partIndex,
+  toolCallId,
 }: GenUIToolResultProps) {
-  return <GenUIRenderer data={output} messageId={`${messageId}-gen-ui-${partIndex}`} />;
+  return (
+    <GenUIRenderer
+      data={output}
+      messageId={`${messageId}-gen-ui-${partIndex}`}
+      choiceSource={toolCallId ? { messageId, toolCallId } : undefined}
+    />
+  );
 });

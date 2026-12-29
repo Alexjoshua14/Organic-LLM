@@ -31,6 +31,8 @@ mock.module("@/hooks/use-chat-id", () => ({
   useChatId: () => currentChatId,
 }));
 
+mock.module("@/hooks/use-is-admin", () => ({ useIsAdmin: () => false }));
+
 mock.module("@/hooks/use-mobile", () => ({
   useIsMobile: () => currentIsMobile,
 }));
