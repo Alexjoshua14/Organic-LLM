@@ -31,22 +31,38 @@ a warning on PRs targeting `develop` and fails the check on PRs targeting `main`
 required **Unit & integration** check waits for the test suite and load job to succeed.
 Keep that check name in sync with the `main` ruleset.
 
+Each [synthetic history](../tests/fixtures/arcadia-load-threads.ts) gets its own page preparation
+and fresh-open median. A single slow case can trigger the warning or block the release.
+
+| Thread size | Coverage |
+| --- | --- |
+| 0, 1, 2 | Empty style picker, first unanswered prompt and an exchange that fits without scrolling |
+| 4, 18 | A long formatted answer, consecutive prompts and code blocks |
+| 9, 10, 11 | Both sides of the ten-message limit, an exact page and a page starting mid-turn |
+| 50 | Three histories with matching replies. Prompts are short, long, or mixed on every page. |
+| 222 | The original reference and a second thread with a large Markdown paste and a formatted reply |
+| 1,400 | A long history with varied lengths, structured text and multilingual content |
+
 | Stage | What the clock includes |
 | --- | --- |
-| Page preparation | The Arcadia page reads a synthetic settings cookie and queries a local database double for the thread, messages and worker presence. Timing includes query construction, decryption, conversion and serialization of the chat props. The fixture has 222 encrypted messages. The loader may read eleven message rows and must return ten. |
+| Page preparation | The Arcadia page reads a synthetic settings cookie and queries a local database double for the thread, messages and worker presence. Timing includes query construction, decryption, conversion and serialization. The query requests eleven rows and returns at most ten messages to the client. |
 | Transcript and composer | The two components mount separately at desktop width with reduced motion. |
-| Combined | Fresh shell and thread, switching from another populated thread, and switching with a large Markdown paste and a reply containing a list, table and link. Only the fresh case mounts the shell. |
-| Delayed switch | A real button click, the measured page preparation, fetching and parsing the serialized response, rendering, and the check for a reply in progress. Playwright adds 50 ms to each of the two requests. Both round trips count toward the same 250 ms budget. |
+| Fresh open | The shell and chat mount with the actual serialized page for each history. |
+| Switch | A click in a populated shell opens the reference, an empty thread or the large paste. The phone-width case opens the eleven-message thread. |
+| Delayed switch | The 222-message reference, mixed 50-message thread at phone width and 1,400-message history each include their own measured preparation, response parsing, rendering and active-stream check. Playwright adds 50 ms per request. Both round trips count toward the same 250 ms budget. |
 
-The browser marks readiness on the frame after the latest reply is at the bottom and the
-editor is editable. Isolated cases wait only for the component they render. Each fresh
-document counts the later of readiness and first contentful paint before taking the median.
+Phone-width cases allow motion. Desktop cases use reduced motion. The browser marks readiness
+on the frame after the newest message is in position and the editor is editable. Empty threads
+wait for the style picker. The test also verifies message order and the earlier-page control.
+Isolated cases wait only for the component they render. Each fresh document counts the later
+of readiness and first contentful paint before taking the median.
 Switches start at the click and use readiness because the previous thread already painted.
-The delayed case also times when the form unlocks after the stream check. It counts the later
+Each delayed case also times when the form unlocks after the stream check. It counts the later
 of the visible thread and the unlocked form, since those two operations overlap.
-The `arcadia-load` artifact contains per-run timings and no thread bodies. The job summary
-lists medians, ranges and phase timings. Compare the isolated timings with the full switch and
-look at the response time before changing the shared ceiling in
+The `arcadia-load` artifact contains per-run timings and serialized page sizes. Thread bodies
+stay on the runner. The job summary lists medians, ranges, byte counts and phase timings.
+Compare the isolated timings with the full switch and look at the response time before
+changing the shared ceiling in
 [`arcadia-load-budget.ts`](../tests/helpers/arcadia-load-budget.ts).
 
 This check uses production-mode components and the app stylesheet. It excludes bundle download,

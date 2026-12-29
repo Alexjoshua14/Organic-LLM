@@ -105,7 +105,7 @@ jobs:
         with:
           browser: chromium
 
-      - name: Measure components, assembled threads and a delayed response
+      - name: Measure components, thread histories and delayed switches
         id: measure
         env:
           ARCADIA_LOAD_REPORT: ${{ runner.temp }}/arcadia-load.json
