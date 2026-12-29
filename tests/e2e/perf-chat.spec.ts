@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 import { buildComponentPage } from "../fixtures/component-browser";
 import { arcadiaMessages } from "../fixtures/arcadia-sample";
-import { PerfBatchSchema, type PerfEvent } from "@/lib/perf/events";
+import { captureBeacons } from "../fixtures/perf-beacons";
 
 let open: ReturnType<typeof buildComponentPage>;
 test.beforeAll(() => {
@@ -22,26 +22,7 @@ for (const mode of ["direct", "switch"]) {
   test(`${mode} readiness and older messages reach anonymous beacons on the real Chat surface`, async ({
     page,
   }) => {
-    const events: PerfEvent[] = [];
-    let requests = 0;
-    // WebKit omits Blob bodies from the inspector protocol. Observe the bytes
-    // before handing them unchanged to the native beacon and check delivery too.
-    await page.exposeFunction("readBeacon", (body: string) => {
-      events.push(...PerfBatchSchema.parse(JSON.parse(body)).events);
-    });
-    await page.addInitScript(() => {
-      const send = navigator.sendBeacon.bind(navigator);
-      const capture = (window as unknown as { readBeacon: (body: string) => Promise<void> })
-        .readBeacon;
-      navigator.sendBeacon = (url, body) => {
-        if (String(url) === "/api/perf/ingest" && body instanceof Blob)
-          void body.text().then(capture);
-        return send(url, body);
-      };
-    });
-    page.on("request", (request) => {
-      if (request.method() === "POST" && request.url().endsWith("/api/perf/ingest")) requests++;
-    });
+    const { events, requests } = await captureBeacons(page);
     await open(
       page,
       true,
@@ -98,7 +79,7 @@ for (const mode of ["direct", "switch"]) {
     );
     expect(events.filter((e) => e.kind === "journey")).toHaveLength(1);
     expect(events.every((e) => e.route === "/arcadia/[id]")).toBe(true);
-    await expect.poll(() => requests).toBeGreaterThanOrEqual(2);
+    await expect.poll(requests).toBeGreaterThanOrEqual(2);
     expect(JSON.stringify(events)).not.toContain("00000000");
     expect(await page.evaluate(() => sessionStorage.getItem("ol:perf-traces"))).toBeNull();
   });

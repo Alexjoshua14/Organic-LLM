@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
 // Isolated headless geometry checks; no application server, account, or desktop browser.
 export default defineConfig({
   testDir: ".",
-  testMatch: ["perf-dashboard.spec.ts", "perf-chat.spec.ts"],
+  testMatch: ["perf-dashboard.spec.ts", "perf-chat.spec.ts", "perf-document.spec.ts"],
   outputDir: join(tmpdir(), "organic-perf-dashboard-results"),
   timeout: 45_000,
   workers: 1,
