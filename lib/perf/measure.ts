@@ -104,6 +104,7 @@ export type SegmentInput = {
   journey: PerfJourneyId;
   /** performance.now() when the journey started. */
   startedAt: number;
+  destinationPath?: string;
   headlineMs: number;
   marks: ReadonlyArray<{ name: string; t: number }>;
 };
@@ -130,6 +131,9 @@ export function journeySegments(
   for (const e of entries) {
     if (e.startTime < input.startedAt || e.responseEnd > end + 5) continue;
     if (classifyResource(e.name, origin) !== "rsc") continue;
+    // A simultaneous prefetch of a different route is not part of this switch.
+    if (input.destinationPath && new URL(e.name, origin).pathname !== input.destinationPath)
+      continue;
     if (!payload || e.responseEnd > payload.responseEnd) payload = e;
   }
   if (!payload || !(payload.responseStart && payload.responseStart >= payload.startTime)) return [];
@@ -300,7 +304,11 @@ export function collectJourneyDurations(trace: DurationTrace): PerfDurationValue
     const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
     const out: PerfDurationValue[] = [
       ...resourceDurations(resources, window_, origin),
-      ...journeySegments(trace, resources, origin),
+      ...journeySegments(
+        { ...trace, destinationPath: window.location.pathname },
+        resources,
+        origin
+      ),
     ];
 
     if (longTaskSupported) out.push(...longTaskDurations(longTasks, window_));

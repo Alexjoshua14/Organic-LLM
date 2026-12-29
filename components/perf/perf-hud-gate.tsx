@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useEffect, useRef } from "react";
 
+import { PerfWebVitals } from "./perf-web-vitals";
+
 import { usePerfSession } from "@/hooks/use-perf-session";
+import { perfRouteTemplate } from "@/lib/perf/events";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import { mark, startJourney } from "@/lib/perf/trace-store";
 
 const PerfHud = dynamic(() => import("./perf-hud").then((m) => m.PerfHud), { ssr: false });
-
-const ARCADIA_HREF_PREFIX = "/sandbox/arcadia";
 
 function isModifiedClick(event: MouseEvent): boolean {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
@@ -39,11 +40,16 @@ export function PerfHudGate() {
 
       if (!anchor) return;
 
-      const href = anchor.getAttribute("href");
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.origin !== window.location.origin || anchor.hasAttribute("download")) return;
+      const destination = anchor.pathname;
+      const route = perfRouteTemplate(destination);
 
-      if (!href || !href.startsWith(ARCADIA_HREF_PREFIX)) return;
-
-      startJourney("to-arcadia", "link");
+      if (destination === window.location.pathname) return;
+      if (route === "/arcadia") startJourney("to-arcadia", "link");
+      if (route === "/arcadia/[id]" || route === "/chat/[id]") {
+        startJourney("thread-switch", "link", { destination });
+      }
     };
 
     document.addEventListener("click", onClick, true);
@@ -67,7 +73,10 @@ export function PerfHudGate() {
     prevPathRef.current = pathname;
   }, [enabled, pathname]);
 
-  if (!hudEnabled) return null;
-
-  return <PerfHud />;
+  return (
+    <>
+      <PerfWebVitals isLoaded={isLoaded} signedIn={enabled} />
+      {hudEnabled ? <PerfHud /> : null}
+    </>
+  );
 }

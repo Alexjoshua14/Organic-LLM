@@ -1,9 +1,16 @@
 const PERF_STORAGE_KEY = "ol:perf";
 let sessionAllowed = false;
 let consentOn = false;
+// Browser-only generation. Invalidates deferred callbacks on sign-out or withdrawal.
+let reportingGeneration = 0;
+
+export function getPerfGeneration() {
+  return reportingGeneration;
+}
 
 /** Runtime auth gate; never persisted alongside the user's debug preference. */
 export function setPerfSessionAllowed(allowed: boolean): void {
+  if (!allowed && sessionAllowed) reportingGeneration++;
   sessionAllowed = allowed;
 }
 
@@ -12,6 +19,7 @@ export function setPerfSessionAllowed(allowed: boolean): void {
  * server-held record (never assumed): no record, no table, or an error all leave it off.
  */
 export function setPerfConsentOn(on: boolean): void {
+  if (!on && consentOn) reportingGeneration++;
   consentOn = on;
 }
 

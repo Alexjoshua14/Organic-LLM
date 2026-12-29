@@ -1,0 +1,281 @@
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { act, cleanup } from "@testing-library/react";
+import { useRef } from "react";
+
+import { render } from "../helpers/render";
+
+import { usePerfChatReady } from "@/hooks/use-perf-chat-ready";
+import {
+  getPerfConsentState,
+  loadPerfConsent,
+  resetPerfConsent,
+  setPerfConsent,
+} from "@/lib/perf/consent";
+import {
+  isPerfReportingAllowed,
+  setPerfConsentOn,
+  setPerfSessionAllowed,
+} from "@/lib/perf/enabled";
+import { PERF_REPORTABLE_PHASES, PerfBatchSchema, type PerfEvent } from "@/lib/perf/events";
+import { measureEarlierMessages } from "@/lib/perf/history";
+import { journeySegments } from "@/lib/perf/measure";
+import { clearPerfReportQueue, flushPerfReports, reportPerfTrace } from "@/lib/perf/report";
+import {
+  clearPerfTraces,
+  completeForJourney,
+  getPerfSnapshot,
+  startJourney,
+} from "@/lib/perf/trace-store";
+import { documentReporter } from "@/lib/perf/vitals";
+
+const frames = new Map<number, FrameRequestCallback>();
+let frameId = 0;
+const beacon = mock((_url: string, _body: Blob) => true);
+const raf = globalThis.requestAnimationFrame;
+const cancel = globalThis.cancelAnimationFrame;
+let originalBeacon: PropertyDescriptor | undefined;
+const path = "/sandbox/arcadia/private-message-id";
+function frame() {
+  act(() => {
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const callback of pending) callback(performance.now());
+  });
+}
+function Chat({ checking, empty = false }: { checking: boolean; empty?: boolean }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+
+  usePerfChatReady({
+    threadId: "private-message-id",
+    stage,
+    composer,
+    checkingStream: checking,
+    hidden: false,
+    emptyPicker: empty,
+  });
+  return (
+    <>
+      <div ref={stage}>
+        <div className="conversation-scroll" />
+      </div>
+      <div ref={composer}>
+        <div className="editor-surface" contentEditable />
+      </div>
+    </>
+  );
+}
+function chat(checking: boolean, empty = false) {
+  const view = render(<Chat checking={checking} empty={empty} />);
+  const scroller = view.container.querySelector<HTMLElement>(".conversation-scroll")!;
+  Object.defineProperty(scroller, "clientHeight", { value: 200 });
+  Object.defineProperty(scroller, "scrollHeight", { value: 300 });
+  scroller.scrollTop = 100;
+  Object.defineProperty(view.container.querySelector(".editor-surface")!, "getClientRects", {
+    value: () => [{}],
+  });
+  return { view, scroller };
+}
+async function readSent() {
+  flushPerfReports();
+  const events: PerfEvent[] = [];
+  for (const [url, body] of beacon.mock.calls) {
+    expect(url).toBe("/api/perf/ingest");
+    const text = await body.text();
+    expect(text).not.toContain("private-message-id");
+    expect(text).not.toContain("secret-user");
+    events.push(...PerfBatchSchema.parse(JSON.parse(text)).events);
+  }
+  return events;
+}
+beforeEach(() => {
+  window.history.replaceState(null, "", path);
+  sessionStorage.clear();
+  clearPerfTraces();
+  resetPerfConsent();
+  setPerfSessionAllowed(true);
+  setPerfConsentOn(true);
+  originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+  Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true });
+  beacon.mockClear();
+  globalThis.requestAnimationFrame = (fn) => {
+    frames.set(++frameId, fn);
+    return frameId;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id);
+  };
+});
+afterEach(() => {
+  cleanup();
+  frames.clear();
+  globalThis.requestAnimationFrame = raf;
+  globalThis.cancelAnimationFrame = cancel;
+  if (originalBeacon) Object.defineProperty(navigator, "sendBeacon", originalBeacon);
+  else Reflect.deleteProperty(navigator, "sendBeacon");
+  setPerfSessionAllowed(false);
+  clearPerfTraces();
+  clearPerfReportQueue();
+  resetPerfConsent();
+  window.history.replaceState(null, "", "/");
+});
+
+describe("Real conversation measurements", () => {
+  test("a late auth decision can start the initial load after the chat mounted", async () => {
+    chat(false);
+    startJourney("load", "document:" + path, { startedAt: 0 });
+    frame();
+    frame();
+    const events = await readSent();
+    expect(events.filter((e) => e.kind === "journey").map((e) => e.phase)).toEqual(["chat:usable"]);
+  });
+
+  test("the painted screen and editable input do not finish a locked conversation", async () => {
+    startJourney("load", "document:" + path);
+    const { view, scroller } = chat(true);
+    frame();
+    frame();
+    const trace = getPerfSnapshot().active!;
+    expect(trace.marks.map((m) => m.name)).toEqual(["chat:mounted", "chat:visible", "chat:editor"]);
+    expect(beacon).not.toHaveBeenCalled();
+    scroller.scrollTop = 30;
+    view.rerender(<Chat checking={false} />);
+    frame();
+    frame();
+    expect(getPerfSnapshot().active).toBeNull();
+    expect(trace.headlinePhase).toBe("chat:usable");
+    expect(trace.durations?.some((d) => d.name === "chat:wait-after-view")).toBe(true);
+    const controller = new AbortController();
+    const finish = measureEarlierMessages(scroller, controller.signal)!;
+    finish(performance.now());
+    measureEarlierMessages(scroller, controller.signal)!(null);
+    const events = await readSent();
+    expect(events.filter((e) => e.kind === "journey")).toHaveLength(1);
+    expect(events.map((e) => e.phase)).toEqual(
+      expect.arrayContaining([
+        "chat:unlocked",
+        "history:fetch",
+        "history:render",
+        "history:ready",
+        "history:error",
+      ])
+    );
+    expect(events.every((e) => e.route === "/arcadia/[id]")).toBe(true);
+  });
+  test("empty chats wait for the style picker, and visible content must be positioned", async () => {
+    startJourney("load", "document:" + path);
+    const { scroller } = chat(false, true);
+    scroller.scrollTop = 0;
+    frame();
+    frame();
+    expect(getPerfSnapshot().active).toBeTruthy();
+    scroller.innerHTML = '<div role="radiogroup" aria-label="Chat style"></div>';
+    scroller.dispatchEvent(new Event("scroll"));
+    frame();
+    frame();
+    expect(getPerfSnapshot().active).toBeTruthy();
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event("scroll"));
+    frame();
+    frame();
+    expect((await readSent()).filter((x) => x.kind === "journey").map((x) => x.phase)).toEqual([
+      "chat:usable",
+    ]);
+  });
+  test("a slow page cannot finish a later navigation or a different route", async () => {
+    startJourney("load", "document:" + path);
+    chat(false);
+    frame();
+    startJourney("thread-switch", "sidebar-thread", { destination: "/chat/another" });
+    frame();
+    window.history.replaceState(null, "", "/chat/intermediate");
+    completeForJourney("thread-switch", "chat:usable");
+    expect(getPerfSnapshot().active?.journey).toBe("thread-switch");
+    expect(await readSent()).toEqual([]);
+    window.history.replaceState(null, "", "/chat/another");
+    completeForJourney("thread-switch", "chat:usable");
+    expect((await readSent())[0]).toMatchObject({ journey: "thread-switch", route: "/chat/[id]" });
+  });
+  test("ignores a different route's later prefetch in the same window", () => {
+    const segments = journeySegments(
+      {
+        journey: "thread-switch",
+        startedAt: 0,
+        headlineMs: 200,
+        marks: [],
+        destinationPath: "/chat/target",
+      },
+      [
+        { name: "/chat/target?_rsc=a", startTime: 10, responseStart: 50, responseEnd: 60 },
+        { name: "/chat/other?_rsc=b", startTime: 80, responseStart: 190, responseEnd: 195 },
+      ],
+      window.location.origin
+    );
+    expect(segments.find((d) => d.name === "seg:server")?.ms).toBe(40);
+  });
+  test("parts after the first batch are delivered exactly once", async () => {
+    startJourney("load", "document:" + path);
+    const trace = getPerfSnapshot().active!;
+    reportPerfTrace({
+      ...trace,
+      status: "complete",
+      headlinePhase: "chat:usable",
+      headlineMs: 280,
+      marks: PERF_REPORTABLE_PHASES.map((name, t) => ({ name, t })),
+    });
+    const events = await readSent();
+    expect(beacon).toHaveBeenCalledTimes(2);
+    expect(events.slice(1).map((e) => e.phase)).toEqual([...PERF_REPORTABLE_PHASES]);
+  });
+  test("late document vitals are deduplicated, templated and never carry the entry", async () => {
+    const report = documentReporter("/arcadia/[id]");
+    window.history.replaceState(null, "", "/settings");
+    const entry = { name: "LCP", value: 345.3, entries: [{ url: path }], id: "secret-user" };
+    report(entry);
+    report(entry);
+    report({ name: "FCP", value: 40, navigationType: "soft-navigation" });
+    report({ name: "__proto__", value: 99 });
+    report({ name: "TTFB", value: Number.NaN });
+    report({ name: "INP", value: 95 });
+    expect((await readSent()).map((e) => [e.route, e.phase, e.ms])).toEqual([
+      ["/arcadia/[id]", "vital:lcp", 345],
+      ["/arcadia/[id]", "vital:inp", 95],
+    ]);
+  });
+  test("sign-out and opt-out invalidate pending work even after re-enabling", async () => {
+    const report = documentReporter("/chat/[id]");
+    startJourney("load", "document:" + path);
+    setPerfConsentOn(false);
+    setPerfConsentOn(true);
+    report({ name: "INP", value: 120 });
+    completeForJourney("load", "chat:usable");
+    const fresh = documentReporter("/");
+    setPerfSessionAllowed(false);
+    setPerfSessionAllowed(true);
+    fresh({ name: "LCP", value: 90 });
+    expect(await readSent()).toEqual([]);
+  });
+  test("a stale read cannot re-enable an opted-out account", async () => {
+    let resolve!: (r: Response) => void;
+    const pending = new Promise<Response>((r) => {
+      resolve = r;
+    });
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(((
+      _url: unknown,
+      init?: RequestInit
+    ) =>
+      init?.method === "PUT"
+        ? Promise.resolve(Response.json({ state: "off" }))
+        : pending) as typeof globalThis.fetch);
+    try {
+      const read = loadPerfConsent("test-user");
+      expect(await setPerfConsent(false)).toBe(true);
+      resolve(Response.json({ state: "on" }));
+      await read;
+      expect(getPerfConsentState()).toBe("off");
+      expect(isPerfReportingAllowed()).toBe(false);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});

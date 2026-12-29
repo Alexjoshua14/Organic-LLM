@@ -41,6 +41,8 @@ import {
 } from "@/lib/launcher/launcher-timing";
 import { getSessionExperience } from "@/lib/sidebar/session-experience";
 import { deriveSessionSignal, resolveActiveThreadId } from "@/lib/sidebar/session-signal";
+import { completeForJourney, getPerfSnapshot, startJourney } from "@/lib/perf/trace-store";
+import { PERF_PHASES } from "@/lib/perf/journeys";
 import { getSettings } from "@/lib/user-settings";
 
 /** Reopening is instant from the sidebar cache; the list itself is revalidated at most this often. */
@@ -134,6 +136,21 @@ function LauncherBody({ onClose }: { onClose: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  useEffect(() => {
+    const trace = getPerfSnapshot().active;
+
+    if (trace?.journey !== "launcher-open") return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (getPerfSnapshot().active === trace && rootRef.current?.isConnected) {
+          completeForJourney("launcher-open", PERF_PHASES.launcherReady);
+        }
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   // ── Resume cues: in memory, revalidated on open, never blocking ──
   const coalescenceMode = getSettings().coalescenceMode;
   const cueKey = userId ? cueCacheKey(userId, coalescenceMode) : "";
@@ -205,6 +222,7 @@ function LauncherBody({ onClose }: { onClose: () => void }) {
   const openIdea = useCallback(
     (idea: LauncherIdea) => {
       // Same path as a sidebar click, so a thread that is mid-stream reattaches the same way.
+      startJourney("thread-switch", "launcher-card", { destination: idea.href });
       openLauncherIdea(idea, { setChatId, close: onClose, push: router.push });
     },
     [onClose, router, setChatId]

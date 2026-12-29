@@ -2,8 +2,15 @@
 
 import type { PerfJourneyId } from "./journeys";
 
-import { isPerfCollecting, isPerfEnabled } from "./enabled";
+import {
+  getPerfGeneration,
+  isPerfCollecting,
+  isPerfEnabled,
+  isPerfReportingAllowed,
+} from "./enabled";
 import { collectJourneyDurations, type PerfDurationValue } from "./measure";
+import { PERF_DURATIONS, PERF_PHASES } from "./journeys";
+import { perfRouteTemplate } from "./events";
 import { reportPerfTrace } from "./report";
 
 import { createLogger } from "@/lib/logger";
@@ -59,6 +66,9 @@ export type PerfTrace = {
 type Listener = () => void;
 
 let activeTrace: PerfTrace | null = null;
+// Keep destination checks local and out of the exported trace.
+let destination: string | undefined;
+let shareGeneration: number | undefined;
 let traceRing: PerfTrace[] = [];
 const listeners = new Set<Listener>();
 
@@ -237,7 +247,7 @@ export function discardActivePerfTrace(): void {
 export function startJourney(
   journey: PerfJourneyId,
   trigger: string,
-  options?: { startedAt?: number }
+  options?: { startedAt?: number; destination?: string }
 ): void {
   if (!isPerfCollecting()) return;
 
@@ -246,6 +256,9 @@ export function startJourney(
   }
 
   const startedAt = options?.startedAt ?? now();
+
+  destination = options?.destination?.split(/[?#]/, 1)[0];
+  shareGeneration = isPerfReportingAllowed() ? getPerfGeneration() : undefined;
 
   activeTrace = {
     id: traceId(),
@@ -307,6 +320,23 @@ export function markAt(name: string, absoluteMs: number, detail?: Record<string,
   notify();
 }
 
+/** A late effect or stale router response must not finish a different trip. */
+export function isPerfDestination(trace: PerfTrace, pathname: string): boolean {
+  if (trace !== activeTrace || (destination && destination !== pathname)) return false;
+  if (trace.journey === "load") return trace.pathAtStart === pathname;
+  if (NAVIGATION_JOURNEYS.includes(trace.journey)) {
+    if (trace.pathAtStart === pathname) return false;
+    const route = perfRouteTemplate(pathname);
+
+    if (trace.journey === "to-arcadia") return route === "/arcadia/[id]";
+    if (trace.journey === "to-chat") return route === "/chat/[id]";
+
+    return route === "/chat/[id]" || route === "/arcadia/[id]";
+  }
+
+  return true;
+}
+
 export function completeForJourney(
   expected: PerfJourneyId | PerfJourneyId[],
   name: string,
@@ -317,15 +347,11 @@ export function completeForJourney(
   const allowed = Array.isArray(expected) ? expected : [expected];
 
   if (!allowed.includes(activeTrace.journey)) return;
-  // A navigation that finishes where it started never navigated (a click on the thread that is
-  // already open): whatever mounts next is not its destination, so it must not close the journey.
-  if (
-    NAVIGATION_JOURNEYS.includes(activeTrace.journey) &&
-    typeof window !== "undefined" &&
-    window.location.pathname === activeTrace.pathAtStart
-  ) {
-    return;
-  }
+  const path = pathAtStart();
+
+  if (!isPerfDestination(activeTrace, path)) return;
+  if (name === PERF_PHASES.homeComposerReady && path !== "/") return;
+  if (name === PERF_PHASES.chatUsable && path === "/") return;
 
   complete(name, detail);
 }
@@ -348,11 +374,17 @@ export function complete(name: string, detail?: Record<string, unknown>): void {
     marks: activeTrace.marks,
   });
 
+  const visible = activeTrace.marks.find((m) => m.name === PERF_PHASES.chatVisible);
+
+  if (visible && name === PERF_PHASES.chatUsable) {
+    activeTrace.durations.push({ name: PERF_DURATIONS.chatWait, ms: Math.max(0, t - visible.t) });
+  }
+
   emitUserTimingMark(activeTrace.journey, name);
   emitUserTimingMeasure(activeTrace);
   logCompletion(activeTrace);
   // Snapshot at completion: marks that arrive late must not change what is reported.
-  reportPerfTrace(activeTrace);
+  if (shareGeneration === getPerfGeneration()) reportPerfTrace(activeTrace);
 
   traceRing = [activeTrace, ...traceRing.filter((tr) => tr.id !== activeTrace!.id)].slice(
     0,

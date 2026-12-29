@@ -137,7 +137,7 @@ export function perfRouteTemplate(pathname: string): PerfRoute {
 /** Maps a free-form trigger (which may embed a path) to the closed list. */
 export function perfTriggerKind(raw: string): PerfTrigger {
   if (raw.startsWith("document:")) return "document";
-  if (raw.startsWith("link:")) return "link";
+  if (raw === "link" || raw.startsWith("link:")) return "link";
 
   const exact: Record<string, PerfTrigger> = {
     "lets-chat": "lets-chat",
@@ -149,5 +149,5 @@ export function perfTriggerKind(raw: string): PerfTrigger {
     "launcher-card": "launcher-card",
   };
 
-  return exact[raw] ?? "other";
+  return Object.hasOwn(exact, raw) ? exact[raw] : "other";
 }

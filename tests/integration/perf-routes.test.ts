@@ -7,7 +7,10 @@ import { mockModulePreservingReal } from "../helpers/module-mock";
 const THREAD_ID = "3f2b8c1e-9d4a-4e7b-8a61-0c5d2e9f7a13";
 
 const mockAuth = mock(createMockAuth());
-const mockProfile = mock(async () => ({ data: "profile_1" as string | null, error: null as Error | null }));
+const mockProfile = mock(async () => ({
+  data: "profile_1" as string | null,
+  error: null as Error | null,
+}));
 const mockLimit = mock(async () => ({ success: true }));
 
 type Row = Record<string, unknown>;
@@ -105,8 +108,12 @@ describe("POST /api/perf/ingest", () => {
   });
 
   test("refuses cross-site requests that would ride on the user's cookies", async () => {
-    expect((await ingest(post({ events: [event] }, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
-    expect((await ingest(post({ events: [event] }, { origin: "https://evil.example" }))).status).toBe(403);
+    expect(
+      (await ingest(post({ events: [event] }, { "sec-fetch-site": "cross-site" }))).status
+    ).toBe(403);
+    expect(
+      (await ingest(post({ events: [event] }, { origin: "https://evil.example" }))).status
+    ).toBe(403);
     expect(db.inserted).toEqual([]);
   });
 
@@ -119,8 +126,22 @@ describe("POST /api/perf/ingest", () => {
     expect(db.inserted).toHaveLength(1);
   });
 
+  test("rechecks permission when another server handles an opt-out", async () => {
+    expect((await ingest(post({ events: [event] }))).status).toBe(204);
+    db.consent = { enabled: false };
+    expect((await ingest(post({ events: [event] }))).status).toBe(204);
+    expect(db.inserted).toHaveLength(1);
+  });
+
+  test("counts actual UTF-8 bytes even without a declared length", async () => {
+    expect((await ingest(post({ text: "界".repeat(6000) }))).status).toBe(413);
+    expect(db.inserted).toEqual([]);
+  });
+
   test("rejects oversized bodies before parsing and rate-limited callers", async () => {
-    expect((await ingest(post({ events: [event] }, { "content-length": "999999" }))).status).toBe(413);
+    expect((await ingest(post({ events: [event] }, { "content-length": "999999" }))).status).toBe(
+      413
+    );
     mockLimit.mockResolvedValue({ success: false });
     expect((await ingest(post({ events: [event] }))).status).toBe(429);
     expect(db.inserted).toEqual([]);
@@ -167,14 +188,27 @@ describe("POST /api/perf/ingest", () => {
     expect(db.inserted).toHaveLength(2);
     for (const row of db.inserted) {
       expect(Object.keys(row).sort()).toEqual(
-        ["build", "conn", "device", "hour", "journey", "kind", "ms", "phase", "route", "trigger"].sort()
+        [
+          "build",
+          "conn",
+          "device",
+          "hour",
+          "journey",
+          "kind",
+          "ms",
+          "phase",
+          "route",
+          "trigger",
+        ].sort()
       );
       expect(JSON.stringify(row)).not.toContain("profile_1");
       expect(JSON.stringify(row)).not.toContain("clerk_test_user");
 
       const hour = new Date(String(row.hour));
 
-      expect([hour.getUTCMinutes(), hour.getUTCSeconds(), hour.getUTCMilliseconds()]).toEqual([0, 0, 0]);
+      expect([hour.getUTCMinutes(), hour.getUTCSeconds(), hour.getUTCMilliseconds()]).toEqual([
+        0, 0, 0,
+      ]);
     }
   });
 });
@@ -216,12 +250,16 @@ describe("/api/perf/consent", () => {
   test("PUT validates strictly and refuses cross-site callers", async () => {
     expect((await consentPut(put({ enabled: "yes" }))).status).toBe(400);
     expect((await consentPut(put({ enabled: true, userId: "x" }))).status).toBe(400);
-    expect((await consentPut(put({ enabled: true }, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
+    expect(
+      (await consentPut(put({ enabled: true }, { "sec-fetch-site": "cross-site" }))).status
+    ).toBe(403);
     expect(db.upserts).toEqual([]);
   });
 
   test("a failed write is reported as unavailable, never as success", async () => {
     db.upsertError = { code: "500" };
-    expect(await (await consentPut(put({ enabled: true }))).json()).toEqual({ state: "unavailable" });
+    expect(await (await consentPut(put({ enabled: true }))).json()).toEqual({
+      state: "unavailable",
+    });
   });
 });

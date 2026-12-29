@@ -19,6 +19,8 @@ const HINT_PREFIX = "ol:perf-consent:";
 
 let state: PerfConsentUiState = "loading";
 let currentUserId: string | null = null;
+// A delayed GET must not undo a newer opt-out or apply to the next account.
+let revision = 0;
 const listeners = new Set<() => void>();
 
 function apply(next: PerfConsentUiState) {
@@ -52,6 +54,8 @@ export function subscribePerfConsent(listener: () => void): () => void {
 /** Called as soon as a signed-in user is known, before the server answers. */
 export function primePerfConsent(userId: string) {
   if (currentUserId === userId) return;
+  revision++;
+  clearPerfReportQueue();
   currentUserId = userId;
   state = "loading";
   let hinted = false;
@@ -67,13 +71,17 @@ export function primePerfConsent(userId: string) {
 /** Fetches the account's server-held choice. Fails closed: any error means "do not collect". */
 export async function loadPerfConsent(userId: string): Promise<void> {
   primePerfConsent(userId);
+  const request = ++revision;
 
   try {
     const res = await fetch("/api/perf/consent", { cache: "no-store" });
 
+    if (revision !== request) return;
     if (!res.ok) return apply("unavailable");
 
     const json = (await res.json()) as { state?: string };
+
+    if (revision !== request) return;
     const next = json.state;
 
     if (next === "on" || next === "off" || next === "unset" || next === "unavailable") {
@@ -86,7 +94,7 @@ export async function loadPerfConsent(userId: string): Promise<void> {
     }
     apply("unavailable");
   } catch {
-    apply("unavailable");
+    if (revision === request) apply("unavailable");
   }
 }
 
@@ -95,10 +103,12 @@ export async function loadPerfConsent(userId: string): Promise<void> {
  * server cannot record it, so the toggle never claims something that is not true.
  */
 export async function setPerfConsent(enabled: boolean): Promise<boolean> {
+  const request = ++revision;
   const previous = state;
   const userId = currentUserId;
 
-  apply(enabled ? "on" : "off");
+  // Stop immediately. Do not start sharing until the server confirms the choice.
+  if (!enabled) apply("off");
 
   try {
     const res = await fetch("/api/perf/consent", {
@@ -107,23 +117,27 @@ export async function setPerfConsent(enabled: boolean): Promise<boolean> {
       body: JSON.stringify({ enabled }),
     });
     const json = (await res.json().catch(() => null)) as { state?: string } | null;
+
+    if (revision !== request) return false;
     const confirmed = enabled ? "on" : "off";
 
     if (res.ok && json?.state === confirmed) {
       if (userId) writeHint(userId, enabled);
+      apply(confirmed);
 
       return true;
     }
   } catch {
     // fall through to the revert
   }
-  apply(previous === "loading" ? "unavailable" : previous);
+  if (revision === request) apply(previous === "loading" ? "unavailable" : previous);
 
   return false;
 }
 
 /** Sign-out: forget everything account-specific. */
 export function resetPerfConsent() {
+  revision++;
   currentUserId = null;
   apply("loading");
 }

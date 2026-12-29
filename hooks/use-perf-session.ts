@@ -8,13 +8,19 @@ import {
   isPerfEnabled,
   setPerfSessionAllowed,
 } from "@/lib/perf/enabled";
-import { loadPerfConsent, primePerfConsent, resetPerfConsent } from "@/lib/perf/consent";
+import {
+  loadPerfConsent,
+  primePerfConsent,
+  resetPerfConsent,
+  subscribePerfConsent,
+} from "@/lib/perf/consent";
 import { perfRouteTemplate } from "@/lib/perf/events";
 import { initPerfObservers } from "@/lib/perf/measure";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import {
   discardActivePerfTrace,
   getActiveJourneyId,
+  getPerfSnapshot,
   initPerfTraceStore,
   mark,
   markAt,
@@ -27,8 +33,8 @@ function seedNavigationTimings(): () => void {
     | undefined;
 
   if (nav) {
-    markAt(PERF_PHASES.navTtfb, nav.responseStart);
-    markAt(PERF_PHASES.navDcl, nav.domContentLoadedEventEnd);
+    if (nav.responseStart > 0) markAt(PERF_PHASES.navTtfb, nav.responseStart);
+    if (nav.domContentLoadedEventEnd > 0) markAt(PERF_PHASES.navDcl, nav.domContentLoadedEventEnd);
   }
 
   for (const entry of performance.getEntriesByType("paint")) {
@@ -42,7 +48,7 @@ function seedNavigationTimings(): () => void {
 
   try {
     observer = new PerformanceObserver((list) => {
-      if (disposed) return;
+      if (disposed || getActiveJourneyId() !== "load") return;
       const entries = list.getEntries();
       const last = entries[entries.length - 1];
 
@@ -83,6 +89,7 @@ export function usePerfSession({
   const authResolved = useRef(false);
   const loadEligible = useRef(LOAD_JOURNEY_ROUTES.has(perfRouteTemplate(pathname)));
   const initialized = useRef(false);
+  const firstAccount = useRef(userId);
 
   // Layout effects run before the composer's passive effect schedules its ready mark.
   useLayoutEffect(() => {
@@ -92,7 +99,11 @@ export function usePerfSession({
     if (!signedIn && (isLoaded || authResolved.current)) {
       loadEligible.current = false;
     }
-    if (isLoaded) authResolved.current = true;
+    if (isLoaded) {
+      if (authResolved.current && userId !== firstAccount.current) loadEligible.current = false;
+      firstAccount.current = userId;
+      authResolved.current = true;
+    }
 
     setPerfSessionAllowed(signedIn);
     if (signedIn && userId) primePerfConsent(userId);
@@ -104,7 +115,7 @@ export function usePerfSession({
     if (!collecting) {
       discardActivePerfTrace();
 
-      return;
+      return () => setPerfSessionAllowed(false);
     }
 
     if (!initialized.current) {
@@ -135,7 +146,18 @@ export function usePerfSession({
       disconnect?.();
       discardActivePerfTrace();
     };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, userId]);
+
+  // Consent can arrive after auth, or change in Settings without a remount.
+  // Never send a trace that started before the new choice.
+  useEffect(
+    () =>
+      subscribePerfConsent(() => {
+        if (isPerfCollecting()) initPerfObservers();
+        else if (getPerfSnapshot().active) discardActivePerfTrace();
+      }),
+    []
+  );
 
   // The server-held choice decides whether timings are shared; ask once per signed-in user.
   useEffect(() => {

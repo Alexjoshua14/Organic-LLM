@@ -34,19 +34,37 @@ export async function POST(request: Request) {
   if (!success) return new NextResponse(null, { status: 429 });
   // A quiet drop, not an error: nothing here should ever break the app for the user.
   if (profile.error || !profile.data) return new NextResponse(null, { status: 204 });
-  if ((await readPerfConsent(profile.data)) !== "on")
+  if ((await readPerfConsent(profile.data, true)) !== "on")
     return new NextResponse(null, { status: 204 });
 
-  const text = await request.text();
+  // A streamed beacon need not declare its length. Count bytes, including
+  // multibyte input, and stop reading before decoding or parsing an oversized body.
+  const reader = request.body?.getReader();
 
-  if (text.length > PERF_MAX_BODY_BYTES) return new NextResponse(null, { status: 413 });
-
+  if (!reader) return new NextResponse(null, { status: 400 });
   let json: unknown;
 
   try {
-    json = JSON.parse(text);
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > PERF_MAX_BODY_BYTES) {
+        await reader.cancel();
+
+        return new NextResponse(null, { status: 413 });
+      }
+      chunks.push(value);
+    }
+    json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     return new NextResponse(null, { status: 400 });
+  } finally {
+    reader.releaseLock();
   }
 
   // Strict schema: unknown fields, free text, ids and out-of-range numbers are rejected whole.

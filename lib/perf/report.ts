@@ -1,6 +1,7 @@
 "use client";
 
 import type { PerfTrace } from "./trace-store";
+import type { PerfDurationName, PerfPhaseName } from "./journeys";
 
 import {
   PERF_BUILD_PATTERN,
@@ -86,7 +87,6 @@ export function toPerfEvents(trace: PerfTrace, ctx: PerfReportContext): PerfEven
     const parsed = PerfEventSchema.safeParse(candidate);
 
     if (parsed.success) events.push(parsed.data);
-    if (events.length >= PERF_MAX_EVENTS_PER_BATCH) break;
   }
 
   return events;
@@ -175,6 +175,46 @@ function ensureListeners(): void {
   window.addEventListener("pagehide", flushPerfReports);
 }
 
+// The request cap is per batch, not per journey. A detailed trace may span batches.
+function enqueue(events: PerfEvent[]) {
+  if (!events.length) return;
+  queue = [...queue, ...events].slice(-MAX_QUEUE);
+  ensureListeners();
+  if (document.visibilityState === "hidden" || queue.length >= MAX_QUEUE) {
+    // INP and LCP may arrive in the same event that flushed the earlier timings.
+    queueMicrotask(flushPerfReports);
+  } else {
+    idleTimer ??= setTimeout(flushPerfReports, IDLE_FLUSH_MS);
+  }
+}
+
+/** Report a late, standalone timing without attaching it to an unrelated active trace. */
+export function reportPerfPhase(
+  context: Pick<PerfEvent, "journey" | "route" | "trigger">,
+  phase: PerfPhaseName | PerfDurationName,
+  ms: number
+): void {
+  try {
+    if (!isPerfReportingAllowed() || !Number.isFinite(ms) || ms < 0) return;
+    const ctx = readContext();
+
+    if (!ctx) return;
+    const result = PerfEventSchema.safeParse({
+      ...context,
+      kind: "phase",
+      phase,
+      device: ctx.device,
+      conn: ctx.conn,
+      build: ctx.build,
+      ms: clampMs(ms),
+    });
+
+    if (result.success) enqueue([result.data]);
+  } catch {
+    // Telemetry is always best effort.
+  }
+}
+
 /** Called once per completed journey. Cheap, synchronous, and silent on any failure. */
 export function reportPerfTrace(trace: PerfTrace): void {
   try {
@@ -184,13 +224,7 @@ export function reportPerfTrace(trace: PerfTrace): void {
 
     if (!ctx) return;
 
-    const events = toPerfEvents(trace, ctx);
-
-    if (events.length === 0) return;
-
-    queue = [...queue, ...events].slice(-MAX_QUEUE);
-    ensureListeners();
-    idleTimer ??= setTimeout(flushPerfReports, IDLE_FLUSH_MS);
+    enqueue(toPerfEvents(trace, ctx));
   } catch {
     // Metrics are best effort.
   }

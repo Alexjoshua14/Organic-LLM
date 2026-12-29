@@ -5,6 +5,7 @@ import type { ThreadMessagePage } from "@/lib/chat/thread-message-page";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
 
+import { measureEarlierMessages } from "@/lib/perf/history";
 import { Button } from "@/components/third-party/ui/button";
 
 export type EarlierMessagesProps = {
@@ -48,6 +49,7 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
   const { scrollRef, stopScroll, state: follower } = useStickToBottomContext();
   const marker = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
+  const afterPrepend = useRef<(() => void) | null>(null);
   const restore = useRef<(() => void) | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
 
@@ -57,12 +59,20 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
     pending.current = null;
     setState("idle");
 
-    return () => pending.current?.abort();
+    return () => {
+      // Changing the cursor commits the prepend. A still-pending fetch is a
+      // cancellation instead, including when the reader leaves the thread.
+      if (afterPrepend.current) afterPrepend.current();
+      else pending.current?.abort();
+      afterPrepend.current = null;
+    };
   }, [cursor, threadId]);
 
   const load = useCallback(async () => {
     if (!cursor || pending.current) return;
     const controller = new AbortController();
+
+    const measure = measureEarlierMessages(scrollRef.current, controller.signal);
 
     pending.current = controller;
     setState("loading");
@@ -84,6 +94,13 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
         throw new Error("Invalid history page");
       }
 
+      if (measure) {
+        const received = performance.now();
+
+        afterPrepend.current = () =>
+          requestAnimationFrame(() => requestAnimationFrame(() => measure(received)));
+      }
+
       // Snapshot at commit time, not request time. The reader may have kept scrolling, or
       // jumped back to the live answer while the request was in flight.
       const scroller = scrollRef.current;
@@ -100,6 +117,8 @@ export function EarlierMessages({ threadId, cursor, prepend }: EarlierMessagesPr
       prepend(cursor, page);
     } catch {
       if (controller.signal.aborted) return;
+      measure?.(null);
+      afterPrepend.current = null;
       pending.current = null;
       setState("failed");
     }

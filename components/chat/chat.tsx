@@ -69,8 +69,7 @@ import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
 import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
 import { createLogger } from "@/lib/logger";
-import { PERF_PHASES } from "@/lib/perf/journeys";
-import { completeForJourney } from "@/lib/perf/trace-store";
+import { usePerfChatReady } from "@/hooks/use-perf-chat-ready";
 import { useChatVoiceSurface } from "@/hooks/use-chat-voice-surface";
 import { nudgeSidebarActivity } from "@/hooks/use-sidebar-activity";
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
@@ -353,20 +352,6 @@ export const Chat: React.FC<ChatProps> = ({
   const usePersistedSchemas = useRef<boolean>(persona === "aion" || persona === "strata");
   const initialMessageSent = useRef<boolean>(false);
   const composerInjectSeq = useRef(0);
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      completeForJourney(
-        ["load", "to-chat", "to-arcadia", "thread-switch"],
-        PERF_PHASES.chatReady,
-        {
-          experience: experience ?? "chat",
-        }
-      );
-    });
-
-    return () => cancelAnimationFrame(id);
-  }, [experience]);
 
   const [composerInject, setComposerInject] = useState<{
     id: number;
@@ -926,6 +911,19 @@ export const Chat: React.FC<ChatProps> = ({
   // Message dissection: a reply morphs into a card that takes the thread's space. The
   // conversation stays mounted underneath (invisible, inert), so its scroll position survives.
   const conversationStageRef = useRef<HTMLDivElement | null>(null);
+
+  usePerfChatReady({
+    threadId: id,
+    stage: conversationStageRef,
+    composer: composerAnchorRef,
+    checkingStream: isCheckingStream,
+    hidden: conversationHidden,
+    emptyPicker:
+      !transcript.length &&
+      !personaActive &&
+      experience === "arcadia" &&
+      !confineInMultitaskDashboard,
+  });
   const dissectScrollTopRef = useRef<number | null>(null);
   const [dissection, setDissection] = useState<{
     messageId: string;

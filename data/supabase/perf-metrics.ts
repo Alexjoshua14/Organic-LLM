@@ -34,10 +34,15 @@ function noteMissingOnce(where: string) {
   logger.warn(where, "perf tables are missing; apply docs/migrations/perf_metrics.sql");
 }
 
-export async function readPerfConsent(profileId: string): Promise<PerfConsentState> {
+export async function readPerfConsent(
+  profileId: string,
+  verifySharing = false
+): Promise<PerfConsentState> {
   const hit = consentCache.get(profileId);
 
-  if (hit && hit.expiresAt > Date.now()) return hit.state;
+  // Another server may have handled an opt-out. Cached permission is not
+  // sufficient for ingestion, but a cached refusal can always suppress a batch.
+  if (hit && hit.expiresAt > Date.now() && !(verifySharing && hit.state === "on")) return hit.state;
 
   const { data, error } = await supabaseAdmin
     .from("perf_metrics_consent")
