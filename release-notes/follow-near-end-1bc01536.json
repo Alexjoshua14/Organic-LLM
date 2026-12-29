@@ -1,0 +1,5 @@
+{
+  "title": "Chat keeps up when you're near the end",
+  "detail": "Stop within a short scroll of the latest message and a reply keeps scrolling into view as it arrives. Scroll further up to read and the conversation stays where you left it.",
+  "path": "components/third-party/ai-elements/conversation.tsx"
+}

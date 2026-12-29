@@ -18,17 +18,23 @@ const VIEW = 700;
 const START = 4000;
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
-let reportHeight = (_height: number) => {};
+const observers = new Set<(height: number) => void>();
+const reportHeight = (height: number) => observers.forEach((report) => report(height));
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
+    report: (height: number) => void;
     constructor(callback: ResizeObserverCallback) {
-      reportHeight = (height) =>
+      this.report = (height) =>
         callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
     }
-    observe() {}
+    observe() {
+      observers.add(this.report);
+    }
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      observers.delete(this.report);
+    }
   } as typeof ResizeObserver;
 });
 
