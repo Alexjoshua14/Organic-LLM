@@ -23,6 +23,7 @@ function measurements() {
             ...sample,
             responseMs: NETWORK_ROUND_TRIP_MS + 5,
             streamMs: NETWORK_ROUND_TRIP_MS + 3,
+            unlockedMs: 130,
           };
         if (["composer", "transcript", "fresh"].includes(stage))
           return { ...sample, firstPaintMs: 120 };
@@ -121,12 +122,23 @@ describe("Arcadia load budget", () => {
     expect(checkLoads(results, "develop").failed).toBe(false);
   });
 
+  test("a delayed switch also fails if sending stays locked after the reply is visible", () => {
+    const results = measurements();
+
+    results.network = results.network.map((sample) => ({
+      ...sample,
+      unlockedMs: ARCADIA_BUDGET_MS + 1,
+    }));
+    expect(checkLoads(results, "main").failed).toBe(true);
+    expect(checkLoads(results, "develop").rows.at(-1)?.verdict).toBe("warning");
+  });
+
   test("even develop rejects missing, partial, invalid or bypassed measurements", () => {
     expect(() => checkLoads({}, "develop")).toThrow();
     for (const invalid of [[], samples(1).slice(1), samples(0), samples(NaN), samples(Infinity)]) {
       expect(() => checkLoads({ ...measurements(), fresh: invalid }, "develop")).toThrow();
     }
-    for (const phase of ["responseMs", "streamMs"] as const) {
+    for (const phase of ["responseMs", "streamMs", "unlockedMs"] as const) {
       for (const duration of [undefined, NETWORK_ROUND_TRIP_MS - 1, 100]) {
         const results = measurements();
 

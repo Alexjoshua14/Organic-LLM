@@ -35,13 +35,15 @@ Keep that check name in sync with the `main` ruleset.
 | --- | --- |
 | Page preparation | The Arcadia page reads a synthetic settings cookie and queries a local database double for the thread, messages and worker presence. Timing includes query construction, decryption, conversion and serialization of the chat props. The fixture has 222 encrypted messages. The loader may read eleven message rows and must return ten. |
 | Transcript and composer | The two components mount separately at desktop width with reduced motion. |
-| Combined | Fresh shell and thread, switching from another populated thread, and switching with a large Markdown paste. Only the fresh case mounts the shell. |
+| Combined | Fresh shell and thread, switching from another populated thread, and switching with a large Markdown paste and a reply containing a list, table and link. Only the fresh case mounts the shell. |
 | Delayed switch | A real button click, the measured page preparation, fetching and parsing the serialized response, rendering, and the check for a reply in progress. Playwright adds 50 ms to each of the two requests. Both round trips count toward the same 250 ms budget. |
 
 The browser marks readiness on the frame after the latest reply is at the bottom and the
 editor is editable. Isolated cases wait only for the component they render. Each fresh
 document counts the later of readiness and first contentful paint before taking the median.
 Switches start at the click and use readiness because the previous thread already painted.
+The delayed case also times when the form unlocks after the stream check. It counts the later
+of the visible thread and the unlocked form, since those two operations overlap.
 The `arcadia-load` artifact contains per-run timings and no thread bodies. The job summary
 lists medians, ranges and phase timings. Compare the isolated timings with the full switch and
 look at the response time before changing the shared ceiling in

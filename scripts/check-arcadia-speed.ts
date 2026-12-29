@@ -56,13 +56,31 @@ try {
     "",
     `Budget of **${ARCADIA_BUDGET_MS} ms** per median across ${SAMPLE_COUNT} measured openings. Overruns ${target === "develop" ? "warn" : "fail this check"}. The network case includes page preparation and two ${NETWORK_ROUND_TRIP_MS} ms round trips.`,
     "",
-    "| Scenario | Median (ms) | Range (ms) | Ready | First paint | Page | Stream | Result |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    "| Scenario | Median (ms) | Range (ms) | Phase medians (ms) | Result |",
+    "| --- | ---: | ---: | --- | --- |",
   ];
 
-  for (const { name, ms, min, max, readyMs, firstPaintMs, responseMs, streamMs, verdict } of rows) {
+  for (const {
+    name,
+    ms,
+    min,
+    max,
+    readyMs,
+    firstPaintMs,
+    responseMs,
+    streamMs,
+    unlockedMs,
+    verdict,
+  } of rows) {
+    const phases = [];
+
+    if (firstPaintMs || unlockedMs) phases.push(`UI ${readyMs.toFixed(1)}`);
+    if (firstPaintMs) phases.push(`paint ${firstPaintMs.toFixed(1)}`);
+    if (responseMs) phases.push(`page ${responseMs.toFixed(1)}`);
+    if (streamMs) phases.push(`stream ${streamMs.toFixed(1)}`);
+    if (unlockedMs) phases.push(`unlocked ${unlockedMs.toFixed(1)}`);
     summary.push(
-      `| ${name} | ${ms.toFixed(2)} | ${min.toFixed(1)}–${max.toFixed(1)} | ${readyMs.toFixed(1)} | ${firstPaintMs?.toFixed(1) ?? "—"} | ${responseMs?.toFixed(1) ?? "—"} | ${streamMs?.toFixed(1) ?? "—"} | ${verdict} |`
+      `| ${name} | ${ms.toFixed(2)} | ${min.toFixed(1)}–${max.toFixed(1)} | ${phases.join(" · ") || "—"} | ${verdict} |`
     );
     if (verdict !== "pass") {
       process.stdout.write(

@@ -19,6 +19,7 @@ export type Sample = {
   firstPaintMs?: number;
   responseMs?: number;
   streamMs?: number;
+  unlockedMs?: number;
 };
 
 export function median(values: number[]) {
@@ -40,7 +41,9 @@ export function budgetTarget(env: Record<string, string | undefined>) {
 
 export function assess(samples: Sample[], target: string) {
   const readyMs = median(samples.map((sample) => sample.ms));
-  const times = samples.map(({ ms, firstPaintMs }) => Math.max(ms, firstPaintMs ?? 0));
+  const times = samples.map(({ ms, firstPaintMs, unlockedMs }) =>
+    Math.max(ms, firstPaintMs ?? 0, unlockedMs ?? 0)
+  );
   const ms = median(times);
   const verdict = ms <= ARCADIA_BUDGET_MS ? "pass" : target === "develop" ? "warning" : "error";
 
@@ -60,26 +63,38 @@ export function checkLoads(results: Partial<Record<Scenario, Sample[]>>, target:
         : undefined;
     const timing = assess(samples, target);
 
-    let responseMs, streamMs;
+    let responseMs, streamMs, unlockedMs;
 
     if (id === "network") {
       const pages = samples.map((sample) => sample.responseMs ?? NaN);
       const streams = samples.map((sample) => sample.streamMs ?? NaN);
+      const unlocks = samples.map((sample) => sample.unlockedMs ?? NaN);
 
       responseMs = median(pages);
       streamMs = median(streams);
+      unlockedMs = median(unlocks);
       samples.forEach(({ ms }, i) => {
         if (
           pages[i] < NETWORK_ROUND_TRIP_MS ||
           streams[i] < NETWORK_ROUND_TRIP_MS ||
-          pages[i] + streams[i] >= ms
+          pages[i] >= ms ||
+          pages[i] + streams[i] >= unlocks[i]
         ) {
           throw new Error("Network measurement must include the page, stream check and rendering");
         }
       });
     }
 
-    return { id, name: SCENARIOS[id], ...timing, firstPaintMs, responseMs, streamMs, samples };
+    return {
+      id,
+      name: SCENARIOS[id],
+      ...timing,
+      firstPaintMs,
+      responseMs,
+      streamMs,
+      unlockedMs,
+      samples,
+    };
   });
 
   return { rows, failed: rows.some((row) => row.verdict === "error") };

@@ -58,6 +58,23 @@ export function arcadiaMessages(turns: number, paste = false): UIMessage[] {
     ].join("\n\n");
   }
 
+  function answer(turn: number) {
+    const heading = "## How sunlight and raindrops create a rainbow";
+
+    // Keep a rich reply beside the paste so this case exercises the full Markdown renderer.
+    if (paste && turn === turns - 2) {
+      return [
+        heading,
+        PARAGRAPH,
+        "1. **Refraction** bends the rays.\n2. Light reflects inside the drop.\n3. The colors separate as the rays leave.",
+        "Color | Position\n---|---\nRed | Outer edge\nViolet | Inner edge",
+        "See the [optics example](https://example.org/optics).",
+      ].join("\n\n");
+    }
+
+    return `${heading}\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`;
+  }
+
   return Array.from({ length: turns }, (_, turn): UIMessage[] => [
     {
       id: `user-${turn}`,
@@ -70,7 +87,7 @@ export function arcadiaMessages(turns: number, paste = false): UIMessage[] {
       parts: [
         {
           type: "text",
-          text: `## How sunlight and raindrops create a rainbow\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`,
+          text: answer(turn),
         },
         { type: "data-context-budget", id: "context-budget", data: contextBudget } as never,
       ],
