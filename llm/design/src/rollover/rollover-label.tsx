@@ -1,6 +1,12 @@
 import type { CSSProperties } from "react";
 
-import "./rolling-label.css";
+export type RolloverLabelProps = {
+  /** The wording while the toggle is closed, e.g. "Show more". */
+  closed: string;
+  /** The wording while the toggle is open, e.g. "Show less". */
+  opened: string;
+  open: boolean;
+};
 
 function sharedStart(a: string, b: string): number {
   let i = 0;
@@ -13,12 +19,17 @@ function sharedStart(a: string, b: string): number {
 /** `start` is where the word sits in the label, so a ripple runs on across words. */
 function Letters({ text, start = 0, side }: { text: string; start?: number; side?: string }) {
   return (
-    <span className="rolling-label-word" data-side={side}>
+    <span className="rollover-word" data-side={side}>
       {Array.from(text).map((letter, index) => (
         <span
           key={index}
-          className="rolling-label-letter"
-          style={{ "--letter": index, "--place": start + index } as CSSProperties}
+          className="rollover-letter"
+          style={
+            {
+              "--cl-rollover-letter": index,
+              "--cl-rollover-place": start + index,
+            } as CSSProperties
+          }
         >
           {letter}
         </span>
@@ -29,26 +40,18 @@ function Letters({ text, start = 0, side }: { text: string; start?: number; side
 
 /**
  * A toggle's label that ripples on hover and rolls from one wording to the other when toggled.
- * What both share stays put ("Show"). It must be the button's direct child. Screen readers get the
- * current wording as plain text.
+ * What both share stays put ("Show"). It must be the button's direct child, and needs
+ * `rollover.css`. Screen readers get the current wording as plain text.
  */
-export function RollingLabel({
-  closed,
-  opened,
-  open,
-}: {
-  closed: string;
-  opened: string;
-  open: boolean;
-}) {
+export function RolloverLabel({ closed, opened, open }: RolloverLabelProps) {
   const shared = sharedStart(closed, opened);
 
   return (
     <>
-      <span className="sr-only">{open ? opened : closed}</span>
-      <span aria-hidden className="rolling-label" data-open={open}>
+      <span className="rollover-name">{open ? opened : closed}</span>
+      <span aria-hidden className="rollover-label" data-open={open}>
         <Letters text={closed.slice(0, shared)} />
-        <span className="rolling-label-swap">
+        <span className="rollover-swap">
           <Letters side="closed" start={shared} text={closed.slice(shared)} />
           <Letters side="open" start={shared} text={opened.slice(shared)} />
         </span>
