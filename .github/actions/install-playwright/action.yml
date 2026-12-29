@@ -1,0 +1,39 @@
+name: Install Playwright browser
+description: Cache the pinned browser build and install its Linux libraries
+inputs:
+  browser:
+    description: Browser name from the test matrix
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read the Playwright version
+      id: playwright
+      shell: bash
+      run: echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the browser download
+      id: browser-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ inputs.browser }}
+
+    - name: Install the browser and its system libraries
+      # Each attempt is capped, and a stuck attempt is retried once, because apt mirrors and
+      # the browser CDN occasionally stall. With a cache hit only the system libraries install.
+      shell: bash
+      env:
+        BROWSER: ${{ inputs.browser }}
+        CACHE_HIT: ${{ steps.browser-cache.outputs.cache-hit }}
+      run: |
+        if [ "$CACHE_HIT" = "true" ]; then
+          install=(install-deps)
+        else
+          install=(install --with-deps)
+        fi
+        for attempt in 1 2; do
+          timeout 180 bunx playwright "${install[@]}" "$BROWSER" && exit 0
+          echo "::warning::Browser install attempt $attempt failed or stalled; retrying."
+        done
+        exit 1

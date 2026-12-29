@@ -18,8 +18,8 @@ defaults:
     shell: bash
 
 jobs:
-  unit-and-integration:
-    name: Unit & integration
+  test-suite:
+    name: Run unit and integration tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -41,6 +41,25 @@ jobs:
         env:
           TEST_VERBOSE: "1"
         run: bun run test
+
+  # The main ruleset requires this exact check name. Run both jobs in parallel and
+  # explicitly reject skipped, cancelled and failed prerequisites. A timing warning
+  # on develop is a successful measurement and needs no override here.
+  unit-and-integration:
+    name: Unit & integration
+    needs: [test-suite, arcadia-load]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require test and load results
+        env:
+          TESTS: ${{ needs.test-suite.result }}
+          LOAD: ${{ needs.arcadia-load.result }}
+        run: |
+          echo "Unit and integration tests = $TESTS, Arcadia load budget = $LOAD"
+          [[ "$TESTS" == success && "$LOAD" == success ]]
 
   release-note:
     # Its own job, so a missing note is visible without failing the required test job.
@@ -66,6 +85,39 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bun scripts/release-notes.ts check "$BASE_SHA"
+
+  arcadia-load:
+    # Separate from correctness tests. One worker measures each stage in sequence.
+    name: Arcadia load budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium and its system libraries
+        timeout-minutes: 8
+        uses: ./.github/actions/install-playwright
+        with:
+          browser: chromium
+
+      - name: Measure components, assembled threads and a delayed response
+        env:
+          ARCADIA_LOAD_REPORT: ${{ runner.temp }}/arcadia-load.json
+        run: bun run test:arcadia-speed
+
+      - name: Upload timings, including budget failures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcadia-load
+          path: ${{ runner.temp }}/arcadia-load.json
+          if-no-files-found: error
+          retention-days: 7
 
   browser-regressions:
     # Headless component suites: real components and the compiled app CSS in real engines, with no
@@ -94,32 +146,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Read the Playwright version
-        id: playwright
-        run: echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the browser download
-        id: browser-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.browser }}
-
       - name: Install the browser and its system libraries
-        # Each attempt is capped, and a stuck attempt is retried once, because apt mirrors and
-        # the browser CDN occasionally stall. With a cache hit only the system libraries install.
         timeout-minutes: 8
-        run: |
-          if [ "${{ steps.browser-cache.outputs.cache-hit }}" = "true" ]; then
-            install="bunx playwright install-deps ${{ matrix.browser }}"
-          else
-            install="bunx playwright install --with-deps ${{ matrix.browser }}"
-          fi
-          for attempt in 1 2; do
-            timeout 180 $install && exit 0
-            echo "::warning::Browser install attempt $attempt failed or stalled; retrying."
-          done
-          exit 1
+        uses: ./.github/actions/install-playwright
+        with:
+          browser: ${{ matrix.browser }}
 
       - name: CoreInput compact layout (reflow, buttons, tap to focus, settings panel)
         timeout-minutes: 6

@@ -16,6 +16,41 @@ took. They are listed, with what each one means and what is discarded, in
 [performance metrics](./perf-metrics.md#where-the-time-goes-durations); the HUD shows them under
 "Time spent".
 
+## Arcadia load budget
+
+`bun run test:arcadia-speed` runs the same offline check as CI. Install the locked dependencies
+and Playwright Chromium first. No app server, account, external service or model call is needed.
+Run it on an idle machine. Use `GITHUB_BASE_REF=main bun run test:arcadia-speed` to reproduce
+the release policy locally.
+
+The **Arcadia load budget** job runs alongside the other tests. Inside its own runner, one
+Chromium worker measures each case in order so the tests do not compete for CPU. Each case
+discards one warmup and takes the median of nine samples. A median over **250 ms** produces
+a warning on PRs targeting `develop` and fails the check on PRs targeting `main`, including
+`develop` → `main`. Broken fixtures and missing measurements fail on either branch. The
+required **Unit & integration** check waits for the test suite and load job to succeed.
+Keep that check name in sync with the `main` ruleset.
+
+| Stage | What the clock includes |
+| --- | --- |
+| Page preparation | The Arcadia page reads a synthetic settings cookie and queries a local database double for the thread, messages and worker presence. Timing includes query construction, decryption, conversion and serialization of the chat props. The fixture has 222 encrypted messages. The loader may read eleven message rows and must return ten. |
+| Transcript and composer | The two components mount separately at desktop width with reduced motion. |
+| Combined | Fresh shell and thread, switching from another populated thread, and switching with a large Markdown paste. Only the fresh case mounts the shell. |
+| Delayed switch | A real button click, a fetch intercepted by Playwright, the measured page preparation time plus a fixed 50 ms round trip, parsing the serialized response and rendering. All of it counts toward the same budget. |
+
+The browser marks readiness on the frame after the latest reply is at the bottom and the
+editor is editable. Isolated cases wait only for the component they render. Each fresh
+document counts the later of readiness and first contentful paint before taking the median.
+Switches start at the click and use readiness because the previous thread already painted.
+The `arcadia-load` artifact contains per-run timings and no thread bodies. The job summary
+lists medians, ranges and phase timings. Compare the isolated timings with the full switch and
+look at the response time before changing the shared ceiling in
+[`arcadia-load-budget.ts`](../tests/helpers/arcadia-load-budget.ts).
+
+This check uses production-mode components and the app stylesheet. It excludes bundle download,
+Next.js routing, live sign-in and a remote database. Use the signed-in journeys below to check
+those costs on a deployment.
+
 ## Enable
 
 **Collection** is on for every signed-in account that shares anonymous timings (the default after

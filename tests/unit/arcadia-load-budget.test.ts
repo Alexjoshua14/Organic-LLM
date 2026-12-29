@@ -28,6 +28,27 @@ function measurements() {
 }
 
 describe("Arcadia load budget", () => {
+  test("the status required by main still depends on both suites", async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/test.yml").text());
+
+    expect(workflow).toMatchObject({
+      on: { pull_request: { branches: expect.arrayContaining(["develop", "main"]) } },
+      jobs: {
+        "unit-and-integration": {
+          name: "Unit & integration",
+          needs: expect.arrayContaining(["test-suite", "arcadia-load"]),
+          // Otherwise a failed dependency skips the required check.
+          if: "${{ always() }}",
+        },
+        "arcadia-load": {
+          steps: expect.arrayContaining([
+            expect.objectContaining({ run: "bun run test:arcadia-speed" }),
+          ]),
+        },
+      },
+    });
+  });
+
   test("uses the PR destination, including develop to main, and the ref for a push", () => {
     expect(budgetTarget({ GITHUB_BASE_REF: "main", GITHUB_REF_NAME: "develop" })).toBe("main");
     expect(budgetTarget({ GITHUB_BASE_REF: "develop", GITHUB_REF_NAME: "123/merge" })).toBe(
