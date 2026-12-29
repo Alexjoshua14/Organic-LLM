@@ -215,6 +215,7 @@ type CoreInputProps = {
   contextBudgetRefreshKey?: number;
   /** When set, context budget composes locally from scaffold + these messages. */
   threadMessages?: UIMessage[];
+  partialHistory?: boolean;
   experience?: ChatExperience;
   chatStyle?: ChatStyle;
   /**
@@ -358,6 +359,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   streamContextBudget,
   contextBudgetRefreshKey = 0,
   threadMessages,
+  partialHistory,
   experience,
   chatStyle,
   queueSendMode = false,
@@ -1327,6 +1329,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         refreshKey={contextBudgetRefreshKey}
         speechFriendly={useSpeechFriendly}
         streamBudget={streamContextBudget}
+        partialHistory={partialHistory}
         threadMessages={threadMessages}
         webSearchEnabled={useWebSearch}
       />

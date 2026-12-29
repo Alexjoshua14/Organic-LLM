@@ -98,7 +98,13 @@ const chatData = {
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-01T00:00:00.000Z",
   },
-  messages,
+  ...(params.has("paged")
+    ? {
+        messages: messages.slice(params.has("short") ? -2 : -10),
+        olderCursor: "page-one",
+        newerCursor: "last",
+      }
+    : { messages }),
 };
 
 /** SessionShell's fixed controls and page box, without its session, cookies and voice. */

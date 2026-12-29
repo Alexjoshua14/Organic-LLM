@@ -1,11 +1,20 @@
 "use server";
 
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
+
 import { randomUUID } from "crypto";
 
 import { UIMessage } from "ai";
 import { auth } from "@clerk/nextjs/server";
 
+import {
+  buildMessageContentContext,
+  decodeThreadMessages,
+  decryptMessageRowContent,
+  normalizeStoredString,
+} from "./message-rows";
 import { getSupabaseUserId } from "./profiles";
+import { queryMessagePage, toMessagePage } from "./thread-message-page";
 
 import { Message, Thread, ThreadSchema } from "@/lib/schemas/chat";
 import { Result, SimpleResult } from "@/types";
@@ -15,7 +24,6 @@ import {
   decryptFromStorage,
   encryptForStorage,
 } from "@/lib/crypto/message-encryption";
-import { stampTrustedMessageCreatedAt } from "@/lib/chat/arcadia-idle-compaction";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
 import { threadHrefFromRow, type ThreadListRow } from "@/lib/chat/thread-routing-candidates";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
@@ -36,18 +44,6 @@ type ThreadOwnerContext = {
   threadId: string;
   ownerId: string;
 };
-
-function normalizeStoredString(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function buildMessageContentContext(ownerId: string, threadId: string): EncryptionContext {
-  return {
-    userId: ownerId,
-    threadId,
-    fieldName: "messages.content",
-  };
-}
 
 function buildThreadSummaryContext(ownerId: string, threadId: string): EncryptionContext {
   return {
@@ -75,46 +71,9 @@ function encryptMessageRowContent(message: Message, ownerId: string): Message {
   };
 }
 
-function decryptMessageRowContent(message: Message, ownerId: string): Message {
-  return {
-    ...message,
-    content: decryptFromStorage(
-      normalizeStoredString(message.content),
-      buildMessageContentContext(ownerId, message.thread_id)
-    ),
-  };
-}
-
-function rowCreatedAt(message: Message): unknown {
-  return (message as Message & { created_at?: string }).created_at;
-}
-
-function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[] {
-  const uiMessages = messages
-    .map((message) => {
-      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
-
-      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
-    })
-    .filter((message) => message !== null);
-
-  if (uiMessages.length !== messages.length) {
-    logger.error("getMessages", "A message was not converted to UIMessage");
-  }
-
-  return uiMessages;
-}
-
-/** Newest-first rows (as queried) → chronological `UIMessage`s, decrypted for `ownerId`. */
+/** Newest-first rows (as queried) → chronological messages. */
 function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] {
-  return rows
-    .map((message) => {
-      const ui = convertMessageToUIMessage(decryptMessageRowContent(message, ownerId));
-
-      return ui ? stampTrustedMessageCreatedAt(ui, rowCreatedAt(message)) : null;
-    })
-    .filter((message) => message !== null)
-    .reverse();
+  return decodeThreadMessages(rows, ownerId).reverse();
 }
 
 function decryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
@@ -354,13 +313,10 @@ export async function getChatsForSettingsForCurrentUser(
 
 // Message management functions
 /**
- * Loads all messages for a thread as UIMessage array (compatible with AI SDK)
- * @param threadId - The thread ID
- * @returns Array of UIMessage objects
+ * Full history by default. An opted-in page reads only the newest rows, using the same
+ * authenticated client, parallel thread read and server timing as a full load.
  */
-export async function loadChat(
-  chatId: string
-): Promise<Result<{ thread: Thread; messages: UIMessage[] }>> {
+export async function loadChat(chatId: string, mode?: "latest"): Promise<Result<ChatSnapshot>> {
   // The timed steps below are shipped to the browser with the page (see PerfServerPhases) so the
   // performance dashboard can show where the server's time went. They are timed in place, with
   // no extra await, so the reads still start in the same tick as before.
@@ -375,11 +331,13 @@ export async function loadChat(
   const [{ data: thread, error: threadErr }, { data: messages, error: messagesErr }] =
     await Promise.all([
       sb.from("threads").select("*").eq("id", chatId).single(),
-      sb
-        .from("messages")
-        .select("*")
-        .eq("thread_id", chatId)
-        .order("created_at", { ascending: true }),
+      mode === "latest"
+        ? queryMessagePage(sb, chatId)
+        : sb
+            .from("messages")
+            .select("*")
+            .eq("thread_id", chatId)
+            .order("created_at", { ascending: true }),
     ]);
 
   recordRequestPhase(PERF_DURATIONS.srvQuery, queryStart);
@@ -400,7 +358,9 @@ export async function loadChat(
   const decryptStart = performance.now();
   const chat = {
     thread: ThreadSchema.parse(thread),
-    messages: decodeThreadMessages(messages as Message[], thread.owner_id),
+    ...(mode === "latest"
+      ? toMessagePage(messages, thread.owner_id)
+      : { messages: decodeThreadMessages(messages as Message[], thread.owner_id) }),
   };
 
   recordRequestPhase(PERF_DURATIONS.srvDecrypt, decryptStart);

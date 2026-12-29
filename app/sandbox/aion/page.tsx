@@ -1,4 +1,5 @@
-import { UIMessage } from "ai";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
+
 import { auth } from "@clerk/nextjs/server";
 import { unstable_rethrow } from "next/navigation";
 
@@ -22,13 +23,12 @@ import {
   AION_THREAD_PATH,
   DEFAULT_AION_THREAD_POLICY,
 } from "@/lib/schemas/aion-presence";
-import { Thread } from "@/lib/schemas/chat";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 
 const logger = createLogger(`app/sandbox/aion/page.tsx`);
 
 export default async function AionPage() {
-  let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
+  let chatData: ChatSnapshot | null = null;
   let threadId: string | null = null;
 
   try {
@@ -59,7 +59,7 @@ export default async function AionPage() {
       threadId = created.data;
     }
 
-    const chatDataRes = await loadChat(threadId);
+    const chatDataRes = await loadChat(threadId, "latest");
 
     if (chatDataRes.error || chatDataRes.data === null) {
       throw chatDataRes.error;

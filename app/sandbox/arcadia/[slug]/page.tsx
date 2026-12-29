@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 
-import { UIMessage } from "ai";
 import { cache } from "react";
 
 import { getThreadArcadiaMultitaskView } from "@/data/supabase/chat";
@@ -19,7 +19,6 @@ import {
 } from "@/lib/perf/server-phase";
 import { resolveChatBrowserTabTitlePrimary } from "@/lib/metadata/resolve-browser-tab-title";
 import { tabTitleMetadata } from "@/lib/metadata/tab-title";
-import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("app/sandbox/arcadia/[slug]/page.tsx");
@@ -27,7 +26,7 @@ const logger = createLogger("app/sandbox/arcadia/[slug]/page.tsx");
 const getPhaseCollector = createRequestPhaseCollector;
 
 const loadChatForRequest = cache(async (id: string) =>
-  timeServerPhase(getPhaseCollector(), PERF_PHASES.serverLoadChat, () => loadChat(id))
+  timeServerPhase(getPhaseCollector(), PERF_PHASES.serverLoadChat, () => loadChat(id, "latest"))
 );
 
 export async function generateMetadata({
@@ -66,7 +65,7 @@ export default async function ArcadiaChatPage({ params }: { params: Promise<{ sl
   // thread still awaits the original promise, preserving Next's request errors.
   void settingsPromise.catch(() => undefined);
 
-  let chatData: { thread: Thread; messages: UIMessage[] } | null = null;
+  let chatData: ChatSnapshot | null = null;
 
   try {
     const chatDataRes = await loadChatForRequest(id);

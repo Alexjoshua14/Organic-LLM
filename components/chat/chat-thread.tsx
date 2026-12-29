@@ -12,6 +12,7 @@ import { ConversationContent } from "../third-party/ai-elements/conversation";
 
 import { ChatAIAction, ChatMessage } from "./chat-message";
 import { ChatTurnNotice } from "./chat-turn-notice";
+import { EarlierMessages, type EarlierMessagesProps } from "./earlier-messages";
 import { useChoiceReceiptMessageIds } from "./gen-ui/choice-context";
 import {
   ActiveSubagentStrip,
@@ -38,6 +39,7 @@ export const MEMORY_PANEL_RESERVE_PADDING = "pb-40";
 
 type ChatThreadProps = {
   messages: UIMessage[];
+  history?: EarlierMessagesProps;
   /** Owning thread id; forwarded to messages for stateful gen-UI (Ergon kanban). */
   chatId?: string;
   variant?: "default" | "compact";
@@ -75,6 +77,7 @@ function hasRowContent(message: UIMessage, hideInlineDispatches: boolean): boole
 
 export const ChatThread: FC<ChatThreadProps> = ({
   messages,
+  history,
   chatId,
   className,
   contentClassName,
@@ -194,6 +197,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
               </span>
             </div>
           ) : null}
+          {history && <EarlierMessages key={history.threadId} {...history} />}
           {messages.length === 0 ? (
             renderEmptyState ? (
               renderEmptyState()

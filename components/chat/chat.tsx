@@ -5,6 +5,7 @@ import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie"
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
 import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
@@ -67,7 +68,6 @@ import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
 import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
-import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import { completeForJourney } from "@/lib/perf/trace-store";
@@ -105,6 +105,7 @@ import { safeParseMiseCommand } from "@/lib/schemas/mise";
 import { DiagramNodeLinksProvider } from "@/lib/mermaid/diagram-node-links-context";
 import { DiagramTakeoverProvider } from "@/lib/mermaid/diagram-takeover-context";
 import { isEditableEventTarget } from "@/lib/dom/is-editable-event-target";
+import { useThreadHistory } from "@/hooks/use-thread-history";
 import { useBackgroundThreadMessages } from "@/hooks/use-background-thread-messages";
 import { useMorphFlip } from "@/hooks/use-morph-flip";
 import { COMPOSER_SHIFT_MIN_PX, COMPOSER_SHIFT_SPRING } from "@/lib/chat/composer-shift-spring";
@@ -190,7 +191,7 @@ export type ChatProps = {
   onRegisterSend?: (send: ((text: string) => Promise<void>) | null) => void;
   onStatusChange?: (status: "submitted" | "streaming" | "ready" | "error") => void;
   initialComposerSettings?: CoreInputInitialSettings | null;
-  chatData: { thread: Thread; messages: UIMessage[] } | null;
+  chatData: ChatSnapshot | null;
   initialMessage?: string;
   /** Prefills the composer without sending (e.g. homepage semantic route). */
   initialDraft?: string;
@@ -705,6 +706,8 @@ export const Chat: React.FC<ChatProps> = ({
       },
     });
 
+  const { transcript, cursor, newerCursor, prepend } = useThreadHistory(id, chatData, messages);
+
   // Active on/off is bound to this thread only — not a user-wide sticky flag.
   usePersonaScope(personaHost && id ? chatPersonaScope(id) : null);
 
@@ -740,10 +743,10 @@ export const Chat: React.FC<ChatProps> = ({
     const marks: Record<string, { label: string; pulseKey: number | null }> = {};
     const receipts = unifiedPersona?.receipts ?? {};
 
-    messages.forEach((message, index) => {
+    transcript.forEach((message, index) => {
       if (message.role !== "user") return;
-      const next = messages[index + 1];
-      const inFlight = index === messages.length - 1 && status !== "ready";
+      const next = transcript[index + 1];
+      const inFlight = index === transcript.length - 1 && status !== "ready";
       const receipt = receipts[message.id];
 
       if (receipt?.disposition === "respond" || inFlight || (next && next.role !== "user")) return;
@@ -751,7 +754,7 @@ export const Chat: React.FC<ChatProps> = ({
     });
 
     return marks;
-  }, [messages, personaActive, status, unifiedPersona?.receipts]);
+  }, [transcript, personaActive, status, unifiedPersona?.receipts]);
   const isCheckingStream = resumeCheck.threadId !== id || resumeCheck.pending;
   const messageCountRef = useRef(messages.length);
 
@@ -987,6 +990,7 @@ export const Chat: React.FC<ChatProps> = ({
 
   useBackgroundThreadMessages({
     threadId: id,
+    newerCursor,
     enabled: experience === "arcadia" && (arcadiaMultitask?.hasSubagentThreads ?? false),
     status,
     setMessages,
@@ -1005,10 +1009,13 @@ export const Chat: React.FC<ChatProps> = ({
   // The composer's next-send estimate tokenizes the thread. While a reply is in flight it gets
   // the messages from when the turn started, so it doesn't re-count the reply on every chunk.
   const replyInFlight = status === "submitted" || status === "streaming";
-  const [budgetMessages, setBudgetMessages] = useState({ threadId: id, messages });
+  const [budgetMessages, setBudgetMessages] = useState({ threadId: id, messages: transcript });
 
-  if (budgetMessages.messages !== messages && (!replyInFlight || budgetMessages.threadId !== id)) {
-    setBudgetMessages({ threadId: id, messages });
+  if (
+    budgetMessages.messages !== transcript &&
+    (!replyInFlight || budgetMessages.threadId !== id)
+  ) {
+    setBudgetMessages({ threadId: id, messages: transcript });
   }
 
   // Send initial message if provided
@@ -1133,12 +1140,13 @@ export const Chat: React.FC<ChatProps> = ({
                   <ChoiceProvider
                     actions={choiceActions}
                     disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
-                    messages={messages}
+                    messages={transcript}
                   >
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
                       compactionNotice={compactionNotice}
+                      history={cursor !== undefined ? { threadId: id, cursor, prepend } : undefined}
                       status={status}
                       turnNotice={visibleTurnNotice({
                         notice: turnNotice?.threadId === id ? turnNotice.notice : null,
@@ -1162,7 +1170,7 @@ export const Chat: React.FC<ChatProps> = ({
                             : undefined
                       }
                       heardMarks={heardMarks}
-                      messages={messages}
+                      messages={transcript}
                       renderEmptyState={
                         personaActive && !confineInMultitaskDashboard
                           ? () => <PersonaStarters />
@@ -1198,7 +1206,7 @@ export const Chat: React.FC<ChatProps> = ({
               {dissection ? (
                 <MessageDissectionLayer
                   messageId={dissection.messageId}
-                  messages={messages}
+                  messages={transcript}
                   overlayComposer={overlayComposer}
                   phase={dissection.phase}
                   stageRef={conversationStageRef}
@@ -1382,6 +1390,7 @@ export const Chat: React.FC<ChatProps> = ({
                   useWebSearchRef={useWebSearchRef}
                   streamContextBudget={streamContextBudget}
                   contextBudgetRefreshKey={contextBudgetRefreshKey}
+                  partialHistory={Boolean(cursor)}
                   threadMessages={budgetMessages.messages}
                   experience={experience as ChatExperience | undefined}
                   chatStyle={experience === "arcadia" && id ? getChatStyle(id) : undefined}
