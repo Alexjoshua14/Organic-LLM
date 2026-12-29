@@ -17,7 +17,7 @@ function label(key: string, compact = false) {
   return `${compact ? "" : day(key) + " · "}${key.slice(-2)}:00`;
 }
 
-function chartTop(max: number) {
+function chartStep(max: number) {
   const unit = 10 ** Math.floor(Math.log10(max));
   const step = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((v) => v * unit >= max);
 
@@ -52,10 +52,11 @@ export function PerfTrend({
   const last = points.length - 1;
   const active = hover ?? (focused ? cursor : null);
   const focus = active === null ? null : points[active];
-  const top = chartTop(
-    Math.max(phase === PERF_CLS_PHASE ? 0.1 : 1, target ?? 0, ...points.map((p) => p.value ?? 0)) *
-      1.08
-  );
+  const intervals = phase === PERF_CLS_PHASE ? 5 : 4;
+  const peak = Math.max(target ?? 0, ...points.map((p) => p.value ?? 0)) || 1;
+  // Round the step so fractional scores get readable tick labels.
+  const step = chartStep((peak * 1.08) / intervals);
+  const top = step * intervals;
   const x = (i: number) => (last > 0 ? (100 * i) / last : 50);
   const y = (v: number) => 100 * (1 - v / top);
   const runs: string[][] = [];
@@ -90,14 +91,14 @@ export function PerfTrend({
   return (
     <div className="min-w-0">
       <div className="relative mt-stack-xl mr-1 mb-8 ml-14 h-48 text-2xs tabular-nums text-muted-foreground sm:h-56">
-        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+        {Array.from({ length: intervals + 1 }, (_, i) => (
           <div
-            key={t}
+            key={i}
             className="absolute inset-x-0 border-t border-border/70"
-            style={{ top: `${t * 100}%` }}
+            style={{ top: `${(i / intervals) * 100}%` }}
           >
             <span className="absolute right-full -translate-y-1/2 pr-inset-sm whitespace-nowrap">
-              {metricNumber((1 - t) * top, phase)}
+              {metricNumber((intervals - i) * step, phase)}
             </span>
           </div>
         ))}

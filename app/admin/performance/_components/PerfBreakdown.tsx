@@ -240,7 +240,7 @@ function Bars({
   level: Percentile;
   choose: ComparisonProps["choose"];
 }) {
-  const max = Math.max(1, ...items.map((item) => percentile(item.stats, level) ?? 0));
+  const max = Math.max(0, ...items.map((item) => percentile(item.stats, level) ?? 0)) || 1;
 
   if (!items.length) return <p className={hint}>No samples for this breakdown.</p>;
 

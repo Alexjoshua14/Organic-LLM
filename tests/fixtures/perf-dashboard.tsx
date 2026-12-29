@@ -53,7 +53,9 @@ function Fixture() {
       ? []
       : mode === "legacy"
         ? sampleRows.filter((r) => r.phase !== "vital:cls")
-        : sampleRows;
+        : mode === "quiet"
+          ? sampleRows.map((row) => ({ ...row, samples: 8 }))
+          : sampleRows;
   const selected = selectPerformanceRow(rows, Object.fromEntries(params));
   const buckets = timeBuckets(
     range,

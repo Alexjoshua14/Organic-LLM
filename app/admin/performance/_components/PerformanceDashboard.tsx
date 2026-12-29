@@ -175,13 +175,21 @@ function Measurement({
   insights: PerfInsights;
   choose: (row: PerfSummaryRow) => void;
 }) {
-  const [level, setLevel] = useState<Percentile>(
-    selected.samples >= SAMPLE_FLOORS.p75 ? "p75" : "p50"
-  );
   const cls = selected.phase === PERF_CLS_PHASE;
   const target = metricTarget(selected);
   const vital = VITAL_GUIDES.has(selected.phase);
   const details = insights.status === "ok" ? insights.rows : [];
+  // With sparse activity prefer a visible median over a blank trend. Vitals
+  // retain their p75 reference whenever the overall sample supports it.
+  const [level, setLevel] = useState<Percentile>(() => {
+    const intervals = details.filter((row) => row.dimension === "time");
+
+    if (selected.samples < SAMPLE_FLOORS.p75) return "p50";
+    if (!vital && intervals.length && intervals.every((row) => row.samples < SAMPLE_FLOORS.p75))
+      return "p50";
+
+    return "p75";
+  });
   const value = percentile(selected, level);
 
   return (
@@ -304,8 +312,8 @@ export function PerformanceDashboard({
         <div className="flex flex-col gap-stack-xs">
           <h1 className="text-2xl font-medium tracking-tight">Performance</h1>
           <p className="inline-flex items-center gap-inline-sm text-xs text-muted-foreground">
-            <LockKeyhole aria-hidden className="size-3.5" /> Admin only · Anonymous timings from
-            people who share them
+            <LockKeyhole aria-hidden className="size-3.5" /> Admin only · Anonymous measurements
+            from people who share them
           </p>
         </div>
         <div className="flex items-center gap-inline-sm">

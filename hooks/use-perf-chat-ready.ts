@@ -159,6 +159,7 @@ function watchChat(
         (!editable || seen(PERF_PHASES.chatEditor))
       ) {
         finish();
+
         return;
       }
 

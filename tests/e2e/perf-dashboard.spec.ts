@@ -30,11 +30,18 @@ for (const mobile of [false, true]) {
     await expect(page.getByText("75% finished in 184 ms or less")).toBeVisible();
     await fits(page);
     const captures = process.env.PERF_CAPTURES;
-    if (captures && browserName === "chromium")
+    if (captures && browserName === "chromium") {
+      const device = page.getByRole("combobox", { name: "Device", exact: true });
+      if (mobile) {
+        await device.selectOption("mobile");
+        await expect(page.getByText("75% finished in 276 ms or less")).toBeVisible();
+      }
       await page.screenshot({
         path: `${captures}/after-${mobile ? "mobile" : "desktop"}.png`,
         fullPage: true,
       });
+      if (mobile) await device.selectOption("desktop");
+    }
     await page.getByRole("button", { name: /^p95,/ }).click();
     await expect(page.getByText("95% finished in 283 ms or less")).toBeVisible();
     const slider = page.getByRole("slider", { name: "Explore intervals" });
@@ -91,6 +98,10 @@ test("CLS keeps scores separate from milliseconds throughout the dashboard", asy
   const captures = process.env.PERF_CAPTURES;
   if (captures && browserName === "chromium")
     await page.screenshot({ path: `${captures}/layout-desktop.png`, fullPage: true });
+  const largest = page.getByRole("button", { name: /Arcadia thread · Mobile/ });
+  const bar = largest.locator("span[aria-hidden] > span");
+  // Scores smaller than one must still use the full comparison scale.
+  expect(await bar.evaluate((el) => el.clientWidth / el.parentElement!.clientWidth)).toBeCloseTo(1);
   const slider = chart.getByRole("slider");
   await slider.focus();
   await slider.press("Home");
@@ -109,6 +120,17 @@ test("CLS keeps scores separate from milliseconds throughout the dashboard", asy
   await expect(scores.first()).not.toContainText(" ms");
   await page.setViewportSize({ width: 320, height: 700 });
   await fits(page);
+});
+
+test("low daily volume opens on an available trend without manufacturing p75 data", async ({
+  page,
+}) => {
+  await open(page, false, "mode=quiet");
+  await expect(page.getByText("50% finished in 134 ms or less")).toBeVisible();
+  await expect(page.getByRole("slider")).toBeVisible();
+  await page.getByRole("button", { name: /^p75,/ }).click();
+  await expect(page.getByText("No intervals have enough samples for p75.")).toBeVisible();
+  await expect(page.getByRole("slider")).toHaveCount(0);
 });
 
 test("a quiet day and an unreliable interval leave gaps, including on narrow screens", async ({

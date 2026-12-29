@@ -157,7 +157,8 @@ export default function PrivacyAndSecurityPage() {
             <p className="text-foreground">
               When sharing is on, Organic measures how quickly pages and chats open, how soon the
               app responds to input and how much the layout shifts. Only admins can see the combined
-              results. We use them to improve performance and stability.
+              results. We use them only to improve performance and stability. We never use them for
+              advertising or profiling.
             </p>
             <p className="mt-2 text-foreground">
               Each measurement has one value. A timing uses milliseconds. Cumulative Layout Shift
@@ -187,8 +188,8 @@ export default function PrivacyAndSecurityPage() {
             </p>
             <p className="mt-2 text-foreground">
               Turn sharing off in Settings → Privacy to stop new measurements across devices.
-              Previous samples cannot be looked up by account or removed individually. The retention
-              job removes samples older than 90 days.
+              Previous samples cannot be looked up by account or removed individually. When the
+              retention job runs, it removes samples older than 90 days by default.
             </p>
             <p className="mt-2 text-foreground">You can inspect the collection and storage code.</p>
             <ul className="mt-1 space-y-1">
