@@ -81,6 +81,19 @@ function layout(page: Page) {
   });
 }
 
+// The expanded attribute commits before ResizeObserver delivers the new dock height.
+// Check the first painted layout, including the actual hit targets.
+async function paintedLayout(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+
+  return layout(page);
+}
+
 for (const surface of ["aion", "arcadia"]) {
   test(`${surface}: a growing draft leaves the last reply's controls reachable`, async ({
     page,
@@ -90,7 +103,7 @@ for (const surface of ["aion", "arcadia"]) {
     await expect(row(page)).toHaveAttribute("data-expanded", "true");
     await expect(draft(page)).toHaveText(DRAFT);
 
-    const grown = await layout(page);
+    const grown = await paintedLayout(page);
 
     expect(grown.actionsReachable).toBe(true);
     expect(grown.fromEnd).toBeLessThanOrEqual(1);
@@ -101,11 +114,11 @@ for (const surface of ["aion", "arcadia"]) {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await expect(row(page)).toHaveAttribute("data-expanded", "false");
-    await page.waitForTimeout(100);
     await write(page, DRAFT);
     await expect(row(page)).toHaveAttribute("data-expanded", "true");
+    await expect(draft(page)).toHaveText(DRAFT);
 
-    const again = await layout(page);
+    const again = await paintedLayout(page);
 
     expect(again.actionsReachable).toBe(true);
     expect(again.fromEnd).toBeLessThanOrEqual(1);

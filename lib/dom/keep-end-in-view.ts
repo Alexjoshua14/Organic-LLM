@@ -28,16 +28,22 @@ export function keepEndInView(
 ): () => void {
   if (typeof ResizeObserver === "undefined") return () => {};
   let room = visibleRoom(scroller, content);
+  let lastTop = follower.isAtBottom ? follower.scrollTop : 0;
 
   const observer = new ResizeObserver(() => {
     const next = visibleRoom(scroller, content);
     const lost = room - next;
+    const previousTop = lastTop;
 
     room = next;
+    lastTop = follower.isAtBottom ? follower.scrollTop : 0;
     if (lost === 0 || !follower.isAtBottom) return;
-    // Moves by what was lost instead of jumping to the end, so a reply that is easing in keeps
-    // its pace. When room comes back the browser has already pulled the thread down.
-    if (lost > 0) follower.scrollTop += lost;
+    if (lost > 0) {
+      // WebKit can clamp scrollTop during a brief collapse and skip that resize notification.
+      // Anchor to the last observed position or any progress the reply has made since then.
+      follower.scrollTop = Math.max(previousTop, lastTop) + lost;
+      lastTop = follower.scrollTop;
+    }
     // The follower clears its own mark once a content resize has settled; this one is ours.
     if (follower.resizeDifference !== 0) return;
     follower.resizeDifference = lost;

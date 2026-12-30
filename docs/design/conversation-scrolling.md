@@ -49,8 +49,10 @@ which in practice asked for the exact end.
 - The end stays in view when the space around the thread changes, not only when the thread does
   ([`keepEndInView`](../../lib/dom/keep-end-in-view.ts)). The library watches the content's own
   height, so a composer that grew with its draft slid over the last reply's actions. The thread
-  moves by exactly the room it lost, before the frame is painted. A reader who has scrolled away
-  is never moved.
+  moves by the room it lost before the frame is painted. WebKit can pull the scroll position
+  back when a draft collapses and skip that intermediate resize if typing resumes immediately.
+  The next expansion uses the last observed position plus any progress made since then.
+  A reader who has scrolled away is never moved.
 
 ## The composer's height
 
