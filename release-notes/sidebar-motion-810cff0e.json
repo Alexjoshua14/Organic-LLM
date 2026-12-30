@@ -1,0 +1,5 @@
+{
+  "title": "The desktop sidebar opens and closes more smoothly",
+  "detail": "The sidebar, page and top controls now move together, even when you toggle again mid-slide. Turn on reduced motion to switch instantly.",
+  "path": "components/third-party/ui/sidebar.tsx"
+}
