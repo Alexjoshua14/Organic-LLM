@@ -352,8 +352,52 @@ test("the hidden thread takes no pointer input and no focus", async ({ page }) =
   await expect(closeButton(page)).toBeFocused();
 });
 
+/** How far the card is from the column it should fill, on its worst side. */
+function offColumn(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector("[data-message-dissection]")!.getBoundingClientRect();
+    const column = document
+      .querySelector("[data-dissection-layer] > [aria-hidden] > div")!
+      .getBoundingClientRect();
+
+    return Math.round(
+      Math.max(
+        Math.abs(box.top - column.top),
+        Math.abs(box.left - column.left),
+        Math.abs(box.width - column.width),
+        Math.abs(box.height - column.height)
+      )
+    );
+  });
+}
+
 test.describe("with motion", () => {
   test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  for (const surface of ["chat", "arcadia"]) {
+    test(`${surface}: the first open fills the column and never shows the page's skeleton`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openPage(page, false, `surface=${surface}&loading=1`);
+      await expect(page.locator('[data-dissect-origin="reply-3"]')).toBeVisible();
+      await page.evaluate(() => {
+        const seen = { skeleton: false };
+
+        Object.assign(window, { seen });
+        new MutationObserver(() => {
+          if (document.querySelector("[data-page-loading]")) seen.skeleton = true;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await dissect(page, "reply-3");
+      await expect.poll(() => offColumn(page), { timeout: 15_000 }).toBeLessThanOrEqual(1);
+      expect(
+        await page.evaluate(
+          () => (window as never as { seen: { skeleton: boolean } }).seen.skeleton
+        )
+      ).toBe(false);
+    });
+  }
 
   test("the card settles on its column even when frames are slow (COA-994)", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 664 });
@@ -370,26 +414,10 @@ test.describe("with motion", () => {
       requestAnimationFrame(block);
     });
     await dissect(page, "reply-3");
-    const offBy = () =>
-      page.evaluate(() => {
-        const box = document.querySelector("[data-message-dissection]")!.getBoundingClientRect();
-        const column = document
-          .querySelector("[data-dissection-layer] > [aria-hidden] > div")!
-          .getBoundingClientRect();
 
-        return Math.round(
-          Math.max(
-            Math.abs(box.top - column.top),
-            Math.abs(box.left - column.left),
-            Math.abs(box.width - column.width),
-            Math.abs(box.height - column.height)
-          )
-        );
-      });
-
-    await expect.poll(offBy, { timeout: 15_000 }).toBeLessThanOrEqual(1);
+    await expect.poll(() => offColumn(page), { timeout: 15_000 }).toBeLessThanOrEqual(1);
     await page.waitForTimeout(500);
-    expect(await offBy()).toBeLessThanOrEqual(1);
+    expect(await offColumn(page)).toBeLessThanOrEqual(1);
   });
 });
 

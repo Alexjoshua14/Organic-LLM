@@ -215,3 +215,31 @@ test("the composer's height reaches only the elements that use it", async ({ pag
   expect(heights.content).toBe(heights.root);
   expect(heights.message).toBe(0);
 });
+
+test("the thread keeps room for the composer after the page is hidden and revealed", async ({
+  page,
+}) => {
+  await openPage(page, false, "surface=arcadia&turns=10&loading=1");
+  await expect(page.locator("[data-dissect-origin]").last()).toBeVisible();
+  // The room itself: WebKit reported the right height while laying out with an old one.
+  const missing = () =>
+    page.evaluate(() => {
+      const dock = document.querySelector("[data-arcadia-chat-root] > .mt-auto")!;
+      const content = document.querySelector(".conversation-scroll")!.firstElementChild!;
+
+      return (
+        dock.getBoundingClientRect().height - parseFloat(getComputedStyle(content).paddingBottom)
+      );
+    });
+
+  await expect.poll(missing).toBeLessThanOrEqual(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("suspend-page")));
+  await expect(page.locator("[data-page-loading]")).toBeAttached();
+  await expect(page.locator("[data-page-loading]")).toHaveCount(0);
+  await expect.poll(missing).toBeLessThanOrEqual(0);
+
+  await draft(page).focus();
+  await write(page, DRAFT);
+  await expect(row(page)).toHaveAttribute("data-expanded", "true");
+  await expect.poll(missing).toBeLessThanOrEqual(0);
+});

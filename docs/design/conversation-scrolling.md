@@ -61,6 +61,12 @@ restyled every node in the thread each time a draft gained a line. An element th
 it from its parent with `.composer-clearance`, so every element between it and the chat root has to
 carry that class too.
 
+WebKit can lay out that inherited value with an old height, while still reporting the new one, which
+left the last reply under the composer. So
+[`publishComposerHeight`](../../lib/dom/composer-clearance.ts) also writes the height to each of
+those elements, and one that can mount later takes `INHERIT_COMPOSER_HEIGHT` as its inline style.
+Check the padding or position itself, not the property's computed value.
+
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
 

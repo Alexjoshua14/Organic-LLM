@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import "./zod-first";
 
+import { Suspense, use, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { chatContextValue } from "./browser-lab";
@@ -29,7 +30,8 @@ import { cn } from "@/lib/utils";
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
  * browser engine (tests/e2e/dissection.spec.ts). Synthetic thread, no server or account.
  * Query params: `surface` (chat | arcadia | aion), `sidebar` (open | closed), `turns` (more than 6 makes
- * the long replies of a working thread), `stream=1` (the next send streams a reply).
+ * the long replies of a working thread), `stream=1` (the next send streams a reply), `loading=1` (the
+ * route's loading boundary around the page; a `suspend-page` event suspends it for a moment).
  */
 const params = new URLSearchParams(window.location.search);
 const surface = params.get("surface");
@@ -237,8 +239,36 @@ const page =
     </Page>
   );
 
+const SUSPEND_MS = 100;
+
+/** Suspends the page as lazily loaded code would: React hides it, then reveals it again. */
+function SuspendOnEvent() {
+  const [loading, setLoading] = useState<Promise<void> | null>(null);
+
+  useEffect(() => {
+    const suspend = () =>
+      setLoading(new Promise<void>((resolve) => setTimeout(resolve, SUSPEND_MS)));
+
+    window.addEventListener("suspend-page", suspend);
+
+    return () => window.removeEventListener("suspend-page", suspend);
+  }, []);
+  if (loading) use(loading);
+
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <Providers>
-    <Shell>{page}</Shell>
+    <Shell>
+      {params.get("loading") === "1" ? (
+        <Suspense fallback={<div data-page-loading />}>
+          {page}
+          <SuspendOnEvent />
+        </Suspense>
+      ) : (
+        page
+      )}
+    </Shell>
   </Providers>
 );

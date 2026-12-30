@@ -17,7 +17,7 @@ import {
   type HttpChatTransportInitOptions,
   lastAssistantMessageIsCompleteWithToolCalls,
 } from "ai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
@@ -67,6 +67,7 @@ import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
 import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
+import { INHERIT_COMPOSER_HEIGHT, publishComposerHeight } from "@/lib/dom/composer-clearance";
 import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 import { PERF_PHASES } from "@/lib/perf/journeys";
@@ -257,7 +258,7 @@ export const Chat: React.FC<ChatProps> = ({
     if (!dock || !chat) return;
 
     const updateClearance = () => {
-      chat.style.setProperty("--arcadia-composer-height", `${dock.offsetHeight}px`);
+      publishComposerHeight(chat, dock.offsetHeight);
     };
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
@@ -267,7 +268,7 @@ export const Chat: React.FC<ChatProps> = ({
 
     return () => {
       observer?.disconnect();
-      chat.style.removeProperty("--arcadia-composer-height");
+      publishComposerHeight(chat, null);
     };
   }, []);
   const reduceMotion = useReducedMotion();
@@ -1201,6 +1202,7 @@ export const Chat: React.FC<ChatProps> = ({
                       ? "composer-clearance bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
                       : "bottom-14"
                   }
+                  style={overlayComposer ? INHERIT_COMPOSER_HEIGHT : undefined}
                 />
               </Conversation>
               {/*
@@ -1219,20 +1221,28 @@ export const Chat: React.FC<ChatProps> = ({
                         : "bottom-0",
                     ].join(" ")}
                     data-dissection-shield
+                    style={overlayComposer ? INHERIT_COMPOSER_HEIGHT : undefined}
                   />
                 ) : null}
-                {dissection ? (
-                  <MessageDissectionLayer
-                    messageId={dissection.messageId}
-                    messages={messages}
-                    overlayComposer={overlayComposer}
-                    phase={dissection.phase}
-                    stageRef={conversationStageRef}
-                    threadId={id}
-                    onClosed={finishCloseDissection}
-                    onRequestClose={requestCloseDissection}
-                  />
-                ) : null}
+                {/*
+                 * The card's code loads on first use. Without a boundary here the page's own takes
+                 * over: the thread flashes to its loading skeleton, and the card is revealed before
+                 * the stage it measures, so it is never placed.
+                 */}
+                <Suspense fallback={null}>
+                  {dissection ? (
+                    <MessageDissectionLayer
+                      messageId={dissection.messageId}
+                      messages={messages}
+                      overlayComposer={overlayComposer}
+                      phase={dissection.phase}
+                      stageRef={conversationStageRef}
+                      threadId={id}
+                      onClosed={finishCloseDissection}
+                      onRequestClose={requestCloseDissection}
+                    />
+                  ) : null}
+                </Suspense>
               </div>
             </div>
           </MessageDissectionProvider>

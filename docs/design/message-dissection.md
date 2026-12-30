@@ -32,6 +32,9 @@ into a card showing what went into it. The card covers:
     makes any ancestor's class matter. State is `data-dissection-thread` instead.
   - a new last sibling, in WebKit: Tailwind's `space-y-*` uses `:not(:last-child)`, which restyles
     every earlier sibling. The card mounts inside an always-present `data-dissection-host`.
+- **The card has its own loading boundary.** Its code loads on first use. Without the boundary, the
+  first open suspended the whole page: the thread flashed to its loading skeleton and the card
+  stayed unplaced in the stage's corner.
 - The trade: Find and Select All can still reach the hidden thread's text, which `inert` prevented.
 - Shell chrome (sidebar trigger, control cluster, composer) does not move. The column uses
   `triggerInsetY` from `lib/layout/nav-chrome.ts` for the phone safe area and keeps the full

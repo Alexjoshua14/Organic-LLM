@@ -1,8 +1,9 @@
 /*
  * The height of the composer dock floating over the transcript, set on the chat root as the dock
  * grows. Not inherited: an inherited value restyles every node in the thread each time a draft
- * gains a line. The few elements that use it take it from their parent with
- * `.composer-clearance`, so each one's parent has to carry it too.
+ * gains a line. The few elements that use it carry `.composer-clearance`, and so does each one's
+ * parent. `publishComposerHeight` (lib/dom/composer-clearance.ts) also writes the height to them,
+ * because WebKit can lay out the `inherit` below with an old one.
  */
 @property --arcadia-composer-height {
   syntax: "<length>";
