@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "strata-work.spec.ts",
+  testMatch: ["strata-work.spec.ts", "strata-work-offline.spec.ts"],
   outputDir: join(tmpdir(), "organic-strata-work-results"),
   timeout: 120_000,
   workers: 1,

@@ -9,7 +9,7 @@
  * Usage: bun tests/fixtures/build-browser-fixture.ts <entry.tsx> <outfile.js> [sheets.json]
  */
 import { appReactPlugin } from "../helpers/app-react";
-import { strataWorkBrowser } from "./strata-work-browser";
+import { strataWorkBrowser, strataNavigation } from "./strata-work-browser";
 
 const [entry, outfile, sheetList] = process.argv.slice(2);
 
@@ -24,7 +24,8 @@ const result = await Bun.build({
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   plugins: [
     appReactPlugin,
-    ...(entry.endsWith("strata-work-harness.tsx") ? [strataWorkBrowser] : []),
+    ...(entry.endsWith("strata-work-harness.tsx") ? [strataNavigation, strataWorkBrowser] : []),
+    ...(entry.endsWith("strata-work-trial.tsx") ? [strataNavigation] : []),
     {
       name: "drop-css-imports",
       setup(build) {

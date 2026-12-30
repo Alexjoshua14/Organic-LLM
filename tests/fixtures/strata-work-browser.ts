@@ -1,6 +1,6 @@
 // Only replace the host router and account/server boundaries. Actual route components,
 // editors, save queue and encrypted localStorage are the production modules.
-export const strataWorkBrowser: Bun.BunPlugin = {
+export const strataNavigation: Bun.BunPlugin = {
   name: "local-strata-navigation",
   setup(build) {
     build.onResolve({ filter: /^next\/(link|navigation)$/ }, (args) => ({
@@ -21,6 +21,12 @@ export const strataWorkBrowser: Bun.BunPlugin = {
         export const redirect = () => {}, notFound = () => {};`,
       loader: "jsx",
     }));
+  },
+};
+
+export const strataWorkBrowser: Bun.BunPlugin = {
+  name: "synthetic-account",
+  setup(build) {
     build.onLoad({ filter: /\/hooks\/use-gateway-visibility\.ts$/ }, () => ({
       contents:
         "export const useGatewayVisibility = () => ({visible:true}); export const GatewayVisibilityProvider = ({children}) => children;",
