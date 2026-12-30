@@ -1,0 +1,5 @@
+{
+  "title": "Organic can read a subagent's whole report",
+  "detail": "Long subagent reports are now read from the start, a page at a time, instead of only the end. A subagent that runs out of time also reports from everything it had already looked up.",
+  "path": "lib/llm/subagents/orchestrator/read-subagent-thread-tool.ts"
+}

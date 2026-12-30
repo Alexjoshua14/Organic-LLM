@@ -22,7 +22,7 @@ function setGlobalProperty(name: string, value: unknown) {
  */
 function patchFocusForReactAria(win: JSDOMWindow): void {
   const ctors = [win.HTMLElement, win.Element, win.SVGElement].filter(
-    (C): C is typeof win.HTMLElement => Boolean(C?.prototype),
+    (C): C is typeof win.HTMLElement => Boolean(C?.prototype)
   );
   for (const C of ctors) {
     const proto = C.prototype as HTMLElement;
@@ -76,6 +76,8 @@ export function installTestJsdom(): void {
   setGlobalProperty("SVGElement", dom.window.SVGElement);
   setGlobalProperty("Node", dom.window.Node);
   setGlobalProperty("Event", dom.window.Event);
+  // Radix calls EventTarget.prototype methods directly on jsdom elements.
+  setGlobalProperty("EventTarget", dom.window.EventTarget);
   setGlobalProperty("CustomEvent", dom.window.CustomEvent);
   setGlobalProperty("NodeFilter", dom.window.NodeFilter);
   setGlobalProperty("MouseEvent", dom.window.MouseEvent);

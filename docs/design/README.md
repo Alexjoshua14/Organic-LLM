@@ -11,6 +11,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Stage grid](./stage-grid.md) | Quiet grid entry/exit, compositor-only layers, no interaction delay |
 | [Code blocks](./code-blocks.md) | Default fenced-code block, palettes, highlighting cost and the streaming rule |
 | [Lumen](./lumen.md) | Natural light in dark mode, shadow in light mode: tokens, intensities, rules for new surfaces |
+| [Rollover](./rollover.md) | A toggle's label: letters ripple on hover and roll to the other wording. Timings and rules |
 | [Focus feedback](./focus-feedback.md) | Lumen-based keyboard focus, shared controls and system-color fallback |
 | [Blog layout](./blog-layout.md) | Article shell, reading measure, bento index, glass Lumen cards |
 | [Gen UI choice buttons](./gen-ui-choice.md) | Fixed-option questions, keyboard interaction, and collapse timing |
@@ -29,13 +30,16 @@ feel — so improvements stay consistent and do not regress quality.
 | [Glass distortion](./glass-distortion.md) | Opt-in refraction of owned backgrounds, Safari compatibility |
 | [Liquid chrome materials](./liquid-chrome-materials.md) | Light-mode paper and ink, dark-mode preservation, refraction and fallback parity |
 | [CoreInput Next](./core-input-next.md) | Arcadia's default composer, anchored settings, focus Lumen, non-modal model/effort pickers and classic fallback |
+| [Arcadia shells](./arcadia-shell.md) | Comparing conversation, recipient and decision layouts in the prototype lab |
 | [CoreInput compact reflow](./core-input-compact-reflow.md) | One-line composer that stacks as text grows: layout, when it stacks, glide timing |
 | [CoreInput snapshot morph](./core-input-morph.md) | Composer settings morphing between threads, areas, and `/btw`; fast-forward on touch |
+| [CoreInput send key](./core-input-submit-key.md) | The send-key preference, its safety rules, the sequence timeout and the hint beside Send |
 | [Thread tuning](./thread-tuning.md) | Intent and persona panel, the animated pencil beside Auto, rejected-input shake, intake trust chain |
 | [Message dissection](./message-dissection.md) | Reply → dissection card morph, hidden-but-mounted thread, title in under 125 ms |
 | [Motion & character text timing](./motion-and-text-timing.md) | Any char-by-char / stagger / status-label / loading-state animation |
 | [Sidebar session signals](./sidebar-session-signals.md) | Sidebar rows: experience glyphs, working / new / live signals, gaze hierarchy |
 | [Onboarding](./onboarding.md) | Welcome card, the Guide, feature tips: pacing, dismissal, non-blocking presentation |
+| [Composer lessons](./composer-onboarding.md) | In-place CoreInput lessons: the lesson tab, finish-by-doing, mastery, cue and keycap motion |
 | [⌘K launcher](./launcher.md) | The idea switcher: real homepage input, recent-idea cards, no-scroll layout, in-memory cues |
 | [Adaptive background](../adaptive-background.md) + [timing](../adaptive-background-timing.md) | Ambient dim / focus atmospheres |
 | [Organic presence](../organic-presence.md) | Presence indicators and ambient life |

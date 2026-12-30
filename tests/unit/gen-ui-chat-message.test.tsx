@@ -459,7 +459,7 @@ describe("ChatMessage activity trail", () => {
 
     view.rerender(reply([first, read], { 0: 8_000 }));
     expect(view.getByRole("button", { name: "Thought for 8s" })).toBe(trigger);
-    const details = view.getByRole("button", { name: "Details" });
+    const details = view.getByRole("button", { name: /Activity trace for Ergon/ });
     fireEvent.click(details);
 
     const prefix: UIMessage["parts"] = [first, read, { type: "step-start" }];
@@ -487,7 +487,7 @@ describe("ChatMessage activity trail", () => {
     expect(view.getByRole("heading", { name: "Results" }).tagName).toBe("H2");
     expect(view.getByText("One match found.").tagName).toBe("LI");
     expect(view.container.querySelectorAll(".chat-reasoning")).toHaveLength(1);
-    expect(view.getByRole("button", { name: "Details" })).toBe(details);
+    expect(view.getByRole("button", { name: /Activity trace for Ergon/ })).toBe(details);
     expect(details.getAttribute("aria-expanded")).toBe("true");
     expect(details.closest(".chat-reasoning")).toBeNull();
     expect(view.getByText("The answer.").closest(".chat-reasoning")).toBeNull();

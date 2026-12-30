@@ -6,8 +6,9 @@
 @import "tw-animate-css";
 @import "./FocusFeedback.css";
 @import "./CodePalette.css";
-/* Lumen ships as @coalescence-labs/design (llm/design); Organic uses its source. */
+/* Lumen and Rollover ship as @coalescence-labs/design (llm/design); Organic uses its source. */
 @import "../llm/design/css/lumen.css";
+@import "../llm/design/css/rollover.css";
 @import "../llm/design/css/tailwind.css";
 
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";
@@ -329,10 +330,6 @@
   h6 {
     @apply cursor-default select-none font-commissioner;
   }
-
-  .page-transform {
-    @apply transition-all duration-150;
-  }
 }
 
 /* User font preference (applied by FontProvider) */
@@ -437,6 +434,33 @@ body.font-theme-commissioner {
 @media (min-width: 768px) {
   :root {
     --workspace-chrome-top: 0px;
+  }
+
+  /* The rail, its reserved width, the page inset and the corner controls move together.
+     Native transitions reverse from the current position on a second toggle. */
+  .sidebar-motion {
+    @apply duration-200 ease-in-out;
+  }
+
+  [data-sidebar-state="expanded"] .sidebar-motion {
+    @apply duration-250;
+  }
+
+  /* The toggle stays fixed. Clear its hit area before the title travels behind it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar-wordmark {
+      @apply transition-opacity delay-150 duration-100 ease-out;
+    }
+
+    [data-collapsible="offcanvas"] .sidebar-wordmark {
+      @apply opacity-0 delay-0 duration-75;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-motion {
+      transition-property: none;
+    }
   }
 
   main.app-shell:has([data-page-nav-row]) {
@@ -643,10 +667,16 @@ body.font-theme-commissioner {
   box-shadow: var(--cl-lumen-shadow-hover);
 }
 
-/* A small dark-mode lift beneath the material; both renderers retain linked dot opacity. */
+/*
+ * A small dark-mode lift beneath the material; both renderers retain linked dot opacity.
+ * A mark given its own colour (`dotClassName`, marked `data-dot-tone`) keeps that ink.
+ */
 .dark .organic-agent-dot-grid {
-  color: oklch(0.99 0.003 145);
   filter: drop-shadow(0 0 0.65px rgb(255 255 255 / 0.18));
+}
+
+.dark .organic-agent-dot-grid:not([data-dot-tone]) {
+  color: oklch(0.99 0.003 145);
 }
 
 /*

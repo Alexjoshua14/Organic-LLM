@@ -58,7 +58,7 @@ You see each subagent thread twice: PREVIOUS is its state the last time you flag
 
 Count as notable when something changed that the orchestrator should know about or act on:
 - a subagent finished and produced a new outcome
-- a subagent failed or stalled (status blocked)
+- a subagent failed or stalled (status blocked), or a limit ended its run early
 - a result needs a decision, or the subagent asked a question
 - the user gave a subagent a new request directly in its thread
 
@@ -77,6 +77,7 @@ function formatSnapshots(snapshots: ReadonlyArray<SubagentThreadSnapshot>): stri
       [
         `- threadId=${s.threadId} agentId=${s.agentId} ${s.name} (${s.role}) status=${s.status}`,
         `  assignment: ${s.lastGoal ?? "(none)"}`,
+        ...(s.lastFinish ? [`  how it ended: ${s.lastFinish}`] : []),
         `  outcome: ${s.lastOutcome ?? "(none)"}`,
       ].join("\n")
     )

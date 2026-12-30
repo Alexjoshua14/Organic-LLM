@@ -1,0 +1,5 @@
+{
+  "title": "Open an Ergon ticket on the side",
+  "detail": "Ask “/btw show me COA 1043” and the ticket opens beside your chat, or in a drawer on a phone. You can also describe a ticket and Organic will look for it.",
+  "path": "components/chat/btw/side-ticket.tsx"
+}

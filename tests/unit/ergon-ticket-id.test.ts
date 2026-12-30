@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   extractGithubPullRefs,
+  normalizeErgonTicketId,
   parseErgonTicketId,
   splitErgonTicketMentions,
 } from "@/lib/chat/ergon-ticket-id";
@@ -17,6 +18,19 @@ describe("parseErgonTicketId", () => {
     expect(parseErgonTicketId("COA")).toBeNull();
     expect(parseErgonTicketId("https://example.com/COA-1")).toBeNull();
     expect(parseErgonTicketId(12)).toBeNull();
+  });
+});
+
+describe("normalizeErgonTicketId", () => {
+  test("accepts an id the way people type it", () => {
+    for (const typed of ["COA 1043", "COA-1043", "coa1043", " coa - 1043 ", "Coa_1043", "COA–1043"])
+      expect(normalizeErgonTicketId(typed), typed).toBe("COA-1043");
+    expect(normalizeErgonTicketId("A1 23")).toBe("A1-23");
+  });
+
+  test("rejects text that names no single ticket", () => {
+    for (const typed of ["1043", "COA", "ticket COA 1043", "COA 10 43", "", "Q12"])
+      expect(normalizeErgonTicketId(typed), typed).toBeNull();
   });
 });
 

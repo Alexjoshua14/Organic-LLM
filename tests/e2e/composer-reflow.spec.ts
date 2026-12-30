@@ -26,7 +26,7 @@ const html = () => `<!doctype html><html><head><meta charset="utf-8">
 <style>${css}</style>
 <style>body{margin:0;padding:16px;font-family:system-ui,sans-serif}</style>
 </head><body class="bg-background text-foreground"><div id="root"></div>
-<script src="/fixture.js"></script></body></html>`;
+<script type="module" src="/fixture.js"></script></body></html>`;
 
 test.beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "organic-composer-reflow-"));

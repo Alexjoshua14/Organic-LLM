@@ -23,12 +23,13 @@ const settings: CoreInputSettings = {
   memories: true,
   speechFriendly: true,
 };
-const flags = {
+const composerFlags = {
   experimentalContextEffort: true,
   experimentalArcadiaMarkdownPreview: true,
   experimentalThreadTuning: true,
   classicArcadiaComposer: true,
 };
+const flags = { ...composerFlags, arcadiaMultiagentDefaultOff: true };
 const row = (key: string, value = settings): [number, number] => [
   hashScopeKey(key),
   encodeSnapshot(value),
@@ -45,7 +46,7 @@ describe("CoreInput settings cookie", () => {
     );
 
     expect(resolveCookieSettings(cookie, scope)).toEqual({
-      ...flags,
+      ...composerFlags,
       scopeKey: scope.key,
       settings,
     });
@@ -98,12 +99,14 @@ describe("CoreInput settings cookie", () => {
       "experimentalContextEffort",
       "experimentalArcadiaMarkdownPreview",
       "experimentalThreadTuning",
+      "arcadiaMultiagentDefaultOff",
       "classicArcadiaComposer",
     ] as const) {
       const cookie = {
         experimentalContextEffort: false,
         experimentalArcadiaMarkdownPreview: false,
         experimentalThreadTuning: false,
+        arcadiaMultiagentDefaultOff: false,
         classicArcadiaComposer: false,
         [only]: true,
         entries,

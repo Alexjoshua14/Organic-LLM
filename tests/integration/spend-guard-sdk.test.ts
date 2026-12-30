@@ -11,7 +11,11 @@ import { generateObject } from "../../node_modules/ai/src/generate-object/genera
 import { isStepCount } from "../../node_modules/ai/src/generate-text/stop-condition";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { evaluatePlanBudget } from "@/lib/plans/plan-tags";
-import { withSubagentCostLimits } from "@/lib/llm/subagents/worker/cost-limits";
+import {
+  subagentRunLimits,
+  withSubagentCostLimits,
+} from "@/lib/llm/subagents/worker/cost-limits";
+import { models } from "@/lib/schemas/chat-models";
 import { createMemorySpendStore, createSpendGuard } from "@/lib/spend-guard/guard";
 import { meterDecisionModel, meterProviderModel } from "@/lib/spend-guard/model";
 import { SPEND_POLICY, type SpendPolicy } from "@/lib/spend-guard/policy";
@@ -120,7 +124,9 @@ describe("account admission at the SDK provider boundary", () => {
   });
 
   test("a worker cannot buy a second step after the first bill consumes its window", async () => {
-    const { hooks, snapshot } = fixture({ rollingCapMicros: 200_000 });
+    const modelId = models.anthropic.haiku.id;
+    const { hooks, snapshot } = fixture({ rollingCapMicros: 200_000 }, modelId);
+    const onStepReady = mock();
     const model = new MockLanguageModelV4({
       doGenerate: {
         ...finished,
@@ -136,6 +142,8 @@ describe("account admission at the SDK provider boundary", () => {
         prompt: "Look it up",
         maxRetries: 0,
         ...withSubagentCostLimits(hooks, {
+          modelId,
+          onStepReady,
           instructions: "Gather evidence",
           toolSchemaText: "[]",
           research: true,
@@ -145,7 +153,13 @@ describe("account admission at the SDK provider boundary", () => {
       })
     ).rejects.toThrow("spend_limit");
     expect(model.doGenerateCalls).toHaveLength(1);
-    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(4000);
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(
+      subagentRunLimits(true, modelId).maxOutputTokens
+    );
+    // The worker prepared the next step and saved its progress before admission refused it.
+    expect(onStepReady).toHaveBeenCalledTimes(2);
+    expect(onStepReady.mock.calls[0][0].steps).toHaveLength(0);
+    expect(onStepReady.mock.calls[1][0].steps).toHaveLength(1);
     expect((await snapshot()).availableMicros).toBe(0);
   });
 

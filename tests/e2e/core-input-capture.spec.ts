@@ -154,6 +154,8 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
   await expect(model).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
+  // The portal can be visible before the picker moves focus on the next frame.
+  await expect(page.getByRole("menuitemradio", { checked: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(model).toBeFocused();

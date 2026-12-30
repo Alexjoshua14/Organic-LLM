@@ -180,6 +180,14 @@ After burn-in settles, sustain uses **`ShinyText`** at `5s` (`PROCESSING_TEXT_BU
 — the same primitive and speed as legacy `ChatThinking`. Burn chars settle on
 `--ptb-shine-dim` (`#b5b5b5`), matching ShinyText at `background-position: 100%`.
 
+### Compaction row
+
+`/compact` reports in the thread, not in a toast: a `ThreadCompactionNotice` row under the
+message it was asked after, on the same icon-and-label line as the reasoning row. "Compacting
+context" uses the standard processing shimmer unchanged; the same row then burns into the result
+and stays there as a marker, in `--muted-foreground` because it is no longer an activity label.
+"Nothing to compact" and failures leave once the thread moves on.
+
 ### Title regeneration indication
 
 Sidebar and collapsed-thread titles stay in **one line box** (`thread-title` / `thread-title-line`).
@@ -217,6 +225,11 @@ links, code, and diagrams usable.
 Streaming keeps earlier graphemes steady, including when a new chunk follows a pause. Previously
 displayed lines stay steady on reopening or hydration. Reduced motion and forced colors show the
 words immediately.
+
+### Toggle labels
+
+A toggle whose label changes ("Show more" to "Show less") uses [Rollover](./rollover.md), from
+`@coalescence-labs/design`. Its timings and approved range live there.
 
 ### Accessibility
 
@@ -274,6 +287,20 @@ styles, so these checks verify clipping geometry rather than the full applicatio
 The browser executables must match the installed Playwright version; optional
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` and `PLAYWRIGHT_WEBKIT_EXECUTABLE_PATH` overrides support
 existing compatible test binaries.
+
+## Desktop sidebar
+
+The rail, its reserved width, the inset page and the top controls share `.sidebar-motion` in
+`styles/globals.css`. The Tailwind ease-in-out curve keeps those edges together over 250 ms on
+open and 200 ms on close. A second toggle reverses the native transitions in place. The rail
+uses translate, while the width transition keeps the composer inside its pane.
+
+The fixed toggle sits in the title's path. The title fades out in the first 75 ms of closing
+and fades in over the final 100 ms of opening, after it clears the toggle. Reduced motion
+skips both the travel and the fade. Mobile keeps its separate sheet.
+
+`tests/e2e/sidebar-motion.spec.ts` samples intermediate frames in the actual Arcadia shell
+fixture and checks rapid keyboard reversals, draft focus, a tall desktop and the phone sheet.
 
 ## Multiagent recipient disclosure
 

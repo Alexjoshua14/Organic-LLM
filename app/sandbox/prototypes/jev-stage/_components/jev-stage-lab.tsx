@@ -165,17 +165,19 @@ export function JevStageLab() {
             agentState={agentState}
             conversationRail={conversationRail}
             pageNavigation={
-              <Link
-                aria-label="Back to prototypes"
-                className="organic-focus flex min-h-11 min-w-11 shrink-0 items-center text-sm text-muted-foreground @sm:pe-inset-sm"
-                data-dim-background
-                href="/sandbox/prototypes"
-              >
-                <span className="grid size-11 place-items-center md:size-9">
-                  <ArrowLeft aria-hidden className="size-4" />
-                </span>
-                <span className="hidden @sm:inline">Prototypes</span>
-              </Link>
+              <>
+                <Link
+                  aria-label="Back to prototypes"
+                  className="organic-focus flex min-h-11 min-w-11 shrink-0 items-center text-sm text-muted-foreground @sm:pe-inset-sm"
+                  data-dim-background
+                  href="/sandbox/prototypes"
+                >
+                  <span className="grid size-11 place-items-center md:size-9">
+                    <ArrowLeft aria-hidden className="size-4" />
+                  </span>
+                  <span className="hidden @sm:inline">Prototypes</span>
+                </Link>
+              </>
             }
             composerPlaceholder={
               interruption ? interruptionPlaceholder(interruption) : "Ask Organic…"

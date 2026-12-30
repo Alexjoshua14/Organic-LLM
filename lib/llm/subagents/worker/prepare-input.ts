@@ -22,6 +22,7 @@ import { allowedWhenReadOnly, assignmentAccess, readOnlyInstructions } from "./t
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
@@ -81,6 +82,7 @@ function filterWorkerToolInstructions(
     );
   }
   if ("ergon_start_agent_run" in tools) lines.push(ERGON_AGENT_INSTRUCTIONS);
+  if ("ergon_save_issue" in tools) lines.push(writeReceiptInstructions().trim());
 
   return lines.join("\n");
 }
@@ -314,18 +316,21 @@ export async function inspectWorkerInput(
     assignment: args.assignment,
     toolAllowlist: args.toolAllowlist,
   });
-  const tools: WorkerToolInventory = {
-    available: prepared.availableToolNames,
-    effective: Object.keys(prepared.tools).sort(),
-    callable: subagentToolsCallable(args.modelId, prepared.research),
-  };
-
   const inspection = estimateWorkerInput({
     instructions: prepared.instructions,
     toolSchemaText: prepared.toolSchemaText,
     messages,
     modelId: args.modelId,
   });
+  const tools: WorkerToolInventory = {
+    available: prepared.availableToolNames,
+    effective: Object.keys(prepared.tools).sort(),
+    // Input over the limit is trimmed to it, here or on the run's first step.
+    callable: subagentToolsCallable(
+      args.modelId,
+      Math.min(inspection.budget.estimatedInputTokens, SUBAGENT_MAX_INPUT_TOKENS)
+    ),
+  };
 
   if (!inspection.fits && contextMode === "continue" && history.length > 0) {
     const trimmed = await trimWorkerHistoryToBudget({

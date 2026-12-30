@@ -17,6 +17,7 @@ const CHAT_LAZY_PANELS = [
   "./arcadia-chat-settings-dialog",
   "./chat-style-picker",
   "./btw/btw-panel",
+  "./btw/side-ticket",
   "./thread-tuning/thread-tuning-panel",
   "./dissection/message-dissection-layer",
   "@/components/personas/persona-starters",

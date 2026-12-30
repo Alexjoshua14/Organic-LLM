@@ -1,0 +1,5 @@
+{
+  "title": "Subagents have more room to finish their work",
+  "detail": "Subagents can write longer reports, read more and take more steps, within a set cost limit. If one is cut off, it tries a shorter report, and its unfinished draft is kept.",
+  "path": "lib/llm/subagents/worker/cost-limits.ts"
+}

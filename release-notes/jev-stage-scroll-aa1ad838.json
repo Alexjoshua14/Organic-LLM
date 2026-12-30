@@ -1,0 +1,5 @@
+{
+  "title": "Jev Stage stays in place while you scroll",
+  "detail": "Read a long reply from start to finish without shifting the orb or the input box, even with the sidebar open.",
+  "path": "app/sandbox/prototypes/jev-stage/page.tsx"
+}

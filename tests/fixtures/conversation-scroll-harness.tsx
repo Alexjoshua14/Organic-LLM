@@ -14,6 +14,8 @@ declare global {
       append: () => void;
       growEarlier: () => void;
       collapseEarlier: () => void;
+      /** Grows the reply a line or so at a time, at about the pace a model writes. */
+      drip: (on: boolean) => void;
       resizeComposer: () => void;
       stream: () => void;
       switchThread: () => void;
@@ -37,12 +39,15 @@ function Fixture() {
   const [tallComposer, setTallComposer] = useState(false);
   const [thread, setThread] = useState(0);
   const [streaming, setStreaming] = useState(false);
+  const [dripping, setDripping] = useState(false);
+  const [replyHeight, setReplyHeight] = useState(0);
 
   useEffect(() => {
     window.scrollFixture = {
       append: () => setExtra((value) => value + 12),
       growEarlier: () => setEarlierHeight((value) => value + 180),
       collapseEarlier: () => setEarlierHeight(0),
+      drip: setDripping,
       resizeComposer: () => setTallComposer((value) => !value),
       stream: () => setStreaming(true),
       switchThread: () => setThread((value) => value + 1),
@@ -61,6 +66,14 @@ function Fixture() {
 
     return () => window.clearInterval(timer);
   }, [streaming]);
+
+  useEffect(() => {
+    if (!dripping) return;
+
+    const timer = window.setInterval(() => setReplyHeight((value) => value + 10), 50);
+
+    return () => window.clearInterval(timer);
+  }, [dripping]);
 
   const options = new URLSearchParams(window.location.search);
 
@@ -89,6 +102,7 @@ function Fixture() {
               <p key={index}>{PARAGRAPH}</p>
             ))}
           </div>
+          <div data-reply style={{ height: replyHeight, flexShrink: 0 }} />
         </ConversationContent>
         <FollowState />
         <ConversationScrollButton className="fixture-jump" />

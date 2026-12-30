@@ -50,6 +50,47 @@ const COMMENT = {
   toolCallId: "comment",
   input: { issueId: "ATLAS-23", body: "The proof is ready for the evening review." },
 } as const;
+const foundIssues = (from: number) =>
+  Array.from({ length: 10 }, (_, index) => ({ id: `ATLAS-${from + index}` }));
+/** One line of work, with thinking between its calls. */
+const WORK: UIMessage["parts"] = [
+  {
+    ...SEARCH,
+    toolCallId: "work-search",
+    state: "output-available",
+    output: { issues: foundIssues(40) },
+  },
+  { type: "reasoning", text: "Widen the search before choosing a label." },
+  {
+    ...SEARCH,
+    toolCallId: "work-search-again",
+    input: { query: "observatory", project: "Atlas" },
+    state: "output-available",
+    output: { issues: foundIssues(50) },
+  },
+  {
+    type: "tool-ergon_list_issue_labels",
+    toolCallId: "work-labels",
+    state: "output-available",
+    input: {},
+    output: { labels: [{ id: "charts" }, { id: "optics" }, { id: "archive" }] },
+  },
+  { type: "reasoning", text: "Charts fits best." },
+  {
+    type: "tool-ergon_save_issue",
+    toolCallId: "work-update",
+    state: "output-available",
+    input: { id: "ATLAS-23", labels: ["Charts"] },
+    output: { ...ISSUES[1], status: "In Progress" },
+  },
+  {
+    type: "tool-ergon_get_issue",
+    toolCallId: "work-read",
+    state: "output-available",
+    input: { id: "ATLAS-23" },
+    output: ISSUES[1],
+  },
+];
 const FIXTURES: { title: string; parts: UIMessage["parts"] }[] = [
   { title: "Read in progress", parts: [{ ...SEARCH, state: "input-streaming" }] },
   { title: "Write in progress", parts: [{ ...CREATE, state: "input-available" }] },
@@ -71,6 +112,7 @@ const FIXTURES: { title: string; parts: UIMessage["parts"] }[] = [
 
 export function ConnectorActivityFixtures() {
   const [commentPosted, setCommentPosted] = useState(false);
+  const [workDone, setWorkDone] = useState(1);
   const groupedParts: UIMessage["parts"] = [
     LISTED,
     { type: "step-start" },
@@ -88,6 +130,21 @@ export function ConnectorActivityFixtures() {
   return (
     <div className="space-y-stack-xl">
       <h1 className="text-2xl font-semibold text-foreground">Ergon in chat</h1>
+      <section className="space-y-stack-sm">
+        <h2 className="text-sm font-medium text-muted-foreground">One line of work</h2>
+        <ChatMessage
+          embedded
+          message={{ id: "work", role: "assistant", parts: WORK.slice(0, workDone) }}
+          showActions={false}
+        />
+        <button
+          className="organic-focus min-h-11 cursor-pointer rounded-md border border-border px-inset-sm text-sm text-muted-foreground hover:text-foreground"
+          type="button"
+          onClick={() => setWorkDone(workDone === WORK.length ? 1 : workDone + 1)}
+        >
+          {workDone === WORK.length ? "Start again" : "Next step"}
+        </button>
+      </section>
       {FIXTURES.map(({ title, parts }) => (
         <section key={title} className="space-y-stack-sm">
           <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>

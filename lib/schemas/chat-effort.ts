@@ -15,7 +15,7 @@ import { AUTO_RESOLVED_SONNET_MODEL_ID } from "@/lib/schemas/chat-models";
  * Sources:
  * - OpenAI reasoning.effort (model-dependent: none|minimal|low|medium|high|xhigh|max)
  * - Anthropic adaptive thinking + output effort (low|medium|high|xhigh|max) or budget_tokens
- * - Google thinkingLevel (minimal|low|medium|high) / thinkingBudget (Gemini 2.5)
+ * - Google thinkingLevel (minimal|low|medium|high|xhigh) / thinkingBudget (Gemini 2.5)
  */
 export const CHAT_EFFORT_LEVELS = [
   { id: "auto", name: "Auto" },
@@ -68,13 +68,13 @@ export type EffortCapability = {
   levels: Exclude<ChatEffortLevel, "auto">[];
 };
 
-/** GPT-6 Astra — no `none` / `minimal`; gateway lists low through max. */
+/** GPT-6 Astra and Sol require at least low effort. */
 const OPENAI_GPT6: EffortCapability = {
   configurable: true,
   levels: ["low", "medium", "high", "xhigh", "max"],
 };
 
-const OPENAI_GPT56: EffortCapability = {
+const OPENAI_WITH_NONE_AND_MAX: EffortCapability = {
   configurable: true,
   levels: ["none", "low", "medium", "high", "xhigh", "max"],
 };
@@ -120,6 +120,16 @@ const GOOGLE_FLASH_LEVELS: EffortCapability = {
 const GOOGLE_PRO_LEVELS: EffortCapability = {
   configurable: true,
   levels: ["low", "medium", "high"],
+};
+
+const GOOGLE_HELIUM_LEVELS: EffortCapability = {
+  configurable: true,
+  levels: ["minimal", "low", "medium", "high", "xhigh"],
+};
+
+const GOOGLE_HYDROGEN_NEON_LEVELS: EffortCapability = {
+  configurable: true,
+  levels: ["low", "medium", "high", "xhigh"],
 };
 
 /** Gemini 2.5 Flash — budget; thinking can be disabled (0). */
@@ -179,8 +189,9 @@ export function getEffortCapabilityForModel(modelId: string): EffortCapability {
   const slug = stripProviderPrefix(modelId).toLowerCase();
 
   if (provider === "openai") {
+    if (slug === "gpt-6.1-terra" || slug === "gpt-6-luna") return OPENAI_WITH_NONE_AND_MAX;
     if (slug.includes("gpt-6")) return OPENAI_GPT6;
-    if (slug.includes("gpt-5.6")) return OPENAI_GPT56;
+    if (slug.includes("gpt-5.6")) return OPENAI_WITH_NONE_AND_MAX;
     if (slug.includes("gpt-5.5-pro") || /gpt-5\.5.*-pro/.test(slug)) return OPENAI_GPT55_PRO;
     if (slug.includes("gpt-5.5")) return OPENAI_GPT55;
     if (slug.includes("gpt-5.4") || slug.includes("gpt-5.3") || slug.includes("gpt-5.2")) {
@@ -226,7 +237,10 @@ export function getEffortCapabilityForModel(modelId: string): EffortCapability {
     if (slug.includes("3.1-pro") || (slug.includes("3-pro") && !slug.includes("flash"))) {
       return GOOGLE_PRO_LEVELS;
     }
-    // Gemini 4 (Argon, Carbon, Hydrogen, Neon): low–high thinking levels, no `minimal`.
+    if (slug === "gemini-helium") return GOOGLE_HELIUM_LEVELS;
+    if (slug === "gemini-4-hydrogen" || slug === "gemini-4-neon") {
+      return GOOGLE_HYDROGEN_NEON_LEVELS;
+    }
     if (slug.includes("gemini-4")) return GOOGLE_PRO_LEVELS;
     // 3.8 Flash: gateway + Gemini API reject `minimal`.
     if (slug.includes("3.8-flash")) return GOOGLE_PRO_LEVELS;
@@ -354,6 +368,7 @@ function anthropicCanDisableThinking(slug: string): boolean {
 
 function googleUsesThinkingLevel(slug: string): boolean {
   return (
+    slug === "gemini-helium" ||
     slug.includes("gemini-3") ||
     slug.includes("gemini-4") ||
     /gemini-3\./.test(slug) ||
@@ -452,29 +467,11 @@ export function buildEffortProviderOptions(
 
   if (provider === "google") {
     if (googleUsesThinkingLevel(slug)) {
-      if (clamped === "none") {
-        // Gemini 3.x cannot disable thinking; map to lowest available level.
-        const capability = getEffortCapabilityForModel(resolvedId);
-        const level = capability.levels.includes("minimal") ? "minimal" : "low";
-
-        return {
-          google: {
-            thinkingConfig: { thinkingLevel: level },
-          } as GoogleProviderOptions,
-        };
-      }
-
-      const level =
-        clamped === "xhigh" || clamped === "max"
-          ? "high"
-          : clamped === "minimal" || clamped === "low" || clamped === "medium" || clamped === "high"
-            ? clamped
-            : "medium";
-
+      // Already clamped to the levels that this particular Gemini model accepts.
       return {
         google: {
-          thinkingConfig: { thinkingLevel: level },
-        } as GoogleProviderOptions,
+          thinkingConfig: { thinkingLevel: clamped },
+        },
       };
     }
 

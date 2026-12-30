@@ -122,6 +122,18 @@ describe("durable Ergon connection store", () => {
     expect(await ergonConfigForUser(USER_A, "agents")).toBeNull();
   });
 
+  test("read-only tools use the signed-in profile's own read scope", async () => {
+    await connect(USER_A, { scopes: ["read"] });
+    await connect(USER_B, { scopes: ["agents"] });
+
+    expect(await ergonConfigForUser(USER_A, "reads")).toMatchObject({
+      ...WORKSPACE,
+      scopes: ["read"],
+    });
+    expect(await ergonConfigForUser(USER_A, "tickets")).toBeNull();
+    expect(await ergonConfigForUser(USER_B, "reads")).toBeNull();
+  });
+
   test("rejects workspace URLs that are not a plain origin", async () => {
     for (const url of ["http://ergon.example.com", "https://ergon.example.com/mcp", "invalid"]) {
       repo.rows.clear();

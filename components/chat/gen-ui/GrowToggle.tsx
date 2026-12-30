@@ -1,7 +1,8 @@
 "use client";
 
+import { RolloverLabel } from "@coalescence-labs/design/rollover";
+
 import { GEN_UI_FOCUS } from "./interaction";
-import { RollingLabel } from "./RollingLabel";
 
 import { cn } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ export function GrowToggle({
   more?: number;
   /** Collapsed label when a count does not describe it (e.g. "Show ingredients & method"). */
   label?: string;
-  /** The label rolls from one wording to the other when toggled. */
+  /** The label is a Rollover: it ripples on hover and rolls to the other wording when toggled. */
   rolling?: boolean;
   className?: string;
 }) {
@@ -43,7 +44,7 @@ export function GrowToggle({
       )}
     >
       {rolling ? (
-        <RollingLabel closed={closed} open={expanded} opened={opened} />
+        <RolloverLabel closed={closed} open={expanded} opened={opened} />
       ) : expanded ? (
         opened
       ) : (

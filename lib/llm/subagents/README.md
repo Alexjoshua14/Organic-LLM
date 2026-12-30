@@ -35,4 +35,5 @@ failed and unfinished calls for any agent.
   plain goal id lets the database refuse a write from a run that has been replaced. The column
   comes from `docs/migrations/threads_subagent_activity.sql`; without it, runs record nothing and
   the board still works.
+- **Resumed runs:** a resumed assignment keeps its earlier calls, so the trace carries on.
 - **Freshness:** the board polls, so a call shorter than one poll appears only once it has ended.

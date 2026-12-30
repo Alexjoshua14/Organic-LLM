@@ -1,0 +1,100 @@
+/*
+ * @coalescence-labs/design — Rollover
+ *
+ * Rollover is how a toggle's label changes, in one motion language, letter after letter: hovering
+ * ripples the letters where they stand, and toggling rolls the ones that change, down to open and
+ * back up to close. It moves text only and takes its colour, size and font from the button.
+ *
+ * DOM (RolloverLabel): button › .rollover-name + .rollover-label › .rollover-word (what both
+ * wordings share) + .rollover-swap › .rollover-word[data-side="closed"] + [data-side="open"]
+ *
+ * Inputs an app may set (all optional; defaults below):
+ * - --cl-rollover-duration    one letter's roll, and its colour change
+ * - --cl-rollover-ripple      one letter's ripple on hover
+ * - --cl-rollover-stagger     delay from one letter to the next
+ * - --cl-rollover-ease        the roll's easing
+ *
+ * Set by `RolloverLabel` on each letter:
+ * - --cl-rollover-letter      its place in the word (the roll's order)
+ * - --cl-rollover-place       its place in the whole label (the ripple's order)
+ */
+
+/*
+ * Approved range: 220-360ms, stagger 10-20ms; slower reads as a slot machine.
+ * Keep the reasons in docs/design/rollover.md in step.
+ */
+:root {
+  --cl-rollover-duration: 280ms;
+  --cl-rollover-ripple: 320ms;
+  --cl-rollover-stagger: 14ms;
+  --cl-rollover-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The current wording for screen readers, unseen; the letters are hidden from them. */
+.rollover-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rollover-label {
+  display: inline-flex;
+}
+
+.rollover-word {
+  display: inline-flex;
+}
+
+/* Both endings share one clipped cell. */
+.rollover-swap {
+  display: inline-grid;
+  overflow: clip;
+}
+
+.rollover-swap > .rollover-word {
+  grid-area: 1 / 1;
+}
+
+.rollover-letter {
+  display: inline-block;
+  white-space: pre;
+}
+
+.rollover-word[data-side="open"] .rollover-letter {
+  translate: 0 -100%;
+}
+
+.rollover-label[data-open="true"] .rollover-word[data-side="closed"] .rollover-letter {
+  translate: 0 100%;
+}
+
+.rollover-label[data-open="true"] .rollover-word[data-side="open"] .rollover-letter {
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rollover-letter {
+    transition:
+      translate var(--cl-rollover-duration) var(--cl-rollover-ease)
+        calc(var(--cl-rollover-letter) * var(--cl-rollover-stagger)),
+      color var(--cl-rollover-duration) ease-out
+        calc(var(--cl-rollover-place) * var(--cl-rollover-stagger));
+  }
+
+  /* `transform`, so a ripple still running adds to the roll's `translate`. */
+  @media (hover: hover) {
+    button:hover > .rollover-label .rollover-letter {
+      animation: rollover-ripple var(--cl-rollover-ripple) ease-in-out
+        calc(var(--cl-rollover-place) * var(--cl-rollover-stagger));
+    }
+  }
+}
+
+@keyframes rollover-ripple {
+  40% {
+    transform: translateY(-18%);
+  }
+}

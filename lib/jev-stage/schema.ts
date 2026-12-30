@@ -2,6 +2,8 @@ import type { JevApprovalCard } from "./approval-schema";
 import { JEV_VOICE_ANSWER_CHAR_CAP } from "./constants";
 import { z } from "zod";
 
+import { ErgonTrackingChangeSchema, TrackedErgonTicketsSchema } from "./ergon-tracking";
+
 import { StageTurnSettingsSchema, emptyStageState, type StageState } from "@/lib/stage/schema";
 
 /** Actions Jev may rank. LLM tools + Stage's full surface as direct tools. */
@@ -302,6 +304,7 @@ export const JevStageTurnRequestSchema = z
   .object({
     message: z.string().trim().min(1).max(8000),
     requestId: z.string().uuid(),
+    trackedTickets: TrackedErgonTicketsSchema.optional(),
     settings: StageTurnSettingsSchema.optional(),
   })
   .strict();
@@ -332,6 +335,7 @@ export type JevStageTurnErrorCode = z.infer<typeof JevStageTurnErrorCodeSchema>;
 /** Stream / NDJSON event envelope for the prototype client. */
 export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("heartbeat") }),
+  z.object({ type: z.literal("ergon_tracking"), change: ErgonTrackingChangeSchema }),
   z.object({
     type: z.literal("admission"),
     phase: JevStageAdmissionPhaseSchema,
