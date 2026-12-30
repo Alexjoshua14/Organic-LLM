@@ -12,10 +12,10 @@ import { setPerfConsent } from "@/lib/perf/consent";
 const link = "text-foreground underline decoration-foreground/40 hover:decoration-foreground";
 
 /**
- * Settings → Privacy: share anonymous speed measurements. The choice is stored on the account
+ * Settings → Privacy: share anonymous performance measurements. The choice is stored on the account
  * (not the device) and enforced by the server, so it holds on every device. Turning it off stops
  * new collection immediately. It does not delete past numbers: they carry nothing that says whose
- * they were, so there is nothing to find and remove. They are pruned after 90 days.
+ * they were, so there is nothing to find and remove. The retention job removes expired rows in bulk.
  */
 export function PerformanceMetricsSetting() {
   const state = usePerfConsent();
@@ -28,16 +28,14 @@ export function PerformanceMetricsSetting() {
         unavailable
           ? "Not available right now, so nothing is being collected."
           : state === "on"
-            ? "Sharing anonymous timings."
-            : "Not sharing timings."
+            ? "Sharing anonymous performance metrics."
+            : "Performance sharing is off."
       }
       subtext={
         <>
-          Lets me see how long things take (opening a chat, loading a page) so I can make Organic
-          faster. Each number is a duration plus the kind of page and your device type, with no
-          account, chat, message or link attached. Turning this off stops collection from now on;
-          numbers already collected can&apos;t be traced to you, so they stay as anonymous totals
-          and are removed after 90 days.{" "}
+          Share loading times, interaction delays and a score for how much the page shifts. Only
+          admins see combined results. These measurements contain no account, chat or message
+          identifiers. Turning this off stops future sharing on all your devices.{" "}
           <Link className={link} href={PERF_PRIVACY_ANCHOR}>
             See exactly what&apos;s recorded
           </Link>{" "}

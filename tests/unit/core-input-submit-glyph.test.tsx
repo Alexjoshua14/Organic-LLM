@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { motionValue } from "framer-motion";
 
+import { GlyphPath } from "@/components/chat/core-input/glyph-path";
 import { PromptInputSubmit } from "@/components/chat/core-input/submit/submit-button";
 import {
   resolveSubmitGlyphState,
@@ -8,6 +10,29 @@ import {
 } from "@/components/chat/core-input/submit/submit-glyph";
 
 const LAST = 24;
+
+test("composer strokes follow their motion values and unsubscribe on unmount", () => {
+  const d = motionValue("M0 0H3");
+  const opacity = motionValue(1);
+  const view = render(
+    <svg>
+      <GlyphPath d={d} opacity={opacity} />
+    </svg>
+  );
+  const path = view.container.querySelector("path")!;
+
+  expect(path.getAttribute("d")).toBe("M0 0H3");
+  expect(path.style.opacity).toBe("1");
+  d.set("M2 0H3");
+  opacity.set(0.5);
+  expect(path.getAttribute("d")).toBe("M2 0H3");
+  expect(path.style.opacity).toBe("0.5");
+  view.unmount();
+  d.set("M1 0H3");
+  opacity.set(0);
+  expect(path.getAttribute("d")).toBe("M2 0H3");
+  expect(path.style.opacity).toBe("0.5");
+});
 
 describe("resolveSubmitGlyphState", () => {
   test("ready and idle show the arrow", () => {

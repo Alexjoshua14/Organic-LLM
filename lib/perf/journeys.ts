@@ -9,6 +9,9 @@ export const PERF_JOURNEYS = [
 
 export type PerfJourneyId = (typeof PERF_JOURNEYS)[number];
 
+/** Unitless score. Keep it outside the list of millisecond marks and durations. */
+export const PERF_CLS_PHASE = "vital:cls";
+
 /** Client-side phase names (relative to trace start unless noted). */
 export const PERF_PHASES = {
   // Navigation / document (load journey)
@@ -29,7 +32,19 @@ export const PERF_PHASES = {
   // Chat transition
   chatCreated: "chat:created",
   chatLoadingShown: "chat:loading-shown",
-  chatReady: "chat:ready",
+  chatReady: "chat:ready", // Historical mount-only headline.
+  chatMounted: "chat:mounted",
+  chatVisible: "chat:visible",
+  chatEditor: "chat:editor",
+  chatUnlocked: "chat:unlocked",
+  chatUsable: "chat:usable",
+
+  // Document metrics can arrive after a journey closes. Keep them separate from
+  // the browser entries available at the instant the chat became usable.
+  vitalTtfb: "vital:ttfb",
+  vitalFcp: "vital:fcp",
+  vitalLcp: "vital:lcp",
+  vitalInp: "vital:inp",
 
   // ⌘K launcher: keydown to the frame after the surface has painted
   launcherReady: "launcher:ready",
@@ -55,11 +70,17 @@ export const PERF_DURATIONS = {
   segDownload: "seg:download",
   segCommit: "seg:commit",
   segRender: "seg:render",
+  chatWait: "chat:wait-after-view",
+  historyFetch: "history:fetch",
+  historyRender: "history:render",
+  historyReady: "history:ready",
+  historyError: "history:error",
 
   // Inside the server's part of that path (nested inside loadChat / the page).
   srvAuth: "srv:auth",
   srvQuery: "srv:query",
   srvDecrypt: "srv:decrypt",
+  srvWorkers: "srv:workers",
   srvSettings: "srv:settings",
   srvTitle: "srv:title",
 
@@ -129,7 +150,22 @@ export const PERF_PHASE_LABELS: Record<string, string> = {
   [PERF_PHASES.sidebarChatsLoaded]: "Sidebar chats loaded",
   [PERF_PHASES.chatCreated]: "Chat created",
   [PERF_PHASES.chatLoadingShown]: "Loading spinner shown",
-  [PERF_PHASES.chatReady]: "Chat composer ready",
+  [PERF_PHASES.chatReady]: "Chat mounted (legacy)",
+  [PERF_PHASES.chatMounted]: "Chat mounted",
+  [PERF_PHASES.chatVisible]: "Conversation in view",
+  [PERF_PHASES.chatEditor]: "Editor editable",
+  [PERF_PHASES.chatUnlocked]: "Stream check cleared",
+  [PERF_PHASES.chatUsable]: "Conversation ready",
+  [PERF_PHASES.vitalTtfb]: "Time to first byte",
+  [PERF_PHASES.vitalFcp]: "First contentful paint",
+  [PERF_PHASES.vitalLcp]: "Largest contentful paint",
+  [PERF_CLS_PHASE]: "Cumulative layout shift",
+  [PERF_PHASES.vitalInp]: "Interaction to next paint",
+  [PERF_DURATIONS.chatWait]: "Wait after conversation appeared",
+  [PERF_DURATIONS.historyFetch]: "Earlier messages fetched",
+  [PERF_DURATIONS.historyRender]: "Earlier messages rendered",
+  [PERF_DURATIONS.historyReady]: "Earlier messages ready",
+  [PERF_DURATIONS.historyError]: "Earlier messages request failed",
   [PERF_PHASES.launcherReady]: "Launcher ready",
   [PERF_PHASES.serverCreateChat]: "createChat (server)",
   [PERF_PHASES.serverUpdateThreadRouting]: "updateThreadRouting (server)",
@@ -143,6 +179,7 @@ export const PERF_PHASE_LABELS: Record<string, string> = {
   [PERF_DURATIONS.srvAuth]: "Server: sign-in and database client",
   [PERF_DURATIONS.srvQuery]: "Server: database reads",
   [PERF_DURATIONS.srvDecrypt]: "Server: decrypt and parse",
+  [PERF_DURATIONS.srvWorkers]: "Server: Arcadia worker lookup",
   [PERF_DURATIONS.srvSettings]: "Server: composer settings",
   [PERF_DURATIONS.srvTitle]: "Server: tab title",
   [PERF_DURATIONS.loadDns]: "DNS lookup",

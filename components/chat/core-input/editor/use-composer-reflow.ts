@@ -50,6 +50,7 @@ export function useComposerReflow(
   const flips = useRef<number[]>([]);
   const heldFor = useRef<string | null>(null);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFonts = useRef<Promise<FontFaceSet> | null>(null);
   const latest = useRef({ editor, enabled, forced });
 
   latest.current = { editor, enabled, forced };
@@ -77,6 +78,20 @@ export function useComposerReflow(
           ? wantsExpanded(target, row, false, expandedRef.current, memo.current)
           : expandedRef.current;
 
+      // The first measurement or a new hint can start a font download. Ask for the
+      // current ready promise after measuring. WebKit can skip the loadingdone event.
+      if (target && document.fonts?.status === "loading") {
+        const ready = document.fonts.ready;
+
+        if (pendingFonts.current !== ready) {
+          pendingFonts.current = ready;
+          void ready.then(() => {
+            if (pendingFonts.current !== ready || target.isDestroyed) return;
+            pendingFonts.current = null;
+            evaluate(target.isEmpty);
+          });
+        }
+      }
       if (collapseTimer.current) {
         clearTimeout(collapseTimer.current);
         collapseTimer.current = null;
@@ -108,7 +123,9 @@ export function useComposerReflow(
   useLayoutEffect(() => evaluate(), [evaluate, editor, enabled, forced]);
 
   useEffect(() => {
-    if (!editor || !enabled) return;
+    // A Suspense retry can replace the editor between layout and this passive effect.
+    // Its view disappears immediately, before the parent's ref update reaches this hook.
+    if (!editor || editor.isDestroyed || !enabled) return;
     const onUpdate = () => evaluate();
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
       if (transaction.getMeta(PLACEHOLDER_CHANGED)) requestAnimationFrame(() => evaluate());
@@ -124,13 +141,13 @@ export function useComposerReflow(
       row && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => evaluate()) : null;
 
     if (row) observer?.observe(row);
-    // Measurements taken before the web font loads are for the wrong glyph widths.
-    void document.fonts?.ready.then(() => evaluate());
+
     const frame = requestAnimationFrame(() => {
       settled.current = true;
     });
 
     return () => {
+      pendingFonts.current = null;
       editor.off("update", onUpdate);
       editor.off("transaction", onTransaction);
       dom.removeEventListener("compositionend", onCompositionEnd);

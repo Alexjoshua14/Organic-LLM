@@ -20,10 +20,18 @@ export function PerfSparkline({ points: all, label }: { points: TrendPoint[]; la
   }
 
   const max = Math.max(...points.map((p) => p.p95), 1);
-  const x = (i: number) => PAD + (i * (W - PAD * 2)) / (points.length - 1);
+  const firstDay = Date.parse(all[0]!.day);
+  const length = Date.parse(all[all.length - 1]!.day) - firstDay;
+  const x = (day: string) =>
+    PAD + ((Date.parse(day) - firstDay) * (W - PAD * 2)) / Math.max(length, 1);
   const y = (v: number) => H - PAD - (v / max) * (H - PAD * 2);
+  const dayMs = 86_400_000;
   const path = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(p.p95).toFixed(1)}`)
+    .map((p, i) => {
+      const gap = !i || Date.parse(p.day) - Date.parse(points[i - 1]!.day) > dayMs;
+
+      return `${gap ? "M" : "L"}${x(p.day).toFixed(1)} ${y(p.p95).toFixed(1)}`;
+    })
     .join(" ");
   const last = points[points.length - 1];
 
@@ -38,7 +46,15 @@ export function PerfSparkline({ points: all, label }: { points: TrendPoint[]; la
         width={W}
       >
         <path d={path} fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={2} />
-        <circle cx={x(points.length - 1)} cy={y(last.p95)} fill="currentColor" r={3} />
+        {points.map((point) => (
+          <circle
+            key={point.day}
+            cx={x(point.day)}
+            cy={y(point.p95)}
+            fill="currentColor"
+            r={point === last ? PAD : 1.5}
+          />
+        ))}
       </svg>
       <span className="text-xs tabular-nums text-muted-foreground">{Math.round(last.p95)} ms</span>
     </span>

@@ -134,6 +134,30 @@ afterEach(() => {
 });
 
 describe("composer viewport transitions", () => {
+  test("does not scan document animations for initial or unchanged composer geometry", () => {
+    let scans = 0;
+    Object.defineProperty(document, "getAnimations", {
+      configurable: true,
+      value: () => {
+        scans++;
+
+        return animations;
+      },
+    });
+    const view = render(<Composer />);
+
+    act(() => observers[0]!.emit());
+    view.rerender(<Composer mode="same-width" />);
+    expect(scans).toBe(0);
+
+    layout = { ...layout, width: 600 };
+    act(() => observers[0]!.emit());
+    expect(scans).toBe(1);
+    view.rerender(<Composer disabled />);
+    act(() => resizeViewport(700));
+    expect(scans).toBe(1);
+  });
+
   test("a snapped window resize preserves the visible width and anchor, then settles without remounting", () => {
     const view = render(<Composer />);
     const el = view.getByTestId("composer");

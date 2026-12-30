@@ -81,4 +81,5 @@ function Harness() {
   );
 }
 
+if (params.has("benchmark")) performance.mark("arcadia:open");
 createRoot(document.getElementById("root")!).render(<Harness />);

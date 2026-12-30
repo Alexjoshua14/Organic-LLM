@@ -987,19 +987,21 @@ const COLLAPSED_LINES = 6;
 const COLLAPSED_CHAR_THRESHOLD = 500;
 
 function isLongUserMessage(text: string): boolean {
-  const lines = text.split(/\n/).length;
-
-  return lines > COLLAPSED_LINES || text.length > COLLAPSED_CHAR_THRESHOLD;
+  return (
+    text.length > COLLAPSED_CHAR_THRESHOLD ||
+    text.split("\n", COLLAPSED_LINES + 1).length > COLLAPSED_LINES
+  );
 }
 
 const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
   const [expanded, setExpanded] = useState(false);
   const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
   const long = isLongUserMessage(text);
+  const collapsed = long && !expanded;
 
   const innerContent = (
     <>
-      <div className={cn(long && !expanded && "user-message-faded line-clamp-6")}>
+      <div className={cn(collapsed && "user-message-faded line-clamp-6")}>
         {message.parts.map((part, i) => {
           switch (part.type) {
             case "text":
@@ -1008,6 +1010,7 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
                   key={`${message.id}-${i}`}
                   content={part.text}
                   id={message.id}
+                  maxBlocks={collapsed ? COLLAPSED_LINES : undefined}
                 />
               );
           }

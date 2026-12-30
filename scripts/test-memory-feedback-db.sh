@@ -52,3 +52,12 @@ docker exec "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_
 docker exec "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 -f /tmp/shared-memory.sql
 docker exec "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 -f /tmp/test.sql
 echo 'Memory feedback database tests passed.'
+
+# Reuse the disposable instance and profile fixture for the performance grants.
+# Exercise an upgrade with old rows in place and a retry of the same migration.
+for file in docs/migrations/perf_metrics.sql tests/sql/perf-before-insights.sql \
+            docs/migrations/perf_insights.sql docs/migrations/perf_insights.sql \
+            tests/sql/perf-insights.sql; do
+  docker exec -i "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 < "$file"
+done
+echo 'Performance aggregation and access tests passed.'

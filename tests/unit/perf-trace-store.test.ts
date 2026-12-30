@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
-import { setPerfEnabled, setPerfSessionAllowed } from "@/lib/perf/enabled";
+import { setPerfEnabled, setPerfSessionAllowed, setPerfInspectorAllowed } from "@/lib/perf/enabled";
 import {
   clearPerfTraces,
   complete,
@@ -18,6 +18,7 @@ describe("perf trace store", () => {
     sessionStorage.clear();
     setPerfSessionAllowed(true);
     setPerfEnabled(true);
+    setPerfInspectorAllowed(true);
     clearPerfTraces();
     initPerfTraceStore();
   });

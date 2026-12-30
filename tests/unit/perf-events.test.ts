@@ -66,6 +66,38 @@ describe("PerfEventSchema: nothing outside the allow-list can be stored", () => 
     }
   });
 
+  test("layout samples are bounded unitless document phases, never mixed with timings", () => {
+    const { ms, ...common } = valid;
+    const layout = {
+      ...common,
+      kind: "phase",
+      journey: "load",
+      phase: "vital:cls",
+      trigger: "document",
+      cls: 0,
+    };
+    expect(
+      PerfBatchSchema.safeParse({ events: [valid, layout, { ...layout, cls: 1.42 }] }).success
+    ).toBe(true);
+    for (const patch of [
+      { ms },
+      { cls: null },
+      { cls: -1 },
+      { cls: 101 },
+      { cls: NaN },
+      { cls: 0.1000001 },
+      { cls: "0.04" },
+      { trigger: "link" },
+      { journey: "thread-switch" },
+      { kind: "journey" },
+      { phase: "vital:lcp" },
+      { entries: [{ target: "private" }] },
+    ])
+      expect(PerfEventSchema.safeParse({ ...layout, ...patch }).success).toBe(false);
+    expect(PerfEventSchema.safeParse({ ...valid, phase: "vital:cls" }).success).toBe(false);
+    expect(PerfEventSchema.safeParse({ ...valid, cls: 0 }).success).toBe(false);
+  });
+
   test("a batch is bounded and strict", () => {
     const many = Array.from({ length: PERF_MAX_EVENTS_PER_BATCH + 1 }, () => valid);
 
@@ -79,7 +111,8 @@ describe("PerfEventSchema: nothing outside the allow-list can be stored", () => 
 describe("the disclosure matches the schema", () => {
   test("the notice lists exactly the stored fields, plus the server-set hour", () => {
     const disclosed = PERF_DISCLOSURE.map((entry) => entry.field).sort();
-    const stored = [...Object.keys(PerfEventSchema.shape), "hour"].sort();
+    const fields = PerfEventSchema.options.flatMap((schema) => Object.keys(schema.shape));
+    const stored = [...new Set([...fields, "hour"])].sort();
 
     expect(disclosed).toEqual(stored);
   });
