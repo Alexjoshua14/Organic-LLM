@@ -1,0 +1,5 @@
+{
+  "title": "The Show more effect joins the shared design system",
+  "detail": "Internal move: the letters that ripple and roll under your long messages now come from our design package, so other apps can use them too. Nothing changes in how they look or feel.",
+  "path": "components/chat/gen-ui/GrowToggle.tsx"
+}

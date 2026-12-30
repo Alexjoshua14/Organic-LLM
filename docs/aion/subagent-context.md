@@ -67,7 +67,7 @@ assignment and reloaded when queued work executes; missing selected history bloc
 instead of substituting newer messages. A fresh run cannot also select history IDs.
 
 Preflight uses the actual persona, registered tool schemas, selected history and assignment.
-The existing input limit is 24,000 estimated tokens, with 4,000 reserved for subsequent tool
+The input limit is 96,000 estimated tokens, with 4,000 reserved for subsequent tool
 results. An oversized assignment fails before queueing. No automatic summary call or implicit
 history removal occurs. `dryRun: true` returns the same manifest without creating a child,
 saving an assignment, queueing work, or consuming a dispatch allowance.

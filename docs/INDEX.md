@@ -55,6 +55,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 - [Sidebar session signals](./design/sidebar-session-signals.md) — experience glyphs, working / new signals, gaze hierarchy
   - [Code blocks](./design/code-blocks.md) — default fenced-code block, palettes, highlighting
   - [Lumen](./design/lumen.md) — natural light in dark mode, shadow in light mode; tokens and rules
+  - [Rollover](./design/rollover.md) — a toggle's label that ripples on hover and rolls to the other wording
   - [Gen UI choice buttons](./design/gen-ui-choice.md) — fixed-option questions and confirmation motion
   - [Focus feedback](./design/focus-feedback.md) — Lumen-based keyboard focus and shared control defaults
   - [⌘K launcher](./design/launcher.md) — idea switcher: homepage input, recent-idea cards, in-memory cues

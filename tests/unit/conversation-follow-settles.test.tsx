@@ -17,27 +17,27 @@ const CLIENT_HEIGHT = 865;
 const FURTHEST_SCROLL_TOP = 2362.9412;
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
-/** Like a browser, a resize reaches every observer: the library's and the thread's own. */
 const observers = new Set<(height: number) => void>();
 const reportHeight = (height: number) => observers.forEach((report) => report(height));
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
+    report: (height: number) => void;
     constructor(callback: ResizeObserverCallback) {
-      observers.add((height) =>
-        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver)
-      );
+      this.report = (height) =>
+        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
     }
-    observe() {}
+    observe() {
+      observers.add(this.report);
+    }
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      observers.delete(this.report);
+    }
   } as typeof ResizeObserver;
 });
 
-afterEach(() => {
-  cleanup();
-  observers.clear();
-});
+afterEach(cleanup);
 afterAll(() => {
   globalThis.ResizeObserver = OriginalResizeObserver;
 });

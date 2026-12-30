@@ -335,7 +335,7 @@ describe("assembled call", () => {
     });
     expect(result.call.tools.effective.length).toBeGreaterThan(0);
     expect(result.call.cost.estimatedColdCostUsd).toBeGreaterThan(0);
-    expect(result.call.cost.ceilingUsd).toBeGreaterThanOrEqual(0.25);
+    expect(result.call.cost.ceilingUsd).toBe(1);
     expect(reserve).not.toHaveBeenCalled();
     expect(deps.enqueueWorker).not.toHaveBeenCalled();
   });

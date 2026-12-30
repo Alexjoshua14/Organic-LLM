@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import type { RunSubagentThreadTurnInput } from "@/lib/llm/subagents/worker/run-in-thread";
 import type { SubagentAccess } from "@/lib/llm/subagents/worker/tool-access";
+import type { SubagentActivityRecord } from "@/lib/llm/subagents/threads/activity-record";
 
 import { buildSubagentGoalMessage } from "@/lib/llm/subagents/threads/messages";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
@@ -13,9 +14,11 @@ export async function runAssignment(
     /** Texts `read_context_item` can return, as item-0, item-1… */
     items?: string[];
     access?: SubagentAccess;
+    /** Called as the run's tools start and finish. */
+    onActivity?: (record: SubagentActivityRecord) => void;
   } = {}
 ) {
-  const { history = [], items = [], access, ...input } = options;
+  const { history = [], items = [], access, onActivity, ...input } = options;
   const saved: UIMessage[] = [];
   const states: string[] = [];
   const result = await runSubagentThreadTurn({
@@ -58,6 +61,15 @@ export async function runAssignment(
       setStatus: async (_, status) => {
         states.push(status);
       },
+      ...(onActivity
+        ? {
+            saveActivity: async (_: string, record: SubagentActivityRecord) => {
+              onActivity(record);
+
+              return true;
+            },
+          }
+        : {}),
     },
     ...input,
   });

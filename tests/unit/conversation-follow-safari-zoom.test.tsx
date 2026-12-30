@@ -18,26 +18,28 @@ const VIEW = 700;
 const START = 4000;
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
-/** Like a browser, a resize reaches every observer: the library's and the thread's own. */
 const observers = new Set<(height: number) => void>();
 const reportHeight = (height: number) => observers.forEach((report) => report(height));
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
+    report: (height: number) => void;
     constructor(callback: ResizeObserverCallback) {
-      observers.add((height) =>
-        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver)
-      );
+      this.report = (height) =>
+        callback([{ contentRect: { height } } as ResizeObserverEntry], this as ResizeObserver);
     }
-    observe() {}
+    observe() {
+      observers.add(this.report);
+    }
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      observers.delete(this.report);
+    }
   } as typeof ResizeObserver;
 });
 
 afterEach(() => {
   cleanup();
-  observers.clear();
   METRICS.forEach((name, index) =>
     Object.defineProperty(Element.prototype, name, originals[index]!)
   );
@@ -108,6 +110,22 @@ for (const zoom of [0.85, 0.9, 1.15]) {
     expect(native.screenTops).toEqual([]);
   });
 }
+
+test("the first follow frame does not undo a native adjustment at 85% zoom", async () => {
+  const { native, scroller, furthest } = await openThread(0.85);
+
+  // Zoom can reposition the scroller without a JS write. The animation's first tick adds
+  // zero to this rounded reading. Writing it back costs a physical pixel in WebKit.
+  native.height += 4;
+  native.screenTop = furthest();
+  const start = native.screenTop;
+
+  native.screenTops = [];
+  scroller.scrollTop += 0;
+
+  expect(native.screenTop).toBe(start);
+  expect(native.screenTops).toEqual([]);
+});
 
 test("a reader who scrolls up in Safari at 85% zoom is left where they stopped", async () => {
   const { native, scroller } = await openThread(0.85);

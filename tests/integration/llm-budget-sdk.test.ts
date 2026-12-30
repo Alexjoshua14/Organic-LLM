@@ -56,7 +56,7 @@ describe("actual SDK budget enforcement", () => {
       })
     ).rejects.toThrow("plan_limit");
     expect(model.doGenerateCalls).toHaveLength(1);
-    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(4_000);
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(32_000);
     expect(record).toHaveBeenCalledTimes(1);
   });
 
@@ -65,7 +65,7 @@ describe("actual SDK budget enforcement", () => {
       doGenerate: [
         {
           ...result,
-          usage: { ...usage, outputTokens: { total: 15_100, text: 100, reasoning: 15_000 } },
+          usage: { ...usage, outputTokens: { total: 127_100, text: 100, reasoning: 127_000 } },
         },
         {
           ...result,

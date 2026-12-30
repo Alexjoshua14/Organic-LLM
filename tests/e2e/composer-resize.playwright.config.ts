@@ -5,7 +5,12 @@ import { defineConfig } from "@playwright/test";
 // Isolated headless geometry checks; no application server, account, or desktop browser.
 export default defineConfig({
   testDir: ".",
-  testMatch: ["composer-resize.spec.ts", "composer-in-thread.spec.ts", "release-notes.spec.ts"],
+  testMatch: [
+    "composer-resize.spec.ts",
+    "composer-in-thread.spec.ts",
+    "jev-stage-scroll.spec.ts",
+    "release-notes.spec.ts",
+  ],
   outputDir: join(tmpdir(), "organic-composer-resize-results"),
   timeout: 15_000,
   workers: 1,

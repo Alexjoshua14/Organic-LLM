@@ -71,7 +71,6 @@ import {
   workerModelMessages,
 } from "@/lib/llm/subagents/worker/prepare-input";
 import {
-  SUBAGENT_MAX_RUN_COST_USD,
   SUBAGENT_THREAD_CONTEXT_MESSAGES,
   subagentRunLimits,
 } from "@/lib/llm/subagents/worker/cost-limits";
@@ -103,7 +102,6 @@ import {
   WORKTABLE_LIMITS,
   WorktableItemInputSchema,
 } from "@/lib/llm/subagents/worktable/types";
-import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { ChatEffortLevelSchema } from "@/lib/schemas/chat-effort";
 import { chatModelById } from "@/lib/schemas/chat-models";
 
@@ -1181,13 +1179,9 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
     const droppedHistory = availableHistory - selectedHistory.messages.length;
     const truncated = rendered.manifest.filter((item) => item.truncated).length;
-    const maxOutputTokens = subagentRunLimits(persona?.tools.research === true).maxOutputTokens;
-    const ceilingUsd = Math.max(
-      SUBAGENT_MAX_RUN_COST_USD,
-      computeUsageCostUsd(selection.modelId, {
-        inputTokens: inspection.budget.estimatedInputTokens,
-        outputTokens: maxOutputTokens,
-      })
+    const { maxOutputTokens, maxRunCostUsd: ceilingUsd } = subagentRunLimits(
+      persona?.tools.research === true,
+      selection.modelId
     );
 
     if (droppedHistory > 0) omissions.push(`${droppedHistory} earlier thread message(s) not sent.`);
@@ -1203,7 +1197,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     if (removedTools?.length) omissions.push(`Tools withheld: ${removedTools.join(", ")}.`);
     if (inspection.tools && !inspection.tools.callable) {
       omissions.push(
-        `Tool calls are off: a full step on this model can exceed the $${SUBAGENT_MAX_RUN_COST_USD.toFixed(2)} run ceiling, so it answers from the context sent.`
+        `Tool calls are off: on this model a tool step and a report can exceed the $${ceilingUsd.toFixed(2)} run ceiling, so it answers from the context sent.`
       );
     }
     if (!inspection.tools) omissions.push("The tool list couldn't be inspected.");

@@ -6,8 +6,9 @@
 @import "tw-animate-css";
 @import "./FocusFeedback.css";
 @import "./CodePalette.css";
-/* Lumen ships as @coalescence-labs/design (llm/design); Organic uses its source. */
+/* Lumen and Rollover ship as @coalescence-labs/design (llm/design); Organic uses its source. */
 @import "../llm/design/css/lumen.css";
+@import "../llm/design/css/rollover.css";
 @import "../llm/design/css/tailwind.css";
 
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";

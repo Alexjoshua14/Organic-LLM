@@ -120,6 +120,9 @@ function Composer({
           <button aria-label="Composer options" type="button">
             ...
           </button>
+          <button data-lesson-target="send" type="submit">
+            Send message
+          </button>
         </div>
       </form>
       <ComposerLessonLayer
@@ -234,16 +237,21 @@ describe("ComposerLessonLayer", () => {
   test("a slip (Enter, then Backspace) teaches the send key; a key send finishes it", async () => {
     const signals = renderComposer();
     const field = screen.getByLabelText("Message");
+    const send = screen.getByRole("button", { name: "Send message" });
 
     fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
     fireEvent.keyDown(field, { key: "Backspace", code: "Backspace" });
 
-    await waitFor(() => expect(lessonTab()?.dataset.composerLesson).toBe("send-key"));
+    // The tab can render before the key listener attaches. The send cue follows that listener.
+    await waitFor(() => expect(send.hasAttribute("data-lesson-cue")).toBe(true));
+    expect(lessonTab()?.dataset.composerLesson).toBe("send-key");
     expect(lessonTab()?.textContent).toContain("Enter adds a line");
     expect(record("send-key").slipAt).toBeNumber();
 
     fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
-    await waitFor(() => expect(document.querySelector("kbd[data-pressed]")?.textContent).toBe("⇧ Shift"));
+    await waitFor(() =>
+      expect(lessonTab()?.querySelector("kbd[data-pressed]")?.textContent).toBe("⇧ Shift")
+    );
 
     act(() => signals.emit({ type: "sent", via: "key", text: "hello" }));
     await waitFor(() =>
