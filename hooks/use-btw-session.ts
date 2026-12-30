@@ -8,6 +8,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { messagePlainText } from "@/lib/chat/btw-message-text";
+import { btwTicketCalls } from "@/lib/chat/btw-tickets";
 import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
 import { getSettings } from "@/lib/user-settings";
 
@@ -15,15 +16,30 @@ import { getSettings } from "@/lib/user-settings";
 const BTW_MAX_TURNS = 24;
 const BTW_MAX_TURN_CHARS = 8_000;
 
+/** Text only. A question asked after a ticket opened names that ticket, so "who owns it?" works. */
 export function toBtwTurns(messages: readonly UIMessage[]) {
-  return messages
-    .filter((message) => message.role === "user" || message.role === "assistant")
-    .map((message) => ({
-      role: message.role as "user" | "assistant",
-      text: messagePlainText(message).slice(0, BTW_MAX_TURN_CHARS),
-    }))
-    .filter((turn) => turn.text.length > 0)
-    .slice(-BTW_MAX_TURNS);
+  const turns: { role: "user" | "assistant"; text: string }[] = [];
+  let opened: string[] = [];
+
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "assistant") continue;
+    const text = messagePlainText(message);
+
+    if (message.role === "assistant") {
+      opened = btwTicketCalls(message).flatMap((call) =>
+        call.state === "opened" ? [call.ticket.issue.id] : []
+      );
+    }
+    if (!text) continue;
+    const note =
+      message.role === "user" && opened.length > 0
+        ? `(On screen beside the chat: ${opened.join(", ")})\n\n`
+        : "";
+
+    turns.push({ role: message.role, text: `${note}${text}`.slice(0, BTW_MAX_TURN_CHARS) });
+  }
+
+  return turns.slice(-BTW_MAX_TURNS);
 }
 
 type UseBtwSessionParams = {

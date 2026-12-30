@@ -216,8 +216,10 @@ export function VoiceSessionProvider({
     [voice]
   );
   const resume = useCallback(() => void voice.resume(), [voice]);
+  const handoff = useRef(0);
   const disconnect = useCallback(
     (waitForServer?: true) => {
+      handoff.current++;
       if (waitForServer === true) return voice.disconnect(true);
       void voice.disconnect();
     },
@@ -226,8 +228,12 @@ export function VoiceSessionProvider({
 
   const speakToSubagent = useCallback(
     async (seed: SpeakSubagentSeed) => {
-      if (voice.connected || voice.connecting) {
+      const attempt = ++handoff.current;
+
+      if (voice.connected || voice.connecting || voice.paused) {
         await voice.disconnect();
+        // A later choice or End while disconnect was pending cancels this microphone start.
+        if (attempt !== handoff.current) return;
       }
 
       setVisual(EMPTY_VOICE_VISUAL_STATE);
@@ -246,6 +252,7 @@ export function VoiceSessionProvider({
   );
 
   const resetSession = useCallback(() => {
+    handoff.current++;
     void voice.resetSession();
     setVisual(EMPTY_VOICE_VISUAL_STATE);
   }, [voice]);

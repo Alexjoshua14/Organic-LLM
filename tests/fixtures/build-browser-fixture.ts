@@ -8,6 +8,8 @@
  * sheets (a JSON array), so a page can load every stylesheet its components import.
  * Usage: bun tests/fixtures/build-browser-fixture.ts <entry.tsx> <outfile.js> [sheets.json]
  */
+import { appReactPlugin } from "../helpers/app-react";
+
 const [entry, outfile, sheetList] = process.argv.slice(2);
 
 if (!entry || !outfile)
@@ -20,6 +22,7 @@ const result = await Bun.build({
   // Next's Link checks optional router flags. No server environment belongs in a fixture.
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   plugins: [
+    appReactPlugin,
     {
       name: "drop-css-imports",
       setup(build) {
@@ -91,7 +94,8 @@ const result = await Bun.build({
                 "export const useClerk = () => ({});\n" +
                 "export const ClerkProvider = ({ children }) => children;\n" +
                 "export const SignedIn = () => null;\nexport const SignedOut = ({ children }) => children;\n" +
-                "export const UserButton = () => null;\nexport const SignOutButton = ({ children }) => children;",
+                "export const UserButton = () => null;\nexport const SignOutButton = ({ children }) => children;\n" +
+                "export const SignInButton = SignOutButton, SignUpButton = SignOutButton;",
           loader: "js",
         }));
       },

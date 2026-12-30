@@ -23,7 +23,28 @@ priority is preserving the reader's place and allowing immediate interruption.
   ([`rememberScrollTop`](../../lib/dom/remember-scroll-top.ts)). Safari cuts the fraction off
   `scrollTop` on every read and write, so away from 100% zoom each animation step lost a pixel
   and the thread bounced for as long as a reply was streaming. It also covers an end that
-  rounding puts just past the furthest position the browser can reach.
+  rounding puts just past the furthest position the browser can reach. The first animation
+  step has zero elapsed time. Skipping that unchanged write keeps a native zoom adjustment
+  from being rounded a second time.
+
+## Staying with a reply
+
+A reader within **160 pixels** of the end keeps following
+([`NEAR_END_PX`](../../lib/dom/follow-near-end.ts), edge included). One mouse wheel notch (100px)
+stays inside, with room for the little that following trails a reply; a second notch leaves. The library's own 70px
+only applies to someone scrolling down, and it skips scrolls that land while the thread is growing,
+which in practice asked for the exact end.
+
+- Any upward movement still lets go at once, so nothing pulls against a scroll in progress. If the
+  reader stops inside the distance, following resumes with the next growth below them.
+- The reader has stopped after 500ms without moving up, or 100ms after moving down. The longer
+  wait lets someone leave one notch or key press at a time.
+- The distance is measured where the reader stopped. What the reply adds afterwards doesn't count.
+- An idle thread doesn't move, and neither does one that only grows above the reader.
+- A resting finger or selected text holds the thread in place.
+- Only the reader's own wheel, touch, scrollbar or keyboard scrolling brings following back.
+  `stopScroll()`, a restored position and `resize={false}` stay as they were set.
+- The jump control shows while following is off and the reader is more than 70px from the end.
 
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
@@ -45,6 +66,8 @@ The desktop, reduced-motion, mobile-viewport, and short-viewport projects check:
 
 - Initial positioning, thread remounts, and explicit automatic-scrolling opt-outs.
 - Streaming while following and while reading earlier text.
+- Small nudges, returning near the end and leaving during a reply, by wheel, keyboard and touch.
+  `tests/unit/follow-near-end.test.ts` covers the exact edge of the distance.
 - Named jump-to-latest behavior and interruption by upward input.
 - Nested scrolling, late layout growth, collapsing earlier content, and composer resizing.
 - Keyboard PageUp and instant arrival under reduced motion.

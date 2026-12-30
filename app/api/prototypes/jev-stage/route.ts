@@ -175,6 +175,12 @@ export async function POST(req: Request) {
         message: parsed.data.message,
         requestId: parsed.data.requestId,
         settings: parsed.data.settings,
+        ergonTracking: parsed.data.trackedTickets
+          ? {
+              tickets: parsed.data.trackedTickets,
+              onChange: (change) => emit({ type: "ergon_tracking", change }),
+            }
+          : undefined,
         emit,
         onStepBoundary: (boundary) => emit({ type: "step_boundary", ...boundary }),
       });

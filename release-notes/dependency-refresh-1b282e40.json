@@ -1,0 +1,5 @@
+{
+  "title": "Internal update of app dependencies",
+  "detail": "Refreshes the packages Organic is built with, and softens the glow around focused fields in the design package’s dark theme.",
+  "path": "package.json"
+}

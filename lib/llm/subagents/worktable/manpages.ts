@@ -1,3 +1,4 @@
+import { formatTierCostSummary } from "@/lib/llm/subagents/orchestrator/cost-policy";
 import { WORKTABLE_LIMITS } from "@/lib/llm/subagents/worktable/types";
 import { models } from "@/lib/schemas/chat-models";
 
@@ -173,10 +174,11 @@ const MANPAGES: Record<WorkbenchManpageTopic, string> = {
     "SYNOPSIS",
     "  Automatic preflight gate inside `dispatch_subagent`; inspect via `dryRun: true`.",
     "FLAGS",
-    `  micro     ${models.google.flashLite.id} (${models.google.flashLite.name}) — ~0.3x economy; fast triage, extraction, formatting.`,
-    `  economy   ${models.anthropic.haiku.id} (${models.anthropic.haiku.name}) — 1.0x baseline; default specialist worker.`,
-    `  standard  ${models.anthropic.sonnet.id} (${models.anthropic.sonnet.name}) — ~3.8x economy; complex code, architecture, synthesis (reason>=20c).`,
-    `  frontier  ${models.anthropic.opus_5_5.id} (${models.anthropic.opus_5_5.name}) — ~5.0x economy; hardest multi-invariant reasoning (reason>=20c).`,
+    `  micro     ${models.google.flashLite.id} — fast triage, extraction, formatting.`,
+    `  economy   ${models.anthropic.haiku.id} — default specialist worker.`,
+    `  standard  ${models.anthropic.sonnet.id} — complex code, architecture, synthesis (reason>=20c).`,
+    `  frontier  ${models.anthropic.opus_5_5.id} — hardest multi-invariant reasoning (reason>=20c).`,
+    `  Base prices per tier are ${formatTierCostSummary()}.`,
     "SHORTHAND",
     "  Use `node:<id>`, `connector:<slice>`, and bundle `offset`/`limit` slices to keep `estimatedInputTokens` low.",
     "BUDGET & ZDR",

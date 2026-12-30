@@ -22,6 +22,18 @@ export function parseErgonTicketId(raw: unknown): string | null {
   return trimmed.toUpperCase();
 }
 
+const SPOKEN_TICKET_ID = /^([A-Za-z][A-Za-z0-9]*?)[\s_–-]*(\d+)$/;
+
+/**
+ * Ticket id as a person types or says it: `COA 1043`, `coa1043`, `COA-1043`. Only for input
+ * already known to name a ticket; prose detection stays strict.
+ */
+export function normalizeErgonTicketId(raw: string): string | null {
+  const match = SPOKEN_TICKET_ID.exec(raw.trim());
+
+  return parseErgonTicketId(match ? `${match[1]}-${match[2]}` : raw);
+}
+
 /**
  * Ticket id from a link to an Ergon issue: `<workspace>/issue/COA-902`, or the relative
  * `/issue/COA-902` Ergon's own tools return. Null for every other address, including a

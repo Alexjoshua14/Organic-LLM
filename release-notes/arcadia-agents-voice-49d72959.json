@@ -1,0 +1,5 @@
+{
+  "title": "Talk to Arcadia’s orchestrator and agents",
+  "detail": "Start a live voice conversation with the orchestrator or any agent from the recipient menu. Arcadia now opens in the multiagent view, and chat keeps the full width until an agent has something to show.",
+  "path": "app/sandbox/arcadia/_components/multitask-dashboard.tsx"
+}

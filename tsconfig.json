@@ -18,6 +18,7 @@
     "paths": {
       "@/*": ["./*"],
       "@coalescence-labs/design/lumen": ["./llm/design/src/lumen/index.ts"],
+      "@coalescence-labs/design/rollover": ["./llm/design/src/rollover/index.ts"],
       "@organic-llm/morph-physics": ["./llm/morph-physics/src/index.ts"],
       "@organic-llm/morph-physics/react": ["./llm/morph-physics/src/react.ts"],
       "@organic-llm/morph-physics/webgl": ["./llm/morph-physics/src/webgl.ts"],

@@ -55,6 +55,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
 - [Sidebar session signals](./design/sidebar-session-signals.md) — experience glyphs, working / new signals, gaze hierarchy
   - [Code blocks](./design/code-blocks.md) — default fenced-code block, palettes, highlighting
   - [Lumen](./design/lumen.md) — natural light in dark mode, shadow in light mode; tokens and rules
+  - [Rollover](./design/rollover.md) — a toggle's label that ripples on hover and rolls to the other wording
   - [Gen UI choice buttons](./design/gen-ui-choice.md) — fixed-option questions and confirmation motion
   - [Focus feedback](./design/focus-feedback.md) — Lumen-based keyboard focus and shared control defaults
   - [⌘K launcher](./design/launcher.md) — idea switcher: homepage input, recent-idea cards, in-memory cues
@@ -75,6 +76,7 @@ Canon for the product: what we're building, who owns which kind of truth, how ag
   - [Activity-mark physics and fallback](./architecture/decisions/20261010-activity-mark-physics-and-fallback.md) — independent springs, shared scheduling, adaptive performance guard
   - [Motion & character text timing](./design/motion-and-text-timing.md) — status labels, loading burns, stagger budgets
   - [CoreInput Next](./design/core-input-next.md) — Arcadia's default composer since COA-934, classic fallback, picker latency
+  - [Arcadia shells](./design/arcadia-shell.md) — three interactive multiagent layouts with a local composer
   - [CoreInput compact reflow](./design/core-input-compact-reflow.md) — one-line composer that stacks as text grows, 150–260ms glide
   - [Recipe card lab](./design/recipe-card-lab.md) — glance recipe card that opens in place; container-query layout (prototype)
   - [CoreInput snapshot morph](./design/core-input-morph.md) — per-scope composer settings, 400ms morph, touch to fast-forward

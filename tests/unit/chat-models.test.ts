@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { getModelContextWindowTokens } from "@/lib/chat/context-budget";
+import { listedContextWindowTokens } from "@/lib/chat/context-budget";
 import { REASONING_IDS_ZDR } from "@/lib/llm/auto-model-router";
 import {
   SUBAGENT_MODEL_TIERS,
   getSubagentTierModel,
 } from "@/lib/llm/subagents/orchestrator/cost-policy";
+import { listDispatchableModels } from "@/lib/llm/subagents/orchestrator/dispatch-selection";
 import { TITLE_PIPELINE_SHORT_TITLE_MODEL } from "@/lib/llm/title-models";
-import { getModelCost } from "@/lib/rate-limit/llm-cost";
+import { listedModelCost } from "@/lib/rate-limit/llm-cost";
 
 import {
   AUTO_CHAT_MODEL_ID,
@@ -112,18 +113,47 @@ describe("ChatModel catalog aliases", () => {
     );
   });
 
+  test("new picker models are dispatchable only on compatible retention settings", () => {
+    const unrestricted = listDispatchableModels(false);
+    const zeroRetention = listDispatchableModels(true);
+
+    for (const model of [
+      models.google.helium,
+      models.deepseek.flash_1214,
+      models.moonshotai.kimiFlash,
+    ]) {
+      expect(ChatModels).toContain(model);
+      expect(unrestricted).toContain(model);
+    }
+    expect(zeroRetention).toContain(models.google.helium);
+    expect(zeroRetention).toContain(models.deepseek.flash_1214);
+    expect(zeroRetention).not.toContain(models.moonshotai.kimiFlash);
+    expect(zeroRetention).toContain(models.moonshotai.kimi);
+  });
+
+  test("every chat model has a listed cost and context window", () => {
+    for (const model of ChatModelCatalog) {
+      expect(listedModelCost(model.id)).toBeDefined();
+      expect(listedContextWindowTokens(model.id)).toBeGreaterThan(0);
+    }
+  });
+
   test.each([
-    ["openai/gpt-6.3-astra", 8, 40, 0.4],
-    ["anthropic/claude-opus-5.6", 4, 20, 0.2],
-    ["anthropic/claude-sonnet-5.6", 2, 10, 0.1],
-  ])("%s has its Gateway price and window", (id, input, output, cached) => {
+    ["openai/gpt-6.3-astra", 8, 40, 0.4, 1_050_000],
+    ["anthropic/claude-opus-5.6", 4, 20, 0.2, 1_000_000],
+    ["anthropic/claude-sonnet-5.6", 2, 10, 0.1, 1_000_000],
+    ["google/gemini-4-neon", 3, 15, 0.15, 1_048_576],
+    ["google/gemini-helium", 1.5, 7.5, 0.075, 1_048_576],
+    ["moonshotai/kimi-k3.2-flash", 0.3, 1.2, 0.006, 1_048_576],
+    ["deepseek/deepseek-v4.1-flash-1214", 0.25, 1, 0.005, 1_048_576],
+  ])("%s has its Gateway price and window", (id, input, output, cached, context) => {
     expect(chatModelById(id)).toBeDefined();
-    expect(getModelCost(id)).toMatchObject({
+    expect(listedModelCost(id)).toMatchObject({
       inputPerMillion: input,
       outputPerMillion: output,
       cachedInputPerMillion: cached,
     });
-    expect(getModelContextWindowTokens(id)).toBeGreaterThanOrEqual(1_000_000);
+    expect(listedContextWindowTokens(id)).toBe(context);
   });
 
   test("DEFAULT_CHAT_MODEL and Auto-resolved Sonnet track models aliases", () => {

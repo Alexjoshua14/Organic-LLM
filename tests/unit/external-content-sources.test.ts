@@ -1,8 +1,14 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 process.env.EXA_API_KEY = process.env.EXA_API_KEY ?? "test-exa-key";
 
 mock.module("server-only", () => ({}));
+
+// Mocks outlive this file in the shared unit process, so afterAll puts back what was here before.
+const previousClient = { ...(await import("@/lib/exa/client")) };
+const previousFetchModule = {
+  ...(await import("@/lib/security/external-content/fetch-external-content")),
+};
 
 mock.module("@/lib/exa/client", () => ({
   searchWeb: async () => ({ sources: [], error: null }),
@@ -22,7 +28,14 @@ mock.module("@/lib/security/external-content/fetch-external-content", () => ({
   })),
 }));
 
-import { getWebpageContent } from "@/lib/exa/sources";
+// Import after the mocks. With a static import, the real fetch module stays in use if an earlier file
+// loaded it (external-content-sources-order.test.ts covers that order).
+const { getWebpageContent } = await import("@/lib/exa/sources");
+
+afterAll(() => {
+  mock.module("@/lib/exa/client", () => previousClient);
+  mock.module("@/lib/security/external-content/fetch-external-content", () => previousFetchModule);
+});
 
 describe("getWebpageContent DMZ delegation", () => {
   beforeEach(() => {
