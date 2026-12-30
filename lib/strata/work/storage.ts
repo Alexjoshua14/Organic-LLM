@@ -9,12 +9,15 @@ type Metadata = Record<string, unknown> | null;
  */
 export function encodeWork(meta: Metadata, seal: (text: string) => string): Metadata {
   if (!meta || !Object.hasOwn(meta, "work")) return meta;
+
   return { ...meta, work: seal(serializeWork(meta.work)) };
 }
 
 export function serializeWork(value: unknown) {
   const parsed = WorkDocumentSchema.safeParse(value);
+
   if (!parsed.success) throw new Error("Invalid Strata work");
+
   return JSON.stringify(parsed.data);
 }
 
@@ -23,6 +26,7 @@ export function storedWork(meta: Metadata): string | undefined {
   if (typeof meta.work !== "string" || !meta.work.startsWith("enc:")) {
     throw new Error("Invalid protected work");
   }
+
   return meta.work;
 }
 

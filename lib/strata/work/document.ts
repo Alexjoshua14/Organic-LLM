@@ -1,14 +1,16 @@
+import type { StrataSection } from "@/lib/schemas/strata";
+
 import { z } from "zod";
 
 import { RecipeCardBodySchema, RecipeIngredientSchema } from "@/lib/schemas/gen-ui/recipe-card";
 import { httpUrl } from "@/lib/schemas/gen-ui/shared";
 import { clientRandomUUID } from "@/lib/client-uuid";
-import type { StrataSection } from "@/lib/schemas/strata";
 
 // A partially typed card must round-trip (including an empty step or ingredient).
 // Keep the gen-UI fields, even ones the cook doesn't have to fill in.
 export const RecipeDraftSchema = RecipeCardBodySchema.extend({
   title: z.string(),
+  equipment: z.array(z.string()).max(20).optional(),
   ingredients: z
     .array(RecipeIngredientSchema.extend({ name: z.string() }))
     .min(1)
@@ -17,6 +19,7 @@ export const RecipeDraftSchema = RecipeCardBodySchema.extend({
 });
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+
 export const StudySchema = z.object({
   title: z.string(),
   left: color,
@@ -34,6 +37,7 @@ export type Artifact = z.infer<typeof ArtifactSchema>;
 export type Study = z.infer<typeof StudySchema>;
 
 const pointer = z.string().min(1).max(160);
+
 export const ClipSchema = z.object({
   id: z.uuid(),
   origin: z.discriminatedUnion("kind", [
@@ -60,6 +64,7 @@ const DraftSchema = z.object({
   evidence: z.array(EvidenceSchema),
   change: z.string(),
 });
+
 export type Draft = z.infer<typeof DraftSchema>;
 
 export function incompleteReason(artifact: Artifact): string | undefined {
@@ -70,12 +75,15 @@ export function incompleteReason(artifact: Artifact): string | undefined {
   if (!title.trim()) return "Name this recipe.";
   if (ingredients.some((item) => !item.name.trim())) return "Fill in or remove empty ingredients.";
   if (steps.some((step) => !step.trim())) return "Fill in or remove empty steps.";
+  if (artifact.recipe.equipment?.some((item) => !item.trim()))
+    return "Remove empty equipment entries.";
 }
 
 const time = z.number().int().nonnegative().safe();
 const VersionSchema = DraftSchema.extend({ id: z.uuid(), keptAt: time }).refine(
   (version) => !incompleteReason(version.artifact)
 );
+
 export type WorkVersion = z.infer<typeof VersionSchema>;
 
 const position = z.number().int().nonnegative();
@@ -85,6 +93,7 @@ const TimerSchema = z.object({
   // Absolute wall time, never a tick counter. A paused timer has no deadline.
   clock: z.union([z.object({ until: time }), z.object({ remaining: time })]),
 });
+
 export type WorkTimer = z.infer<typeof TimerSchema>;
 
 const SessionSchema = z.object({
@@ -97,6 +106,7 @@ const SessionSchema = z.object({
   checked: z.array(position),
   timers: z.array(TimerSchema),
 });
+
 export type WorkSession = z.infer<typeof SessionSchema>;
 
 export const WorkDocumentSchema = z
@@ -110,6 +120,7 @@ export const WorkDocumentSchema = z
   })
   .refine((doc) => {
     const versions = new Map<string, WorkVersion>();
+
     for (const version of doc.versions) {
       if (versions.has(version.id) || (version.parentId && !versions.has(version.parentId)))
         return false;
@@ -127,6 +138,7 @@ export const WorkDocumentSchema = z
         return false;
       if (artifact.kind !== "recipe") return !session.timers.length && !session.checked.length;
       const { ingredients, steps } = artifact.recipe;
+
       return (
         session.step < steps.length &&
         session.checked.every((item) => item < ingredients.length) &&
@@ -168,6 +180,7 @@ export function discardDraft(doc: WorkDocument): WorkDocument {
   const next = { ...doc };
 
   delete next.draft;
+
   return next;
 }
 
@@ -210,6 +223,7 @@ export function updateSession(
   const next = { ...current, ...patch };
 
   if (next.endedAt !== undefined) next.timers = [];
+
   return { ...doc, sessions: [...doc.sessions.slice(0, -1), next] };
 }
 

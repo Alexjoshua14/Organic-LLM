@@ -24,6 +24,22 @@ const result = await Bun.build({
   plugins: [
     appReactPlugin,
     {
+      name: "local-strata-navigation",
+      setup(build) {
+        if (!entry.endsWith("strata-work-harness.tsx")) return;
+        build.onResolve({ filter: /^next\/link$/ }, () => ({
+          path: "link",
+          namespace: "local-link",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "local-link" }, () => ({
+          contents: `export default function Link({href, onNavigate, prefetch, ...props}) {
+            return <a {...props} href={"#" + href} onClick={onNavigate} />;
+          }`,
+          loader: "jsx",
+        }));
+      },
+    },
+    {
       name: "drop-css-imports",
       setup(build) {
         build.onLoad({ filter: /\.css$/ }, ({ path }) => {
@@ -83,7 +99,9 @@ const result = await Bun.build({
         build.onLoad({ filter: /.*/, namespace: "app-shell-stub" }, (args) => ({
           contents:
             args.path === "next/navigation"
-              ? "const router = { push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} };\n" +
+              ? (entry.endsWith("strata-work-harness.tsx")
+                  ? "const router = { push(href) { location.hash = href; }, replace() {}, refresh() {}, back() {}, prefetch() {} };\n"
+                  : "const router = { push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} };\n") +
                 "export const useRouter = () => router;\n" +
                 "export const usePathname = () => '/';\n" +
                 "export const useSearchParams = () => new URLSearchParams(window.location.search);\n" +

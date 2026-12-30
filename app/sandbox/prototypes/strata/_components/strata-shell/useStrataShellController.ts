@@ -43,7 +43,11 @@ export function useStrataShellController(
   const { page, sections } = documentData;
   const [actionStatus, setActionStatus] = useState<ActionStatus>(IDLE);
   const [activeTab, setActiveTab] = useState<StrataMainTab>(() =>
-    initialData.sections.elaborated.content.trim() ? "synthesis" : "source"
+    initialData.sections.refined_text.contentJson?.work
+      ? "work"
+      : initialData.sections.elaborated.content.trim()
+        ? "synthesis"
+        : "source"
   );
   const [sourceDocLayout, setSourceDocLayout] = useState<SourceDocLayout>("raw");
   const [isGenerating, setIsGenerating] = useState(false);

@@ -23,6 +23,10 @@ const loading = () => (
     Opening…
   </p>
 );
+const WorkTab = dynamic(
+  () => import("@/components/strata/work/WorkTab").then((module) => module.WorkTab),
+  { loading }
+);
 const StrataSettingsTab = dynamic(
   () => import("./strata-shell/StrataSettingsTab").then((module) => module.StrataSettingsTab),
   { loading }
@@ -119,6 +123,12 @@ export function StrataShell({
             importDraft={importDraft}
             extraction={extraction}
           />
+        ) : shell.activeTab === "work" ? (
+          <WorkTab
+            sections={shell.sections}
+            setSections={shell.setSections}
+            onAddSources={addSources}
+          />
         ) : shell.activeTab === "synthesis" ? (
           <StrataSynthesisTab
             key={shell.page.id}
@@ -142,7 +152,8 @@ export function StrataShell({
           />
         )}
       </div>
-      {shell.activeTab !== "settings" &&
+      {shell.activeTab !== "work" &&
+        shell.activeTab !== "settings" &&
         shell.state !== "long" &&
         shell.actionStatus.state === "idle" &&
         needsCondensedDraft(shell.sections.raw_text.content) && (

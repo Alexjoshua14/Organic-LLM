@@ -2,7 +2,7 @@ import type { StrataSectionKey } from "@/lib/schemas/strata";
 
 export type ActionStatusState = "idle" | "loading" | "completed" | "error";
 
-export type StrataMainTab = "source" | "synthesis" | "settings";
+export type StrataMainTab = "source" | "synthesis" | "work" | "settings";
 
 export type SourceSaveState = "idle" | "saving" | "saved" | "error";
 

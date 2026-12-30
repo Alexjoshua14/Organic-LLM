@@ -1,0 +1,120 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { join } from "node:path";
+import { buildComponentPage } from "../fixtures/component-browser";
+
+let open: ReturnType<typeof buildComponentPage>;
+test.beforeAll(() => {
+  open = buildComponentPage("tests/fixtures/strata-work-harness.tsx");
+});
+test.beforeEach(({ page }) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+});
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const click = (page: Page, name: string) => button(page, name).click({ timeout: 10000 });
+const fill = (page: Page, name: string, value: string) =>
+  page.getByLabel(name, { exact: true }).fill(value);
+async function snap(page: Page, name: string) {
+  if (process.env.STRATA_WORK_SCREENSHOTS)
+    await page.screenshot({
+      path: join(process.env.STRATA_WORK_SCREENSHOTS, name + ".png"),
+      animations: "disabled",
+    });
+}
+async function create(page: Page, title: string) {
+  await fill(page, "Page title", title);
+  await click(page, "New local page");
+  await expect(button(page, "Work")).toBeVisible();
+}
+
+test("start, leave and resume a cooking session, then fork an earlier recipe", async ({ page }) => {
+  await open(page, false, "");
+  await create(page, "Lunch experiments");
+  await snap(page, "sources");
+  await click(page, "Paste");
+  await fill(
+    page,
+    "Pasted text",
+    "Stock notes\nSteep three slices of ginger in stock for five minutes."
+  );
+  await click(page, "Add as source");
+  await click(page, "Work");
+  await expect(page.getByText("What would you like to try?")).toBeVisible();
+  await snap(page, "start");
+  await page.getByRole("button", { name: /Start a recipe/ }).click();
+  await page.getByRole("checkbox", { name: "Link Stock notes" }).check();
+  await fill(page, "Recipe name", "Ginger broth");
+  await fill(page, "Ingredient 1", "Ginger");
+  await fill(page, "Quantity 1", "3");
+  await fill(page, "Unit 1", "slices");
+  await click(page, "Add ingredient");
+  await fill(page, "Ingredient 2", "Stock");
+  await fill(page, "Step 1", "Steep for 5 minutes.");
+  await click(page, "Add step");
+  await fill(page, "Step 2", "Taste the broth.");
+  await click(page, "Keep version 1");
+  await click(page, "Cook this version");
+  await page.getByRole("checkbox", { name: /Ginger/ }).check();
+  await expect(page.getByLabel("Minutes")).toHaveValue("5");
+  await click(page, "Start timer");
+  await click(page, "Next step");
+  await fill(page, "Notes for this cook", "Too salty");
+  await snap(page, "cook");
+  await page.getByRole("link", { name: "Strata", exact: true }).click();
+  await page.getByRole("link", { name: /Lunch experiments/ }).click();
+  await expect(page.getByText("Step 2 of 2")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Ginger/ })).toBeChecked();
+  await expect(page.getByLabel("Notes for this cook")).toHaveValue("Too salty");
+  await click(page, "Pause");
+  await click(page, "Edit a copy");
+  await fill(page, "Ingredient 2", "Unsalted stock");
+  await click(page, "Keep version 2");
+  await click(page, "Resume cooking");
+  await expect(page.getByText("Stock", { exact: true })).toBeVisible();
+  await click(page, "Finish cooking");
+  await click(page, "Keep cook");
+  await click(page, "History");
+  await expect(page.getByText("Too salty")).toBeVisible();
+  await click(page, "Save now");
+  await expect(page.getByText("Saved on device")).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Too salty");
+  await page.reload();
+  await expect(page.getByText("Unsalted stock", { exact: true })).toBeVisible();
+  await click(page, "History");
+  await page.getByRole("button", { name: /Version 1 · Ginger/ }).click();
+  await click(page, "Edit a copy");
+  await expect(page.getByLabel("Ingredient 2", { exact: true })).toHaveValue("Stock");
+  await expect(page.getByRole("checkbox", { name: "Link Stock notes" })).toBeChecked();
+});
+
+test("play on a phone without saving, then keep a color study and reopen it", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, true, "");
+  await create(page, "Afterimages");
+  await click(page, "Work");
+  await page.getByRole("button", { name: /Play with color/ }).click();
+  await click(page, "Join centers");
+  await expect(page.getByText(/One continuous color/)).toBeVisible();
+  await click(page, "Leave without saving");
+  await page.reload();
+  await expect(button(page, "Sources")).toHaveAttribute("aria-pressed", "true");
+  await click(page, "Work");
+  await page.getByRole("button", { name: /Play with color/ }).click();
+  await click(page, "Surprise me");
+  const center = await page.getByLabel("Center", { exact: true }).inputValue();
+  await click(page, "Swap grounds");
+  await expect(page.getByLabel("Center", { exact: true })).toHaveValue(center);
+  await snap(page, "study");
+  await click(page, "Make a draft");
+  await fill(page, "Studio notes", "The left one feels warmer.");
+  await click(page, "Keep version 1");
+  await click(page, "Save now");
+  await expect(page.getByText("Saved on device")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("The left one feels warmer.")).toBeVisible();
+  await click(page, "Join centers");
+  await expect(page.getByText(/One continuous color/)).toContainText(center);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
+});

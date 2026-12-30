@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Columns2,
   NotebookPen,
+  PanelsTopLeft,
   Settings2,
   Square,
   TextAlignStart,
@@ -50,6 +51,7 @@ export function StrataShellBottomChrome({
     ["refined", "Refined", TextAlignStart],
     ["split", "Compare", Columns2],
     ["synthesis", "Synthesis", BookOpenText],
+    ["work", "Work", PanelsTopLeft],
     ["settings", "Settings", Settings2],
   ] as const;
 
@@ -75,21 +77,30 @@ export function StrataShellBottomChrome({
               title={label}
               className={cn(
                 "organic-focus organic-lumen-interactive inline-flex min-h-11 min-w-0 items-center justify-center gap-inline-sm rounded-full text-xs font-medium sm:text-sm",
-                compact ? "size-11 shrink-0" : "px-inset-sm sm:px-inset-lg",
+                compact ? "size-11" : "px-inset-sm @3xl:px-inset-lg",
                 selected
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:text-foreground"
               )}
               onClick={() => {
-                if (key === "settings" || key === "synthesis") setActiveTab(key);
+                if (key === "settings" || key === "synthesis" || key === "work") setActiveTab(key);
                 else {
                   setLayout(key);
                   setActiveTab("source");
                 }
               }}
             >
-              <Icon aria-hidden className={cn("size-4 shrink-0", !compact && "hidden sm:block")} />
-              {!compact && label}
+              <Icon
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0",
+                  !compact && key !== "work" && "@2xl:hidden @4xl:block",
+                  key === "work" && "hidden @4xl:block"
+                )}
+              />
+              {!compact && (
+                <span className={key === "work" ? "" : "hidden @2xl:inline"}>{label}</span>
+              )}
             </button>
           );
         })}
@@ -99,7 +110,7 @@ export function StrataShellBottomChrome({
           <Square />
           Stop
         </Button>
-      ) : activeTab !== "settings" && state !== "empty" ? (
+      ) : activeTab !== "work" && activeTab !== "settings" && state !== "empty" ? (
         state === "long" ? (
           <p className="text-xs text-destructive" role="alert">
             Shorten sources to generate.
