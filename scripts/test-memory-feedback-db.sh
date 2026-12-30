@@ -61,3 +61,16 @@ for file in docs/migrations/perf_metrics.sql tests/sql/perf-before-insights.sql 
   docker exec -i "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 < "$file"
 done
 echo 'Performance aggregation and access tests passed.'
+
+# The same isolated instance exercises the memory ledger and private evaluation store.
+docker exec -i "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 <<'SQL'
+GRANT SELECT ON public.profiles TO service_role;
+INSERT INTO public.profiles(id) VALUES
+ ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'), ('bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb');
+SQL
+for file in docs/migrations/memory_lifecycle.sql docs/migrations/memory_lifecycle.sql \
+            docs/migrations/memory_evals.sql docs/migrations/memory_evals.sql \
+            tests/sql/memory-lifecycle.sql; do
+  docker exec -i "$feedback_container" psql -U postgres -d feedback_test -v ON_ERROR_STOP=1 < "$file"
+done
+echo 'Memory lifecycle and fictional evaluation database checks passed.'
