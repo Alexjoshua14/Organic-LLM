@@ -27,8 +27,8 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
     <>
       <div
         className={cn(
-          "control-cluster",
-          `${glass()} absolute ${open ? "md:translate-y-4" : ""} right-0 z-215 flex w-auto items-center justify-center gap-inline-xs rounded-bl-lg px-inset-sm transition-all duration-200`,
+          "control-cluster sidebar-motion",
+          `${glass()} absolute ${open ? "md:translate-y-4" : ""} right-0 z-215 flex w-auto items-center justify-center gap-inline-xs rounded-bl-lg px-inset-sm md:transition-transform`,
           workspaceChromeHeight,
           workspaceChromeTop,
           className

@@ -17,6 +17,7 @@ import { Chat } from "@/components/chat/chat";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import Page from "@/components/layout/page";
+import { Sidebar } from "@/components/sidebar/sidebar";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
 import { setPerfConsentOn, setPerfSessionAllowed } from "@/lib/perf/enabled";
@@ -25,11 +26,12 @@ import { startJourney } from "@/lib/perf/trace-store";
 /**
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
  * browser engine (tests/e2e/dissection.spec.ts). Synthetic thread, no server or account.
- * Query params: `surface` (chat | arcadia), `sidebar` (open | closed).
+ * Query params: `surface` (chat | arcadia), `sidebar` (open | closed | interactive).
  */
 const params = new URLSearchParams(window.location.search);
 const arcadia = params.get("surface") === "arcadia";
-const sidebarOpen = params.get("sidebar") === "open";
+const interactive = params.get("sidebar") === "interactive";
+const sidebarOpen = interactive || params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
 const benchmark = params.has("benchmark");
@@ -77,7 +79,7 @@ function application(data: ChatSnapshot, previous = false) {
 
   return (
     <Providers>
-      <ChatShell sidebarOpen={sidebarOpen}>
+      <ChatShell sidebarOpen={sidebarOpen} sidebar={interactive ? <Sidebar /> : null}>
         {(benchmark || reporting) && previous && (
           <button className="fixed top-1/2 left-1/2 z-50" type="button" onClick={openThread}>
             Open next thread

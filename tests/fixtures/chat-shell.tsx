@@ -14,15 +14,17 @@ import { cn } from "@/lib/utils";
 export function ChatShell({
   children,
   sidebarOpen,
+  sidebar,
 }: {
   children: ReactNode;
   sidebarOpen: boolean;
+  sidebar?: ReactNode;
 }) {
   return (
     <ChatContext.Provider value={chatContextValue}>
       <TTSProvider>
         <SidebarProvider defaultOpen={sidebarOpen}>
-          {sidebarOpen ? <div className="hidden w-64 shrink-0 md:block" /> : null}
+          {sidebar ?? (sidebarOpen ? <div className="hidden w-64 shrink-0 md:block" /> : null)}
           <ControlCluster />
           <main className="app-shell grow w-full overflow-hidden bg-transparent h-full min-h-dvh">
             <div

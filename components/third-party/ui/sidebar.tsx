@@ -159,6 +159,7 @@ function SidebarProvider({
             "group/sidebar-wrapper has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full",
             className
           )}
+          data-sidebar-state={state}
           data-slot="sidebar-wrapper"
           style={
             {
@@ -261,7 +262,7 @@ function Sidebar({
       {/* This is what handles the sidebar gap on desktop */}
       <div
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-100 ease-linear",
+          "sidebar-motion relative w-(--sidebar-width) bg-transparent transition-[width]",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -272,13 +273,13 @@ function Sidebar({
       />
       <div
         className={cn(
-          "fixed z-10 hidden w-(--sidebar-width) transition-[left,right,width,max-height,top] duration-100 ease-linear md:flex",
+          "sidebar-motion fixed z-10 hidden w-(--sidebar-width) transition-[translate,width,max-height,top] md:flex",
           useCompactHeight
             ? "top-[max(0.5rem,env(safe-area-inset-top,0px))] bottom-auto h-auto max-h-(--sidebar-tall-max-height)"
             : "inset-y-0 h-svh",
           side === "left"
-            ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
-            : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
+            ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
+            : "right-0 group-data-[collapsible=offcanvas]:translate-x-full",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -286,6 +287,7 @@ function Sidebar({
           className
         )}
         data-slot="sidebar-container"
+        inert={collapsible === "offcanvas" && state === "collapsed"}
         style={
           {
             ...(useCompactHeight
@@ -318,10 +320,11 @@ function Sidebar({
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
+  const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
 
   return (
     <Button
+      aria-expanded={isMobile ? openMobile : open}
       className={cn(className)}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
