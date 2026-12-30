@@ -1,3 +1,6 @@
+import { ChatProvider } from "@/lib/context/chat-context";
+import { editSources, newSource, readSources } from "@/lib/strata/editor-sources";
+import { emptyWork, withWork } from "@/lib/strata/work/document";
 import { TTSProvider } from "@/lib/context/tts-context";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +14,31 @@ import { buildStrataPageDefaults } from "@/lib/schemas/strata";
 const ownerId = "00000000-0000-4000-8000-000000000001";
 const home = "/sandbox/prototypes/strata";
 
+function syntheticPage() {
+  const data = buildStrataPageDefaults(
+    "00000000-0000-4000-8000-000000000006",
+    "Sketchbook",
+    ownerId
+  );
+  data.page.revision = 0;
+  const raw = data.sections.raw_text;
+  const result = editSources(raw, readSources(raw), {
+    type: "append",
+    nodes: [
+      newSource("user_text", "Field study", "A private introduction. Keep the center unchanged."),
+      newSource("user_text", "Second reading", "Flip the grounds."),
+      newSource("user_text", "Unshared note", "Not for the model."),
+    ],
+  });
+  if ("error" in result) throw new Error(result.error);
+  data.sections.raw_text = result.raw;
+  data.sections.refined_text = withWork(data.sections.refined_text, {
+    ...emptyWork(),
+    direction: "Local preference only.",
+  });
+  return data;
+}
+
 function Harness() {
   const [path, setPath] = useState(() => location.hash.slice(1) || home);
   useEffect(() => {
@@ -19,6 +47,14 @@ function Harness() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   const id = path.slice(home.length + 1);
+  if (path === "/synced")
+    return (
+      <ChatProvider>
+        <div className="h-dvh">
+          <StrataPageClient dbAvailable initialData={syntheticPage()} />
+        </div>
+      </ChatProvider>
+    );
   if (path === "/chat")
     return (
       <ChatMessage

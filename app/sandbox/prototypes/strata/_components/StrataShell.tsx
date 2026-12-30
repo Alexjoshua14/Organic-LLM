@@ -125,6 +125,7 @@ export function StrataShell({
           />
         ) : shell.activeTab === "work" ? (
           <WorkTab
+            syncedPageId={dbAvailable && !shell.localOnly ? shell.page.id : undefined}
             sections={shell.sections}
             setSections={shell.setSections}
             onAddSources={addSources}

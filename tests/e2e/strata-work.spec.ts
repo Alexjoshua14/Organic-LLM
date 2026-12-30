@@ -164,3 +164,95 @@ test("bring one recipe from a chat, then add a chosen branch excerpt and link to
   await click(page, "Cook this version");
   await expect(page.getByText("Boil for 3 minutes.", { exact: true })).toBeVisible();
 });
+
+test("CoreInput shares only approved text, rejects a late preview, and waits for an explicit edit", async ({
+  page,
+}) => {
+  await open(page, false, "#/synced");
+  const bodies: Record<string, unknown>[] = [];
+  const response = {
+    proposal: {
+      response: "Try the reversed pair.",
+      unresolved: ["Which side feels warmer?"],
+      evidence: [{ passage: 1, quote: "Keep the center unchanged.", note: "Keep that constant." }],
+      recipe: null,
+      study: {
+        title: "After rain",
+        left: "#114422",
+        center: "#443311",
+        right: "#335588",
+        size: 32,
+        notes: "",
+      },
+    },
+    calls: [
+      {
+        role: "lead",
+        model: "synthetic",
+        inputTokens: 10,
+        outputTokens: 4,
+        costUsd: null,
+        basis: "unavailable",
+        elapsedMs: 10,
+        ok: true,
+      },
+    ],
+    warnings: [],
+    readings: [],
+    reader: null,
+    elapsedMs: 20,
+  };
+  let release!: () => void;
+  const first = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/prototypes/strata/work", async (route) => {
+    bodies.push(route.request().postDataJSON());
+    if (bodies.length === 1) await first;
+    await route.fulfill({ json: response }).catch(() => {});
+  });
+  await click(page, "Ask Organic");
+  await page.getByRole("checkbox", { name: /Field study/ }).check();
+  await page.getByRole("textbox", { name: /Shared excerpt/ }).fill("Keep the center unchanged.");
+  await page.getByRole("checkbox", { name: /Second reading/ }).check();
+  await page.getByRole("combobox", { name: /How to read/ }).selectOption("parallel");
+  const composer = page.getByRole("textbox", { name: "Message Organic" });
+  await composer.fill("Can we swap them?");
+  await snap(page, "disclosure");
+  await click(page, "Send message");
+  await expect.poll(() => bodies.length).toBe(1);
+  await click(page, "Stop");
+  release();
+  await expect(page.getByRole("alert")).toContainText("Stopped");
+  await expect(page.getByText("Try the reversed pair.")).toHaveCount(0);
+  const wire = JSON.stringify(bodies[0]);
+  for (const text of [
+    "private introduction",
+    "Not for the model",
+    "Local preference",
+    "Sketchbook",
+    "Field study",
+  ])
+    expect(wire).not.toContain(text);
+  expect(bodies[0]).toMatchObject({
+    route: "parallel",
+    prompt: "Can we swap them?",
+    passages: [
+      { kind: "note", text: "Keep the center unchanged." },
+      { kind: "note", text: "Flip the grounds." },
+    ],
+  });
+  await composer.fill("Try a color study");
+  await click(page, "Send message");
+  await expect(page.getByText("Try the reversed pair.")).toBeVisible();
+  await click(page, "Edit preview");
+  await fill(page, "Study name", "Warm rain");
+  await click(page, "Use as draft");
+  await expect(page.getByLabel("Study name")).toHaveValue("Warm rain");
+  await expect(page.getByRole("checkbox", { name: "Link Field study" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Link Unshared note" })).not.toBeChecked();
+  await click(page, "Keep version 1");
+  await expect(page.getByRole("heading", { name: /Version 1 · Warm rain/ })).toBeVisible();
+  await click(page, "Save now");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+});

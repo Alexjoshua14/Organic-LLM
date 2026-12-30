@@ -5,7 +5,8 @@ import type { StrataPageWithSections } from "@/lib/schemas/strata";
 import type { Draft, Study, WorkDocument, WorkVersion } from "@/lib/strata/work/document";
 
 import { useMemo, useRef, useState } from "react";
-import { ArrowUpRight, ChefHat, History, Palette, Pencil, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
+import { ArrowUpRight, ChefHat, MessageCircle, History, Palette, Pencil, Plus } from "lucide-react";
 
 import { Action, actions, heading, muted, Note, panel } from "./controls";
 import { ArtifactEditor, ArtifactPreview } from "./ArtifactEditor";
@@ -28,6 +29,14 @@ import {
   workFromSection,
 } from "@/lib/strata/work/document";
 import { removeClip, workSources } from "@/lib/strata/work/sources";
+
+const WorkAssistant = dynamic(() => import("./WorkAssistant").then((m) => m.WorkAssistant), {
+  loading: () => (
+    <p role="status" className={muted}>
+      Opening…
+    </p>
+  ),
+});
 
 type Sections = StrataPageWithSections["sections"];
 type View = "start" | "draft" | "version" | "cook" | "history";
@@ -118,10 +127,12 @@ function Start({ onRecipe, onPlay }: { onRecipe: () => void; onPlay: () => void 
 }
 
 export function WorkTab({
+  syncedPageId,
   sections,
   setSections,
   onAddSources,
 }: {
+  syncedPageId?: string;
   sections: Sections;
   setSections: Dispatch<SetStateAction<Sections>>;
   onAddSources: () => void;
@@ -130,6 +141,8 @@ export function WorkTab({
     () => workFromSection(sections.refined_text) ?? emptyWork(),
     [sections.refined_text]
   );
+  const [asking, setAsking] = useState(false);
+  const [undo, setUndo] = useState<Draft>();
   const [view, setView] = useState<View>(() => startingView(doc));
   const [selectedId, setSelectedId] = useState<string>();
   const [play, setPlay] = useState<{ study: Study; from?: WorkVersion }>();
@@ -149,12 +162,16 @@ export function WorkTab({
       return { ...current, refined_text: withWork(current.refined_text, next) };
     });
   const show = (next: View, id?: string) => {
+    setAsking(false);
     setSelectedId(id);
     setPlay(undefined);
     setView(next);
     viewport.current?.scrollTo({ top: 0 });
   };
-  const edit = (next: Draft) => update((current) => ({ ...current, draft: next }));
+  const edit = (next: Draft) => {
+    setUndo(undefined);
+    update((current) => ({ ...current, draft: next }));
+  };
   const begin = (next: Draft) => {
     if (draft) return;
     edit(next);
@@ -165,6 +182,10 @@ export function WorkTab({
 
     if (artifact.kind === "study") setPlay({ study: artifact.study, from });
   };
+  const currentVersion = view === "cook" ? pinned : view === "version" ? selected : undefined;
+  const currentBase =
+    view === "draft" ? draft : currentVersion ? forkVersion(currentVersion) : undefined;
+  const noteVersionId = currentVersion?.id ?? currentBase?.parentId;
   const lastCook = doc.sessions.findLast(
     (s) => s.versionId === selected?.id && s.endedAt !== undefined
   );
@@ -175,7 +196,24 @@ export function WorkTab({
       ref={viewport}
     >
       <div className="mx-auto max-w-5xl space-y-stack-xl pb-inset-lg">
-        {play ? (
+        {asking && syncedPageId ? (
+          <WorkAssistant
+            pageId={syncedPageId}
+            initial={currentBase}
+            material={{
+              direction: doc.direction,
+              sources,
+              observation: doc.sessions.findLast((s) => s.versionId === noteVersionId)?.notes,
+            }}
+            replacing={!!draft}
+            onClose={() => show(view, selectedId)}
+            onApply={(next) => {
+              edit(next);
+              setUndo(draft);
+              show("draft");
+            }}
+          />
+        ) : play ? (
           <div className="mx-auto max-w-2xl space-y-stack-lg">
             <p className={muted}>
               Just playing. This variation disappears when you leave unless you make it a draft.
@@ -197,8 +235,14 @@ export function WorkTab({
           </div>
         ) : (
           <>
-            {(draft || selected) && (
+            {(draft || selected || syncedPageId) && (
               <nav className={actions} aria-label="Work">
+                {syncedPageId && (!draft || view === "draft") && (
+                  <Action onClick={() => setAsking(true)}>
+                    <MessageCircle aria-hidden />
+                    Ask Organic
+                  </Action>
+                )}
                 {session && (
                   <Action
                     variant={view === "cook" ? "default" : "outline"}
@@ -266,16 +310,24 @@ export function WorkTab({
             ) : (
               <div className="grid min-w-0 items-start gap-stack-xl @3xl:grid-cols-3">
                 <div className="min-w-0 space-y-stack-lg @3xl:col-span-2">
+                  {view === "draft" && undo && draft && (
+                    <div className={actions}>
+                      <p className={muted}>Preview applied to the draft.</p>
+                      <Action onClick={() => edit(undo)}>Undo replacement</Action>
+                    </div>
+                  )}
                   {view === "draft" && draft ? (
                     <ArtifactEditor
                       draft={draft}
                       versions={versions}
                       onChange={edit}
                       onKeep={() => {
+                        setUndo(undefined);
                         update((current) => keepDraft(current));
                         show("version");
                       }}
                       onDiscard={() => {
+                        setUndo(undefined);
                         update(discardDraft);
                         show(startingView(discardDraft(doc)));
                       }}
