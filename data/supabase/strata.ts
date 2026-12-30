@@ -7,6 +7,7 @@ import {
   type StrataSection,
   type StrataSectionKey,
 } from "@/lib/schemas/strata";
+import { decodeWork, encodeWork } from "@/lib/strata/work/storage";
 import { buildDefaultStrataSectionRows } from "@/lib/strata/section-utils";
 import { assertStrataPreviewWritable } from "@/lib/strata/preview-read-only";
 import {
@@ -55,7 +56,12 @@ function mapRowsToSectionRecord(
     mapped[key] = {
       key,
       content,
-      contentJson: (found?.content_json as Record<string, unknown> | null | undefined) ?? null,
+      contentJson:
+        key === "refined_text"
+          ? decodeWork(found?.content_json ?? null, (text) =>
+              decryptStrataSectionContent(text, ownerId, `${pageId}:work`, key)
+            )
+          : (found?.content_json ?? null),
     };
   }
 
@@ -312,7 +318,12 @@ export async function saveStrataDocument(
     p_sections: sections.map(({ key, content, contentJson }) => ({
       section_key: key,
       content: encryptStrataSectionContent(content, ownerId, pageId, key),
-      content_json: contentJson,
+      content_json:
+        key === "refined_text"
+          ? encodeWork(contentJson, (text) =>
+              encryptStrataSectionContent(text, ownerId, `${pageId}:work`, key)
+            )
+          : contentJson,
     })),
   });
 

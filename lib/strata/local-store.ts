@@ -14,6 +14,8 @@ import {
   encryptStrataSectionForLocalStorage,
 } from "@/lib/crypto/strata-local-encryption";
 
+import { parseWork, serializeWork, storedWork } from "@/lib/strata/work/storage";
+
 const LOCAL_PAGES_KEY = "strata:pages:v1";
 const LOCAL_PAGE_DATA_PREFIX = "strata:page-data:v1:";
 const LOCAL_ZDR_MODE_PREFIX = "strata:zdr-mode:v1:";
@@ -126,10 +128,23 @@ export async function getLocalStrataPage(pageId: string): Promise<StrataPageWith
         sectionKey: key,
       });
 
+      const metadata = stored.contentJson ?? null;
+      const work = key === "refined_text" ? storedWork(metadata) : undefined;
       sections[key] = {
         key,
         content: decryptedContent,
-        contentJson: stored.contentJson ?? null,
+        contentJson:
+          work === undefined
+            ? metadata
+            : {
+                ...metadata,
+                work: parseWork(
+                  await decryptStrataSectionFromLocalStorage(work, {
+                    pageId: `${pageId}:work`,
+                    sectionKey: key,
+                  })
+                ),
+              },
       };
     })
   );
@@ -150,12 +165,22 @@ export async function saveLocalStrataPage(
     STRATA_SECTION_ORDER.map(async (key) => {
       const section = page.sections[key];
 
+      const metadata = section.contentJson;
       encryptedSections[key] = {
         content: await encryptStrataSectionForLocalStorage(section.content, {
           pageId: page.page.id,
           sectionKey: key,
         }),
-        contentJson: section.contentJson ?? null,
+        contentJson:
+          key === "refined_text" && metadata && Object.hasOwn(metadata, "work")
+            ? {
+                ...metadata,
+                work: await encryptStrataSectionForLocalStorage(serializeWork(metadata.work), {
+                  pageId: `${page.page.id}:work`,
+                  sectionKey: key,
+                }),
+              }
+            : (metadata ?? null),
       };
     })
   );
