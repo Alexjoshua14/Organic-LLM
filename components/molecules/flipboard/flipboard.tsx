@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { useState, useEffect, useRef } from "react";
 
 const START_NUMBER = 0;
@@ -7,14 +9,24 @@ const START_NUMBER = 0;
 export function Flipboard({
   durationMs = 750,
   targetNumber = 70,
+  startNumber = START_NUMBER,
+  format,
+  className,
 }: {
   durationMs?: number;
   targetNumber?: number;
+  /** Where the count starts. A running total passes its previous target to count on from it. */
+  startNumber?: number;
+  /** Renders the current integer, e.g. micro-dollars as `$0.0012`. */
+  format?: (value: number) => ReactNode;
+  className?: string;
 }) {
-  const finger = useFlipboardNumber(targetNumber, durationMs);
+  const finger = useFlipboardNumber(targetNumber, durationMs, "replay", startNumber);
+
+  if (format) return <span className={className}>{format(finger)}</span>;
 
   return (
-    <div>
+    <div className={className}>
       <p> {finger} </p>
     </div>
   );
@@ -23,9 +35,10 @@ export function Flipboard({
 export function useFlipboardNumber(
   targetNumber: number,
   durationMs: number,
-  mode: "replay" | "increment" = "replay"
+  mode: "replay" | "increment" = "replay",
+  startNumber = START_NUMBER
 ) {
-  const [finger, setFinger] = useState(mode === "increment" ? targetNumber : START_NUMBER);
+  const [finger, setFinger] = useState(mode === "increment" ? targetNumber : startNumber);
   const displayed = useRef(finger);
   const immediate = durationMs <= 0 || (mode === "increment" && targetNumber < finger);
 
@@ -35,7 +48,7 @@ export function useFlipboardNumber(
       setFinger(targetNumber);
       return;
     }
-    const start = mode === "increment" ? displayed.current : START_NUMBER;
+    const start = mode === "increment" ? displayed.current : startNumber;
     const distance = targetNumber - start;
     if (mode === "increment" && !distance) return;
     const startedAt = performance.now();
@@ -54,7 +67,7 @@ export function useFlipboardNumber(
     frameId = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(frameId);
-  }, [targetNumber, durationMs, mode, immediate]);
+  }, [targetNumber, durationMs, mode, startNumber, immediate]);
 
   return immediate ? targetNumber : finger;
 }

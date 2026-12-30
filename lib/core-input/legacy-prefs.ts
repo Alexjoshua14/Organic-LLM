@@ -59,7 +59,11 @@ export function readLegacyComposerPrefs(
     return defaults;
   }
 
-  storage.setItem(TIMESTAMP_KEY, String(now));
+  try {
+    storage.setItem(TIMESTAMP_KEY, String(now));
+  } catch {
+    // Full or blocked storage: the prefs still read; only the expiry refresh is lost.
+  }
 
   const storedModel = storage.getItem(keys.model);
   const storedEffort = storage.getItem(keys.effort);
@@ -82,10 +86,17 @@ export function writeLegacyComposerPrefs(
   settings: CoreInputSettings,
   now = Date.now()
 ): void {
-  storage.setItem(keys.model, settings.modelId);
-  storage.setItem(keys.effort, settings.effort);
-  storage.setItem(keys.memories, String(settings.memories));
-  storage.setItem(WEB_SEARCH_KEY, String(settings.webSearch));
-  storage.setItem(SPEECH_FRIENDLY_KEY, String(settings.speechFriendly));
-  storage.setItem(TIMESTAMP_KEY, String(now));
+  // Best effort: these only restore the composer next visit. A full or blocked storage
+  // (QuotaExceededError, Safari private mode) must not throw from the mount effect and take
+  // down the page.
+  try {
+    storage.setItem(keys.model, settings.modelId);
+    storage.setItem(keys.effort, settings.effort);
+    storage.setItem(keys.memories, String(settings.memories));
+    storage.setItem(WEB_SEARCH_KEY, String(settings.webSearch));
+    storage.setItem(SPEECH_FRIENDLY_KEY, String(settings.speechFriendly));
+    storage.setItem(TIMESTAMP_KEY, String(now));
+  } catch {
+    // Keep the in-memory settings; nothing else depends on the write.
+  }
 }
