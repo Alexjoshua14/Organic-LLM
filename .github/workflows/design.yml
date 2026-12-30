@@ -4,10 +4,16 @@ on:
   push:
     paths:
       - "llm/design/**"
+      - "package.json"
+      - "bun.lock"
+      - "tests/fixtures/design-style.tsx"
       - ".github/workflows/design.yml"
   pull_request:
     paths:
       - "llm/design/**"
+      - "package.json"
+      - "bun.lock"
+      - "tests/fixtures/design-style.tsx"
       - ".github/workflows/design.yml"
 
 jobs:
@@ -33,3 +39,9 @@ jobs:
           head -n 1 dist/lumen.js | grep -qx '"use client";'
           head -n 1 dist/rollover.js | grep -qx '"use client";'
           npm pack --dry-run
+
+      - name: Check design styles against app JSX with both installs present
+        working-directory: .
+        run: |
+          bun install --frozen-lockfile
+          bun run tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --jsx react-jsx tests/fixtures/design-style.tsx
