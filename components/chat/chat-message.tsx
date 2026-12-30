@@ -91,6 +91,7 @@ type ChatMessageProps = {
    * @default true
    */
   showActions?: boolean;
+  canCapture?: boolean;
   /** When true, show custom Arcadia help UI; when false, show markdown. Omitted for non-help messages. */
   isLatestArcadiaHelp?: boolean;
   aiActionPayload?: {
@@ -117,6 +118,7 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
         <AIMessage
           key={message.id}
           aiActionPayload={aiActionPayload}
+          canCapture={props.canCapture}
           canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
@@ -153,6 +155,7 @@ const AIMessage: FC<ChatMessageProps> = ({
   message,
   chatId,
   aiActionPayload,
+  canCapture = false,
   canRecover = false,
   isLatestArcadiaHelp,
   isStreaming,
@@ -663,6 +666,7 @@ const AIMessage: FC<ChatMessageProps> = ({
     <div
       className={cn("group/ai-message flex flex-col gap-2 rounded-lg", embedded ? "p-0" : "p-4")}
       data-dissect-origin={message.id}
+      id={embedded ? undefined : `message-${message.id}`}
     >
       {modelLabel ? (
         <div className="not-prose mb-1 flex justify-start">
@@ -734,6 +738,11 @@ const AIMessage: FC<ChatMessageProps> = ({
       {showActions && !isActivelyStreaming && (
         <AssistantMessageActions
           showPinAndCopy={!showCustomArcadiaHelp}
+          capture={
+            canCapture && !embedded && chatId && text.trim()
+              ? { threadId: chatId, message }
+              : undefined
+          }
           text={text}
           onDissect={dissection && !embedded ? () => dissection.open(message.id) : undefined}
           onDissectIntent={dissection ? () => dissection.prefetch(message) : undefined}

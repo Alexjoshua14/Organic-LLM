@@ -1,6 +1,9 @@
+import { TTSProvider } from "@/lib/context/tts-context";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { ChatMessage } from "@/components/chat/chat-message";
+import { RabbitHoleArticle } from "@/app/rabbitholes/_components/RabbitHoleArticle";
 import { StrataPageClient } from "@/app/sandbox/prototypes/strata/_components/StrataPageClient";
 import { StrataBrowser } from "@/app/sandbox/prototypes/strata/_components/StrataBrowser";
 import { buildStrataPageDefaults } from "@/lib/schemas/strata";
@@ -16,6 +19,50 @@ function Harness() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   const id = path.slice(home.length + 1);
+  if (path === "/chat")
+    return (
+      <ChatMessage
+        chatId="thread-1"
+        canCapture
+        message={{
+          id: "reply-4",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "A sentence outside the selected card." },
+            {
+              type: "tool-render_gen_ui",
+              state: "output-available",
+              toolCallId: "recipe",
+              input: {},
+              output: {
+                block: {
+                  type: "recipe-card",
+                  version: 1,
+                  title: "Sunset noodles",
+                  ingredients: [{ name: "Noodles", quantity: "80", unit: "g" }],
+                  steps: ["Boil for 3 minutes."],
+                },
+              },
+            },
+          ],
+        }}
+      />
+    );
+  if (path === "/rabbit")
+    return (
+      <RabbitHoleArticle
+        sessionId="session-3"
+        nodeId="node-2"
+        title="Broth alternatives"
+        takeaways={[]}
+        articleHtml="<p>Try two stocks side by side.</p><p>Another sentence to exclude.</p>"
+        onBranchClick={() => {}}
+        sources={[
+          { id: "s1", status: "complete", title: "Field guide", url: "https://example.org/stock" },
+          { id: "s2", status: "complete", title: "Other source", url: "https://example.org/other" },
+        ]}
+      />
+    );
 
   return (
     <div className="h-dvh">
@@ -34,4 +81,8 @@ function Harness() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(
+  <TTSProvider>
+    <Harness />
+  </TTSProvider>
+);

@@ -22,6 +22,7 @@ import {
 import { threadLayout } from "./thread-layout";
 import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
+import { useGatewayVisibility } from "@/hooks/use-gateway-visibility";
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import {
   inlineSubagentDispatch,
@@ -94,6 +95,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
   compactionNotice,
 }) => {
   const activityId = useId();
+  const { visible: canUseStrata } = useGatewayVisibility();
   const multitask = useArcadiaMultitaskOptional();
   const choiceReceiptMessageIds = useChoiceReceiptMessageIds();
   const agents =
@@ -250,6 +252,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                         index === lastAssistantIndex && (status === "ready" || status === "error")
                       }
                       chatId={chatId}
+                      canCapture={canUseStrata === true}
                       hideInlineDispatches={hideInlineDispatches}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined

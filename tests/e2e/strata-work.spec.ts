@@ -118,3 +118,49 @@ test("play on a phone without saving, then keep a color study and reopen it", as
   await expect(page.getByText(/One continuous color/)).toContainText(center);
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+test("bring one recipe from a chat, then add a chosen branch excerpt and link to the same page", async ({
+  page,
+}) => {
+  await open(page, false, "#/chat");
+  await page.locator("[data-message-actions]").hover();
+  await click(page, "Bring to Strata");
+  await page.getByRole("combobox").first().selectOption("0");
+  await expect(page.getByRole("textbox", { name: "Recipe card to copy" })).not.toHaveValue(
+    /outside/
+  );
+  await page.getByLabel("Destination").selectOption("device");
+  await fill(page, "Page title", "Noodle night");
+  await click(page, "Save and open");
+  await expect(page.getByLabel("Recipe name")).toHaveValue("Sunset noodles");
+  await expect(page.getByLabel("Quantity 1")).toHaveValue("80");
+  await click(page, "Keep version 1");
+  await page.getByRole("link", { name: "Strata", exact: true }).click();
+  await page.evaluate(() => (location.hash = "/rabbit"));
+  await click(page, "Bring to Strata");
+  await page
+    .getByRole("textbox", { name: "Edit or shorten this excerpt" })
+    .fill("Try two stocks side by side.");
+  await page.getByText(/Include source links/).click();
+  await page.getByRole("checkbox", { name: /Field guide/ }).check();
+  await page.getByLabel("Destination").selectOption({ label: "Noodle night · On device" });
+  await snap(page, "handoff");
+  await click(page, "Save and open");
+  await expect(page.getByText("Page material · 2")).toBeVisible();
+  await page.reload();
+  await page.getByText("Broth alternatives").click();
+  await expect(page.getByText("Try two stocks side by side.")).toBeVisible();
+  await expect(page.getByText(/Another sentence/)).toHaveCount(0);
+  await expect(page.getByText("Other source")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Field guide" })).toHaveAttribute(
+    "href",
+    "https://example.org/stock"
+  );
+  await expect(page.getByRole("link", { name: /Open branch/ })).toHaveAttribute(
+    "href",
+    "/rabbitholes?sessionId=session-3&nodeId=node-2"
+  );
+  await expect(page.getByText(/outside the selected card/)).toHaveCount(0);
+  await click(page, "Cook this version");
+  await expect(page.getByText("Boil for 3 minutes.", { exact: true })).toBeVisible();
+});

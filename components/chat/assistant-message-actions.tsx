@@ -1,6 +1,9 @@
 "use client";
 
-import { Check, CheckIcon, Copy, Microscope, Pin, Volume2 } from "lucide-react";
+import type { UIMessage } from "ai";
+
+import dynamic from "next/dynamic";
+import { Check, CheckIcon, Copy, Layers, Microscope, Pin, Volume2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -17,10 +20,14 @@ import { copyTextToClipboard } from "@/lib/clipboard/copy";
 import { addPinnedFromChat } from "@/lib/tts/pinned-to-speak";
 import { cn } from "@/lib/utils";
 
+const CaptureDialog = dynamic(() =>
+  import("@/components/strata/work/CaptureDialog").then((m) => m.CaptureDialog)
+);
+
 /**
  * Tier map (COA-907):
  * - Tier 1 (always visible): Read aloud
- * - Tier 2 (quiet until hover / focus-within / coarse pointer): Pin, Copy, Dissect
+ * - Tier 2 (quiet until hover / focus-within / coarse pointer): Pin, Copy, Strata, Dissect
  *
  * Height stays `h-8` whether tier-2 is quiet or revealed — opacity only, no layout shift.
  */
@@ -160,17 +167,20 @@ function ReadAloudAction({ text }: { text: string }) {
 
 export function AssistantMessageActions({
   text,
+  capture,
   showPinAndCopy,
   onDissect,
   onDissectIntent,
 }: {
   text: string;
+  capture?: { threadId: string; message: UIMessage };
   showPinAndCopy: boolean;
   /** Opens this reply's dissection. Omitted where the surface doesn't offer it. */
   onDissect?: () => void;
   /** Hover / focus on the action: warm the dissection title. */
   onDissectIntent?: () => void;
 }) {
+  const [capturing, setCapturing] = useState(false);
   const [pinAck, setPinAck] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -217,7 +227,9 @@ export function AssistantMessageActions({
         className="organic-focus-scope flex h-8 w-full gap-2"
         data-message-actions=""
         data-message-actions-tier1="read-aloud"
-        data-message-actions-tier2={hasTier2 ? "pin,copy,dissect" : undefined}
+        data-message-actions-tier2={
+          hasTier2 ? (capture ? "pin,copy,strata,dissect" : "pin,copy,dissect") : undefined
+        }
       >
         <ReadAloudAction text={text} />
 
@@ -229,9 +241,21 @@ export function AssistantMessageActions({
             <MessageActionIconButton ariaLabel={COPY_ARIA} tooltip={COPY_ARIA} onPress={handleCopy}>
               {copied ? <CheckIcon className="size-4" /> : <Copy className="size-4" />}
             </MessageActionIconButton>
+            {capture && (
+              <MessageActionIconButton
+                ariaLabel="Bring to Strata"
+                tooltip="Bring to Strata"
+                onPress={() => setCapturing(true)}
+              >
+                <Layers className="size-4" />
+              </MessageActionIconButton>
+            )}
           </div>
         ) : null}
 
+        {capture && capturing && (
+          <CaptureDialog input={{ ...capture, text }} onClose={() => setCapturing(false)} />
+        )}
         {onDissect ? (
           <span
             className={cn("inline-flex", tier2RevealClass)}

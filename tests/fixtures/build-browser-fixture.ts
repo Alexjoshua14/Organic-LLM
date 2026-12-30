@@ -9,6 +9,7 @@
  * Usage: bun tests/fixtures/build-browser-fixture.ts <entry.tsx> <outfile.js> [sheets.json]
  */
 import { appReactPlugin } from "../helpers/app-react";
+import { strataWorkBrowser } from "./strata-work-browser";
 
 const [entry, outfile, sheetList] = process.argv.slice(2);
 
@@ -23,22 +24,7 @@ const result = await Bun.build({
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   plugins: [
     appReactPlugin,
-    {
-      name: "local-strata-navigation",
-      setup(build) {
-        if (!entry.endsWith("strata-work-harness.tsx")) return;
-        build.onResolve({ filter: /^next\/link$/ }, () => ({
-          path: "link",
-          namespace: "local-link",
-        }));
-        build.onLoad({ filter: /.*/, namespace: "local-link" }, () => ({
-          contents: `export default function Link({href, onNavigate, prefetch, ...props}) {
-            return <a {...props} href={"#" + href} onClick={onNavigate} />;
-          }`,
-          loader: "jsx",
-        }));
-      },
-    },
+    ...(entry.endsWith("strata-work-harness.tsx") ? [strataWorkBrowser] : []),
     {
       name: "drop-css-imports",
       setup(build) {
@@ -99,9 +85,7 @@ const result = await Bun.build({
         build.onLoad({ filter: /.*/, namespace: "app-shell-stub" }, (args) => ({
           contents:
             args.path === "next/navigation"
-              ? (entry.endsWith("strata-work-harness.tsx")
-                  ? "const router = { push(href) { location.hash = href; }, replace() {}, refresh() {}, back() {}, prefetch() {} };\n"
-                  : "const router = { push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} };\n") +
+              ? "const router = { push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} };\n" +
                 "export const useRouter = () => router;\n" +
                 "export const usePathname = () => '/';\n" +
                 "export const useSearchParams = () => new URLSearchParams(window.location.search);\n" +

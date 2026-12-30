@@ -1,0 +1,35 @@
+// Only replace the host router and account/server boundaries. Actual route components,
+// editors, save queue and encrypted localStorage are the production modules.
+export const strataWorkBrowser: Bun.BunPlugin = {
+  name: "local-strata-navigation",
+  setup(build) {
+    build.onResolve({ filter: /^next\/(link|navigation)$/ }, (args) => ({
+      path: args.path,
+      namespace: "local-strata",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "local-strata" }, ({ path }) => ({
+      contents:
+        path === "next/link"
+          ? `export default function Link({href, onNavigate, prefetch, ...props}) {
+          return <a {...props} href={"#" + href} onClick={onNavigate} />;
+        }`
+          : `const router = { push(href) { location.hash = href; }, replace() {}, refresh() {}, back() {}, prefetch() {} };
+        export const useRouter = () => router;
+        export const usePathname = () => location.hash.slice(1);
+        export const useSearchParams = () => new URLSearchParams(location.search);
+        export const useParams = () => ({});
+        export const redirect = () => {}, notFound = () => {};`,
+      loader: "jsx",
+    }));
+    build.onLoad({ filter: /\/hooks\/use-gateway-visibility\.ts$/ }, () => ({
+      contents:
+        "export const useGatewayVisibility = () => ({visible:true}); export const GatewayVisibilityProvider = ({children}) => children;",
+      loader: "js",
+    }));
+    build.onLoad({ filter: /\/strata\/capture-actions\.ts$/ }, () => ({
+      contents: `export const captureTargetsAction = async () => ({ownerId:"00000000-0000-4000-8000-000000000001",pages:[]});
+        export const openCaptureTargetAction = async () => { throw Error("Unexpected cloud access"); };`,
+      loader: "js",
+    }));
+  },
+};

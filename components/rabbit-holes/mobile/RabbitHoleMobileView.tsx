@@ -263,6 +263,8 @@ export function RabbitHoleMobileView({
                 {...swipeNav}
               >
                 <RabbitHoleArticle
+                  sessionId={session?.sessionId}
+                  sources={activeNode.sources}
                   activeTakeawayIndex={activeTakeawayIndex}
                   articleHtml={activeNode.articleHtml}
                   compact

@@ -1,11 +1,17 @@
 "use client";
 
+import type { RabbitHoleSource } from "@/lib/schemas/rabbitHoleSchemas";
+
+import dynamic from "next/dynamic";
+import { Layers } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { motion } from "framer-motion";
 
 import { RabbitHoleTTSButton } from "./RabbitHoleTTSButton";
 
+import { Button } from "@/components/third-party/ui/button";
+import { useGatewayVisibility } from "@/hooks/use-gateway-visibility";
 import { CodeBlock } from "@/components/shared/code-block";
 import { cn } from "@/lib/utils";
 import {
@@ -25,7 +31,13 @@ import {
 } from "@/lib/rabbit-holes/designTokens";
 import { reSanitizeArticleHtmlInBrowser } from "@/lib/html/sanitize-browser";
 
+const CaptureDialog = dynamic(() =>
+  import("@/components/strata/work/CaptureDialog").then((m) => m.CaptureDialog)
+);
+
 interface RabbitHoleArticleProps {
+  sessionId?: string;
+  sources?: RabbitHoleSource[];
   title: string;
   takeaways: string[];
   activeTakeawayIndex?: number | null;
@@ -38,6 +50,8 @@ interface RabbitHoleArticleProps {
 }
 
 export function RabbitHoleArticle({
+  sessionId,
+  sources,
   title,
   takeaways,
   activeTakeawayIndex,
@@ -47,6 +61,8 @@ export function RabbitHoleArticle({
   onActiveSectionChange,
   compact = false,
 }: RabbitHoleArticleProps) {
+  const { visible: canUseStrata } = useGatewayVisibility();
+  const [capturing, setCapturing] = useState(false);
   const articleRef = useRef<HTMLDivElement>(null);
   // Re-sanitized in the browser at the innerHTML sink. A pass-through during SSR,
   // where articleHtml has already been through the same policy server-side
@@ -68,7 +84,7 @@ export function RabbitHoleArticle({
 
   useEffect(() => {
     if (typeof window !== "undefined" && articleRef.current) {
-      const text = articleRef.current.textContent || articleRef.current.innerText || "";
+      const text = articleRef.current.innerText || articleRef.current.textContent || "";
 
       setArticleText(text);
     } else {
@@ -247,6 +263,28 @@ export function RabbitHoleArticle({
         )}
       >
         <RabbitHoleTTSButton nodeId={nodeId} text={articleText} />
+        {sessionId && canUseStrata && articleText && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-stack-sm min-h-11 rounded-full"
+            onClick={() => setCapturing(true)}
+          >
+            <Layers aria-hidden />
+            Bring to Strata
+          </Button>
+        )}
+        {sessionId && canUseStrata && capturing && (
+          <CaptureDialog
+            input={{
+              origin: { kind: "rabbit", sessionId, nodeId },
+              title,
+              text: articleText,
+              links: sources ?? [],
+            }}
+            onClose={() => setCapturing(false)}
+          />
+        )}
       </div>
 
       {showTakeaways && (

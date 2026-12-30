@@ -176,6 +176,31 @@ function RabbitHoleShellInner() {
     };
   }, [sessionIdToLoad, loadExistingSession, session?.sessionId, clearSourceSelection]);
 
+  // A link from a saved excerpt selects once, after the correct session has loaded.
+  // Leaving the URL in place must not undo later navigation within the tree.
+  const requestedNode = searchParams.get("nodeId");
+  const openedLink = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!requestedNode || !sessionIdToLoad) {
+      openedLink.current = null;
+
+      return;
+    }
+    if (session?.sessionId !== sessionIdToLoad || isBusy) return;
+    const link = `${sessionIdToLoad}:${requestedNode}`;
+
+    if (openedLink.current === link) return;
+    openedLink.current = link;
+    if (!Object.hasOwn(session.nodesById, requestedNode)) {
+      toast.error("This branch is unavailable. Your saved excerpt is still in Strata.");
+
+      return;
+    }
+    clearSourceSelection();
+    if (session.activeNodeId !== requestedNode) setActiveNode(requestedNode);
+  }, [requestedNode, sessionIdToLoad, session, isBusy, clearSourceSelection, setActiveNode]);
+
   // --- Error feedback ---
   useEffect(() => {
     if (error) toast.error(error);
@@ -231,6 +256,7 @@ function RabbitHoleShellInner() {
 
       const params = new URLSearchParams(searchParams.toString());
 
+      params.delete("nodeId");
       params.set("sessionId", sessionId);
       router.replace(`?${params.toString()}`);
     },
@@ -514,6 +540,8 @@ function RabbitHoleShellInner() {
                       {centerViewState.kind === "article_loaded" && activeNode?.articleHtml && (
                         <div key={activeNode.id}>
                           <RabbitHoleArticle
+                            sessionId={session?.sessionId}
+                            sources={activeNode.sources}
                             activeTakeawayIndex={activeTakeawayIndex}
                             articleHtml={activeNode.articleHtml}
                             nodeId={activeNode.id}

@@ -9,7 +9,7 @@ export default defineConfig({
   timeout: 120_000,
   workers: 1,
   reporter: "list",
-  use: { headless: true, viewport: { width: 1366, height: 940 } },
+  use: { headless: true, actionTimeout: 12000, viewport: { width: 1366, height: 940 } },
   projects: [
     {
       name: "chromium",
