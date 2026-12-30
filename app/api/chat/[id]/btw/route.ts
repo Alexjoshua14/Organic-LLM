@@ -40,8 +40,8 @@ const BtwRequestSchema = z.object({
 
 /**
  * POST /api/chat/[id]/btw — answers a `/btw` side question against a compact snapshot of
- * thread `id`. No tools, no memory, nothing saved: the side thread lives only in the client
- * until it is closed.
+ * thread `id`. It can read the caller's Ergon tickets and nothing else: no memory, no writes,
+ * nothing saved. The side thread lives only in the client until it is closed.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireLlmChatActor();

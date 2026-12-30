@@ -34,7 +34,11 @@ export type TicketQuickViewDeps = ErgonConfigDeps & {
    * access (an admin). Omitted means no: linked PRs come back unverified and GitHub is not called.
    */
   canUseDeploymentGithub?: () => Promise<boolean>;
+  /** How much of the ticket's text to return. Defaults to a glance, for the quick view. */
+  overviewChars?: number;
 };
+
+const QUICK_VIEW_OVERVIEW_CHARS = 1_200;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -137,7 +141,8 @@ function buildOpenUrl(config: ErgonConfig, issue: Record<string, unknown>, id: s
 function toIssue(
   config: ErgonConfig,
   id: string,
-  raw: Record<string, unknown>
+  raw: Record<string, unknown>,
+  overviewChars: number
 ): TicketQuickViewIssue {
   const priorityRaw = raw.priority;
   const priority =
@@ -147,7 +152,7 @@ function toIssue(
     id,
     title: textField(raw.title, 240) ?? id,
     status: textField(raw.status ?? raw.state, 64),
-    overview: textField(raw.description ?? raw.overview ?? raw.body, 1_200),
+    overview: textField(raw.description ?? raw.overview ?? raw.body, overviewChars),
     project: nameField(raw.project ?? raw.team),
     assignee: nameField(raw.assignee),
     priority,
@@ -305,7 +310,7 @@ export async function loadTicketQuickView(
     return { ok: false, code: "not_found", message: `Ergon has no ticket ${id}.` };
   }
 
-  const issue = toIssue(config, issueId, record);
+  const issue = toIssue(config, issueId, record, deps.overviewChars ?? QUICK_VIEW_OVERVIEW_CHARS);
   const pullRequests = await resolvePulls(
     ownerId,
     extractGithubPullRefs(...collectTextBlobs(record)),
