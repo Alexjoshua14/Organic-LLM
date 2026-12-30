@@ -26,6 +26,15 @@ export const strataWorkBrowser: Bun.BunPlugin = {
         "export const useGatewayVisibility = () => ({visible:true}); export const GatewayVisibilityProvider = ({children}) => children;",
       loader: "js",
     }));
+    // Only the synthetic reply replaces the live assistant session. It uses the
+    // same message action, dialog and open-page context as a normal response.
+    build.onLoad({ filter: /\/strata\/_components\/StrataAssistantPanel\.tsx$/ }, () => ({
+      contents: `import {ChatMessage} from "@/components/chat/chat-message";
+        export const StrataAssistantPanel = () => <ChatMessage canCapture chatId="page-thread"
+          message={{id:"response",role:"assistant",parts:[{type:"text",text:"Turn the darker side toward the window."}]}} />;`,
+      loader: "jsx",
+      resolveDir: process.cwd(),
+    }));
     build.onLoad({ filter: /\/strata\/actions\.ts$/ }, () => ({
       contents: `export const saveStrataChangesAction = async (changes) =>
           changes.pageId.endsWith("000008")
@@ -36,7 +45,7 @@ export const strataWorkBrowser: Bun.BunPlugin = {
       loader: "js",
     }));
     build.onLoad({ filter: /\/strata\/capture-actions\.ts$/ }, () => ({
-      contents: `export const captureTargetsAction = async () => ({ownerId:"00000000-0000-4000-8000-000000000001",pages:[]});
+      contents: `export const captureTargetsAction = async () => ({synced:true,ownerId:"00000000-0000-4000-8000-000000000001",pages:[]});
         export const openCaptureTargetAction = async (input) =>
           (await fetch("/fixture/page",{method:"PUT",body:JSON.stringify(input)})).json();`,
       loader: "js",

@@ -75,6 +75,17 @@ export function captureReply(threadId: string, message: UIMessage, text: string)
   };
 }
 
+/** A recipe's URL is optional source material too. Omit it from both the
+ * editable object and its displayed excerpt until that link is selected. */
+export function selectedRecipe(recipe: RecipeCardBody | undefined, links: Clip["links"]) {
+  if (!recipe?.sourceUrl || links.some(({ url }) => url === recipe.sourceUrl)) return recipe;
+  const copy = { ...recipe };
+
+  delete copy.sourceUrl;
+
+  return copy;
+}
+
 export function recipeExcerpt(recipe: RecipeCardBody) {
   return recipeCardToMarkdown({ ...recipe, type: "recipe-card", version: 1 });
 }
@@ -92,7 +103,10 @@ export function attachCapture(page: StrataPageWithSections, input: Clip, recipe?
     ...work,
     clips: [...work.clips, clip],
     ...(recipe && {
-      draft: makeDraft({ kind: "recipe", recipe: RecipeCardBodySchema.parse(recipe) }, [clip.id]),
+      draft: makeDraft(
+        { kind: "recipe", recipe: RecipeCardBodySchema.parse(selectedRecipe(recipe, clip.links)) },
+        [clip.id]
+      ),
     }),
   };
 

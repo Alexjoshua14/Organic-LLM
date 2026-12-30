@@ -46,6 +46,7 @@ export const shareNothing: Disclosure = {
 };
 
 const kinds = {
+  "Memory copy": "note",
   Conversation: "conversation",
   "Rabbit Hole": "draft",
   Note: "note",
@@ -208,7 +209,7 @@ export function MaterialPicker({
     <div className={panel}>
       <h3 className="font-medium">What to share this time</h3>
       <p className={muted}>
-        Only your request and checked material. No memory, thread history or web searches.
+        Only your request and checked material. No memory lookups, thread history or web searches.
       </p>
       {artifact && (
         <>

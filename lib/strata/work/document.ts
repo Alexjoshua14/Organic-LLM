@@ -41,7 +41,12 @@ const pointer = z.string().min(1).max(160);
 export const ClipSchema = z.object({
   id: z.uuid(),
   origin: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("chat"), threadId: pointer, messageId: pointer }),
+    z.object({
+      kind: z.literal("chat"),
+      threadId: pointer,
+      messageId: pointer,
+      memoryCopy: z.literal(true).optional(),
+    }),
     z.object({ kind: z.literal("rabbit"), sessionId: pointer, nodeId: pointer }),
   ]),
   title: z.string().trim().min(1).max(300),

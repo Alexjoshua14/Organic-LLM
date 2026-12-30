@@ -7,6 +7,7 @@ import type { StrataImportDraft } from "./strata-shell/strata-shell-model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 
+import { useOptionalStrataAgentPanel } from "./StrataWorkspace";
 import { StrataShellBottomChrome } from "./strata-shell/StrataShellBottomChrome";
 import { StrataShellHeader } from "./strata-shell/StrataShellHeader";
 import { StrataShellStatusFooter } from "./strata-shell/StrataShellStatusFooter";
@@ -59,7 +60,28 @@ export function StrataShell({
   const importDraft = useRef<StrataImportDraft | null>(null);
   // Also outlives the views, so changing view doesn't stop it.
   const extraction = usePageTextExtraction(shell.page.id, shell.setSections);
-  const { setActiveTab, setSourceDocLayout } = shell;
+  const { setActiveTab, setSourceDocLayout, page, setSections, flush } = shell;
+  const openPage = useOptionalStrataAgentPanel()?.openPage;
+
+  // A capture from the page assistant must use the open editor's queue, including
+  // any changes that have not reached the server yet.
+  useEffect(() => {
+    if (!openPage || !dbAvailable || shell.localOnly) return;
+    openPage.current = {
+      pageId: page.id,
+      ownerId: page.owner_id,
+      receive: async (apply) => {
+        setSections((sections) => apply({ page, sections }).sections);
+        setActiveTab("work");
+
+        return flush();
+      },
+    };
+
+    return () => {
+      openPage.current = null;
+    };
+  }, [openPage, page, setSections, flush, setActiveTab, dbAvailable, shell.localOnly]);
   const addSources = useCallback(() => {
     setSourceDocLayout("raw");
     setActiveTab("source");

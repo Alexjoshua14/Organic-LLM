@@ -132,6 +132,9 @@ test("bring one recipe from a chat, then add a chosen branch excerpt and link to
   await expect(page.getByRole("textbox", { name: "Recipe card to copy" })).not.toHaveValue(
     /outside/
   );
+  await expect(page.getByRole("textbox", { name: "Recipe card to copy" })).not.toHaveValue(
+    /not-selected/
+  );
   await page.getByLabel("Destination").selectOption("device");
   await fill(page, "Page title", "Noodle night");
   await click(page, "Save and open");
@@ -397,4 +400,59 @@ test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through Core
     "href",
     /nodeId=node-2/
   );
+});
+
+test("copy one recalled detail from a reply, edit it for this page and remove it without querying or writing Memory", async ({
+  page,
+}) => {
+  const operations: string[] = [];
+  page.on("request", (req) => {
+    if (/\/api\/(memory|memories|chat|prototypes\/strata\/work)/.test(req.url()))
+      operations.push(req.url());
+  });
+  await open(page, false, "#/chat");
+  await page.locator("[data-message-actions]").hover();
+  await click(page, "Bring to Strata");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Cook for three.")).toHaveCount(0);
+  await click(page, "Choose a memory shown in this reply");
+  await click(page, "Cook for three.");
+  await dialog.getByRole("textbox", { name: "Edit this copy" }).fill("This time it’s just two.");
+  await page.getByLabel("Destination").selectOption("device");
+  await fill(page, "Page title", "Kitchen window");
+  await click(page, "Save and open");
+  await expect(page.getByText(/Memory copy/)).toBeVisible();
+  await page.reload();
+  await page.getByText("Recalled in chat", { exact: false }).first().click();
+  await expect(page.getByText("This time it’s just two.")).toBeVisible();
+  await expect(page.getByText("Do not copy this option.")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Open conversation/ })).toHaveAttribute(
+    "href",
+    "/chat/thread-1#message-reply-4"
+  );
+  await click(page, "Unlink and remove");
+  await click(page, "Remove excerpt");
+  await click(page, "Save now");
+  await expect(page.getByText("Saved on device")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Page material · 0")).toBeVisible();
+  expect(operations).toEqual([]);
+});
+
+test("the open page assistant adds a source through the active editor without losing a draft", async ({
+  page,
+}) => {
+  await open(page, false, "#/synced");
+  await page.getByRole("button", { name: /Start a recipe/ }).click();
+  await fill(page, "Recipe name", "Leave this draft alone");
+  await click(page, "Assistant");
+  await page.locator("[data-message-actions]").hover();
+  await click(page, "Bring to Strata");
+  await expect(page.getByLabel("Destination")).toHaveValue("here");
+  await click(page, "Save and open");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("Recipe name")).toHaveValue("Leave this draft alone");
+  await page.getByText("Chat excerpt", { exact: false }).first().click();
+  await expect(page.getByText("Turn the darker side toward the window.")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 });

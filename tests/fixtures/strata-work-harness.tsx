@@ -85,6 +85,21 @@ function Harness() {
           parts: [
             { type: "text", text: "A sentence outside the selected card." },
             {
+              type: "tool-search_memories",
+              state: "output-available",
+              toolCallId: "recalled-1",
+              input: {},
+              output: {
+                success: true,
+                query: "Synthetic recall",
+                count: 2,
+                memories: [
+                  { id: "synthetic-1", memory: "Cook for three." },
+                  { id: "synthetic-2", memory: "Do not copy this option." },
+                ],
+              },
+            },
+            {
               type: "tool-render_gen_ui",
               state: "output-available",
               toolCallId: "recipe",
@@ -94,6 +109,7 @@ function Harness() {
                   type: "recipe-card",
                   version: 1,
                   title: "Sunset noodles",
+                  sourceUrl: "https://example.org/not-selected",
                   ingredients: [{ name: "Noodles", quantity: "80", unit: "g" }],
                   steps: ["Boil for 3 minutes."],
                 },

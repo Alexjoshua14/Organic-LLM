@@ -1,5 +1,7 @@
 "use client";
 
+import type { StrataPageWithSections } from "@/lib/schemas/strata";
+
 import {
   createContext,
   useCallback,
@@ -9,6 +11,7 @@ import {
   useState,
   useRef,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { PanelRight, X } from "lucide-react";
 
@@ -26,7 +29,14 @@ import {
 } from "@/lib/strata/workspace-layout";
 import { cn } from "@/lib/utils";
 
+type OpenPage = {
+  pageId: string;
+  ownerId: string;
+  receive: (apply: (page: StrataPageWithSections) => StrataPageWithSections) => Promise<boolean>;
+};
+
 type StrataAgentUiContextValue = {
+  openPage: RefObject<OpenPage | null>;
   open: boolean;
   enabled: boolean;
   setOpen: (open: boolean) => void;
@@ -91,6 +101,7 @@ export function StrataWorkspace({
   /** Shown top-left when the assistant aside is open (e.g. active persona short label). */
   agentPanelTitle?: string;
 }) {
+  const openPage = useRef<OpenPage | null>(null);
   const [requested, setOpen] = useState(false);
   const open = enabled && requested;
   const [docked, setDocked] = useState(false);
@@ -142,7 +153,10 @@ export function StrataWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggle, enabled, open, docked]);
 
-  const value = useMemo(() => ({ open, enabled, setOpen, toggle }), [open, enabled, toggle]);
+  const value = useMemo(
+    () => ({ open, enabled, setOpen, toggle, openPage }),
+    [open, enabled, toggle]
+  );
 
   return (
     <StrataAgentUiContext.Provider value={value}>

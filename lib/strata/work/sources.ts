@@ -9,6 +9,7 @@ export type WorkSource = {
   title: string;
   text: string;
   type:
+    | "Memory copy"
     | "Conversation"
     | "Rabbit Hole"
     | "Note"
@@ -37,7 +38,12 @@ export function workSources(
     title: clip.title,
     text: clip.body,
     clip,
-    type: clip.origin.kind === "chat" ? "Conversation" : "Rabbit Hole",
+    type:
+      clip.origin.kind === "chat"
+        ? clip.origin.memoryCopy
+          ? "Memory copy"
+          : "Conversation"
+        : "Rabbit Hole",
   }));
   const raw = sections.raw_text;
   const nodes = parseTextSourcesFromContentJson(raw.contentJson);

@@ -143,7 +143,8 @@ export function WorkTab({
   );
   const [asking, setAsking] = useState(false);
   const [undo, setUndo] = useState<Draft>();
-  const [view, setView] = useState<View>(() => startingView(doc));
+  const [requestedView, setView] = useState<View>(() => startingView(doc));
+  const view = requestedView === "start" && doc.draft ? "draft" : requestedView;
   const [selectedId, setSelectedId] = useState<string>();
   const [play, setPlay] = useState<{ study: Study; from?: WorkVersion }>();
   const viewport = useRef<HTMLDivElement>(null);

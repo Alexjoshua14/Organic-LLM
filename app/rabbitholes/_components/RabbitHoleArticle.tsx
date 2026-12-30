@@ -62,7 +62,7 @@ export function RabbitHoleArticle({
   compact = false,
 }: RabbitHoleArticleProps) {
   const { visible: canUseStrata } = useGatewayVisibility();
-  const [capturing, setCapturing] = useState(false);
+  const [excerpt, setExcerpt] = useState<string>();
   const articleRef = useRef<HTMLDivElement>(null);
   // Re-sanitized in the browser at the innerHTML sink. A pass-through during SSR,
   // where articleHtml has already been through the same policy server-side
@@ -84,7 +84,7 @@ export function RabbitHoleArticle({
 
   useEffect(() => {
     if (typeof window !== "undefined" && articleRef.current) {
-      const text = articleRef.current.innerText || articleRef.current.textContent || "";
+      const text = articleRef.current.textContent || articleRef.current.innerText || "";
 
       setArticleText(text);
     } else {
@@ -268,21 +268,21 @@ export function RabbitHoleArticle({
             type="button"
             variant="ghost"
             className="mt-stack-sm min-h-11 rounded-full"
-            onClick={() => setCapturing(true)}
+            onClick={() => setExcerpt(articleRef.current?.innerText || articleText)}
           >
             <Layers aria-hidden />
             Bring to Strata
           </Button>
         )}
-        {sessionId && canUseStrata && capturing && (
+        {sessionId && canUseStrata && excerpt && (
           <CaptureDialog
             input={{
               origin: { kind: "rabbit", sessionId, nodeId },
               title,
-              text: articleText,
+              text: excerpt,
               links: sources ?? [],
             }}
-            onClose={() => setCapturing(false)}
+            onClose={() => setExcerpt(undefined)}
           />
         )}
       </div>

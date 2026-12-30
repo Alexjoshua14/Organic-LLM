@@ -5,14 +5,17 @@ import type { WorkCapture } from "@/lib/strata/work/capture";
 import type { Clip } from "@/lib/strata/work/document";
 
 import { useEffect, useState } from "react";
+import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import { usePathname, useRouter } from "next/navigation";
 
 import { Action, actions, Field, muted, Note } from "./controls";
 
+import { tryParseMemorySearchToolOutput } from "@/components/chat/memory-search-tool-result";
 import {
   captureTargetsAction,
   openCaptureTargetAction,
 } from "@/app/sandbox/prototypes/strata/capture-actions";
+import { useOptionalStrataAgentPanel } from "@/app/sandbox/prototypes/strata/_components/StrataWorkspace";
 import { saveStrataChangesAction } from "@/app/sandbox/prototypes/strata/actions";
 import {
   Dialog,
@@ -26,6 +29,7 @@ import {
   captureLinks,
   captureReply,
   recipeExcerpt,
+  selectedRecipe,
 } from "@/lib/strata/work/capture";
 import {
   createLocalStrataPage,
@@ -44,9 +48,30 @@ type Input = WorkCapture | { threadId: string; message: UIMessage; text: string 
 
 const root = "/sandbox/prototypes/strata";
 
+// Use the same output parser as the reply card, and only on an explicit
+// request. There is no query to Memory and no access to other messages.
+function recalledText(message: UIMessage) {
+  return message.parts.flatMap((part) => {
+    if (
+      !isToolUIPart(part) ||
+      part.state !== "output-available" ||
+      getToolOrDynamicToolName(part) !== "search_memories"
+    )
+      return [];
+    const rows = tryParseMemorySearchToolOutput(part.output);
+
+    return rows?.status === "ok"
+      ? rows.memories.map((item) => item.memory).filter((text) => text.trim())
+      : [];
+  });
+}
+
 export function CaptureDialog({ input, onClose }: { input: Input; onClose: () => void }) {
   const router = useRouter();
   const path = usePathname();
+  const panel = useOptionalStrataAgentPanel();
+  const current = panel?.openPage;
+  const [here, setHere] = useState(false);
   const [capture] = useState(() =>
     "message" in input
       ? captureReply(input.threadId, input.message, input.text)
@@ -61,8 +86,12 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
   const [chosen, setChosen] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const recipe = capture.recipes?.[card];
-  const body = recipe ? recipeExcerpt(recipe) : passage;
+  const [memories, setMemories] = useState<string[]>();
+  const [memoryText, setMemoryText] = useState<string>();
+  const memoryCopy = memoryText !== undefined;
+  const links = memoryCopy ? [] : capture.links.filter((_, index) => chosen.includes(index));
+  const recipe = memoryCopy ? undefined : selectedRecipe(capture.recipes?.[card], links);
+  const body = recipe ? recipeExcerpt(recipe) : (memoryText ?? passage);
   const fresh = destination === "new" || destination === "device";
   const validLength = body.trim().length > 0 && body.length <= 24000;
 
@@ -74,14 +103,22 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
 
       if (!targets) throw new Error();
       const local = await listLocalStrataPages();
+      const page = current?.current;
+      const sameOwner = page && targets.ownerId === page.ownerId;
       const pages = [
-        ...targets.pages.filter((p) => !getLocalOnlyMode(p.id)),
+        ...targets.pages.filter((p) => p.id !== page?.pageId && !getLocalOnlyMode(p.id)),
         ...local
           .filter((p) => p.id.startsWith("local-") && p.owner_id === targets.ownerId)
           .map((p) => ({ id: p.id, title: p.title + " · On device" })),
       ];
 
-      if (active) setTargets({ ownerId: targets.ownerId, pages });
+      if (active) {
+        setTargets({ ...targets, pages });
+        if (sameOwner) {
+          setHere(true);
+          setDestination("here");
+        } else if (!targets.synced) setDestination("device");
+      }
     }
     void load().catch(() => {
       if (active) setError("Couldn’t open your Strata library. Check access and try again.");
@@ -90,7 +127,7 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
     return () => {
       active = false;
     };
-  }, []);
+  }, [current]);
 
   const save = async () => {
     if (!targets || !validLength || busy) return;
@@ -98,15 +135,36 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
     const local = destination === "device" || destination.startsWith("local-");
     const clip: Clip = {
       id: clipId,
-      origin: capture.origin,
-      title: recipe?.title.slice(0, 300) || capture.title.slice(0, 300),
+      origin:
+        memoryCopy && capture.origin.kind === "chat"
+          ? { ...capture.origin, memoryCopy: true }
+          : capture.origin,
+      title: memoryCopy
+        ? "Recalled in chat"
+        : recipe?.title.slice(0, 300) || capture.title.slice(0, 300) || "Excerpt",
       body: body.trim(),
-      links: capture.links.filter((_, index) => chosen.includes(index)),
+      links,
     };
 
     setBusy(true);
     setError("");
     try {
+      if (destination === "here") {
+        const page = current?.current;
+
+        if (!page || page.ownerId !== ownerId) throw Error("No active page");
+        const confirmed = await page.receive((doc) => attachCapture(doc, clip, recipe));
+
+        if (!confirmed) {
+          setError("The excerpt is in the open editor. Check its save status before leaving.");
+
+          return;
+        }
+        panel?.setOpen(false);
+        onClose();
+
+        return;
+      }
       const initial = local
         ? fresh
           ? await createLocalStrataPage(title, ownerId)
@@ -178,7 +236,52 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
           Keep a copy with a link back. Only the material below goes to this page. No model runs.
         </DialogDescription>
         <fieldset className="min-w-0 space-y-stack-md" disabled={busy}>
-          {!!capture.recipes?.length && (
+          {"message" in input &&
+            input.message.parts.some(
+              (part) =>
+                isToolUIPart(part) &&
+                part.state === "output-available" &&
+                getToolOrDynamicToolName(part) === "search_memories"
+            ) && (
+              <div className="space-y-stack-sm">
+                {!memories ? (
+                  <Action variant="ghost" onClick={() => setMemories(recalledText(input.message))}>
+                    Choose a memory shown in this reply
+                  </Action>
+                ) : (
+                  <>
+                    <p className={muted}>
+                      Choose one detail to copy. Edits and deletions here and in Memory stay
+                      separate.
+                    </p>
+                    {!memories.length && (
+                      <p className={muted}>No memory text available in this reply.</p>
+                    )}
+                    {!memoryCopy &&
+                      memories.map((text, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className="organic-focus organic-lumen-interactive block min-h-11 w-full rounded-xl border p-inset-md text-left text-sm wrap-anywhere"
+                          onClick={() => setMemoryText(text)}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    <Action
+                      variant="ghost"
+                      onClick={() => {
+                        setMemoryText(undefined);
+                        setMemories(undefined);
+                      }}
+                    >
+                      Back to reply
+                    </Action>
+                  </>
+                )}
+              </div>
+            )}
+          {!memoryCopy && !!capture.recipes?.length && (
             <label className="block space-y-stack-xs text-sm">
               What to keep
               <select
@@ -196,15 +299,23 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
             </label>
           )}
           <Note
-            label={recipe ? "Recipe card to copy" : "Edit or shorten this excerpt"}
+            label={
+              recipe
+                ? "Recipe card to copy"
+                : memoryCopy
+                  ? "Edit this copy"
+                  : "Edit or shorten this excerpt"
+            }
             value={body}
             readOnly={!!recipe}
-            onChange={(e) => setPassage(e.target.value)}
+            onChange={(e) =>
+              memoryCopy ? setMemoryText(e.target.value) : setPassage(e.target.value)
+            }
           />
           {body.length > 24000 && (
             <p className={muted}>Shorten the excerpt to 24,000 characters or fewer.</p>
           )}
-          {capture.links.length > 0 && (
+          {!memoryCopy && capture.links.length > 0 && (
             <details>
               <summary className="organic-focus min-h-11 cursor-pointer rounded-lg text-sm">
                 Include source links · {chosen.length} selected
@@ -239,11 +350,13 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
             Destination
             <select
               aria-label="Destination"
+              disabled={!targets}
               className="organic-lumen-field block min-h-11 w-full rounded-xl border bg-background px-inset-md"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
             >
-              <option value="new">New synced page</option>
+              {here && <option value="here">This open page</option>}
+              {(!targets || targets.synced) && <option value="new">New synced page</option>}
               <option value="device">New page on this device</option>
               {targets?.pages.map((p) => (
                 <option key={p.id} value={p.id} disabled={path === `${root}/${p.id}`}>
@@ -252,6 +365,9 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
               ))}
             </select>
           </label>
+          {targets && !targets.synced && (
+            <p className={muted}>The synced library is unavailable. You can keep a device copy.</p>
+          )}
           {fresh && (
             <Field
               label="Page title"
@@ -270,7 +386,7 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
         <div className={actions}>
           <Action
             variant="default"
-            disabled={!targets || busy || !validLength}
+            disabled={!targets || busy || !validLength || (!!memories && !memoryCopy)}
             onClick={() => void save()}
           >
             {busy ? "Saving…" : "Save and open"}

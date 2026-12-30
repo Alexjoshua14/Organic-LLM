@@ -14,9 +14,13 @@ export async function captureTargetsAction() {
 
   if (!access) return null;
   const ownerId = access.sbUserId;
-  const pages = await listStrataPages({ ownerId, wholeLibrary: true });
+  const pages = await listStrataPages({ ownerId, wholeLibrary: true }).catch(() => null);
 
-  return { ownerId, pages: pages.map(({ id, title }) => ({ id, title })) };
+  return {
+    ownerId,
+    synced: pages !== null,
+    pages: (pages ?? []).map(({ id, title }) => ({ id, title })),
+  };
 }
 
 /** Invoked only after the person chooses a destination. The existing save

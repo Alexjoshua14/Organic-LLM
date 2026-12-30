@@ -75,3 +75,14 @@ test("a removed excerpt and its evidence cannot be restored by reopening a versi
     clip.body
   );
 });
+
+test("copying the structured recipe alone leaves out a source URL until explicitly selected", () => {
+  const url = "https://example.org/source";
+  const fromWeb = { ...recipe, sourceUrl: url };
+  const page = buildStrataPageDefaults("id", "Test");
+  const recipeOnly = attachCapture(page, clip, fromWeb);
+  expect(JSON.stringify(recipeOnly)).not.toContain(url);
+  const allowed = attachCapture(page, { ...clip, links: [{ url, title: "Link" }] }, fromWeb);
+  const saved = workFromSection(allowed.sections.refined_text);
+  expect(saved?.draft?.artifact).toMatchObject({ kind: "recipe", recipe: { sourceUrl: url } });
+});
