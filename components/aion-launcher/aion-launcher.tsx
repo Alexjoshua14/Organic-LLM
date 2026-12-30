@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
+import { startJourney } from "@/lib/perf/trace-store";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 
 /**
@@ -53,6 +54,7 @@ export function AionLauncherProvider({ children }: { children: React.ReactNode }
       if (!open && (e.target as HTMLElement | null)?.isContentEditable) return;
 
       e.preventDefault();
+      if (!open) startJourney("launcher-open", "launcher-shortcut");
       toggle();
     };
 

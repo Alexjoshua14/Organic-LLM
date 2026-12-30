@@ -57,6 +57,41 @@ describe("user messages on Lumen", () => {
     view.unmount();
   });
 
+  test("a collapsed paste mounts only the preview, preserving complete blocks on expansion", () => {
+    const text = [
+      "## Read [the article](https://example.com)",
+      "First paragraph",
+      "Second paragraph",
+      "Third paragraph",
+      "Fourth paragraph",
+      "- A list\n- With **both** items",
+      ...Array.from({ length: 200 }, (_, i) => `Section ${i}`),
+      "See COA-123 at the end.",
+    ].join("\n\n");
+    const long: UIMessage = { ...user, parts: [{ type: "text", text }] };
+    const view = mount(
+      <TTSProvider>
+        <ChatMessage message={long} />
+      </TTSProvider>
+    );
+
+    try {
+      const link = view.getByRole("link", { name: "the article" });
+
+      expect(link.getAttribute("href")).toBe("https://example.com");
+      expect(view.getByText("both").tagName).toBe("STRONG");
+      expect(view.queryByText("Section 0")).toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Show more" }));
+      expect(view.getByRole("link", { name: "the article" })).toBe(link);
+      expect(view.getByText("Section 199")).toBeTruthy();
+      expect(view.getByRole("button", { name: "Open Ergon ticket COA-123" })).toBeTruthy();
+      fireEvent.click(view.getByRole("button", { name: "Show less" }));
+      expect(view.queryByText("Section 199")).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("an embedded message leaves the surface to its host", () => {
     const html = render(<ChatMessage embedded message={user} />);
 

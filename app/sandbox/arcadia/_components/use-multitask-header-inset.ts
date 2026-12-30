@@ -7,10 +7,11 @@ export const MULTITASK_HEADER_HEIGHT_VAR = "--arcadia-header-height";
 
 /**
  * Stands in until the header has been measured, and whenever it cannot be (no layout yet, no
- * ResizeObserver). Matches the 14-step chrome row the header sits beside. The variable is never
- * empty while the header floats: an empty one would collapse the chat's top inset to nothing.
+ * ResizeObserver). One recipient row (size-14 plus p-1), the bottom inset, and the same
+ * safe-area clearance as the phone header. The first measured frame should agree.
  */
-export const MULTITASK_HEADER_HEIGHT_FALLBACK = "calc(var(--spacing) * 14)";
+export const MULTITASK_HEADER_HEIGHT_FALLBACK =
+  "calc(var(--spacing) * 17 + max(var(--spacing), var(--workspace-chrome-top)))";
 
 /** Value for the variable before the effect has run (server render and first client paint). */
 export function multitaskHeaderInsetInitial(overlay: boolean): string {
@@ -30,13 +31,9 @@ export function useMultitaskHeaderInset(overlay: boolean) {
     const root = rootRef.current;
     const header = headerRef.current;
 
-    if (!root) return;
-
-    if (!overlay || !header) {
-      root.style.setProperty(MULTITASK_HEADER_HEIGHT_VAR, "0px");
-
-      return;
-    }
+    // The dashboard already renders the in-flow inset. Writing it a second time invalidates
+    // inherited styles across the entire conversation.
+    if (!root || !overlay || !header) return;
 
     const update = () => {
       const height = header.offsetHeight;

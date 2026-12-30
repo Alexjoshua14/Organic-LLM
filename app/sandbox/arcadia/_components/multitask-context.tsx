@@ -21,6 +21,8 @@ import { createContext, useContext } from "react";
 export type HeartbeatNoticeListener = (message: UIMessage) => void;
 
 export type ArcadiaMultitaskValue = {
+  /** Composer preference for the loading frame and first server paint. */
+  initialClassicComposer?: boolean;
   /** Thread on screen — the orchestrator's or one subagent's. */
   threadId: string;
   /** Orchestrator that owns the board; equals `threadId` unless a subagent thread is open. */

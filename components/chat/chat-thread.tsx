@@ -12,12 +12,14 @@ import { ConversationContent } from "../third-party/ai-elements/conversation";
 
 import { ChatAIAction, ChatMessage } from "./chat-message";
 import { ChatTurnNotice } from "./chat-turn-notice";
+import { EarlierMessages, type EarlierMessagesProps } from "./earlier-messages";
 import { useChoiceReceiptMessageIds } from "./gen-ui/choice-context";
 import {
   ActiveSubagentStrip,
   InlineSubagentActivity,
   revealSubagentActivity,
 } from "./subagent-activity";
+import { threadLayout } from "./thread-layout";
 import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
@@ -38,6 +40,9 @@ export const MEMORY_PANEL_RESERVE_PADDING = "pb-40";
 
 type ChatThreadProps = {
   messages: UIMessage[];
+  history?: EarlierMessagesProps;
+  /** An opened thread hands positioning to the follower as soon as the page hydrates. */
+  openAtLatest?: boolean;
   /** Owning thread id; forwarded to messages for stateful gen-UI (Ergon kanban). */
   chatId?: string;
   variant?: "default" | "compact";
@@ -75,6 +80,8 @@ function hasRowContent(message: UIMessage, hideInlineDispatches: boolean): boole
 
 export const ChatThread: FC<ChatThreadProps> = ({
   messages,
+  history,
+  openAtLatest = Boolean(history),
   chatId,
   className,
   contentClassName,
@@ -187,11 +194,14 @@ export const ChatThread: FC<ChatThreadProps> = ({
           contentClassName,
           className
         )}
+        initialBottomKey={openAtLatest ? (history?.threadId ?? chatId) : undefined}
         scrollClassName="min-h-0 flex-1 touch-manipulation w-full min-w-0 [scrollbar-gutter:stable]! overflow-x-hidden"
       >
         <div
           className={cn(
-            "mx-auto flex w-full max-w-232 flex-col",
+            threadLayout.column,
+            // Dock clearance belongs to the scroll container. Keep it out of message styles.
+            "[--arcadia-composer-height:initial]",
             renderEmptyState && messages.length === 0 ? "gap-0" : "gap-8"
           )}
         >
@@ -202,6 +212,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
               </span>
             </div>
           ) : null}
+          {history && <EarlierMessages key={history.threadId} {...history} />}
           {messages.length === 0 ? (
             renderEmptyState ? (
               renderEmptyState()

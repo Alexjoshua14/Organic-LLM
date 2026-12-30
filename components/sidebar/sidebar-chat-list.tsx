@@ -132,8 +132,10 @@ export const SidebarChatList: FC<SidebarChatListProps> = ({ threads, signals, ac
       }
       setOpenMobile(false);
       setChatId(thread.id);
-      startJourney("thread-switch", "sidebar-thread");
-      router.push(thread.href ?? `/chat/${thread.id}`);
+      const destination = thread.href ?? `/chat/${thread.id}`;
+
+      startJourney("thread-switch", "sidebar-thread", { destination });
+      router.push(destination);
     },
     [editingThreadId, setOpenMobile, setChatId, router]
   );

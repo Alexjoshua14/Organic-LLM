@@ -22,8 +22,14 @@ export const PERF_CODE_LINKS = [
   },
   {
     label: "How it is stored",
-    description: "The tables: no account, chat or session column, and who may read them.",
+    description: "The timing tables and the access rules for sharing preferences and samples.",
     href: `${REPO_BLOB}/docs/migrations/perf_metrics.sql`,
+  },
+  {
+    label: "Layout stability and charts",
+    description:
+      "How a layout score is stored separately from timings and how the admin totals are calculated.",
+    href: `${REPO_BLOB}/docs/migrations/perf_insights.sql`,
   },
 ] as const;
 

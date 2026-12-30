@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { render, within } from "@testing-library/react";
 
-import { ContextBudgetIndicatorView } from "@/components/chat/context-budget-indicator";
+import {
+  ContextBudgetIndicatorView,
+  ContextBudgetPopover,
+} from "@/components/chat/context-budget-indicator";
 import { computeNewThreadDefaultBudget } from "@/lib/chat/context-budget";
 import { ensureDom } from "../helpers/render";
 
@@ -30,4 +33,20 @@ describe("ContextBudgetIndicatorView draft count", () => {
     expect(badge.textContent).toBe("12k tok");
     view.unmount();
   });
+});
+
+test("a partial estimate never claims coverage or remaining capacity for the whole thread", () => {
+  const loaded = { ...budget, packedMessageCount: 10, totalThreadMessages: 10 };
+  const view = render(<ContextBudgetIndicatorView budget={loaded} partialHistory />);
+  const badge = within(view.container).getByRole("button");
+
+  expect(badge.getAttribute("aria-label")).toContain("loaded messages only");
+  expect(badge.getAttribute("aria-label")).not.toContain("100% thread");
+  view.rerender(<ContextBudgetPopover budget={loaded} partialHistory />);
+  expect(view.container.textContent).toContain("Earlier messages can still be included");
+  expect(view.container.textContent).not.toContain("Free input space");
+  view.rerender(<ContextBudgetPopover budget={loaded} />);
+  expect(view.container.textContent).toContain("Thread in context");
+  expect(view.container.textContent).toContain("Free input space");
+  view.unmount();
 });

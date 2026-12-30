@@ -128,7 +128,6 @@ import { glass } from "@/components/design-system/primitives";
 import { ThreadReferenceCard } from "@/components/chat/thread-reference/thread-reference-card";
 import { parseThreadPointer, threadReferenceMarker } from "@/lib/chat/thread-reference";
 
-
 type CoreInputProps = {
   /** Validated display seed for this scope, supplied by the request page. */
   initialSettings?: CoreInputInitialSettings | null;
@@ -215,6 +214,7 @@ type CoreInputProps = {
   contextBudgetRefreshKey?: number;
   /** When set, context budget composes locally from scaffold + these messages. */
   threadMessages?: UIMessage[];
+  partialHistory?: boolean;
   experience?: ChatExperience;
   chatStyle?: ChatStyle;
   /**
@@ -358,6 +358,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   streamContextBudget,
   contextBudgetRefreshKey = 0,
   threadMessages,
+  partialHistory,
   experience,
   chatStyle,
   queueSendMode = false,
@@ -449,7 +450,10 @@ export const CoreInput: React.FC<CoreInputProps> = ({
   // A send sequence's first step was pressed; the hint names the second.
   const [submitPending, setSubmitPending] = useState(false);
   const submitKeyButtonProps = useSubmitKeyButtonProps(submitBinding);
-  const { showLabels, isCondensed } = useCoreInputLayout(toolsRef);
+  // The Next and compact composers always use the compact row, with no responsive footer.
+  const next = presentation === "next";
+  const fixedCompact = next || variant === "compact";
+  const { showLabels, isCondensed } = useCoreInputLayout(fixedCompact ? null : toolsRef);
   const { enabled: experimentalContextEffort, level: savedContextEffort } =
     useContextEffortSettings(
       seed
@@ -1240,8 +1244,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
     return editBody;
   };
 
-  const next = presentation === "next";
-  const useCondensedLayout = next || variant === "compact" || isCondensed;
+  const useCondensedLayout = fixedCompact || isCondensed;
   // Which footer controls render, and where. The rules live in footer/footer-placement.ts.
   const footerPlacement = resolveFooterPlacement({
     condensed: useCondensedLayout,
@@ -1327,6 +1330,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
         refreshKey={contextBudgetRefreshKey}
         speechFriendly={useSpeechFriendly}
         streamBudget={streamContextBudget}
+        partialHistory={partialHistory}
         threadMessages={threadMessages}
         webSearchEnabled={useWebSearch}
       />
@@ -1564,10 +1568,12 @@ export const CoreInput: React.FC<CoreInputProps> = ({
 
   // Memory on: the rim breathes (classic and Next). Memory off: classic shows no rim; Next lights
   // it on focus, and on hover in dark (editor-focus-lumen, composer-editor.css).
+  // On a direct thread load, measure the glow after the hidden editor has picked its
+  // real row layout. The server's wide shell can be taller than a phone's entire dock.
   const shell = (
     <HomeComposerLumenShell
       className={next && !useMemories ? "editor-focus-lumen" : "core-input-memory-lumen"}
-      enabled={next || useMemories}
+      enabled={(next || useMemories) && (!chatId || hydrated)}
     >
       {composer}
     </HomeComposerLumenShell>

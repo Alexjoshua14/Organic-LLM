@@ -18,12 +18,16 @@ function TooltipProvider({
   );
 }
 
-function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return (
-    <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-    </TooltipProvider>
-  );
+function Tooltip({
+  withinProvider = false,
+  ...props
+}: React.ComponentProps<typeof TooltipPrimitive.Root> & {
+  /** Grouped triggers can share a single TooltipProvider, e.g. the actions on a reply. */
+  withinProvider?: boolean;
+}) {
+  const tooltip = <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+
+  return withinProvider ? tooltip : <TooltipProvider>{tooltip}</TooltipProvider>;
 }
 
 function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {

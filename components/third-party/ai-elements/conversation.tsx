@@ -115,10 +115,13 @@ export const Conversation = ({
   );
 };
 
-export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content>;
+export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content> & {
+  initialBottomKey?: string;
+};
 
 export const ConversationContent = ({
   className,
+  initialBottomKey,
   scrollClassName,
   ...props
 }: ConversationContentProps) => {
@@ -133,6 +136,21 @@ export const ConversationContent = ({
 
     return scroller ? rememberScrollTop(scroller) : undefined;
   }, [scrollRef]);
+
+  // Wait for sibling layout effects (including a compact composer stacking its tools)
+  // to finish this commit, still before paint. Leave later resizes to the follower.
+  useLayoutEffect(() => {
+    if (!initialBottomKey) return;
+    let active = true;
+
+    queueMicrotask(() => {
+      if (active && state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [initialBottomKey, state]);
 
   useLayoutEffect(() => {
     resizeRef.current = resize;

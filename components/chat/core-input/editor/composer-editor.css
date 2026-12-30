@@ -119,6 +119,11 @@
   animation: editor-hint-in var(--editor-enter-ms) ease-out;
 }
 
+/* The shell already shows the hint. Keep it at full contrast when the editor takes over. */
+[data-thread-surface] .organic-composer .editor-surface p.is-editor-empty:first-child::before {
+  animation: none;
+}
+
 .organic-composer .editor-feedback {
   animation: editor-hint-in var(--editor-enter-ms) ease-out;
 }

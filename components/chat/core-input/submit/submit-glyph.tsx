@@ -2,7 +2,7 @@
 
 import type { ChatStatus } from "ai";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import {
   animate,
   motion,
@@ -12,6 +12,8 @@ import {
   type AnimationPlaybackControls,
   type MotionValue,
 } from "framer-motion";
+
+import { GlyphPath } from "../glyph-path";
 
 /**
  * The send button's glyph, drawn as three strokes that morph between shapes.
@@ -243,14 +245,20 @@ function GlyphStroke({
     submitGlyphPath(stroke, m, l, s)
   );
 
-  return <motion.path d={d} style={{ opacity }} />;
+  return <GlyphPath d={d} opacity={opacity} />;
 }
 
 /**
  * The send button's icon. Decorative: the button carries the accessible name, so the SVG is
  * `aria-hidden`.
  */
-export function SubmitGlyph({ state, size = 16 }: { state: SubmitGlyphState; size?: number }) {
+export const SubmitGlyph = memo(function SubmitGlyph({
+  state,
+  size = 16,
+}: {
+  state: SubmitGlyphState;
+  size?: number;
+}) {
   const reducedMotion = useReducedMotion() ?? false;
   const morph = useMotionValue(REST[state].morph);
   const lift = useMotionValue(REST[state].lift);
@@ -284,6 +292,17 @@ export function SubmitGlyph({ state, size = 16 }: { state: SubmitGlyphState; siz
 
     const run = async () => {
       const rest = REST[state];
+
+      // The initial arrow is already at rest. Do not schedule a no-op morph on every open.
+      if (
+        state === "arrow" &&
+        !morph.get() &&
+        !lift.get() &&
+        !spin.get() &&
+        !errorMix.get() &&
+        !spinRef.current
+      )
+        return;
 
       if (state === "error") {
         stopSpin();
@@ -375,4 +394,4 @@ export function SubmitGlyph({ state, size = 16 }: { state: SubmitGlyphState; siz
       <motion.path d="M6 6l12 12M18 6 6 18" style={{ opacity: errorMix }} />
     </svg>
   );
-}
+});

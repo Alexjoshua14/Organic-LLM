@@ -99,7 +99,7 @@ export function useMorphFlip(
   useLayoutEffect(() => {
     const el = ref.current;
 
-    if (!el) return;
+    if (!el || disabled) return;
     let resting: Layout | null = null;
     let offset: Offset = { x: 0, y: 0 };
     let velocity: Offset = { x: 0, y: 0 };
@@ -139,14 +139,11 @@ export function useMorphFlip(
 
       return true;
     };
-    const transition = () => {
-      if (followCssLayout()) return;
-
+    const transition = (after = measure()) => {
       const before = resting;
-      const after = measure();
 
       resting = after;
-      if (disabled || after.width <= 0 || !before || before.width <= 0) {
+      if (after.width <= 0 || !before || before.width <= 0) {
         clear();
 
         return;
@@ -158,11 +155,16 @@ export function useMorphFlip(
 
       if (
         !loop &&
+        !followingCssLayout &&
         Math.abs(dx) < minShiftPx &&
         Math.abs(dy) < minShiftPx &&
         Math.abs(visibleWidth - after.width) < minShiftPx
       )
         return;
+
+      // getAnimations() flushes document styles. Only check for a competing transition
+      // when there's motion to reconcile, never for the initial measurement.
+      if (followCssLayout()) return;
 
       offset = { x: dx, y: dy };
       scaleVelocity *= before.width / after.width;
@@ -195,10 +197,10 @@ export function useMorphFlip(
     // Width changes can arrive before React's breakpoint commit. Preserve the visible box
     // through both steps; height-only growth (typing) just updates the bottom-left baseline.
     const observe = () => {
-      if (followCssLayout()) return;
       const after = measure();
 
-      if (resting && Math.abs(after.width - resting.width) >= minShiftPx) transition();
+      if (resting && Math.abs(after.width - resting.width) >= minShiftPx) transition(after);
+      else if ((followingCssLayout || loop) && followCssLayout()) return;
       else if (!loop) resting = after;
     };
     const observer = new ResizeObserver(observe);

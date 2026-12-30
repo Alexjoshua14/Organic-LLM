@@ -2,8 +2,15 @@
 
 import type { PerfJourneyId } from "./journeys";
 
-import { isPerfCollecting, isPerfEnabled } from "./enabled";
+import {
+  getPerfGeneration,
+  isPerfCollecting,
+  canInspectPerf,
+  isPerfReportingAllowed,
+} from "./enabled";
 import { collectJourneyDurations, type PerfDurationValue } from "./measure";
+import { PERF_DURATIONS, PERF_PHASES } from "./journeys";
+import { perfRouteTemplate } from "./events";
 import { reportPerfTrace } from "./report";
 
 import { createLogger } from "@/lib/logger";
@@ -59,6 +66,10 @@ export type PerfTrace = {
 type Listener = () => void;
 
 let activeTrace: PerfTrace | null = null;
+let pendingPaint: PerformanceObserver | undefined;
+// Keep destination checks local and out of the exported trace.
+let destination: string | undefined;
+let shareGeneration: number | undefined;
 let traceRing: PerfTrace[] = [];
 const listeners = new Set<Listener>();
 
@@ -92,7 +103,12 @@ function traceId(): string {
 }
 
 function emitUserTimingMark(journey: PerfJourneyId, phase: string): void {
-  if (typeof performance === "undefined" || typeof performance.mark !== "function") return;
+  if (
+    !canInspectPerf() ||
+    typeof performance === "undefined" ||
+    typeof performance.mark !== "function"
+  )
+    return;
 
   try {
     performance.mark(`ol:${journey}:${phase}`);
@@ -103,6 +119,7 @@ function emitUserTimingMark(journey: PerfJourneyId, phase: string): void {
 
 function emitUserTimingMeasure(trace: PerfTrace): void {
   if (
+    !canInspectPerf() ||
     typeof performance === "undefined" ||
     typeof performance.measure !== "function" ||
     trace.headlineMs == null
@@ -124,7 +141,7 @@ function emitUserTimingMeasure(trace: PerfTrace): void {
 
 function logCompletion(trace: PerfTrace): void {
   // The console line carries the raw path, so it stays behind the local debug flag.
-  if (!isPerfEnabled()) return;
+  if (!canInspectPerf()) return;
 
   logger.log(
     "complete",
@@ -143,7 +160,7 @@ function logCompletion(trace: PerfTrace): void {
 }
 
 function persistTraces(): void {
-  if (typeof window === "undefined" || !isPerfEnabled()) return;
+  if (typeof window === "undefined" || !canInspectPerf()) return;
 
   try {
     sessionStorage.setItem(TRACES_STORAGE_KEY, JSON.stringify(traceRing));
@@ -153,7 +170,7 @@ function persistTraces(): void {
 }
 
 function loadTracesFromStorage(): void {
-  if (typeof window === "undefined" || !isPerfEnabled()) return;
+  if (typeof window === "undefined" || !canInspectPerf()) return;
 
   try {
     const raw = sessionStorage.getItem(TRACES_STORAGE_KEY);
@@ -162,7 +179,13 @@ function loadTracesFromStorage(): void {
     const parsed = JSON.parse(raw) as PerfTrace[];
 
     if (Array.isArray(parsed)) {
-      traceRing = parsed.slice(0, MAX_TRACES);
+      // Traces can finish while access is being verified.
+      const ids = new Set(traceRing.map((trace) => trace.id));
+
+      traceRing = [...traceRing, ...parsed.filter((trace) => !ids.has(trace.id))].slice(
+        0,
+        MAX_TRACES
+      );
     }
   } catch {
     traceRing = [];
@@ -174,6 +197,12 @@ function notify(): void {
   for (const listener of listeners) {
     listener();
   }
+}
+
+function resetActive(): void {
+  pendingPaint?.disconnect();
+  pendingPaint = undefined;
+  activeTrace = null;
 }
 
 function finalizeActive(status: PerfTraceStatus): void {
@@ -189,7 +218,7 @@ function finalizeActive(status: PerfTraceStatus): void {
 
   traceRing = [activeTrace, ...traceRing].slice(0, MAX_TRACES);
   persistTraces();
-  activeTrace = null;
+  resetActive();
   notify();
 }
 
@@ -213,7 +242,18 @@ export function getPerfSnapshot(): { active: PerfTrace | null; traces: PerfTrace
 
 export function initPerfTraceStore(): void {
   loadTracesFromStorage();
-  refreshSnapshot();
+  persistTraces();
+  notify();
+}
+
+export function clearPerfHistory() {
+  traceRing = [];
+  try {
+    sessionStorage.removeItem(TRACES_STORAGE_KEY);
+  } catch {
+    // A browser can disable storage.
+  }
+  notify();
 }
 
 export function getActiveJourneyId(): PerfJourneyId | null {
@@ -221,7 +261,7 @@ export function getActiveJourneyId(): PerfJourneyId | null {
 }
 
 export function clearPerfTraces(): void {
-  activeTrace = null;
+  resetActive();
   traceRing = [];
   persistTraces();
   notify();
@@ -230,14 +270,14 @@ export function clearPerfTraces(): void {
 /** Drop an interrupted session's unfinished measurement without logging it. */
 export function discardActivePerfTrace(): void {
   if (!activeTrace) return;
-  activeTrace = null;
+  resetActive();
   notify();
 }
 
 export function startJourney(
   journey: PerfJourneyId,
   trigger: string,
-  options?: { startedAt?: number }
+  options?: { startedAt?: number; destination?: string }
 ): void {
   if (!isPerfCollecting()) return;
 
@@ -246,6 +286,9 @@ export function startJourney(
   }
 
   const startedAt = options?.startedAt ?? now();
+
+  destination = options?.destination?.split(/[?#]/, 1)[0];
+  shareGeneration = isPerfReportingAllowed() ? getPerfGeneration() : undefined;
 
   activeTrace = {
     id: traceId(),
@@ -307,6 +350,68 @@ export function markAt(name: string, absoluteMs: number, detail?: Record<string,
   notify();
 }
 
+/** A late effect or stale router response must not finish a different trip. */
+export function isPerfDestination(trace: PerfTrace, pathname: string): boolean {
+  if (trace !== activeTrace || (destination && destination !== pathname)) return false;
+  if (trace.journey === "load") return trace.pathAtStart === pathname;
+  if (NAVIGATION_JOURNEYS.includes(trace.journey)) {
+    if (trace.pathAtStart === pathname) return false;
+    const route = perfRouteTemplate(pathname);
+
+    if (trace.journey === "to-arcadia") return route === "/arcadia/[id]";
+    if (trace.journey === "to-chat") return route === "/chat/[id]";
+
+    return route === "/chat/[id]" || route === "/arcadia/[id]";
+  }
+
+  return true;
+}
+
+// Two animation frames can run while the browser is still holding the first
+// presentation. Wait only for the measurement, never for rendering or input.
+function deferUntilPaint(trace: PerfTrace, finish: () => void): boolean {
+  if (pendingPaint) return true;
+  if (trace.marks.some((m) => m.name === PERF_PHASES.navFcp)) return false;
+
+  try {
+    const paint = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+
+    if (paint) {
+      markAt(PERF_PHASES.navFcp, paint.startTime);
+
+      return false;
+    }
+    if (
+      typeof PerformanceObserver === "undefined" ||
+      !PerformanceObserver.supportedEntryTypes?.includes("paint")
+    )
+      return false;
+
+    pendingPaint = new PerformanceObserver((list, observer) => {
+      if (observer !== pendingPaint || activeTrace !== trace) return;
+      const entry = list.getEntriesByName("first-contentful-paint", "paint")[0];
+
+      if (!entry) return;
+      if (!isPerfCollecting() || !isPerfDestination(trace, pathAtStart())) {
+        discardActivePerfTrace();
+
+        return;
+      }
+      markAt(PERF_PHASES.navFcp, entry.startTime);
+      finish();
+    });
+    pendingPaint.observe({ type: "paint", buffered: true });
+
+    return true;
+  } catch {
+    // Some browsers expose the API but reject buffered paint observation.
+    pendingPaint?.disconnect();
+    pendingPaint = undefined;
+
+    return false;
+  }
+}
+
 export function completeForJourney(
   expected: PerfJourneyId | PerfJourneyId[],
   name: string,
@@ -317,29 +422,41 @@ export function completeForJourney(
   const allowed = Array.isArray(expected) ? expected : [expected];
 
   if (!allowed.includes(activeTrace.journey)) return;
-  // A navigation that finishes where it started never navigated (a click on the thread that is
-  // already open): whatever mounts next is not its destination, so it must not close the journey.
-  if (
-    NAVIGATION_JOURNEYS.includes(activeTrace.journey) &&
-    typeof window !== "undefined" &&
-    window.location.pathname === activeTrace.pathAtStart
-  ) {
-    return;
-  }
+  const path = pathAtStart();
 
-  complete(name, detail);
+  if (!isPerfDestination(activeTrace, path)) return;
+  if (name === PERF_PHASES.homeComposerReady && path !== "/") return;
+  if (name === PERF_PHASES.chatUsable && path === "/") return;
+
+  const trace = activeTrace;
+  const readyAt = now();
+
+  const finish = () => {
+    if (activeTrace === trace) complete(name, detail, readyAt);
+  };
+
+  if (trace.journey === "load" && deferUntilPaint(trace, finish)) return;
+  finish();
 }
 
-export function complete(name: string, detail?: Record<string, unknown>): void {
+export function complete(name: string, detail?: Record<string, unknown>, readyAt = now()): void {
   if (!isPerfCollecting() || !activeTrace) return;
 
-  const t = now() - activeTrace.startedAt;
+  // Observer delivery may be delayed. Charge only the later prerequisite.
+  const paint =
+    activeTrace.journey === "load"
+      ? activeTrace.marks.find((m) => m.name === PERF_PHASES.navFcp)
+      : undefined;
+  const t = Math.max(readyAt - activeTrace.startedAt, paint?.t ?? 0);
+  const visible = activeTrace.marks.find((m) => m.name === PERF_PHASES.chatVisible);
+
+  if (visible && paint) visible.t = Math.max(visible.t, paint.t);
 
   activeTrace.marks.push({ name, t, detail });
   activeTrace.headlineMs = t;
   activeTrace.headlinePhase = name;
   activeTrace.status = "complete";
-  activeTrace.completedAt = now();
+  activeTrace.completedAt = activeTrace.startedAt + t;
   if (activeTrace.journey !== "load" && t > STALE_JOURNEY_MS) activeTrace.tainted = true;
   activeTrace.durations = collectJourneyDurations({
     journey: activeTrace.journey,
@@ -348,18 +465,22 @@ export function complete(name: string, detail?: Record<string, unknown>): void {
     marks: activeTrace.marks,
   });
 
+  if (visible && name === PERF_PHASES.chatUsable) {
+    activeTrace.durations.push({ name: PERF_DURATIONS.chatWait, ms: Math.max(0, t - visible.t) });
+  }
+
   emitUserTimingMark(activeTrace.journey, name);
   emitUserTimingMeasure(activeTrace);
   logCompletion(activeTrace);
   // Snapshot at completion: marks that arrive late must not change what is reported.
-  reportPerfTrace(activeTrace);
+  if (shareGeneration === getPerfGeneration()) reportPerfTrace(activeTrace);
 
   traceRing = [activeTrace, ...traceRing.filter((tr) => tr.id !== activeTrace!.id)].slice(
     0,
     MAX_TRACES
   );
   persistTraces();
-  activeTrace = null;
+  resetActive();
   notify();
 }
 

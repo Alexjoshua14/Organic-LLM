@@ -65,7 +65,12 @@ ancestor (about 1.7 ms per element on the Pi). In a test that changes the DOM ma
 controls once before the loop, or by label, instead of by role after each change. Mount only the
 pages under test where a component offers it (`GenUiLabShell`'s `pages`).
 
-CI runs tests on PRs to `main`, with `TEST_VERBOSE=1`; changes under `llm/morph-physics/` trigger a separate workflow.
+CI runs tests on PRs to `develop` and `main` with `TEST_VERBOSE=1`. Changes under
+`llm/morph-physics/` trigger a separate workflow.
+
+Run `bun run test:arcadia-speed` on an idle machine with Playwright Chromium installed.
+The [Arcadia load budget](docs/perf-journeys.md#arcadia-load-budget) warns on PRs into
+`develop` and fails the check on PRs into `main`.
 
 ## Where to read architecture
 

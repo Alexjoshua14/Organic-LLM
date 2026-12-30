@@ -1,0 +1,5 @@
+{
+  "title": "Long Arcadia threads open on the latest ten messages",
+  "detail": "Scroll up in Arcadia or Aion to load earlier messages while keeping your place. You can also use the button at the top of the conversation.",
+  "path": "components/chat/earlier-messages.tsx"
+}
