@@ -1,0 +1,5 @@
+{
+  "title": "Fix production builds after design package development",
+  "detail": "The app and design package now use matching React and CSS types when both are installed.",
+  "path": "llm/design/package.json"
+}
