@@ -49,6 +49,14 @@ which in practice asked for the exact end.
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
 
+## Messages behind the composer
+
+The transcript has its own stacking context. A sticky background inside the scroll area
+covers the part underneath CoreInput, including the space beside its rounded corners.
+The inline dock uses its overlap with the conversation. Arcadia uses the measured height
+of the dock so a growing draft stays clear. The native scrollbar and jump button stay
+outside that background.
+
 ## Earlier Arcadia messages
 
 Arcadia and Aion start with the latest ten messages. Position the first page at the follower's

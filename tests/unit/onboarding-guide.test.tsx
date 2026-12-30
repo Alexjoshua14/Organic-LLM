@@ -117,7 +117,7 @@ async function openGuide(app: ReturnType<typeof render>) {
 }
 
 describe("Guide", () => {
-  test("opens from ? on Start here with first steps and the surfaces this account can use", async () => {
+  test("Help opens Start here with first steps and the surfaces this account can use", async () => {
     const app = render(<Harness />);
     const guide = await openGuide(app);
 

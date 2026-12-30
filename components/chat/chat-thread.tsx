@@ -19,6 +19,7 @@ import {
   InlineSubagentActivity,
   revealSubagentActivity,
 } from "./subagent-activity";
+import { hasSubagentStopActions } from "./subagent-stop-actions";
 import { threadLayout } from "./thread-layout";
 import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
@@ -121,10 +122,11 @@ export const ChatThread: FC<ChatThreadProps> = ({
   );
   const dispatches = [...dispatchesByMessage.values()].flat();
   const rowId = (key: string) => `${activityId}-subagent-${key}`;
-  // Older/direct assignments may have no retained dispatch tool in the parent conversation.
+  // A saved child thread can outlive the loaded page. Only surface unplaced work
+  // that is still active or needs a decision. Reports belong to their dispatch.
   const unplacedAgents = (agents ?? []).filter(
     (agent) =>
-      (agent.threadId || agent.status === "working" || agent.status === "blocked") &&
+      (agent.status === "working" || agent.status === "blocked" || hasSubagentStopActions(agent)) &&
       !dispatches.some(
         (dispatch) => dispatch.agentId === agent.id && dispatch.goalId === agent.latestGoalId
       )
@@ -187,7 +189,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
       )}
       <ConversationContent
         className={cn(
-          "flex w-full flex-col px-4 pb-4 pt-8",
+          "isolate flex w-full flex-col px-4 pb-4 pt-8",
           renderEmptyState && messages.length === 0
             ? "min-h-0 flex-1 justify-center pt-4 pb-2"
             : "pb-12 pt-16",
@@ -195,7 +197,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
           className
         )}
         initialBottomKey={openAtLatest ? (history?.threadId ?? chatId) : undefined}
-        scrollClassName="min-h-0 flex-1 touch-manipulation w-full min-w-0 [scrollbar-gutter:stable]! overflow-x-hidden"
+        scrollClassName="isolate min-h-0 flex-1 touch-manipulation w-full min-w-0 [scrollbar-gutter:stable]! overflow-x-hidden"
       >
         <div
           className={cn(

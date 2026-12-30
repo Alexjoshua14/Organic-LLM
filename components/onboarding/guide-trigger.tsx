@@ -5,26 +5,26 @@ import { HelpCircle } from "lucide-react";
 import { useOnboarding } from "./onboarding-context";
 
 import { Button } from "@/components/third-party/ui/button";
-import { cn } from "@/lib/utils";
 
-/** The "?" in the control cluster. Opens the Guide on Start here. */
-export function GuideTrigger({ className }: { className?: string }) {
+/** Leave Quick settings so a lesson or navigation from the Guide can reach the page. */
+export function GuideTrigger({ onOpen }: { onOpen?: () => void }) {
   const { openGuide, guideOpen } = useOnboarding();
 
   return (
     <Button
       aria-expanded={guideOpen}
       aria-haspopup="dialog"
-      aria-label="Open the Guide: first steps, surfaces, shortcuts and tips"
-      className={cn("size-8 shrink-0", className)}
-      data-guide-trigger
-      size="icon"
-      title="Guide"
+      aria-label="Help, open the Guide"
+      className="min-h-11"
       type="button"
-      variant="ghost"
-      onClick={() => openGuide("start")}
+      variant="outline"
+      onClick={() => {
+        onOpen?.();
+        openGuide("start");
+      }}
     >
-      <HelpCircle className="size-4" />
+      <HelpCircle aria-hidden className="size-4" />
+      Help
     </Button>
   );
 }

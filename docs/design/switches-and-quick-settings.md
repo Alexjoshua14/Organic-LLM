@@ -16,6 +16,10 @@ Visual size and pointer targets are separate: the HeroUI wrapper reserves at
 least 44 × 44px. The Radix control extends its pointer target to 44 × 44px with a
 pseudo-element, without increasing its layout size in existing compact toolbars.
 
+The top-right settings toggle opens Quick settings. **Help** closes the sheet to open
+the Guide, where a lesson can hand focus to the composer. **Usage** returns to the
+sheet on close. The theme control stays in the sheet.
+
 Quick settings uses one label-and-control row per option, with 8px between rows.
 Descriptions live in `QuickSettingRow` popovers instead of taking space below
 each label. Hovering the feature's text shows its caption only after an intentional

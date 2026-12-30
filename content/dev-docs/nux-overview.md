@@ -9,7 +9,7 @@ How Organic introduces itself. The rules (why, timing, accessibility) are in
 |-------|------|
 | Signed-out welcome | Explore-first links (`/showcase`, `/blog`, `/good-news`) |
 | Signed-in home | An inline welcome card below the composer: what to do first, and **Open the Guide** |
-| Control cluster **?** | The Guide: Start here (what Organic is, four first steps, every surface) · Shortcuts · Tips |
+| **Quick settings → Help** | The Guide includes Start here, Composer, Shortcuts and Tips. |
 | Main chat, empty | The empty state explains Search, Memory and Auto; no tip repeats it |
 | After the first reply | One tip on the Search and Memory toggles |
 | Arcadia multiagent | One tip on the recipient picker |

@@ -37,16 +37,11 @@ const RANGE_OPTIONS: Array<{ id: BudgetCycleRange; label: string }> = [
   { id: "last6", label: "Last 6" },
 ];
 
-type UsageOverlayProps = {
-  className?: string;
-  triggerClassName?: string;
-};
-
 function formatBillingCycleLabel(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function UsageOverlay({ className, triggerClassName }: UsageOverlayProps) {
+export function UsageOverlay() {
   const { isSignedIn } = useAuth();
   const [open, setOpen] = useState(false);
   const [range, setRange] = useState<BudgetCycleRange>("current");
@@ -151,14 +146,9 @@ export function UsageOverlay({ className, triggerClassName }: UsageOverlayProps)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          aria-label="Usage and cost"
-          className={cn("size-8 shrink-0", triggerClassName, className)}
-          size="icon"
-          type="button"
-          variant="ghost"
-        >
-          <BarChart3 className="size-4" />
+        <Button aria-label="Usage and cost" className="min-h-11" type="button" variant="outline">
+          <BarChart3 aria-hidden className="size-4" />
+          Usage
         </Button>
       </DialogTrigger>
 
@@ -170,8 +160,7 @@ export function UsageOverlay({ className, triggerClassName }: UsageOverlayProps)
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden sm:rounded-lg",
             glass({ opaque: true }),
-            "backdrop-brightness-[1.18] backdrop-saturate-[1.05]",
-            "dark:backdrop-brightness-100 dark:backdrop-saturate-[1.12]",
+            "bg-background",
             "shadow-[0_24px_80px_-24px_rgb(0_0_0/0.18)] dark:shadow-[0_24px_80px_-24px_rgb(0_0_0/0.45)]",
             "ring-1 ring-inset ring-white/50 dark:ring-white/10"
           )}

@@ -157,7 +157,7 @@ export function CoreInputLab() {
             </Link>
           </div>
           {/* The right margin clears the fixed control cluster once the title shares its row. */}
-          <div className="flex items-center gap-inline-sm px-inset-lg @lg:mr-44 @lg:px-0">
+          <div className="flex items-center gap-inline-sm px-inset-lg @lg:mr-16 @lg:px-0">
             <h1 className="font-commissioner text-xl font-medium tracking-tight text-foreground @2xl:text-2xl @6xl:text-3xl">
               CoreInput lab
             </h1>

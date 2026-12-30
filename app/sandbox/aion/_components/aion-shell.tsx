@@ -14,7 +14,8 @@ import { ArchetypeHost } from "./archetype-host";
 import { AdaptiveOrganicPresence } from "@/components/ambient/AdaptiveOrganicPresence";
 import { AionChat } from "@/components/chat/aionChat";
 import { Button } from "@/components/third-party/ui/button";
-import { useArcadiaMultitask } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import { useArcadiaMultitask } from "@/app/sandbox/arcadia/_components/multitask-context";
+import { ArcadiaMultitaskShell } from "@/app/sandbox/arcadia/_components/multitask-shell";
 import { setAionPresenceEnabled, useAionPresenceStore } from "@/lib/aion/presence/event-bus";
 import { useArchetypeContext } from "@/lib/context/archetype-context";
 import { cn } from "@/lib/utils";
@@ -45,35 +46,42 @@ export function AionShell({ chatData, initialComposerSettings }: AionShellProps)
         size={90}
         state={reduceMotion ? "idle" : phase}
       />
-      <header className="flex flex-wrap items-center gap-inline-sm border-b border-border/40 px-inset-md py-inset-sm md:pr-36">
+      <header className="@container flex flex-wrap items-center gap-inline-sm border-b border-border/40 px-inset-md py-inset-sm">
         <div className="mr-auto">
           <h1 className="text-sm font-medium">
-            Aion <span className="font-normal text-muted-foreground">/ Presence lab</span>
+            Aion{" "}
+            <span className="font-normal text-muted-foreground @max-xs:sr-only">
+              / Presence lab
+            </span>
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="hidden text-xs text-muted-foreground @4xl:block">
             One intelligence. Conversation, context, and surfaces.
           </p>
         </div>
-        <Button
-          aria-pressed={enabled}
-          size="sm"
-          variant="ghost"
-          onClick={() => setAionPresenceEnabled(!enabled)}
-        >
-          {enabled ? "Awareness on" : "Awareness paused"}
-        </Button>
-        <Button
-          aria-controls="aion-event-bench"
-          aria-expanded={benchOpen}
-          size="sm"
-          variant="ghost"
-          onClick={() => setBenchOpen(!benchOpen)}
-        >
-          Event bench
-        </Button>
-        <Button aria-pressed={showArchetype} size="sm" variant="ghost" onClick={toggle}>
-          {showArchetype ? "Conversation" : "Surface"}
-        </Button>
+        {!dashboard && <ArcadiaMultitaskShell inline />}
+        <AionPresenceHud className="@max-3xl:px-inset-sm @2xl:ml-0" />
+        <div className="flex w-full flex-wrap items-center gap-inline-sm *:grow @max-3xl:*:px-inset-sm @2xl:w-auto">
+          <Button
+            aria-pressed={enabled}
+            size="sm"
+            variant="ghost"
+            onClick={() => setAionPresenceEnabled(!enabled)}
+          >
+            {enabled ? "Awareness on" : "Awareness paused"}
+          </Button>
+          <Button
+            aria-controls="aion-event-bench"
+            aria-expanded={benchOpen}
+            size="sm"
+            variant="ghost"
+            onClick={() => setBenchOpen(!benchOpen)}
+          >
+            Event bench
+          </Button>
+          <Button aria-pressed={showArchetype} size="sm" variant="ghost" onClick={toggle}>
+            {showArchetype ? "Conversation" : "Surface"}
+          </Button>
+        </div>
       </header>
       {benchOpen ? (
         <div id="aion-event-bench" className="max-h-[30vh] shrink-0 overflow-y-auto p-inset-sm">
@@ -111,7 +119,6 @@ export function AionShell({ chatData, initialComposerSettings }: AionShellProps)
           </div>
         ) : null}
       </div>
-      <AionPresenceHud />
     </section>
   );
 }

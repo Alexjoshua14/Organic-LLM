@@ -1,5 +1,4 @@
 "use client";
-import { BoardActivity } from "@/components/agents/agent-row";
 
 import type { ArcadiaSubagent } from "@/lib/arcadia/multitask/types";
 import type { InlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-dispatches";
@@ -7,6 +6,7 @@ import type { InlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-disp
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 
+import { BoardActivity } from "@/components/agents/agent-row";
 import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
 import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
@@ -125,9 +125,13 @@ export function InlineSubagentActivity({
     (!dispatch || (dispatch.agentId === agent.id && dispatch.goalId === agent.latestGoalId))
       ? agent
       : null;
-  const status = agent ? STATUS_LABEL[agent.status] : "Sent";
+  // A stopped assignment can still offer Resume while its turn is off the
+  // loaded page. Identify the task here and keep the old result inside it.
+  const earlier =
+    !dispatch && agent?.resumable && (agent.status === "idle" || agent.status === "done");
+  const status = earlier ? "Earlier assignment" : agent ? STATUS_LABEL[agent.status] : "Sent";
   const result = agent?.progress?.trim() || null;
-  const preview = subagentPreviewLine(result) || subagentPreviewLine(brief);
+  const preview = (!earlier && subagentPreviewLine(result)) || subagentPreviewLine(brief);
   const markState = !agent ? "idle" : agent.status === "done" ? "complete" : agent.status;
   const stopActions =
     stopControls && agent && hasSubagentStopActions(agent) ? (
@@ -165,7 +169,7 @@ export function InlineSubagentActivity({
                   agent?.status === "blocked" && "text-amber-800 dark:text-amber-200"
                 )}
               >
-                {live ? null : status}
+                {live && !earlier ? null : status}
               </span>
             </span>
             {preview && (
@@ -206,6 +210,7 @@ export function InlineSubagentActivity({
               <p className="whitespace-pre-wrap break-words leading-relaxed">{brief}</p>
             </details>
           )}
+          {earlier && live && <BoardActivity agent={live} />}
           {dismissed && stopActions}
           <div className="flex flex-wrap items-center justify-between gap-inline-sm text-xs text-muted-foreground">
             {dispatch?.call ? (
@@ -227,7 +232,7 @@ export function InlineSubagentActivity({
           </div>
         </div>
       </details>
-      {live && <BoardActivity agent={live} />}
+      {!earlier && live && <BoardActivity agent={live} />}
       {!dismissed && stopActions}
     </div>
   );

@@ -1,0 +1,5 @@
+{
+  "title": "The chat input stays clear while you scroll",
+  "detail": "Agent status, source counts and message edges now pass behind the input, even in narrow windows. You can still jump to the latest reply.",
+  "path": "components/chat/chat-thread.css"
+}

@@ -84,7 +84,7 @@ export default async function AionPage() {
     <ArchetypeProvider>
       <AionPresenceProvider initialThreadId={chatData.thread.id}>
         <Page className="overflow-hidden pt-0 px-0">
-          <ArcadiaPersistentHost>
+          <ArcadiaPersistentHost inlineToggle>
             <ArcadiaThreadMeta
               threadId={chatData.thread.id}
               orchestratorThreadId={chatData.thread.id}

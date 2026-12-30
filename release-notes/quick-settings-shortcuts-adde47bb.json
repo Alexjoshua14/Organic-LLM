@@ -1,0 +1,5 @@
+{
+  "title": "Help and Usage are in Quick settings",
+  "detail": "The top corner now has one settings button. Open it to read the Guide, check usage or switch themes.",
+  "path": "components/settings/SettingsOverlay.tsx"
+}

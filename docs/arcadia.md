@@ -49,8 +49,10 @@ rows remain in the conversation. Failures and dry-run tool previews keep the nor
 
 Live status is correlated by `latestGoalId` from the existing subagent board endpoint and
 inbound dispatch events. Older assignments never inherit a later run's progress. When the
-current assignment has no retained parent dispatch (including direct sends), its current
-activity appears at the end of the thread. Older rows with no matching live snapshot say
+current assignment has no loaded parent dispatch (including direct sends), only active,
+blocked or resumable work appears at the end of the thread. An earlier task that can resume
+shows its assignment there with its previous report tucked inside. Completed reports appear
+with their original assignment when that page loads. Older rows with no matching live snapshot say
 “Sent”; full historical results remain in the linked child conversation. This adds no polling
 loop or transcript fetch. Rendering lives in `components/chat/subagent-activity.tsx` and
 `chat-thread.tsx`; dispatch validation lives in `lib/arcadia/multitask/inline-dispatches.ts`.

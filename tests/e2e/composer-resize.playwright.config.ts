@@ -6,6 +6,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   testMatch: [
+    "aion-chat.spec.ts",
     "composer-resize.spec.ts",
     "jev-stage-scroll.spec.ts",
     "release-notes.spec.ts",
