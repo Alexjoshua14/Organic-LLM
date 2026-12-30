@@ -1,4 +1,5 @@
-import type { WorkRequest } from "../../lib/strata/work/assistance";
+import { readFileSync } from "node:fs";
+import type { WorkRequest, WorkResponse } from "../../lib/strata/work/assistance";
 import type { StrataChanges } from "../../lib/strata/save-queue";
 import { buildStrataPageDefaults } from "../../lib/schemas/strata";
 import type { Page } from "@playwright/test";
@@ -278,10 +279,7 @@ test("CoreInput shares only approved text, rejects a late preview, and waits for
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 });
 
-test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through CoreInput and reopen both versions", async ({
-  page,
-}) => {
-  await open(page, false, "#/rabbit");
+async function servePage(page: Page) {
   const stored = buildStrataPageDefaults(
     "00000000-0000-4000-8000-000000000008",
     "",
@@ -302,6 +300,147 @@ test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through Core
     stored.page.revision = revision;
     return route.fulfill({ json: { conflict: false, revision } });
   });
+  return stored;
+}
+
+type Recording = {
+  query: string;
+  results: Array<{ title: string; url: string; snippet: string }>;
+  hit: number;
+  body: string;
+  request: WorkRequest;
+  response: WorkResponse;
+};
+
+test("search the web, choose one passage, edit the resulting recipe and reopen mid-cook", async ({
+  page,
+}) => {
+  const recording: Recording | undefined = process.env.STRATA_WORK_RESEARCH
+    ? JSON.parse(readFileSync(process.env.STRATA_WORK_RESEARCH, "utf8"))
+    : undefined;
+  const query = recording?.query ?? "broth ideas";
+  const results = recording?.results ?? [
+    { title: "Making stock", url: "https://example.org/stock", snippet: "Short preview" },
+    { title: "Skip me", url: "https://example.org/skipped", snippet: "Unselected result" },
+  ];
+  const index = recording?.hit ?? 0;
+  const hit = results[index]!;
+  const body =
+    recording?.body ?? "Keep this introduction private. Steep the ginger. A long epilogue.";
+  const passage = recording?.request.passages[0]!.text ?? "Steep the ginger.";
+  const prompt = recording?.request.prompt ?? "Turn the method into a recipe for two.";
+  const requests: WorkRequest[] = [];
+  const reads: string[] = [];
+  await open(page, false, "");
+  const stored = await servePage(page);
+  await page.route("**/api/prototypes/strata/ingest", (route) => {
+    const request = route.request().postDataJSON();
+    if (request.op === "search") {
+      expect(request.query).toBe(query);
+      return route.fulfill({ json: { ok: true, op: "search", results } });
+    }
+    expect(request.op).toBe("url_commit");
+    reads.push(request.url);
+    return route.fulfill({
+      json: {
+        node: {
+          id: "00000000-0000-4000-8000-000000000099",
+          kind: "url",
+          title: hit.title,
+          body,
+          createdAt: "2026-01-01",
+          meta: { url: hit.url },
+        },
+      },
+    });
+  });
+  await page.route("**/api/prototypes/strata/work", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: recording?.response ?? {
+        proposal: {
+          response: "Here’s a simple method.",
+          note: null,
+          study: null,
+          unresolved: [],
+          recipe: {
+            title: "Ginger broth",
+            servings: "2",
+            duration: "",
+            notes: "",
+            ingredients: [{ name: "Ginger", quantity: "3", unit: "slices", note: "" }],
+            steps: ["Warm water.", "Steep the ginger."],
+          },
+          evidence: [{ passage: 1, quote: passage, note: "Source method" }],
+        },
+        calls: [],
+        readings: [],
+        reader: null,
+        warnings: [],
+        elapsedMs: 20,
+      },
+    });
+  });
+  await page.evaluate((id) => (location.hash = "/sandbox/prototypes/strata/" + id), stored.page.id);
+  await click(page, "Work");
+  await fill(page, "For this page only", "Keep this private");
+  await click(page, "Add sources");
+  await click(page, "Web");
+  await fill(page, "Search the web", query);
+  await click(page, "Search");
+  await button(page, "Add to sources").nth(index).click();
+  await expect(page.getByText("Text extracted", { exact: true })).toBeVisible();
+  expect(reads).toEqual([hit.url]);
+  await click(page, "Work");
+  await click(page, "Ask Organic");
+  await page.getByRole("checkbox", { name: /Web page/ }).check();
+  await page.getByRole("textbox", { name: /Shared excerpt/ }).fill(passage);
+  await page.getByRole("textbox", { name: "Message Organic" }).fill(prompt);
+  await click(page, "Send message");
+  await expect(button(page, "Use as draft")).toBeVisible();
+  expect(requests).toEqual([
+    {
+      pageId: stored.page.id,
+      modelId: recording?.request.modelId ?? "openai/gpt-6.2-sol",
+      effort: "low",
+      route: "single",
+      freshReader: false,
+      prompt,
+      passages: [{ kind: "web", text: passage }],
+    },
+  ]);
+  await click(page, "Use as draft");
+  await expect(page.getByLabel("Recipe name")).toHaveValue(
+    recording?.response.proposal.recipe?.title ?? "Ginger broth"
+  );
+  await fill(page, "Recipe name", "Weekend stock");
+  await click(page, "Keep version 1");
+  await click(page, "Cook this version");
+  await click(page, "Next step");
+  await fill(page, "Notes for this cook", "Compare the next pot.");
+  await click(page, "Save now");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Step 2 of/)).toBeVisible();
+  await expect(page.getByLabel("Notes for this cook")).toHaveValue("Compare the next pot.");
+  await click(page, "Latest");
+  await expect(page.getByRole("heading", { name: /Version 1 · Weekend stock/ })).toBeVisible();
+  await expect(
+    page.getByText(recording?.response.proposal.evidence[0]!.note ?? "Source method", {
+      exact: true,
+    })
+  ).toBeVisible();
+  await page.locator("summary").filter({ hasText: hit.title }).first().click();
+  await expect(page.getByRole("link", { name: hit.url })).toHaveAttribute("href", hit.url);
+  expect(reads).toHaveLength(1);
+  expect(requests).toHaveLength(1);
+});
+
+test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through CoreInput and reopen both versions", async ({
+  page,
+}) => {
+  await open(page, false, "#/rabbit");
+  await servePage(page);
   const sent: WorkRequest[] = [];
   await page.route("**/api/prototypes/strata/work", async (route) => {
     const input = route.request().postDataJSON() as WorkRequest;
