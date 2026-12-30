@@ -20,7 +20,7 @@ const WRAP_UP =
 const CUT_OFF =
   "Your last reply was cut off at its output limit. Write the whole report again, much shorter, so that it ends.";
 const OUT_OF_TIME =
-  "The time for this assignment is up. Keep the report short and say what is unfinished.";
+  "The time for this assignment is up. Keep the report short and say what is unfinished. If an action ended in an error, say that its outcome is unknown.";
 /** The cut-off draft is quoted back so its findings survive; this much shows where it was going. */
 const QUOTED_DRAFT_CHARS = 24_000;
 /** Small enough to finish in the time held back for it. */
@@ -135,18 +135,15 @@ export function planReportRecovery(first: Attempt, input: RunInput) {
 }
 
 /**
- * A run that ran out of time while working: one short report from the evidence it had when its
- * last step began. Without a finished tool call there is nothing to report from.
+ * A run that ran out of time while working: one short report from what it had. That holds the
+ * result of every tool it called, and at least the assignment itself.
  */
 export function planOutOfTimeReport(
   progress: { steps: ReadonlyArray<Step>; messages: ModelMessage[] } | undefined,
   input: RunInput
 ) {
-  if (!progress?.steps.some((step) => step.toolResults.length > 0)) {
-    throw new SubagentStopError(
-      "The worker ran out of time before it had anything to report.",
-      "time_limit"
-    );
+  if (!progress) {
+    throw new SubagentStopError("The worker ran out of time before its first step.", "time_limit");
   }
   const plan = requestReport({
     input,

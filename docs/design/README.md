@@ -11,6 +11,7 @@ feel — so improvements stay consistent and do not regress quality.
 | [Stage grid](./stage-grid.md) | Quiet grid entry/exit, compositor-only layers, no interaction delay |
 | [Code blocks](./code-blocks.md) | Default fenced-code block, palettes, highlighting cost and the streaming rule |
 | [Lumen](./lumen.md) | Natural light in dark mode, shadow in light mode: tokens, intensities, rules for new surfaces |
+| [Rollover](./rollover.md) | A toggle's label: letters ripple on hover and roll to the other wording. Timings and rules |
 | [Focus feedback](./focus-feedback.md) | Lumen-based keyboard focus, shared controls and system-color fallback |
 | [Blog layout](./blog-layout.md) | Article shell, reading measure, bento index, glass Lumen cards |
 | [Gen UI choice buttons](./gen-ui-choice.md) | Fixed-option questions, keyboard interaction, and collapse timing |

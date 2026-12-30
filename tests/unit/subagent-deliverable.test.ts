@@ -175,8 +175,13 @@ describe("worker deliverables", () => {
 
     expect(plan.maxOutputTokens).toBe(4_000);
     expect(JSON.stringify(plan.messages)).toContain("Found one.");
-    for (const nothing of [undefined, { ...progress, steps: [] }])
-      expect(() => planOutOfTimeReport(nothing, input)).toThrow("ran out of time");
+    // Writing that needs no tools can run out of time too. The assignment is enough to answer.
+    expect(
+      planOutOfTimeReport({ steps: [], messages: input.messages }, input).messages.map(
+        ({ role }) => role
+      )
+    ).toEqual(["user", "user"]);
+    expect(() => planOutOfTimeReport(undefined, input)).toThrow("ran out of time");
   });
 
   test("unresolved tools, denied approvals, provider stops and exhausted allowances never repeat", () => {

@@ -154,11 +154,11 @@ describe("@coalescence-labs/design agent skills", () => {
     expect(skill("transpile")).toContain("(../survey/SKILL.md)");
   });
 
-  test("never snapshot Lumen's values, so a port always reads the current version", () => {
+  test("never snapshot the design's values, so a port always reads the current version", () => {
     for (const name of ["transpile", "survey"]) {
       const text = skill(name);
 
-      expect(text).not.toMatch(/--cl-lumen-[\w-]+\s*:/);
+      expect(text).not.toMatch(/--cl-(?:lumen|rollover)-[\w-]+\s*:/);
       expect(text).not.toMatch(/\b\d+(?:\.\d+)?(?:px|ms|rem)\b/);
       expect(text).not.toMatch(/\b(?:oklch|rgb)\(\s*\d/);
       expect(text).not.toMatch(/cubic-bezier\(\s*\d/);

@@ -646,7 +646,7 @@ export function prepareSubagentStep(args: {
 
 type WorkerStep = Parameters<PrepareStepFunction<ToolSet>>[0]["steps"][number];
 
-/** What a run had when its latest step began: enough to report from if that step never returns. */
+/** What a run has so far: enough to report from if its next step never returns. */
 export type SubagentRunProgress = {
   steps: ReadonlyArray<WorkerStep>;
   messages: ModelMessage[];
@@ -682,7 +682,8 @@ export function withSubagentCostLimits<
       outOfTime: wrapUpAt !== undefined && Date.now() >= wrapUpAt,
     });
 
-    onStepReady?.({ steps, messages: settings.messages ?? messages, wrapUp });
+    // A copy: the SDK adds each finished step to its own array.
+    onStepReady?.({ steps: [...steps], messages: settings.messages ?? messages, wrapUp });
 
     return settings;
   };

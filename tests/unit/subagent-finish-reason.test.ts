@@ -58,6 +58,31 @@ describe("why a subagent's run ended", () => {
       expect(text).toContain("Stopped because it reached the cost limit for one run.");
   });
 
+  test("a long reply opens with its start, and the rest can be read page by page", async () => {
+    const text = `I couldn't finish this. ${"finding ".repeat(5_000)}The end.`;
+    const messages: UIMessage[] = [goal, reply({ text, id: "long" })];
+    const reader = createReadSubagentThreadTool({
+      orchestratorThreadId: "parent",
+      deps: { listChildren: async () => [row("blocked")], loadMessages: async () => messages },
+    });
+    type Page = { success: boolean; messages: Array<{ text: string; nextOffset?: number }> };
+    const read = (args: object) =>
+      reader.execute!(
+        { agentId: "agent-researcher", ...args },
+        { toolCallId: "t", messages: [], context: {} } as never
+      ) as Promise<Page>;
+    let part = (await read({})).messages.at(-1)!;
+    let whole = part.text;
+
+    expect(part.text).toStartWith("I couldn't finish this.");
+    while (part.nextOffset !== undefined) {
+      part = (await read({ messageId: "long", offset: part.nextOffset })).messages[0]!;
+      whole += part.text;
+    }
+    expect(whole).toBe(text);
+    expect((await read({ messageId: "unknown" })).success).toBe(false);
+  });
+
   test("a report that a limit cut short is told apart from a failure", () => {
     const early = buildSubagentThreadSnapshot(row("done"), [
       goal,

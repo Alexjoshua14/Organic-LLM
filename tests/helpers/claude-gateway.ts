@@ -114,6 +114,7 @@ export function installClaudeGateway(rules: "all" | "structure" | "none" = "all"
     apiKey: "offline",
     baseURL: "http://offline.invalid",
     fetch: (async (_url: unknown, init: RequestInit) => {
+      init.signal?.throwIfAborted();
       const request = JSON.parse(String(init.body)) as GatewayRequest;
 
       requests.push(request);

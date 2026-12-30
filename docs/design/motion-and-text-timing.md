@@ -234,6 +234,11 @@ Streaming keeps earlier graphemes steady, including when a new chunk follows a p
 displayed lines stay steady on reopening or hydration. Reduced motion and forced colors show the
 words immediately.
 
+### Toggle labels
+
+A toggle whose label changes ("Show more" to "Show less") uses [Rollover](./rollover.md), from
+`@coalescence-labs/design`. Its timings and approved range live there.
+
 ### Accessibility
 
 - Respect `prefers-reduced-motion`: show final text without per-char animation (already

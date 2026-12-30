@@ -4,9 +4,17 @@ import type { ComponentProps } from "react";
 import type { GetTargetScrollTop } from "use-stick-to-bottom";
 
 import { ArrowDownIcon } from "lucide-react";
-import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
+import { followNearEnd } from "@/lib/dom/follow-near-end";
 import { rememberScrollTop } from "@/lib/dom/remember-scroll-top";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/third-party/ui/button";
@@ -71,6 +79,9 @@ function ManualResize() {
   return null;
 }
 
+/** How content growth is followed, for the content to resume the same way. */
+const ResizeContext = createContext<ConversationProps["resize"]>("smooth");
+
 export const Conversation = ({
   children,
   className,
@@ -81,23 +92,26 @@ export const Conversation = ({
   const reduceMotion = useConversationReducedMotion();
 
   return (
-    <StickToBottom
-      className={cn("relative flex-1 overflow-y-hidden", className)}
-      initial={reduceMotion && initial !== false ? "instant" : initial}
-      resize={reduceMotion || resize === false ? "instant" : resize}
-      role="log"
-      targetScrollTop={settledEnd}
-      {...props}
-    >
-      {resize === false
-        ? (context) => (
-            <>
-              {typeof children === "function" ? children(context) : children}
-              <ManualResize />
-            </>
-          )
-        : children}
-    </StickToBottom>
+    // An explicit resize={false} stays off, with or without reduced motion.
+    <ResizeContext.Provider value={resize && reduceMotion ? "instant" : resize}>
+      <StickToBottom
+        className={cn("relative flex-1 overflow-y-hidden", className)}
+        initial={reduceMotion && initial !== false ? "instant" : initial}
+        resize={reduceMotion || resize === false ? "instant" : resize}
+        role="log"
+        targetScrollTop={settledEnd}
+        {...props}
+      >
+        {resize === false
+          ? (context) => (
+              <>
+                {typeof children === "function" ? children(context) : children}
+                <ManualResize />
+              </>
+            )
+          : children}
+      </StickToBottom>
+    </ResizeContext.Provider>
   );
 };
 
@@ -111,7 +125,10 @@ export const ConversationContent = ({
   scrollClassName,
   ...props
 }: ConversationContentProps) => {
-  const { scrollRef, state } = useStickToBottomContext();
+  const { contentRef, scrollRef, scrollToBottom, state, stopScroll } = useStickToBottomContext();
+  const resize = useContext(ResizeContext);
+  const resizeRef = useRef(resize);
+  const follows = resize !== false;
 
   // The follower steps from the position it reads, so that has to be the one it last asked for.
   useLayoutEffect(() => {
@@ -134,6 +151,24 @@ export const ConversationContent = ({
       active = false;
     };
   }, [initialBottomKey, state]);
+
+  useLayoutEffect(() => {
+    resizeRef.current = resize;
+  }, [resize]);
+
+  // The follower lets go on the smallest upward movement; this brings a nearby reader back.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+
+    if (!follows || !scroller || !content) return;
+
+    return followNearEnd(scroller, content, {
+      isFollowing: () => state.isAtBottom,
+      start: () => void scrollToBottom({ animation: resizeRef.current || undefined }),
+      stop: stopScroll,
+    });
+  }, [contentRef, follows, scrollRef, scrollToBottom, state, stopScroll]);
 
   return (
     <StickToBottom.Content
