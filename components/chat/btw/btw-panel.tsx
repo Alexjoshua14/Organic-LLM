@@ -3,7 +3,7 @@
 import type { UIMessage } from "ai";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { XIcon } from "lucide-react";
+import { ListTodo, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { ChatMessageMarkdown } from "../chat-message-markdown";
@@ -13,6 +13,7 @@ import ShinyText from "@/components/ShinyText";
 import { glass } from "@/components/design-system/primitives";
 import { getChatErrorMessage } from "@/lib/chat/error-messages";
 import { messagePlainText } from "@/lib/chat/btw-message-text";
+import { btwTicketCalls, latestOpenedTicket, type SideTicket } from "@/lib/chat/btw-tickets";
 import { cn } from "@/lib/utils";
 
 /** Entrance settles; exit clears faster (design backbone principle 2). */
@@ -24,11 +25,43 @@ type BtwPanelProps = {
   status: "submitted" | "streaming" | "ready" | "error";
   error?: Error;
   onClose: () => void;
+  /** Bring back a ticket this side thread opened. */
+  onShowTicket?: (ticket: SideTicket) => void;
   /** Placement is the parent's call: the panel floats over the conversation, above the composer. */
   className?: string;
   contextDescription?: string;
   emptyMessage?: string;
 };
+
+/** What the side thread is busy with, or null once an answer is arriving or done. */
+function activityLabel(messages: UIMessage[], status: BtwPanelProps["status"]): string | null {
+  if (status === "submitted") return "Thinking";
+  const last = messages.at(-1);
+
+  if (status !== "streaming" || last?.role !== "assistant") return null;
+  const running = btwTicketCalls(last).find((call) => call.state === "running");
+
+  return running?.label ?? (messagePlainText(last) ? null : "Thinking");
+}
+
+/** A ticket this answer opened. Pressing it opens the ticket again. */
+function TicketRow({ ticket, onShow }: { ticket: SideTicket; onShow?: () => void }) {
+  const { id, title } = ticket.issue;
+
+  return (
+    <button
+      aria-label={`Open ${id}: ${title}`}
+      className="organic-focus organic-lumen-interactive flex min-h-11 w-full items-center gap-inline-sm rounded-lg border border-border/60 bg-background/50 px-inset-sm text-start text-foreground"
+      data-side-ticket-row={id}
+      type="button"
+      onClick={onShow}
+    >
+      <ListTodo aria-hidden="true" className="size-4 shrink-0 text-accent" />
+      <span className="shrink-0 font-mono text-xs text-muted-foreground">{id}</span>
+      <span className="min-w-0 truncate">{title}</span>
+    </button>
+  );
+}
 
 /**
  * The `/btw` side thread, floating above CoreInput on the glass material. While it is open
@@ -41,13 +74,15 @@ export function BtwPanel({
   status,
   error,
   onClose,
+  onShowTicket,
   className,
   contextDescription = "Side question · sees a compact snapshot of this thread · not saved",
   emptyMessage = "Ask anything on the side. The thread keeps its place; close this to return.",
 }: BtwPanelProps) {
   const reduceMotion = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const waiting = status === "submitted";
+  const activity = activityLabel(messages, status);
+  const openedId = latestOpenedTicket(messages.slice(-1))?.ticket.issue.id;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -105,23 +140,27 @@ export function BtwPanel({
       </header>
       {/* Announce the state, not every streamed chunk. */}
       <span aria-live="polite" className="sr-only" role="status">
-        {waiting || status === "streaming"
+        {status === "submitted" || status === "streaming"
           ? "Answering side question"
           : status === "ready" && messages.some((m) => m.role === "assistant")
-            ? "Side answer ready"
+            ? `${openedId ? `Opened ${openedId}. ` : ""}Side answer ready`
             : ""}
       </span>
       <div
         ref={scrollRef}
         className="max-h-[min(55dvh,28rem)] space-y-stack-md overflow-y-auto px-3 py-3 text-sm"
       >
-        {messages.length === 0 && !waiting ? (
+        {messages.length === 0 && !activity ? (
           <p className="text-muted-foreground">{emptyMessage}</p>
         ) : null}
         {messages.map((message) => {
           const text = messagePlainText(message);
+          const tickets = btwTicketCalls(message).flatMap((call) =>
+            // The answer explains a failed lookup; its own message stands in when there is none.
+            call.state === "opened" || (call.state === "failed" && !text) ? [call] : []
+          );
 
-          if (!text) return null;
+          if (!text && tickets.length === 0) return null;
 
           return message.role === "user" ? (
             <div
@@ -135,16 +174,29 @@ export function BtwPanel({
               {text}
             </div>
           ) : (
-            <div
-              key={message.id}
-              className="prose prose-sm dark:prose-invert max-w-none"
-              data-btw-message="assistant"
-            >
-              <ChatMessageMarkdown wrapCodeBlocks content={text} id={`btw-${message.id}`} />
+            <div key={message.id} className="space-y-stack-sm" data-btw-message="assistant">
+              {tickets.map((call) =>
+                call.state === "opened" ? (
+                  <TicketRow
+                    key={call.callId}
+                    ticket={call.ticket}
+                    onShow={() => onShowTicket?.(call.ticket)}
+                  />
+                ) : (
+                  <p key={call.callId} className="text-muted-foreground">
+                    {call.message}
+                  </p>
+                )
+              )}
+              {text ? (
+                <div className="prose prose-sm dark:prose-invert max-w-none">
+                  <ChatMessageMarkdown wrapCodeBlocks content={text} id={`btw-${message.id}`} />
+                </div>
+              ) : null}
             </div>
           );
         })}
-        {waiting ? <ShinyText className="text-sm" text="Thinking" /> : null}
+        {activity ? <ShinyText className="text-sm" text={activity} /> : null}
         {status === "error" && error ? (
           <p className="text-xs text-destructive" role="alert">
             {getChatErrorMessage(error)}

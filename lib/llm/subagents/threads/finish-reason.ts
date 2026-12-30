@@ -43,11 +43,11 @@ const EXPLAINED: Record<LimitedFinishReason, { why: string; next: string }> = {
     next: "Send less context, or start from fresh history.",
   },
   plan_limit: {
-    why: "the user's plan budget is used up or unavailable",
+    why: "the plan budget is used up or unavailable",
     next: "Do not dispatch again until it resets. Tell the user.",
   },
   needs_approval: {
-    why: "a tool needs the user's approval",
+    why: "a tool needs approval",
     next: "Ask the user, then send the assignment again.",
   },
   provider_stopped: {
@@ -79,6 +79,11 @@ export function describeSubagentFinish(
   return reported
     ? `Wrapped up early because ${why}; its report says what is unfinished. ${next}`
     : `Stopped because ${why}. ${next}`;
+}
+
+/** What stopped the run, as the end of "Stopped because …". Null when it simply finished. */
+export function subagentStopCause(reason: SubagentFinishReason): string | null {
+  return reason === "completed" ? null : EXPLAINED[reason].why;
 }
 
 export function isSubagentFinishReason(value: unknown): value is SubagentFinishReason {

@@ -38,7 +38,8 @@ export type UntrustedContentKind =
   | "web_search_result"
   | "source_snippet"
   | "source_title"
-  | "raw_user_input";
+  | "raw_user_input"
+  | "ticket";
 
 export type FetchConfirmationRequest = {
   url: string;

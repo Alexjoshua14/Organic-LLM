@@ -20,6 +20,7 @@ import { Chat } from "@/components/chat/chat";
 import { glass } from "@/components/design-system/primitives";
 import { ControlCluster } from "@/components/layout/countrol-cluster";
 import Page from "@/components/layout/page";
+import { Sidebar } from "@/components/sidebar/sidebar";
 import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ArchetypeProvider } from "@/lib/context/archetype-context";
 import { ChatContext } from "@/lib/context/chat-context";
@@ -29,14 +30,15 @@ import { cn } from "@/lib/utils";
 /**
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
  * browser engine (tests/e2e/dissection.spec.ts). Synthetic thread, no server or account.
- * Query params: `surface` (chat | arcadia | aion), `sidebar` (open | closed), `turns` (more than 6 makes
- * the long replies of a working thread), `stream=1` (the next send streams a reply), `loading=1` (the
- * route's loading boundary around the page; a `suspend-page` event suspends it for a moment).
+ * Query params: `surface` (chat | arcadia | aion), `sidebar` (open | closed | interactive),
+ * `turns` (more than 6 makes the long replies of a working thread), `stream=1` (the next send streams
+ * a reply), `loading=1` (the route's loading boundary; a `suspend-page` event suspends it briefly).
  */
 const params = new URLSearchParams(window.location.search);
 const surface = params.get("surface");
 const arcadia = surface === "arcadia";
-const sidebarOpen = params.get("sidebar") === "open";
+const interactive = params.get("sidebar") === "interactive";
+const sidebarOpen = interactive || params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
 const PARAGRAPH =
@@ -170,7 +172,11 @@ function Shell({ children }: { children: ReactNode }) {
     <ChatContext.Provider value={chatContextValue}>
       <TTSProvider>
         <SidebarProvider defaultOpen={sidebarOpen}>
-          {sidebarOpen ? <div className="hidden w-64 shrink-0 md:block" /> : null}
+          {interactive ? (
+            <Sidebar />
+          ) : sidebarOpen ? (
+            <div className="hidden w-64 shrink-0 md:block" />
+          ) : null}
           <ControlCluster />
           <main className="app-shell grow w-full overflow-hidden bg-transparent h-full min-h-dvh">
             <div

@@ -66,14 +66,16 @@ export function Sidebar() {
       variant={isTall ? "floating" : "sidebar"}
     >
       <SidebarHeader className="h-16 pl-7 grid place-content-center bg-background-secondary subpixel-antialiased">
-        <Link
-          className="group/brand cursor-pointer active:scale-95 transition-transform duration-150 font-commissioner"
-          href="/"
-        >
-          <h1 className="font-medium tracking-tight text-lg bg-linear-to-tl from-foreground-secondary to-foreground text-transparent bg-clip-text group-hover/brand:from-foreground duration-300 transition-colors cursor-pointer">
-            Organic LLM
-          </h1>
-        </Link>
+        <div className="sidebar-wordmark grid">
+          <Link
+            className="group/brand cursor-pointer active:scale-95 transition-transform duration-150 font-commissioner"
+            href="/"
+          >
+            <h1 className="font-medium tracking-tight text-lg bg-linear-to-tl from-foreground-secondary to-foreground text-transparent bg-clip-text group-hover/brand:from-foreground duration-300 transition-colors cursor-pointer">
+              Organic LLM
+            </h1>
+          </Link>
+        </div>
       </SidebarHeader>
       <SidebarContent className="bg-background-secondary subpixel-antialiased flex flex-col overflow-hidden ">
         <SignedOut>

@@ -149,7 +149,29 @@ full turn:
 - the thread summary, capped at 1,200 tokens;
 - the most recent turns that fit in 3,000 tokens, each capped at 800 and always including the
   latest exchange;
-- no tools, no memory retrieval, and nothing persisted.
+- no memory retrieval, no web or file tools, and nothing persisted.
+
+### Opening a ticket on the side
+
+A side thread has two read-only tools (`lib/llm/btw-ticket-tools.ts`):
+
+- `show_ticket` loads one Ergon ticket and opens it. "COA 1043", "COA-1043" and "coa1043" all work.
+- `find_tickets` searches by keyword when the person describes a ticket without its id.
+
+Both use the person's own Ergon connection. They are always registered and check the connection
+when they run, so someone without Ergon is told how to connect it. An answer takes at most four
+model steps, and the last one can only write. Each step checks the plan budget.
+
+The ticket (`hooks/use-side-ticket.ts`, `components/chat/btw/side-ticket.tsx`) opens:
+
+- **beside the conversation** when the chat is at least 896px wide. The chat gives up that width, so
+  nothing is covered, and the panel takes no focus from the composer;
+- **in a bottom drawer** otherwise. ✕, Esc, a tap outside or dragging its top down closes it.
+
+The chat's own width decides, not the window's, because the sidebar and the multiagent board
+narrow it. The ticket stays open after the side thread closes and goes away when the person moves
+to another thread. Each lookup opens its ticket once; the row left in the side thread reopens it.
+Only the ticket's id is sent back with the next question, so a follow-up reads the ticket again.
 
 Auth, plan budget, owner check, admin-only model fallback, ZDR, and gateway attribution
 (`op:btw`) match the main chat route.
@@ -186,10 +208,11 @@ Document design decisions here as orchestration lands.
 | Composer UI | `components/chat/core-input/core-input.tsx` |
 | Snapshots | `lib/core-input/` (codec, store, sync, scopes, morph), `app/api/core-input/snapshots/route.ts` |
 | `/btw` | `hooks/use-btw-session.ts`, `components/chat/btw/btw-panel.tsx`, `app/api/chat/[id]/btw/route.ts`, `lib/api/run-btw-stream.ts`, `lib/chat/btw-context.ts` |
+| `/btw` tickets | `lib/llm/btw-ticket-tools.ts`, `lib/chat/btw-tickets.ts`, `hooks/use-side-ticket.ts`, `components/chat/btw/side-ticket.tsx` |
 | Auto router | `lib/llm/auto-model-router.ts` |
 | Model catalog | `lib/schemas/chat-models.ts` (re-exported from `lib/schemas/chat.ts`) |
 | Main chat POST | `app/api/chat/route.ts` |
-| Tests | `tests/unit/composer-tool-defaults.test.ts`, `tests/unit/auto-model-router.test.ts`, `tests/unit/chat-models.test.ts`, `tests/unit/core-input-snapshot-*.test.ts`, `tests/unit/core-input-morph-timeline.test.ts`, `tests/unit/btw-context.test.ts`, `tests/integration/btw-route.test.ts`, `tests/integration/core-input-lab.test.tsx` |
+| Tests | `tests/unit/composer-tool-defaults.test.ts`, `tests/unit/auto-model-router.test.ts`, `tests/unit/chat-models.test.ts`, `tests/unit/core-input-snapshot-*.test.ts`, `tests/unit/core-input-morph-timeline.test.ts`, `tests/unit/btw-context.test.ts`, `tests/unit/btw-ticket-tools.test.ts`, `tests/unit/run-btw-stream.test.ts`, `tests/unit/side-ticket.test.tsx`, `tests/integration/btw-route.test.ts`, `tests/integration/core-input-lab.test.tsx` |
 
 ## Related docs
 

@@ -10,6 +10,7 @@ export default defineConfig({
     "composer-in-thread.spec.ts",
     "jev-stage-scroll.spec.ts",
     "release-notes.spec.ts",
+    "sidebar-motion.spec.ts",
   ],
   outputDir: join(tmpdir(), "organic-composer-resize-results"),
   timeout: 15_000,

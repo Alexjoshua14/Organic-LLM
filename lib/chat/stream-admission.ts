@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 import { createLogger } from "@/lib/logger";
+import { SUBAGENT_RUN_MAX_DURATION_MS } from "@/lib/llm/subagents/threads/status";
 
 const logger = createLogger("lib/chat/stream-admission.ts");
 
@@ -67,6 +68,32 @@ export async function hasLiveStreamLease(
   if (error) throw new Error("Stream lease unavailable");
 
   return (data?.length ?? 0) > 0;
+}
+
+// Matches acquire_subagent_stream_lease in chat_stream_subagent_allotment.sql.
+const SUBAGENT_LEASE_TTL_MS = 10 * 60_000;
+
+/**
+ * Drops the lease of a subagent run known to be dead. A killed run cannot release its own, and the
+ * lease outlives the run's time limit, so a resumed run would otherwise wait for it to expire.
+ */
+export async function releaseDeadSubagentLease(
+  args: { ownerId: string; threadId: string },
+  client: Pick<AdmissionClient, "from"> = supabaseAdmin
+): Promise<void> {
+  const { error } = await client
+    .from("chat_stream_leases")
+    .delete()
+    .eq("owner_id", args.ownerId)
+    .eq("thread_id", args.threadId)
+    .eq("kind", "subagent")
+    // A new dispatch may have taken the slot since the queue was read.
+    .lte(
+      "expires_at",
+      new Date(Date.now() + SUBAGENT_LEASE_TTL_MS - SUBAGENT_RUN_MAX_DURATION_MS).toISOString()
+    );
+
+  if (error) throw new Error("Stream lease unavailable");
 }
 
 export type StreamAdmission = Awaited<ReturnType<typeof acquireLease>>;
