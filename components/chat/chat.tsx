@@ -63,6 +63,7 @@ import {
 import { coreInputScopes } from "@/lib/core-input/scopes";
 import { useArcadiaCompact } from "@/hooks/use-arcadia-compact";
 import { useBtwSession } from "@/hooks/use-btw-session";
+import { useSideTicket } from "@/hooks/use-side-ticket";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
 import { useSubmitBinding } from "@/hooks/use-submit-binding";
@@ -127,6 +128,7 @@ const ArcadiaChatSettingsDialog = dynamic(() =>
 );
 const ChatStylePicker = dynamic(() => import("./chat-style-picker").then((m) => m.ChatStylePicker));
 const BtwPanel = dynamic(() => import("./btw/btw-panel").then((m) => m.BtwPanel));
+const SideTicket = dynamic(() => import("./btw/side-ticket").then((m) => m.SideTicket));
 const ThreadTuningPanel = dynamic(() =>
   import("./thread-tuning/thread-tuning-panel").then((m) => m.ThreadTuningPanel)
 );
@@ -323,6 +325,16 @@ export const Chat: React.FC<ChatProps> = ({
     effortRef: selectedEffortRef,
     ephemeralScopeKey: btwScope?.key,
   });
+  // An Ergon ticket a side question brought up. It outlives the side thread.
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
+  const sideTicket = useSideTicket({
+    messages: btw.messages,
+    threadId: threadId ?? "",
+    chatRootRef,
+  });
+  // With the conversation hidden the chat is only its composer, too short for a panel.
+  const ticketFitsBeside = sideTicket.beside && !conversationHidden;
+  const ticketBeside = sideTicket.isOpen && ticketFitsBeside;
   // Thread tuning (experimental, Arcadia): intent and persona panels that own the composer
   // the way /btw does. Only one side panel is open at a time.
   const threadTuningFlag = useThreadTuningSettings(
@@ -343,6 +355,7 @@ export const Chat: React.FC<ChatProps> = ({
       arcadiaMultitask?.shellOpen ?? false,
       composerSlot ? "slot" : "no-slot",
       btw.isOpen ? "btw" : tuning.isOpen ? "tuning" : "main",
+      ticketBeside ? "ticket" : "no-ticket",
     ].join(":"),
     {
       spring: COMPOSER_SHIFT_SPRING,
@@ -1106,6 +1119,7 @@ export const Chat: React.FC<ChatProps> = ({
     <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
       <DiagramTakeoverProvider>
         <div
+          ref={chatRootRef}
           data-arcadia-chat-root
           data-thread-prerender={prerender ? "" : undefined}
           data-thread-surface={threadSurface ?? undefined}
@@ -1113,7 +1127,9 @@ export const Chat: React.FC<ChatProps> = ({
             threadLayout.frame,
             conversationHidden ? "h-auto" : "h-full",
             confineInMultitaskDashboard ? "max-h-none" : threadLayout.viewport,
-            overlayComposer ? "relative" : "",
+            overlayComposer || ticketBeside ? "relative" : "",
+            // The open ticket's own width, so it covers neither the transcript nor the composer.
+            ticketBeside ? "pr-96" : "",
           ].join(" ")}
         >
           <MessageDissectionProvider value={dissectionControls}>
@@ -1301,6 +1317,7 @@ export const Chat: React.FC<ChatProps> = ({
                     messages={btw.messages}
                     status={btw.status}
                     onClose={btw.close}
+                    onShowTicket={sideTicket.open}
                   />
                 ) : null}
               </AnimatePresence>
@@ -1418,6 +1435,14 @@ export const Chat: React.FC<ChatProps> = ({
               </div>
             </div>
           </div>
+          {sideTicket.ticket ? (
+            <SideTicket
+              beside={ticketFitsBeside}
+              open={sideTicket.isOpen}
+              ticket={sideTicket.ticket}
+              onClose={sideTicket.close}
+            />
+          ) : null}
           <DiagramTakeoverShell />
           {experience === "arcadia" && id && arcadiaSettingsOpen !== undefined ? (
             <ArcadiaChatSettingsDialog

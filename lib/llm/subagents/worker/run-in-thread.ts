@@ -10,6 +10,7 @@ import type { ChatEffortLevel, EffortProviderOptions } from "@/lib/schemas/chat-
 import type { SubagentRunProgress } from "./cost-limits";
 import type {
   SaveSubagentActivity,
+  SubagentActivityRecord,
   SubagentToolHooks,
 } from "@/lib/llm/subagents/threads/activity-record";
 
@@ -17,7 +18,12 @@ import { randomUUID } from "crypto";
 
 import { generateText, isStepCount } from "ai";
 
-import { subagentRunLimits, withSubagentCostLimits } from "./cost-limits";
+import {
+  compactSubagentStepMessages,
+  SUBAGENT_RESUME_INPUT_TOKENS,
+  subagentRunLimits,
+  withSubagentCostLimits,
+} from "./cost-limits";
 import { hasReport, planOutOfTimeReport, planReportRecovery, requireReport } from "./deliverable";
 import { replayableMessages } from "./replay";
 import { researchToolParts } from "./research-tool-parts";
@@ -40,6 +46,8 @@ import {
 } from "@/lib/llm/subagents/threads/finish-reason";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
 import { readSubagentContext } from "@/lib/llm/subagents/threads/context-items";
+import { isResumedAssignment } from "@/lib/llm/subagents/threads/resume";
+import { createWorkCollector, withSavedWork } from "@/lib/llm/subagents/threads/saved-work";
 import { summarizeContextBudgetUsage } from "@/lib/chat/context-budget-usage";
 import {
   buildSubagentGoalMessage,
@@ -120,6 +128,8 @@ export type RunSubagentThreadTurnInput = {
   store: SubagentThreadStore;
   /** Exact owned assignment loaded by the queue, independent of the history window. */
   assignment?: UIMessage;
+  /** For a resumed run: the tool activity already on the board for this assignment. */
+  previousActivity?: SubagentActivityRecord | null;
   generate?: SubagentTurnGenerate;
   recordUsage?: SubagentUsageRecorder;
   bus?: OrchestratorAwarenessBus;
@@ -153,17 +163,33 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const limits = subagentRunLimits(research, options.model);
 
   let messages = options.messages;
-  let prepared = await prepareWorkerTools({
-    chatId,
-    initialMessageCount,
-    sbUserId,
-    assignment,
-    system,
-    toolPolicy,
-    toolAllowlist,
-    model: options.model,
-    messages,
-  });
+  const prepare = (messageCount: number) =>
+    prepareWorkerTools({
+      chatId,
+      initialMessageCount: messageCount,
+      sbUserId,
+      assignment,
+      system,
+      toolPolicy,
+      toolAllowlist,
+      model: options.model,
+      messages,
+    });
+  let prepared = await prepare(initialMessageCount);
+
+  if (assignment && isResumedAssignment(assignment)) {
+    const compacted = compactSubagentStepMessages({
+      messages,
+      instructions: prepared.instructions,
+      toolSchemaText: prepared.toolSchemaText,
+      maxInputTokens: SUBAGENT_RESUME_INPUT_TOKENS,
+    });
+
+    if (compacted.compacted) {
+      messages = compacted.messages;
+      prepared = await prepare(messages.length);
+    }
+  }
   const historyMode = assignment ? readSubagentContext(assignment)?.history.mode : undefined;
 
   if (
@@ -182,17 +208,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     if (trimmed.messages.length < messages.length) {
       messages = trimmed.messages;
       prepared = trimmed.inspection.fits
-        ? await prepareWorkerTools({
-            chatId,
-            initialMessageCount: messages.length,
-            sbUserId,
-            assignment,
-            system,
-            toolPolicy,
-            toolAllowlist,
-            model: options.model,
-            messages,
-          })
+        ? await prepare(messages.length)
         : { ...prepared, budget: trimmed.inspection.budget };
     }
   }
@@ -363,9 +379,21 @@ export async function runSubagentThreadTurn(
   const activity = store.saveActivity
     ? createActivityRecorder({
         goalId: goal.goalId,
+        previous: input.previousActivity,
         save: (record, claim) => store.saveActivity!(threadId, record, claim),
       })
     : null;
+  const work = createWorkCollector();
+  const toolHooks: SubagentToolHooks = {
+    onToolExecutionStart: (event) => {
+      work.onToolExecutionStart(event);
+      activity?.onToolExecutionStart(event);
+    },
+    onToolExecutionEnd: (event) => {
+      work.onToolExecutionEnd(event);
+      activity?.onToolExecutionEnd(event);
+    },
+  };
 
   publish({
     kind: "progress",
@@ -404,6 +432,7 @@ export async function runSubagentThreadTurn(
 
       history = frozen;
     }
+    if (isResumedAssignment(assignment)) history = withSavedWork(history, goal.goalId);
 
     const result = await generate({
       usageSurface: input.usageSurface,
@@ -419,7 +448,7 @@ export async function runSubagentThreadTurn(
       // A reply saved from a direct chat can hold thinking from that chat's own prompt and tools.
       messages: replayableMessages(await workerModelMessages(history, assignment), input.modelId),
       ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
-      ...(activity ? { toolHooks: activity } : {}),
+      toolHooks,
       providerOptions: {
         ...buildEffortProviderOptions(input.modelId, input.effort),
         gateway: {
@@ -438,6 +467,7 @@ export async function runSubagentThreadTurn(
       });
 
     const text = requireReport(result.text);
+    const cutShort = result.finishReason !== undefined && result.finishReason !== "completed";
 
     const saved = await store.appendMessages(threadId, [
       buildSubagentReplyMessage({
@@ -446,6 +476,7 @@ export async function runSubagentThreadTurn(
         goalId: goal.goalId,
         modelId: input.modelId,
         finishReason: result.finishReason,
+        work: cutShort ? work.saved() : undefined,
         contextUsage:
           result.contextUsage ??
           (result.usage
@@ -486,6 +517,7 @@ export async function runSubagentThreadTurn(
           modelId: input.modelId,
           failed: true,
           finishReason: stopReason(err),
+          work: work.saved(),
         }),
       ])
       .catch(() => false);

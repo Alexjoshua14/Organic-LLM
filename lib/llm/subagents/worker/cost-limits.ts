@@ -45,6 +45,11 @@ export const SUBAGENT_THREAD_CONTEXT_MESSAGES = 30;
  */
 export const SUBAGENT_MAX_INPUT_TOKENS = 96_000;
 /**
+ * A resumed run starts with at most this much input. Compacting inside a run ends its tool use, so
+ * earlier work is shortened before the first step, with half the window left to work in.
+ */
+export const SUBAGENT_RESUME_INPUT_TOKENS = SUBAGENT_MAX_INPUT_TOKENS / 2;
+/**
  * Per-run USD ceiling, and the limit that protects spend. Each reply is sized to what the run can
  * still afford, with enough held back to write a report; at 80% the run stops using tools. Input
  * is estimated before a call, so the bound is as good as that estimate.

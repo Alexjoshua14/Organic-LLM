@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { SubagentContext } from "./context-items";
+import type { SavedSubagentWork } from "./saved-work";
 import type { SubagentModelTier } from "@/lib/llm/subagents/orchestrator/cost-policy";
 import type { SubagentAccess } from "@/lib/llm/subagents/worker/tool-access";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
@@ -45,6 +46,8 @@ export type SubagentGoalMessageMetadata = {
   access?: SubagentAccess;
   /** Encrypted with the assignment; metadata is excluded from model conversion. */
   subagentContext?: SubagentContext;
+  /** The user asked a stopped run to carry on. Same goal id, new message and new limits. */
+  resumed?: true;
 };
 
 export type SubagentReplyMessageMetadata = {
@@ -54,6 +57,8 @@ export type SubagentReplyMessageMetadata = {
   failed?: true;
   /** Why the run ended. Older replies omit it. */
   finishReason?: SubagentFinishReason;
+  /** What the run had gathered when it stopped short. Only a resumed run reads it. */
+  work?: SavedSubagentWork;
   contextUsage?: ContextBudgetUsage;
 };
 
@@ -142,6 +147,7 @@ export function buildSubagentReplyMessage(args: {
   modelId: string;
   failed?: boolean;
   finishReason?: SubagentFinishReason;
+  work?: SavedSubagentWork;
   id?: string;
   toolParts?: UIMessage["parts"];
   contextUsage?: ContextBudgetUsage;
@@ -155,6 +161,7 @@ export function buildSubagentReplyMessage(args: {
       modelId: args.modelId,
       ...(args.failed ? { failed: true as const } : {}),
       ...(args.finishReason ? { finishReason: args.finishReason } : {}),
+      ...(args.work ? { work: args.work } : {}),
       ...(args.contextUsage ? { contextUsage: args.contextUsage } : {}),
     },
     parts: [...(args.toolParts ?? []), { type: "text", text: args.text }],

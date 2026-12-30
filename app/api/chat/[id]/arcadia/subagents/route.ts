@@ -13,6 +13,7 @@ import {
   buildSubagentThreadSnapshot,
   SUBAGENT_SNAPSHOT_MESSAGE_WINDOW,
 } from "@/lib/llm/subagents/threads/snapshot";
+import { readSubagentStop } from "@/lib/llm/subagents/threads/resume";
 
 export const maxDuration = 15;
 
@@ -52,6 +53,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
             status: snapshot.status,
           })
         : null;
+      const stop = readSubagentStop(snapshot.status, messages);
 
       return {
         agentId: snapshot.agentId,
@@ -66,6 +68,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         earlierCalls: activity?.earlierCalls,
         outcome: snapshot.lastOutcome,
         modelId: snapshot.modelId ?? null,
+        stoppedBecause: stop.cause,
+        resumable: stop.resumable,
       };
     })
   );
