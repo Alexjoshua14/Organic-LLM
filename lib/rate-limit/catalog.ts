@@ -17,6 +17,15 @@ export type RateLimitCatalogEntry = {
   why: string;
 };
 
+export const BUG_REPORT_RATE_LIMIT = {
+  id: "organic.bug-report",
+  prefix: "ratelimit:organic-bug-report",
+  cap: 10,
+  window: "1 h",
+  error: "Too many bug reports",
+  why: "One attempt per observed failure, shared by all agents for a profile.",
+} as const satisfies RateLimitCatalogEntry;
+
 export const MEMORY_WIPE_RATE_LIMIT = {
   id: "memory.wipe",
   prefix: "ratelimit:memory:wipe",
@@ -165,6 +174,7 @@ export const AGENT_WRITE_RATE_LIMITS = [
 ] as const;
 
 export const RATE_LIMIT_CATALOG: readonly RateLimitCatalogEntry[] = [
+  BUG_REPORT_RATE_LIMIT,
   MEMORY_SEARCH_RATE_LIMIT,
   MEMORY_ADD_RATE_LIMIT,
   MEMORY_LIST_RATE_LIMIT,

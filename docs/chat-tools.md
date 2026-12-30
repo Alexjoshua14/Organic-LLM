@@ -194,8 +194,8 @@ An optional connection to a separate Ergon engineering workspace adds `ergon_lis
 **per-user MCP OAuth** in Settings → Connectors (`Connect with Ergon`; AuthKit / WorkOS Connect
 PKCE). Access and refresh tokens are stored encrypted and server-side only, in a durable
 per-user table. Tools call Ergon over MCP (`callErgonTool` / `@ai-sdk/mcp`) as that user when the
-connection includes Organic `write` scope. There is no shared or deployment-wide Ergon
-credential, and pasting a token is not supported (`PUT` returns 405). Other users cannot select
+connection includes Organic `write` scope. These tools only use the connected user's
+credential. Pasting a token is unsupported (`PUT` returns 405). Other users cannot select
 another profile through tool arguments. The personal todo tool
 remains independent. Operational notes: [`docs/ergon/README.md`](./ergon/README.md).
 Implementation: [`ergon-ticket-tools.ts`](../lib/llm/ergon-ticket-tools.ts) ·
@@ -207,6 +207,45 @@ Implementation: [`ergon-ticket-tools.ts`](../lib/llm/ergon-ticket-tools.ts) ·
 Main chat and Arcadia only. When the user asks how to use the composer (sending vs a new line, the search and memory toggles, `/btw`, attaching a thread), Aion calls it with one lesson id. It returns `{ kind: "composer-lesson", lessonId }`, rendered by [`ComposerLessonCard`](../components/onboarding/lessons/composer-lesson-card.tsx): the lesson's title, one line and **Show me**. The lesson runs only when Show me is pressed, so a re-rendered thread never replays it; where it can't run (another surface, a touch device) the card says why. Adds about 150–300 prompt tokens per turn. See [Composer lessons](./design/composer-onboarding.md).
 
 - Implementation: [`createShowComposerLessonTool`](../lib/llm/composer-lesson-tool.ts) · schema [`lib/schemas/composer-lessons.ts`](../lib/schemas/composer-lessons.ts)
+
+### `report_organic_bug` (opt-in product feedback)
+
+Admins can turn on **Preferences → Labs → Agent bug reports**. The default is off.
+The [server tool](../lib/llm/organic-bug-tool.ts) is available in chat, queued turns and
+subagent workers when the account is eligible and the deployment is configured. It works
+without a personal Ergon connection. A lab grant alone does not enable it.
+
+The model can select a supported operation and the impact on the task. The server requires
+a failure observed while executing that operation in the current run. Chat history and
+client-provided tool results cannot establish evidence. The server adds a failure category,
+an occurrence count capped at ten, app version, surface, execution mode and a random report
+ID. No free text, tool arguments, raw output, files, chat IDs or account details are sent.
+
+Only one submission can be attempted per compiled tool set. The model sees only
+`{ sent: boolean }`. An unconfirmed write is never retried automatically.
+[Deployment and consent](./ergon/README.md#agent-bug-reports) describe the dedicated intake.
+
+### `report_display_issue` (opt-in product feedback)
+
+A glitch can be real when every tool succeeded, such as a diagram menu that shows a mark
+instead of a name. Under the same opt-in, the model can report a problem **the user described**
+in Organic's interface. It is offered in chat and queued turns, never to workers, which cannot
+see the screen.
+
+The model picks a component, symptom, trigger and impact from
+[fixed choices](../lib/bug-reports/display-issues.ts). There is no free text. The report is
+marked as a user observation. The server adds whether the related tool completed or failed in
+this run, or that it saw none. It cannot check that the model understood the user correctly.
+
+| Status | Meaning |
+|---|---|
+| `sent` | The receiver confirmed it |
+| `already_sent` | The same component and symptom were reported in the last seven days on this app version |
+| `not_sent` | Nothing was filed. It can be tried again in a later message |
+| `unconfirmed` | It left Organic without a clear answer, so it is not repeated |
+
+The repeat check is a short-lived key in the rate-limit store. If the store is unavailable,
+nothing is sent. Chat gets one short sentence, never the report itself.
 
 ### `manage_tasks` (durable Ergon todos)
 

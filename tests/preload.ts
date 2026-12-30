@@ -13,6 +13,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY =
 // Bun loads .env.local into tests. A developer's agent allowlist would turn fixture users into
 // agent accounts and change admin, plan and gate outcomes, so tests always start without it.
 delete process.env.AGENT_TEST_CLERK_USER_IDS;
+// Never let a developer's deployment credential enable real bug submissions in tests.
+delete process.env.ERGON_BUG_INTAKE_TOKEN;
 
 import { registerUpstashRateLimitMocks } from "./helpers/rate-limit-upstash";
 

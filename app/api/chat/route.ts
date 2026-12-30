@@ -601,6 +601,7 @@ export async function POST(req: Request) {
         };
 
         const compiledTools = await compileChatTools({
+          requestedExperience,
           ergonConnection: ergonConnectionPromise,
           userTimeZone: timeZone,
           useSearch: shellAgent?.tools.webSearch ?? parseResult.data.webSearch ?? false,

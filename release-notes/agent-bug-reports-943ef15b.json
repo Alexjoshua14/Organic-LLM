@@ -1,0 +1,5 @@
+{
+  "title": "Admins can let agents report bugs",
+  "detail": "Settings → Labs has a switch, for admins only, that lets agents report failed tools and display problems you point out to Coalescence Labs. Chat text and files stay out of the reports.",
+  "path": "components/settings/agent-bug-reports.tsx"
+}
