@@ -1,0 +1,5 @@
+{
+  "title": "Check what Delphi actually saved",
+  "detail": "The memory ingest prototype shows a filing receipt only for a confirmed save. Undo archives the exact revision that Delphi filed.",
+  "path": "app/sandbox/prototypes/memory-ingest/_hooks/use-memory-ingest-session.ts"
+}

@@ -1,6 +1,6 @@
 # Activated memories stay on the user message that retrieved them
 
-**Status:** Accepted
+**Status:** Superseded by [authoritative memory revisions](20261230-memory-revisions.md). Historical context only.
 **Date:** 2026-10-02
 **Affects:** `lib/chat/chat-store.ts`, `lib/memory/activated-thread-memories.ts`, `lib/memory/condense-activated-memories.ts`, `app/api/chat/route.ts`, `lib/message-queue/run-queued-chat-turn.ts`
 

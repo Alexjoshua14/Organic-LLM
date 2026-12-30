@@ -1,0 +1,5 @@
+{
+  "title": "Review potentially outdated or conflicting memories",
+  "detail": "The Review tab shows the evidence behind possible conflicts, duplicates and connections. Reviewing a suggestion leaves your saved memories unchanged.",
+  "path": "components/memory/memory-review.tsx"
+}

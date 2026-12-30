@@ -1,0 +1,5 @@
+{
+  "title": "Keep temporary Remy conversations in the current session",
+  "detail": "Remy no longer sends turns to a separate hosted memory service. Saved recipes and meal plans stay available.",
+  "path": "app/api/ai/remy/route.ts"
+}

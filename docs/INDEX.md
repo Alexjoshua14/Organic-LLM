@@ -102,6 +102,7 @@ Public routes under `/blog` — see the [blog index](../app/blog/page.tsx) or ru
 | Area | README |
 |------|--------|
 | Memory layer | [`lib/memory/README.md`](../lib/memory/README.md) |
+| Memory revisions, revocation and evaluation | [Authority and deployment boundaries](./architecture/decisions/20261230-memory-revisions.md) |
 | LLM subagents | [`lib/llm/subagents/README.md`](../lib/llm/subagents/README.md) |
 | Strata prototype | [`app/sandbox/prototypes/strata/README.md`](../app/sandbox/prototypes/strata/README.md) |
 | Memory ingest prototype | [`app/sandbox/prototypes/memory-ingest/README.md`](../app/sandbox/prototypes/memory-ingest/README.md) |
