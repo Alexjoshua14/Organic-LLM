@@ -27,14 +27,18 @@ export const strataWorkBrowser: Bun.BunPlugin = {
       loader: "js",
     }));
     build.onLoad({ filter: /\/strata\/actions\.ts$/ }, () => ({
-      contents: `export const saveStrataChangesAction = async (changes) => ({revision:changes.baseRevision+1,conflict:false});
+      contents: `export const saveStrataChangesAction = async (changes) =>
+          changes.pageId.endsWith("000008")
+            ? (await fetch("/fixture/page",{method:"POST",body:JSON.stringify(changes)})).json()
+            : ({revision:changes.baseRevision+1,conflict:false});
         export const createAndOpenStrataPageAction = async () => undefined;
         export const openStrataAssistantAction = async () => null;`,
       loader: "js",
     }));
     build.onLoad({ filter: /\/strata\/capture-actions\.ts$/ }, () => ({
       contents: `export const captureTargetsAction = async () => ({ownerId:"00000000-0000-4000-8000-000000000001",pages:[]});
-        export const openCaptureTargetAction = async () => { throw Error("Unexpected cloud access"); };`,
+        export const openCaptureTargetAction = async (input) =>
+          (await fetch("/fixture/page",{method:"PUT",body:JSON.stringify(input)})).json();`,
       loader: "js",
     }));
   },

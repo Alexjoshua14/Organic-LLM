@@ -1,3 +1,6 @@
+import type { WorkRequest } from "../../lib/strata/work/assistance";
+import type { StrataChanges } from "../../lib/strata/save-queue";
+import { buildStrataPageDefaults } from "../../lib/schemas/strata";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
@@ -255,4 +258,143 @@ test("CoreInput shares only approved text, rejects a late preview, and waits for
   await expect(page.getByRole("heading", { name: /Version 1 · Warm rain/ })).toBeVisible();
   await click(page, "Save now");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+});
+
+test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through CoreInput and reopen both versions", async ({
+  page,
+}) => {
+  await open(page, false, "#/rabbit");
+  const stored = buildStrataPageDefaults(
+    "00000000-0000-4000-8000-000000000008",
+    "",
+    "00000000-0000-4000-8000-000000000001"
+  );
+  stored.page.revision = 0;
+  // A revision-checking transport stands in for the two server actions. The queue,
+  // encrypted device backup, fresh-page comparison and all UI code are real.
+  await page.route("**/fixture/page", async (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") stored.page.title = req.postDataJSON().title;
+    if (req.method() !== "POST") return route.fulfill({ json: stored });
+    const changes = req.postDataJSON() as StrataChanges;
+    expect(changes.pageId).toBe(stored.page.id);
+    expect(changes.baseRevision).toBe(stored.page.revision);
+    for (const section of changes.sections) stored.sections[section.key] = section;
+    const revision = (stored.page.revision ?? 0) + 1;
+    stored.page.revision = revision;
+    return route.fulfill({ json: { conflict: false, revision } });
+  });
+  const sent: WorkRequest[] = [];
+  await page.route("**/api/prototypes/strata/work", async (route) => {
+    const input = route.request().postDataJSON() as WorkRequest;
+    sent.push(input);
+    const second = !!input.artifact;
+    return route.fulfill({
+      json: {
+        proposal: {
+          response: second ? "Compare with half the seasoning." : "Try a small ginger broth.",
+          recipe: {
+            title: "Ginger broth",
+            servings: "2",
+            duration: "5 min",
+            notes: "",
+            ingredients: [
+              { name: "Stock", quantity: "600", unit: "ml", note: "" },
+              { name: "Tare", quantity: second ? "10" : "20", unit: "ml", note: "" },
+            ],
+            steps: ["Warm the stock for 5 minutes.", "Stir in the tare."],
+          },
+          evidence: second
+            ? []
+            : [{ passage: 1, quote: "Try two stocks side by side.", note: "Compare the base." }],
+          unresolved: second ? [] : ["Which stock did you prefer?"],
+          study: null,
+        },
+        reader: null,
+        readings: [],
+        calls: [
+          {
+            role: "lead",
+            model: input.modelId,
+            ok: true,
+            inputTokens: null,
+            outputTokens: null,
+            costUsd: null,
+            basis: "unavailable",
+            elapsedMs: 20,
+          },
+        ],
+        warnings: [],
+        elapsedMs: 20,
+      },
+    });
+  });
+  await click(page, "Bring to Strata");
+  await page
+    .getByRole("textbox", { name: "Edit or shorten this excerpt" })
+    .fill("Try two stocks side by side.");
+  await fill(page, "Page title", "Broth experiments");
+  await click(page, "Save and open");
+  await fill(page, "For this page only", "For two, less salt.");
+  await click(page, "Ask Organic");
+  await page.getByRole("checkbox", { name: /Broth alternatives/ }).check();
+  const composer = page.getByRole("textbox", { name: "Message Organic" });
+  await composer.fill("Turn the tasting idea into a broth recipe.");
+  await click(page, "Send message");
+  await expect(page.getByText("Which stock did you prefer?")).toBeVisible();
+  expect(sent[0]?.passages).toEqual([{ kind: "draft", text: "Try two stocks side by side." }]);
+  expect(sent[0]?.direction).toBeUndefined();
+  await click(page, "Use as draft");
+  await fill(page, "Recipe name", "Saturday broth");
+  await click(page, "Keep version 1");
+  await click(page, "Cook this version");
+  await click(page, "Start timer");
+  await click(page, "Next step");
+  await fill(page, "Notes for this cook", "Too salty for me.");
+  await click(page, "Save now");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const raw = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(raw).not.toContain("Too salty for me.");
+  expect(raw).not.toContain("Saturday broth");
+  await page.reload();
+  await expect(page.getByText("Step 2 of 2")).toBeVisible();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByLabel("Notes for this cook")).toHaveValue("Too salty for me.");
+  await click(page, "Ask Organic");
+  await page.getByRole("checkbox", { name: /Saturday broth/ }).check();
+  await page.getByRole("checkbox", { name: /Cook notes/ }).check();
+  await composer.fill("Too salty. Cut just the tare in half.");
+  await click(page, "Send message");
+  await expect(page.getByText("Compare with half the seasoning.")).toBeVisible();
+  expect(sent[1]).toMatchObject({
+    artifact: { recipe: { title: "Saturday broth" } },
+    passages: [],
+    observation: "Too salty for me.",
+  });
+  expect(JSON.stringify(sent[1])).not.toContain("Try two stocks");
+  await click(page, "Edit preview");
+  await fill(page, "Recipe name", "Sunday broth");
+  await click(page, "Use as draft");
+  await expect(page.getByLabel("Quantity 2")).toHaveValue("10");
+  await click(page, "Keep version 2");
+  await click(page, "Resume cooking");
+  await expect(page.getByRole("checkbox", { name: /20 ml Tare/ })).toBeVisible();
+  await click(page, "Finish cooking");
+  await click(page, "Keep cook");
+  await click(page, "Save now");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("10 ml Tare", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("For this page only")).toHaveValue("For two, less salt.");
+  await click(page, "History");
+  await expect(page.getByText(/From version 1/)).toBeVisible();
+  await page.getByRole("button", { name: /Version 1 · Saturday/ }).click();
+  await expect(page.getByText("20 ml Tare", { exact: true })).toBeVisible();
+  await expect(page.getByText("Too salty for me.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Compare the base.", { exact: true })).toBeVisible();
+  await page.getByText("Broth alternatives", { exact: false }).first().click();
+  await expect(page.getByRole("link", { name: /Open branch/ })).toHaveAttribute(
+    "href",
+    /nodeId=node-2/
+  );
 });

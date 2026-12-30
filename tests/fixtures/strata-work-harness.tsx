@@ -39,6 +39,24 @@ function syntheticPage() {
   return data;
 }
 
+function SyncedPage() {
+  const [initial, setInitial] = useState<ReturnType<typeof buildStrataPageDefaults>>();
+  useEffect(() => {
+    void fetch("/fixture/page")
+      .then((r) => r.json())
+      .then(setInitial);
+  }, []);
+  return (
+    <div className="h-dvh">
+      {initial && (
+        <ChatProvider>
+          <StrataPageClient dbAvailable initialData={initial} />
+        </ChatProvider>
+      )}
+    </div>
+  );
+}
+
 function Harness() {
   const [path, setPath] = useState(() => location.hash.slice(1) || home);
   useEffect(() => {
@@ -47,6 +65,7 @@ function Harness() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   const id = path.slice(home.length + 1);
+  if (id.endsWith("000008")) return <SyncedPage />;
   if (path === "/synced")
     return (
       <ChatProvider>
