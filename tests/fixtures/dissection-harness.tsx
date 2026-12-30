@@ -1,13 +1,13 @@
-import type { UIMessage } from "ai";
-import type { ReactNode } from "react";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 
 import "./zod-first";
 
 import { Suspense, use, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { arcadiaMessages, LONG_REPLY } from "./arcadia-sample";
 import { chatContextValue } from "./browser-lab";
-import { DESKTOP_SIDEBAR_TRIGGER_CLASS, PHONE_SIDEBAR_TRIGGER_CLASS } from "./shell-chrome";
+import { ChatShell } from "./chat-shell";
 
 import {
   ArcadiaPersistentHost,
@@ -17,15 +17,15 @@ import { AionPresenceProvider } from "@/app/sandbox/aion/_components/aion-presen
 import { AionShell } from "@/app/sandbox/aion/_components/aion-shell";
 import { Providers } from "@/app/providers";
 import { Chat } from "@/components/chat/chat";
-import { glass } from "@/components/design-system/primitives";
-import { ControlCluster } from "@/components/layout/countrol-cluster";
+import { ChatThread } from "@/components/chat/chat-thread";
+import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import Page from "@/components/layout/page";
 import { Sidebar } from "@/components/sidebar/sidebar";
-import { SidebarProvider, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { ArchetypeProvider } from "@/lib/context/archetype-context";
 import { ChatContext } from "@/lib/context/chat-context";
 import { TTSProvider } from "@/lib/context/tts-context";
-import { cn } from "@/lib/utils";
+import { setPerfConsentOn, setPerfSessionAllowed } from "@/lib/perf/enabled";
+import { startJourney } from "@/lib/perf/trace-store";
 
 /**
  * The real Chat on its real page, under the shell's fixed controls, for checking Dissection in a
@@ -41,60 +41,13 @@ const interactive = params.get("sidebar") === "interactive";
 const sidebarOpen = interactive || params.get("sidebar") === "open";
 
 const THREAD_ID = "00000000-0000-4000-8000-000000000878";
-const PARAGRAPH =
-  "Sunlight bends as it enters a raindrop, reflects off the back, and bends again on the way out. Each color leaves at its own angle, so each drop sends one color to your eye.";
+const benchmark = params.has("benchmark");
+const reporting = params.has("reporting");
 
-/** The budget part a reply is saved with, so every section of the card has content to scroll. */
-const contextBudget = {
-  modelId: "anthropic/claude-sonnet-5.6",
-  contextWindowTokens: 1_000_000,
-  reservedOutputTokens: 8_000,
-  inputBudgetTokens: 992_000,
-  nextSubmitTokens: 18_800,
-  remainingInputTokens: 973_200,
-  fillRatio: 0.019,
-  contextMessageLimit: 50,
-  packedMessageCount: 3,
-  totalThreadMessages: 4,
-  includesRollingSummary: false,
-  segments: [
-    { id: "conversation", label: "Conversation", tokens: 1_800, color: "var(--primary)" },
-    { id: "system", label: "System prompt", tokens: 17_000, color: "var(--border)" },
-  ],
-  activeToolNames: ["web_search", "search_memories", "delegate_to_model"],
-  lastTurn: {
-    inputTokens: 18_800,
-    memoryTokens: 0,
-    memoriesInjected: 0,
-    contextMessageIds: ["user-0", "reply-0"],
-    usage: {
-      inputTokens: 18_900,
-      cachedInputTokens: 12_000,
-      cacheWriteTokens: 1_200,
-      outputTokens: 800,
-      costUsd: 0.0284,
-      costSource: "gateway",
-      modelCalls: 1,
-      complete: true,
-    },
-  },
-};
-
-const turns = Number(params.get("turns") ?? 6);
-/** A long working thread: prose, lists, a table and code in every reply. */
-const LONG_REPLY = [
-  "## How sunlight and raindrops create a rainbow",
-  ...Array.from({ length: 5 }, () => PARAGRAPH),
-  "### What each drop does",
-  ...Array.from(
-    { length: 8 },
-    (_, i) => `${i + 1}. **Step ${i + 1}** bends \`light\` by a small, *fixed* angle.`
-  ),
-  "\n| Color | Angle | Band |\n|---|---|---|\n| Red | 42 | Outer |\n| Green | 41 | Middle |\n| Violet | 40 | Inner |",
-  "```ts\nexport function angle(color: string) {\n  const angles: Record<string, number> = { red: 42, violet: 40 };\n\n  return angles[color] ?? 41;\n}\n```",
-  PARAGRAPH,
-].join("\n\n");
-
+if (reporting) {
+  setPerfSessionAllowed(true);
+  setPerfConsentOn(true);
+}
 /** `stream=1`: the next send streams a synthetic reply, one small chunk every 30ms. */
 if (params.get("stream") === "1") {
   const realFetch = window.fetch.bind(window);
@@ -133,29 +86,9 @@ if (params.get("stream") === "1") {
   }) as typeof fetch;
 }
 
-const messages = Array.from({ length: turns }, (_, turn): UIMessage[] => [
-  {
-    id: `user-${turn}`,
-    role: "user",
-    parts: [{ type: "text", text: `How does a rainbow form? Part ${turn + 1}` }],
-  },
-  {
-    id: `reply-${turn}`,
-    role: "assistant",
-    parts: [
-      {
-        type: "text",
-        text:
-          turns > 6
-            ? LONG_REPLY
-            : `## How sunlight and raindrops create a rainbow\n\n${`${PARAGRAPH}\n\n`.repeat(4)}`,
-      },
-      { type: "data-context-budget", id: "context-budget", data: contextBudget } as never,
-    ],
-  },
-]).flat();
-
-const chatData = {
+const turns = Number(params.get("turns") ?? 6);
+const messages = arcadiaMessages(turns, params.has("paste"), turns > 6);
+const example: ChatSnapshot = {
   thread: {
     id: THREAD_ID,
     title: "Rainbow formation",
@@ -163,87 +96,22 @@ const chatData = {
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-01T00:00:00.000Z",
   },
-  messages,
+  ...(params.has("paged")
+    ? {
+        messages: messages.slice(params.has("short") ? -2 : -10),
+        olderCursor: "page-one",
+        newerCursor: "last",
+      }
+    : { messages }),
 };
 
-/** SessionShell's fixed controls and page box, without its session, cookies and voice. */
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <ChatContext.Provider value={chatContextValue}>
-      <TTSProvider>
-        <SidebarProvider defaultOpen={sidebarOpen}>
-          {interactive ? (
-            <Sidebar />
-          ) : sidebarOpen ? (
-            <div className="hidden w-64 shrink-0 md:block" />
-          ) : null}
-          <ControlCluster />
-          <main className="app-shell grow w-full overflow-hidden bg-transparent h-full min-h-dvh">
-            <div
-              className={cn(glass(), PHONE_SIDEBAR_TRIGGER_CLASS)}
-              data-mobile-nav-chrome="sidebar-trigger"
-            >
-              <SidebarTrigger />
-            </div>
-            <div className={DESKTOP_SIDEBAR_TRIGGER_CLASS}>
-              <SidebarTrigger />
-            </div>
-            {children}
-          </main>
-        </SidebarProvider>
-      </TTSProvider>
-    </ChatContext.Provider>
-  );
-}
+// Only the untimed previous thread and the dissection tests use the local example.
+// The load suite supplies the page's real serialized props, either here or via fetch.
+const snapshot = (window as Window & { arcadiaSnapshot?: ChatSnapshot }).arcadiaSnapshot;
 
-const chat = (
-  <div className="w-full h-full">
-    <Chat
-      chatData={chatData}
-      {...(arcadia ? { endpoint: "/api/chat", experience: "arcadia" as const } : {})}
-    />
-  </div>
-);
-
-/** Aion's page around the same Chat: its presence, header and persona. */
-const aion = (
-  <ArchetypeProvider>
-    <AionPresenceProvider initialThreadId={THREAD_ID}>
-      <Page className="overflow-hidden pt-0 px-0">
-        <ArcadiaPersistentHost>
-          <ArcadiaThreadMeta
-            initialHasSubagentThreads={false}
-            initialMultitaskView={false}
-            orchestratorThreadId={THREAD_ID}
-            threadId={THREAD_ID}
-          />
-          <AionShell chatData={chatData} />
-        </ArcadiaPersistentHost>
-      </Page>
-    </AionPresenceProvider>
-  </ArchetypeProvider>
-);
-
-const page =
-  surface === "aion" ? (
-    aion
-  ) : (
-    <Page>
-      {arcadia ? (
-        <ArcadiaPersistentHost>
-          <ArcadiaThreadMeta
-            initialHasSubagentThreads={false}
-            initialMultitaskView={false}
-            orchestratorThreadId={THREAD_ID}
-            threadId={THREAD_ID}
-          />
-          {chat}
-        </ArcadiaPersistentHost>
-      ) : (
-        chat
-      )}
-    </Page>
-  );
+if (benchmark && !params.has("network") && !snapshot)
+  throw new Error("Missing Arcadia load fixture");
+const chatData = snapshot ?? example;
 
 const SUSPEND_MS = 100;
 
@@ -264,17 +132,130 @@ function SuspendOnEvent() {
   return null;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <Providers>
-    <Shell>
-      {params.get("loading") === "1" ? (
-        <Suspense fallback={<div data-page-loading />}>
-          {page}
-          <SuspendOnEvent />
-        </Suspense>
-      ) : (
-        page
-      )}
-    </Shell>
-  </Providers>
-);
+function application(data: ChatSnapshot, previous = false) {
+  const chat = (
+    <div key={data.thread.id} className="w-full h-full">
+      <Chat
+        chatData={data}
+        {...(arcadia ? { endpoint: "/api/chat", experience: "arcadia" as const } : {})}
+      />
+    </div>
+  );
+
+  const page =
+    surface === "aion" ? (
+      <ArchetypeProvider>
+        <AionPresenceProvider initialThreadId={data.thread.id}>
+          <Page className="overflow-hidden pt-0 px-0">
+            <ArcadiaPersistentHost>
+              <ArcadiaThreadMeta
+                initialHasSubagentThreads={false}
+                initialMultitaskView={false}
+                orchestratorThreadId={data.thread.id}
+                threadId={data.thread.id}
+              />
+              <AionShell chatData={data} />
+            </ArcadiaPersistentHost>
+          </Page>
+        </AionPresenceProvider>
+      </ArchetypeProvider>
+    ) : (
+      <Page>
+        {arcadia ? (
+          <ArcadiaPersistentHost>
+            <ArcadiaThreadMeta
+              initialHasSubagentThreads={false}
+              initialMultitaskView={false}
+              orchestratorThreadId={data.thread.id}
+              threadId={data.thread.id}
+            />
+            {chat}
+          </ArcadiaPersistentHost>
+        ) : (
+          chat
+        )}
+      </Page>
+    );
+
+  return (
+    <Providers>
+      <ChatShell sidebarOpen={sidebarOpen} sidebar={interactive ? <Sidebar /> : null}>
+        {(benchmark || reporting) && previous && (
+          <button className="fixed top-1/2 left-1/2 z-50" type="button" onClick={openThread}>
+            Open next thread
+          </button>
+        )}
+        {params.get("loading") === "1" ? (
+          <Suspense fallback={<div data-page-loading />}>
+            {page}
+            <SuspendOnEvent />
+          </Suspense>
+        ) : (
+          page
+        )}
+      </ChatShell>
+    </Providers>
+  );
+}
+
+const root = createRoot(document.getElementById("root")!);
+
+async function openThread() {
+  if (benchmark) performance.mark("arcadia:open");
+  if (reporting && params.has("switch")) startJourney("thread-switch", "sidebar-thread");
+  let data = chatData;
+
+  if (params.has("network")) {
+    const response = await fetch("/__fixture__/arcadia", { cache: "no-store" });
+
+    if (!response.ok) throw new Error("Thread response failed");
+    data = await response.json();
+    performance.mark("arcadia:response");
+  }
+  if (reporting) {
+    history.replaceState(null, "", `/sandbox/arcadia/${data.thread.id}`);
+    if (!params.has("switch"))
+      startJourney("load", "document:" + location.pathname, { startedAt: 0 });
+  }
+  root.render(application(data));
+}
+
+if (params.has("transcript")) {
+  performance.mark("arcadia:open");
+  root.render(
+    <Providers>
+      <ChatContext.Provider value={chatContextValue}>
+        <TTSProvider>
+          <Conversation className="flex h-dvh flex-col">
+            <ChatThread
+              messages={chatData.messages}
+              chatId={chatData.thread.id}
+              status="ready"
+              history={{
+                threadId: chatData.thread.id,
+                cursor: chatData.olderCursor ?? null,
+                prepend: () => {},
+              }}
+            />
+          </Conversation>
+        </TTSProvider>
+      </ChatContext.Provider>
+    </Providers>
+  );
+} else if (params.has("switch")) {
+  // Keep the persistent host and shell, remount the thread like a new [slug] segment.
+  // Different row IDs prevent the previous thread from satisfying the readiness check.
+  root.render(
+    application(
+      {
+        ...example,
+        thread: { ...example.thread, id: "00000000-0000-4000-8000-000000000879" },
+        messages: example.messages.map((message, index) => ({ ...message, id: `prior-${index}` })),
+      },
+      true
+    )
+  );
+  window.addEventListener("switch-thread", openThread, { once: true });
+} else {
+  void openThread();
+}

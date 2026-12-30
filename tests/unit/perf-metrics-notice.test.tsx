@@ -13,7 +13,7 @@ mockModulePreservingReal("@clerk/nextjs", clerk, {
 
 import { PerfMetricsNotice } from "@/components/perf/metrics-notice";
 import { isPerfReportingAllowed, setPerfSessionAllowed } from "@/lib/perf/enabled";
-import { loadPerfConsent, resetPerfConsent } from "@/lib/perf/consent";
+import { getPerfConsentState, loadPerfConsent, resetPerfConsent } from "@/lib/perf/consent";
 
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 let puts: unknown[];
@@ -25,7 +25,10 @@ function serve(initial: string, putState?: (enabled: boolean) => string) {
 
       puts.push(body);
 
-      return new Response(JSON.stringify({ state: putState ? putState(body.enabled) : body.enabled ? "on" : "off" }), { status: 200 });
+      return new Response(
+        JSON.stringify({ state: putState ? putState(body.enabled) : body.enabled ? "on" : "off" }),
+        { status: 200 }
+      );
     }
 
     return new Response(JSON.stringify({ state: initial }), { status: 200 });
@@ -54,8 +57,8 @@ describe("PerfMetricsNotice", () => {
     expect(puts).toEqual([]);
     await act(async () => loadPerfConsent("user_test"));
 
-    await waitFor(() => expect(view.getByText("Anonymous speed metrics")).toBeTruthy());
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }]));
+    await waitFor(() => expect(view.getByText("Anonymous performance metrics")).toBeTruthy());
+    await waitFor(() => expect(puts).toEqual([{ enabled: true, initial: true }]));
     expect(isPerfReportingAllowed()).toBe(true);
   });
 
@@ -64,13 +67,14 @@ describe("PerfMetricsNotice", () => {
     const view = render(<PerfMetricsNotice />);
 
     await act(async () => loadPerfConsent("user_test"));
-    await waitFor(() => view.getByText("Anonymous speed metrics"));
+    await waitFor(() => view.getByText("Anonymous performance metrics"));
 
     expect(view.getByText(/No names, messages, chat IDs or links/)).toBeTruthy();
     expect(view.getByText(/Only admins can see the totals/)).toBeTruthy();
-    expect(view.getByRole("link", { name: /See exactly what's recorded/ }).getAttribute("href")).toBe(
-      "/privacy-and-security#performance-metrics"
-    );
+    expect(
+      view.getByRole("link", { name: /See exactly what's recorded/ }).getAttribute("href")
+    ).toBe("/privacy-and-security#performance-metrics");
+    expect(view.getByText(/how much the page shifts/)).toBeTruthy();
     const code = view.getByRole("link", { name: /read the code that does it/ });
 
     expect(code.getAttribute("href")).toContain("github.com/Alexjoshua14/Organic-LLM");
@@ -82,21 +86,35 @@ describe("PerfMetricsNotice", () => {
     const view = render(<PerfMetricsNotice />);
 
     await act(async () => loadPerfConsent("user_test"));
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }]));
+    await waitFor(() => expect(puts).toEqual([{ enabled: true, initial: true }]));
 
     fireEvent.click(view.getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(puts).toEqual([{ enabled: true }, { enabled: false }]));
+    await waitFor(() =>
+      expect(puts).toEqual([{ enabled: true, initial: true }, { enabled: false }])
+    );
     expect(isPerfReportingAllowed()).toBe(false);
   });
 
-  test.each(["on", "off", "unavailable"])("stays hidden when the choice is already %s", async (initial) => {
-    serve(initial);
-    const view = render(<PerfMetricsNotice />);
+  test.each(["on", "off", "unavailable"])(
+    "stays hidden when the choice is already %s",
+    async (initial) => {
+      serve(initial);
+      const view = render(<PerfMetricsNotice />);
 
+      await act(async () => loadPerfConsent("user_test"));
+      await act(async () => {});
+      expect(view.queryByText("Anonymous performance metrics")).toBeNull();
+      expect(puts).toEqual([]);
+    }
+  );
+
+  test("honors an opt-out saved elsewhere while the notice was on screen", async () => {
+    serve("unset", () => "off");
+    render(<PerfMetricsNotice />);
     await act(async () => loadPerfConsent("user_test"));
-    await act(async () => {});
-    expect(view.queryByText("Anonymous speed metrics")).toBeNull();
-    expect(puts).toEqual([]);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(getPerfConsentState()).toBe("off");
+    expect(isPerfReportingAllowed()).toBe(false);
   });
 
   test("if the choice cannot be saved, nothing is collected and the notice goes away", async () => {

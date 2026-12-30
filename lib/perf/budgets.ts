@@ -9,6 +9,8 @@ import type { PerfJourneyId } from "./journeys";
  * brief; the app's performance budget).
  */
 export const PERF_DEFAULT_BUDGET_MS = 250;
+/** Unitless p75 stability reference from https://web.dev/articles/cls. */
+export const PERF_CLS_GUIDE = 0.1;
 
 export const PERF_BUDGET_OVERRIDES: Partial<Record<PerfJourneyId, number>> = {};
 

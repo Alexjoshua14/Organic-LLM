@@ -1,8 +1,7 @@
 "use client";
 
-import type { UIMessage } from "ai";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie";
-import type { Thread } from "@/lib/schemas/chat";
 
 import { useState } from "react";
 import { useReducedMotion } from "framer-motion";
@@ -21,7 +20,7 @@ import { useArchetypeContext } from "@/lib/context/archetype-context";
 import { cn } from "@/lib/utils";
 
 type AionShellProps = {
-  chatData: { thread: Thread; messages: UIMessage[] };
+  chatData: ChatSnapshot;
   initialComposerSettings?: CoreInputInitialSettings | null;
 };
 

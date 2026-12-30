@@ -1,6 +1,6 @@
 "use client";
 
-import { composerLumenButtonClasses } from "@/components/chat/composer-action-button";
+import { composerLumenButtonClasses } from "@/components/chat/composer-action-classes";
 import {
   useComposerChipLumen,
   useComposerChipLumenHostRef,

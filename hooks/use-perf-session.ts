@@ -8,27 +8,33 @@ import {
   isPerfEnabled,
   setPerfSessionAllowed,
 } from "@/lib/perf/enabled";
-import { loadPerfConsent, primePerfConsent, resetPerfConsent } from "@/lib/perf/consent";
+import {
+  loadPerfConsent,
+  primePerfConsent,
+  resetPerfConsent,
+  subscribePerfConsent,
+} from "@/lib/perf/consent";
 import { perfRouteTemplate } from "@/lib/perf/events";
-import { initPerfObservers } from "@/lib/perf/measure";
+import { initPerfObservers, stopPerfObservers } from "@/lib/perf/measure";
 import { PERF_PHASES } from "@/lib/perf/journeys";
 import {
   discardActivePerfTrace,
   getActiveJourneyId,
-  initPerfTraceStore,
+  clearPerfTraces,
+  clearPerfHistory,
   mark,
   markAt,
   startJourney,
 } from "@/lib/perf/trace-store";
 
-function seedNavigationTimings(): () => void {
+function seedNavigationTimings(): void {
   const nav = performance.getEntriesByType("navigation")[0] as
     | PerformanceNavigationTiming
     | undefined;
 
   if (nav) {
-    markAt(PERF_PHASES.navTtfb, nav.responseStart);
-    markAt(PERF_PHASES.navDcl, nav.domContentLoadedEventEnd);
+    if (nav.responseStart > 0) markAt(PERF_PHASES.navTtfb, nav.responseStart);
+    if (nav.domContentLoadedEventEnd > 0) markAt(PERF_PHASES.navDcl, nav.domContentLoadedEventEnd);
   }
 
   for (const entry of performance.getEntriesByType("paint")) {
@@ -36,27 +42,10 @@ function seedNavigationTimings(): () => void {
       markAt(PERF_PHASES.navFcp, entry.startTime);
     }
   }
+}
 
-  let disposed = false;
-  let observer: PerformanceObserver | undefined;
-
-  try {
-    observer = new PerformanceObserver((list) => {
-      if (disposed) return;
-      const entries = list.getEntries();
-      const last = entries[entries.length - 1];
-
-      if (last) markAt(PERF_PHASES.navLcp, last.startTime);
-    });
-    observer.observe({ type: "largest-contentful-paint", buffered: true });
-  } catch {
-    // LCP not supported
-  }
-
-  return () => {
-    disposed = true;
-    observer?.disconnect();
-  };
+function markLoadPaint(time: number) {
+  if (getActiveJourneyId() === "load") markAt(PERF_PHASES.navLcp, time);
 }
 
 /** Routes whose first paint is measured when they are the initial document. */
@@ -65,7 +54,7 @@ const LOAD_JOURNEY_ROUTES = new Set(["/", "/chat/[id]", "/arcadia/[id]"]);
 /**
  * Owned by the persistent root HUD gate, including while auth is unresolved. Collection (marks,
  * traces, anonymous reporting) depends on a signed-in session plus the account's consent; the
- * returned boolean is only whether the local debug HUD (`?perf=1`) should render.
+ * returned boolean is only whether an admin check for the local debug HUD (`?perf=1`) was requested.
  */
 export function usePerfSession({
   isLoaded,
@@ -82,7 +71,7 @@ export function usePerfSession({
   const initialPath = useRef(pathname);
   const authResolved = useRef(false);
   const loadEligible = useRef(LOAD_JOURNEY_ROUTES.has(perfRouteTemplate(pathname)));
-  const initialized = useRef(false);
+  const firstAccount = useRef(userId);
 
   // Layout effects run before the composer's passive effect schedules its ready mark.
   useLayoutEffect(() => {
@@ -92,7 +81,12 @@ export function usePerfSession({
     if (!signedIn && (isLoaded || authResolved.current)) {
       loadEligible.current = false;
     }
-    if (isLoaded) authResolved.current = true;
+    if (isLoaded) {
+      if (authResolved.current && userId !== firstAccount.current) loadEligible.current = false;
+      if (!signedIn || userId !== firstAccount.current) clearPerfHistory();
+      firstAccount.current = userId;
+      authResolved.current = true;
+    }
 
     setPerfSessionAllowed(signedIn);
     if (signedIn && userId) primePerfConsent(userId);
@@ -101,25 +95,26 @@ export function usePerfSession({
 
     setEnabled(isPerfEnabled());
 
+    const stop = () => {
+      setPerfSessionAllowed(false);
+      stopPerfObservers();
+      discardActivePerfTrace();
+    };
+
     if (!collecting) {
       discardActivePerfTrace();
 
-      return;
+      return stop;
     }
 
-    if (!initialized.current) {
-      initPerfTraceStore();
-      initialized.current = true;
-    }
-    // Before any journey can finish: the long-task and LCP observers, and a larger resource buffer.
-    initPerfObservers();
+    const measureLoad = loadEligible.current && window.location.pathname === initialPath.current;
 
-    let disconnect: (() => void) | undefined;
+    initPerfObservers(measureLoad ? markLoadPaint : undefined);
 
-    if (loadEligible.current && window.location.pathname === initialPath.current) {
+    if (measureLoad) {
       // Only an initially signed-in visit to a measured route times from document navigation.
       startJourney("load", `document:${initialPath.current}`, { startedAt: 0 });
-      disconnect = seedNavigationTimings();
+      seedNavigationTimings();
       mark(PERF_PHASES.appHydrated);
       // When every font the page asked for has arrived. Only counts while this load is the
       // journey being timed; a later interaction must not inherit it.
@@ -130,12 +125,22 @@ export function usePerfSession({
         .catch(() => {});
     }
 
-    return () => {
-      setPerfSessionAllowed(false);
-      disconnect?.();
-      discardActivePerfTrace();
-    };
-  }, [isLoaded, isSignedIn]);
+    return stop;
+  }, [isLoaded, isSignedIn, userId]);
+
+  // Consent can arrive after auth, or change in Settings without a remount.
+  // Never send a trace that started before the new choice.
+  useEffect(
+    () =>
+      subscribePerfConsent(() => {
+        if (isPerfCollecting()) initPerfObservers();
+        else {
+          stopPerfObservers();
+          clearPerfTraces();
+        }
+      }),
+    []
+  );
 
   // The server-held choice decides whether timings are shared; ask once per signed-in user.
   useEffect(() => {

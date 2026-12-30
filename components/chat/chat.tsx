@@ -5,6 +5,7 @@ import type { CoreInputInitialSettings } from "@/lib/core-input/settings-cookie"
 import type { ExaSearchResultSource } from "@/lib/exa/types";
 import type { StrataPageAssistantSession } from "@/lib/strata/assistant-session";
 import type { ChatExperience } from "@/lib/chat/chat-experience";
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
 import type { ContextBudgetEstimate } from "@/lib/chat/context-budget";
 import type { DiagramNodeLink } from "@/lib/mermaid/types";
 import type { ChoiceReply } from "@/lib/chat/gen-ui-choice";
@@ -28,10 +29,13 @@ import { Conversation, ConversationScrollButton } from "../third-party/ai-elemen
 import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
 import { CoreInput } from "./core-input";
+import { threadLayout } from "./thread-layout";
+import { CoreInputShell } from "./core-input/core-input-shell";
 import { ChatThreadStyleOverlay } from "./chat-thread-style-overlay";
 import { GenUIChatActionsContext } from "./gen-ui/chat-actions";
 import { MessageDissectionProvider } from "./dissection/dissection-context";
 
+import { CHAT_PAGE_LOADING_EXIT_S } from "@/lib/chat/chat-page-loading-timing";
 import { readChoiceThread } from "@/lib/chat/gen-ui-choice";
 import { resolveChatRuntimeExperience } from "@/lib/chat/chat-experience";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -69,10 +73,8 @@ import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
 import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
 import { INHERIT_COMPOSER_HEIGHT, publishComposerHeight } from "@/lib/dom/composer-clearance";
-import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
-import { PERF_PHASES } from "@/lib/perf/journeys";
-import { completeForJourney } from "@/lib/perf/trace-store";
+import { usePerfChatReady } from "@/hooks/use-perf-chat-ready";
 import { useChatVoiceSurface } from "@/hooks/use-chat-voice-surface";
 import { nudgeSidebarActivity } from "@/hooks/use-sidebar-activity";
 import { useVoiceScreenContext } from "@/hooks/use-voice-screen-context";
@@ -105,8 +107,12 @@ import { safeParseKanbanCommand } from "@/lib/schemas/kanban";
 import { applyMiseCommand } from "@/lib/mise/store";
 import { safeParseMiseCommand } from "@/lib/schemas/mise";
 import { DiagramNodeLinksProvider } from "@/lib/mermaid/diagram-node-links-context";
-import { DiagramTakeoverProvider } from "@/lib/mermaid/diagram-takeover-context";
+import {
+  DiagramTakeoverProvider,
+  useDiagramTakeover,
+} from "@/lib/mermaid/diagram-takeover-context";
 import { isEditableEventTarget } from "@/lib/dom/is-editable-event-target";
+import { useThreadHistory } from "@/hooks/use-thread-history";
 import { useBackgroundThreadMessages } from "@/hooks/use-background-thread-messages";
 import { useMorphFlip } from "@/hooks/use-morph-flip";
 import { COMPOSER_SHIFT_MIN_PX, COMPOSER_SHIFT_SPRING } from "@/lib/chat/composer-shift-spring";
@@ -135,12 +141,18 @@ const MessageDissectionLayer = dynamic(loadMessageDissectionLayer);
 const PersonaStarters = dynamic(() =>
   import("@/components/personas/persona-starters").then((m) => m.PersonaStarters)
 );
-const DiagramTakeoverShell = dynamic(() =>
+const LazyDiagramTakeoverShell = dynamic(() =>
   import("@/components/mermaid/diagram-takeover-shell").then((m) => m.DiagramTakeoverShell)
 );
 const MemoryLens = dynamic(() =>
   import("@/components/memory/memory-lens").then((m) => m.MemoryLens)
 );
+
+function DiagramTakeoverShell() {
+  const { takeover } = useDiagramTakeover();
+
+  return takeover ? <LazyDiagramTakeoverShell /> : null;
+}
 
 const logger = createLogger("components/chat/chat");
 
@@ -195,7 +207,7 @@ export type ChatProps = {
   onRegisterSend?: (send: ((text: string) => Promise<void>) | null) => void;
   onStatusChange?: (status: "submitted" | "streaming" | "ready" | "error") => void;
   initialComposerSettings?: CoreInputInitialSettings | null;
-  chatData: { thread: Thread; messages: UIMessage[] } | null;
+  chatData: ChatSnapshot | null;
   initialMessage?: string;
   /** Prefills the composer without sending (e.g. homepage semantic route). */
   initialDraft?: string;
@@ -223,8 +235,8 @@ export const Chat: React.FC<ChatProps> = ({
   onStatusChange,
 }) => {
   const experience = resolveChatRuntimeExperience(requestedExperience);
-  /** Main chat and Arcadia: the surfaces the Guide's first steps and the composer tip cover. */
-  const onboardingSurface =
+  /** Main chat and Arcadia share the route loading frame and Guide. */
+  const threadSurface =
     requestedExperience === "arcadia"
       ? "arcadia"
       : requestedExperience === undefined && persona === undefined
@@ -265,8 +277,9 @@ export const Chat: React.FC<ChatProps> = ({
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
 
-    updateClearance();
-    observer?.observe(dock);
+    // The observer supplies the initial size before paint, after the editor has mounted.
+    if (observer) observer.observe(dock);
+    else updateClearance();
 
     return () => {
       observer?.disconnect();
@@ -359,20 +372,6 @@ export const Chat: React.FC<ChatProps> = ({
   const initialMessageSent = useRef<boolean>(false);
   const composerInjectSeq = useRef(0);
 
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      completeForJourney(
-        ["load", "to-chat", "to-arcadia", "thread-switch"],
-        PERF_PHASES.chatReady,
-        {
-          experience: experience ?? "chat",
-        }
-      );
-    });
-
-    return () => cancelAnimationFrame(id);
-  }, [experience]);
-
   const [composerInject, setComposerInject] = useState<{
     id: number;
     text: string;
@@ -402,8 +401,12 @@ export const Chat: React.FC<ChatProps> = ({
   const [classicArcadiaComposer, setClassicArcadiaComposer] = useState(() =>
     hydrated
       ? getSettings().classicArcadiaComposer
-      : (initialComposerSettings?.classicArcadiaComposer ?? false)
+      : (initialComposerSettings?.classicArcadiaComposer ??
+        arcadiaMultitask?.initialClassicComposer ??
+        false)
   );
+  const compactComposer = experience === "arcadia" && !classicArcadiaComposer;
+  const prerender = threadSurface !== null && !hydrated;
   const [arcadiaStarterKey, setArcadiaStarterKey] = useState<string | null>(
     () => chatData?.thread.arcadia_starter_key ?? null
   );
@@ -412,7 +415,8 @@ export const Chat: React.FC<ChatProps> = ({
     getLatestContextBudgetFromMessages(chatData?.messages ?? [])
   );
   const [contextBudgetRefreshKey, setContextBudgetRefreshKey] = useState(0);
-  const [arcadiaSettingsOpen, setArcadiaSettingsOpen] = useState(false);
+  // Mount on first use and keep the dialog mounted through its closing transition.
+  const [arcadiaSettingsOpen, setArcadiaSettingsOpen] = useState<boolean>();
   const wasStreamingRef = useRef(false);
   const diagramNodeLinksRef = useRef<DiagramNodeLink[]>([]);
   const [resumeCheck, setResumeCheck] = useState({
@@ -721,6 +725,8 @@ export const Chat: React.FC<ChatProps> = ({
       },
     });
 
+  const { transcript, cursor, newerCursor, prepend } = useThreadHistory(id, chatData, messages);
+
   // Active on/off is bound to this thread only — not a user-wide sticky flag.
   usePersonaScope(personaHost && id ? chatPersonaScope(id) : null);
 
@@ -756,10 +762,10 @@ export const Chat: React.FC<ChatProps> = ({
     const marks: Record<string, { label: string; pulseKey: number | null }> = {};
     const receipts = unifiedPersona?.receipts ?? {};
 
-    messages.forEach((message, index) => {
+    transcript.forEach((message, index) => {
       if (message.role !== "user") return;
-      const next = messages[index + 1];
-      const inFlight = index === messages.length - 1 && status !== "ready";
+      const next = transcript[index + 1];
+      const inFlight = index === transcript.length - 1 && status !== "ready";
       const receipt = receipts[message.id];
 
       if (receipt?.disposition === "respond" || inFlight || (next && next.role !== "user")) return;
@@ -767,7 +773,7 @@ export const Chat: React.FC<ChatProps> = ({
     });
 
     return marks;
-  }, [messages, personaActive, status, unifiedPersona?.receipts]);
+  }, [transcript, personaActive, status, unifiedPersona?.receipts]);
   const isCheckingStream = resumeCheck.threadId !== id || resumeCheck.pending;
   const messageCountRef = useRef(messages.length);
 
@@ -895,15 +901,15 @@ export const Chat: React.FC<ChatProps> = ({
       pendingSendRef.current = submission;
       setTurnNotice(null);
       // An accepted send completes the matching first steps in the Guide.
-      if (onboardingSurface) onboardingActions.completeStep("first-message");
-      if (onboardingSurface === "arcadia") onboardingActions.completeStep("try-arcadia");
+      if (threadSurface) onboardingActions.completeStep("first-message");
+      if (threadSurface === "arcadia") onboardingActions.completeStep("try-arcadia");
       try {
         await sendMessageWithPersona(...args);
       } finally {
         if (pendingSendRef.current === submission) pendingSendRef.current = null;
       }
     },
-    [onboardingSurface, sendMessageWithPersona]
+    [threadSurface, sendMessageWithPersona]
   );
   const choiceActions = useMemo(
     () => ({
@@ -928,6 +934,19 @@ export const Chat: React.FC<ChatProps> = ({
   // Message dissection: a reply morphs into a card that takes the thread's space. The
   // conversation stays mounted underneath (invisible, unreachable), so its scroll position survives.
   const conversationStageRef = useRef<HTMLDivElement | null>(null);
+
+  usePerfChatReady({
+    threadId: id,
+    stage: conversationStageRef,
+    composer: composerAnchorRef,
+    checkingStream: isCheckingStream,
+    hidden: conversationHidden,
+    emptyPicker:
+      !transcript.length &&
+      !personaActive &&
+      experience === "arcadia" &&
+      !confineInMultitaskDashboard,
+  });
   const dissectScrollTopRef = useRef<number | null>(null);
   const [dissection, setDissection] = useState<{
     messageId: string;
@@ -1008,6 +1027,7 @@ export const Chat: React.FC<ChatProps> = ({
 
   useBackgroundThreadMessages({
     threadId: id,
+    newerCursor,
     enabled: experience === "arcadia" && (arcadiaMultitask?.hasSubagentThreads ?? false),
     status,
     setMessages,
@@ -1026,10 +1046,13 @@ export const Chat: React.FC<ChatProps> = ({
   // The composer's next-send estimate tokenizes the thread. While a reply is in flight it gets
   // the messages from when the turn started, so it doesn't re-count the reply on every chunk.
   const replyInFlight = status === "submitted" || status === "streaming";
-  const [budgetMessages, setBudgetMessages] = useState({ threadId: id, messages });
+  const [budgetMessages, setBudgetMessages] = useState({ threadId: id, messages: transcript });
 
-  if (budgetMessages.messages !== messages && (!replyInFlight || budgetMessages.threadId !== id)) {
-    setBudgetMessages({ threadId: id, messages });
+  if (
+    budgetMessages.messages !== transcript &&
+    (!replyInFlight || budgetMessages.threadId !== id)
+  ) {
+    setBudgetMessages({ threadId: id, messages: transcript });
   }
 
   // Send initial message if provided
@@ -1106,17 +1129,15 @@ export const Chat: React.FC<ChatProps> = ({
         <div
           ref={chatRootRef}
           data-arcadia-chat-root
+          data-thread-prerender={prerender ? "" : undefined}
+          data-thread-surface={threadSurface ?? undefined}
           className={[
-            "w-full",
-            "min-w-0",
+            threadLayout.frame,
             conversationHidden ? "h-auto" : "h-full",
-            confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
+            confineInMultitaskDashboard ? "max-h-none" : threadLayout.viewport,
             overlayComposer || ticketBeside ? "relative" : "",
             // The open ticket's own width, so it covers neither the transcript nor the composer.
             ticketBeside ? "pr-96" : "",
-            "flex",
-            "flex-col",
-            "overflow-x-hidden",
           ].join(" ")}
         >
           <MessageDissectionProvider value={dissectionControls}>
@@ -1128,7 +1149,10 @@ export const Chat: React.FC<ChatProps> = ({
                 conversationHidden ? "hidden" : "flex",
               ].join(" ")}
               style={
-                { "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms` } as CSSProperties
+                {
+                  "--dissection-chat-fade-ms": `${DISSECTION_CHAT_FADE_MS}ms`,
+                  "--cpl-exit-s": `${CHAT_PAGE_LOADING_EXIT_S}s`,
+                } as CSSProperties
               }
             >
               <Conversation
@@ -1142,7 +1166,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "composer-clearance absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
+                    ? "composer-clearance absolute inset-x-0 top-0 -bottom-[var(--arcadia-composer-height,0px)] [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1158,12 +1182,14 @@ export const Chat: React.FC<ChatProps> = ({
                   <ChoiceProvider
                     actions={choiceActions}
                     disabled={replyInFlight || isCheckingStream || tuningOpen || btw.isOpen}
-                    messages={messages}
+                    messages={transcript}
                   >
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
+                      openAtLatest={threadSurface ? hydrated : undefined}
                       compactionNotice={compactionNotice}
+                      history={cursor !== undefined ? { threadId: id, cursor, prepend } : undefined}
                       status={status}
                       turnNotice={visibleTurnNotice({
                         notice: turnNotice?.threadId === id ? turnNotice.notice : null,
@@ -1187,7 +1213,7 @@ export const Chat: React.FC<ChatProps> = ({
                             : undefined
                       }
                       heardMarks={heardMarks}
-                      messages={messages}
+                      messages={transcript}
                       renderEmptyState={
                         personaActive && !confineInMultitaskDashboard
                           ? () => <PersonaStarters />
@@ -1249,7 +1275,7 @@ export const Chat: React.FC<ChatProps> = ({
                   {dissection ? (
                     <MessageDissectionLayer
                       messageId={dissection.messageId}
-                      messages={messages}
+                      messages={transcript}
                       overlayComposer={overlayComposer}
                       phase={dissection.phase}
                       stageRef={conversationStageRef}
@@ -1265,19 +1291,18 @@ export const Chat: React.FC<ChatProps> = ({
           <div
             ref={overlayComposer ? observeComposerDock : undefined}
             className={[
-              "shrink-0 px-4 sm:px-7 pb-1 md:pb-4 w-full flex flex-col gap-2",
+              threadLayout.dock,
               overlayComposer
-                ? "pointer-events-none relative z-10 mt-auto before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
+                ? "pointer-events-none relative z-10 mt-auto [--arcadia-composer-height:initial] before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
                 : conversationHidden
                   ? ""
                   : "-mt-10",
             ].join(" ")}
           >
             <div
-              className={[
-                "relative mx-auto flex w-full max-w-4xl flex-col gap-2",
-                overlayComposer ? "pointer-events-auto" : "",
-              ].join(" ")}
+              className={[threadLayout.composer, overlayComposer ? "pointer-events-auto" : ""].join(
+                " "
+              )}
             >
               {persona === "remy" && (
                 <Sheet>
@@ -1336,15 +1361,17 @@ export const Chat: React.FC<ChatProps> = ({
               {composerSlot}
               <div
                 ref={composerAnchorRef}
+                className={prerender ? "relative" : undefined}
                 style={threadTuningEnabled ? (threadTuningMotionVars as CSSProperties) : undefined}
               >
+                {/* Paint the same controls as the loading route while CoreInput measures
+                    the pane and attaches the editable surface. */}
+                {prerender && <CoreInputShell compact={compactComposer} />}
                 {/* While a /btw side thread is open it owns the composer: sends, status,
                     and settings all switch to it, then snap back when it closes. */}
                 <CoreInput
                   // CoreInput Next is Arcadia's composer (COA-934); Settings can switch it back.
-                  presentation={
-                    experience === "arcadia" && !classicArcadiaComposer ? "next" : "classic"
-                  }
+                  presentation={compactComposer ? "next" : "classic"}
                   initialSettings={initialComposerSettings}
                   chatId={chatData?.thread.id}
                   clearError={
@@ -1357,7 +1384,7 @@ export const Chat: React.FC<ChatProps> = ({
                   }
                   error={tuningOpen ? undefined : btw.isOpen ? btw.error : (error ?? chatError)}
                   featureHints={
-                    onboardingSurface != null &&
+                    threadSurface != null &&
                     !btw.isOpen &&
                     !tuningOpen &&
                     messages.some((message) => message.role === "assistant")
@@ -1395,9 +1422,9 @@ export const Chat: React.FC<ChatProps> = ({
                     requestedExperience === "arcadia" ? arcadiaSubmitBinding : undefined
                   }
                   lessons={
-                    onboardingSurface != null
+                    threadSurface != null
                       ? {
-                          surface: onboardingSurface,
+                          surface: threadSurface,
                           hasReply: messages.some((message) => message.role === "assistant"),
                           paused: btw.isOpen || tuningOpen,
                         }
@@ -1436,6 +1463,7 @@ export const Chat: React.FC<ChatProps> = ({
                   useWebSearchRef={useWebSearchRef}
                   streamContextBudget={streamContextBudget}
                   contextBudgetRefreshKey={contextBudgetRefreshKey}
+                  partialHistory={Boolean(cursor)}
                   threadMessages={budgetMessages.messages}
                   experience={experience as ChatExperience | undefined}
                   chatStyle={experience === "arcadia" && id ? getChatStyle(id) : undefined}
@@ -1453,7 +1481,7 @@ export const Chat: React.FC<ChatProps> = ({
             />
           ) : null}
           <DiagramTakeoverShell />
-          {experience === "arcadia" && id ? (
+          {experience === "arcadia" && id && arcadiaSettingsOpen !== undefined ? (
             <ArcadiaChatSettingsDialog
               chatId={id}
               initialTitle={chatData?.thread.title}

@@ -70,6 +70,29 @@ Check the padding or position itself, not the property's computed value.
 This follows the [design backbone](./README.md#principles-product-wide). The change does not
 introduce custom wheel inertia, a new scroll engine, or different spring constants.
 
+## Earlier Arcadia messages
+
+Arcadia and Aion start with the latest ten messages. Position the first page at the follower's
+target before paint so the oldest visible message does not flash first. Only a new thread gets
+this initial positioning. Leave subsequent resizes, new replies and manual scrolling to the
+follower.
+
+Scrolling upward within half a viewport of the top requests one older page. A short first
+page waits for an upward gesture or the **Load earlier messages** button. The same button
+offers a retry after a failed read.
+
+Capture the first visible row when a page arrives, since the reader can move during a request.
+After prepending, restore that row's screen position before paint. If the reader already jumped
+to the latest reply, leave following in charge. Loading history never replaces the live reply.
+
+The paged cases in `tests/e2e/dissection.spec.ts` exercise these behaviors in the real Arcadia
+thread with synthetic messages and intercepted requests.
+
+The six-line user preview mounts up to six complete blocks per text part. **Show more** renders
+the rest. A list or code fence stays intact even when it runs past the visible lines. The
+[Arcadia load budget](../perf-journeys.md#arcadia-load-budget) covers a large paste as well as
+ordinary opens and switches.
+
 ## Regression checks
 
 Run the isolated browser suite with:

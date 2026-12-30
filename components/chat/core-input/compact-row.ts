@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
  * harness (tests/fixtures/composer-reflow-harness.tsx) so the two can never drift.
  */
 
+/** The empty line must fit this label beside the controls, even before TipTap mounts. */
+export const COMPOSER_DEFAULT_PLACEHOLDER = "Drop a thought";
+
 /** A compact action group: one line of text tall (the send button), every control centred in it. */
 export const COMPACT_ROW_BAND = "flex min-h-9 items-center gap-inline-xs pointer-coarse:min-h-11";
 

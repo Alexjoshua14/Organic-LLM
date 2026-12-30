@@ -19,6 +19,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 
+import { COMPOSER_DEFAULT_PLACEHOLDER } from "../compact-row";
 import { PANEL_COLLISION_PADDING_PX, PANEL_OVERLAP_PX, panelAlign } from "../panel-placement";
 
 import { ComposerCodeBlock } from "./code-block-editor";
@@ -37,6 +38,7 @@ import {
 import "./composer-editor.css";
 
 import { useSubmitOnEnter } from "@/hooks/use-mobile";
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   usePromptInputAttachments,
   usePromptInputController,
@@ -44,8 +46,6 @@ import {
 import { homeComposerGlassSurface } from "@/components/design-system/primitives";
 import { isImeComposing, plainEnterSends } from "@/lib/core-input/submit-binding";
 import { cn } from "@/lib/utils";
-
-export const COMPOSER_DEFAULT_PLACEHOLDER = "Drop a thought";
 
 const NO_COMMANDS: readonly AppCommand[] = [];
 const COMMAND_GROUPS = [
@@ -251,6 +251,7 @@ export function ComposerEditor({
     setActive(0);
   };
 
+  const hydrated = useHydrated();
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
@@ -273,7 +274,9 @@ export function ComposerEditor({
     ],
     content: value,
     contentType: "markdown",
-    immediatelyRender: false,
+    // On client navigations, mount the editor with the shell in one pass. Server output
+    // and the first hydration pass must both keep the editor empty.
+    immediatelyRender: hydrated,
     shouldRerenderOnTransaction: false,
     editable: !disabled,
     onUpdate: ({ editor: target }) => {
@@ -430,7 +433,7 @@ export function ComposerEditor({
   }, [editor, onEditor]);
 
   useEffect(() => {
-    editor?.setEditable(!disabled);
+    if (editor && editor.isEditable !== !disabled) editor.setEditable(!disabled);
   }, [editor, disabled]);
 
   // The editor's attributes are set when it is created; keep the ones that follow props current.
@@ -440,7 +443,7 @@ export function ComposerEditor({
 
     dom.setAttribute("aria-label", ariaLabel ?? placeholder);
     dom.setAttribute("enterkeyhint", enterSends ? "send" : "enter");
-    // Redraw the placeholder decoration with the new text.
+    // Reflow listens for this transaction even if Tiptap has already updated the DOM.
     editor.view.dispatch(
       editor.state.tr.setMeta("addToHistory", false).setMeta(PLACEHOLDER_CHANGED, true)
     );
@@ -648,7 +651,12 @@ export function ComposerEditor({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <EditorContent editor={editor} />
+      {/* TipTap attaches its first paragraph after the shell is measured. Reserve the same
+          text line, padding and margins until then, even on a server-rendered visit. */}
+      <EditorContent
+        className="empty:box-content empty:h-lh empty:py-stack-sm empty:text-base empty:leading-snug sm:empty:leading-normal"
+        editor={editor}
+      />
       {/* The form field and the ref CoreInput already uses. Focusing it hands focus to the editor. */}
       <textarea
         ref={textareaRef}

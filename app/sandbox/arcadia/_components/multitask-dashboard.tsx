@@ -80,7 +80,9 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   const router = useRouter();
   const voice = useVoiceSessionOptional();
   const reduceMotion = useReducedMotion();
-  const condensed = useMultitaskCondensed();
+  const viewport = useMultitaskCondensed();
+  const condensed = viewport === true;
+  const prerender = viewport === null;
   const {
     agents,
     orchestratorThreadId,
@@ -241,6 +243,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   // On a phone the header floats over the transcript on glass, so messages scroll under it; the
   // chat clears it with --arcadia-header-height. The Agents board has no transcript, so it stays in flow.
   const headerOverlay = enabled && condensed && chatOpen;
+  const pendingViewport = enabled && prerender && chatOpen;
   const { rootRef, headerRef } = useMultitaskHeaderInset(headerOverlay);
   // Condensed with chat open: the board becomes the swipe row above CoreInput.
   const swipeRowActive = enabled && condensed && bothOpen && hasBoardContent;
@@ -362,17 +365,24 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
   return (
     <div
       ref={rootRef}
-      className={cn("h-full min-h-0 w-full", enabled && "relative flex flex-col overflow-x-hidden")}
+      className={cn(
+        "h-full min-h-0 w-full",
+        enabled && "relative flex flex-col overflow-x-hidden",
+        // Before hydration reserve the phone overlay. On desktop the header is already in flow.
+        pendingViewport && "max-lg:pt-0! lg:[--arcadia-header-height:initial]!"
+      )}
       data-multitask-enabled={enabled ? "true" : "false"}
       style={
         enabled
           ? ({
               ["--multitask-wide-min" as string]: `${MULTITASK_DASHBOARD_WIDE_MIN_PX}px`,
               ["--multitask-pad-top" as string]: condensed
-                ? "4px"
+                ? "var(--spacing)"
                 : `${MULTITASK_DESKTOP_PAD_TOP_PX}px`,
               ["--multitask-gutter" as string]: `${MULTITASK_DESKTOP_GUTTER_PX}px`,
-              [MULTITASK_HEADER_HEIGHT_VAR as string]: multitaskHeaderInsetInitial(headerOverlay),
+              [MULTITASK_HEADER_HEIGHT_VAR as string]: multitaskHeaderInsetInitial(
+                headerOverlay || pendingViewport
+              ),
               // A floating header carries the clearance itself, so the root adds none.
               paddingTop: headerOverlay
                 ? undefined
@@ -390,26 +400,31 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             "relative flex w-full shrink-0 items-center justify-between gap-2 px-2 sm:px-4",
             !hasBoardContent && "mx-auto max-w-5xl",
             condensed ? "pb-0" : "pb-3",
-            headerOverlay &&
-              cn(glass({ border: "none" }), "absolute inset-x-0 top-0 z-20 max-w-none pb-1")
+            // Reserve the floating phone header before matchMedia can distinguish
+            // it from the in-flow desktop toolbar. Never push chat down for one paint.
+            pendingViewport &&
+              "max-lg:absolute max-lg:inset-x-0 max-lg:top-0 max-lg:z-20 max-lg:max-w-none max-lg:pb-1 max-lg:pt-[max(var(--spacing),var(--workspace-chrome-top))]",
+            headerOverlay && "absolute inset-x-0 top-0 z-20 max-w-none pb-1"
           )}
           style={
             headerOverlay
-              ? { paddingTop: "max(var(--multitask-pad-top), env(safe-area-inset-top, 0px))" }
+              ? { paddingTop: "max(var(--multitask-pad-top), var(--workspace-chrome-top))" }
               : undefined
           }
         >
+          {(pendingViewport || headerOverlay) && (
+            <div
+              aria-hidden
+              className={cn(glass({ border: "none" }), "absolute inset-0 -z-10 lg:hidden")}
+            />
+          )}
           <FeatureTip
             id="arcadia-multiagent"
             showWhen={!viewingNowId && !voiceConnecting && !voiceConnected}
           >
-            <div
-              className={cn(
-                "min-w-0 flex-1 select-none",
-                // One line on a phone: the running count sits beside the name, not under it.
-                condensed && "flex items-center gap-inline-sm"
-              )}
-            >
+            {/* Reserve the picker (size-14 voice mark plus p-1) and keep the count
+                beside it on a phone, including the first paint before hydration. */}
+            <div className="min-h-16 min-w-0 flex-1 select-none max-lg:flex max-lg:items-center max-lg:gap-inline-sm">
               <SendTargetPicker
                 agents={agents}
                 sendTarget={viewingNowId ? { kind: "subagent", agentId: viewingNowId } : sendTarget}
@@ -421,12 +436,7 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                 onChange={viewingNowId ? switchChat : setSendTarget}
               />
               {runningCount > 0 ? (
-                <p
-                  className={cn(
-                    "select-none truncate text-xs text-muted-foreground",
-                    condensed ? "shrink-0" : "ps-2"
-                  )}
-                >
+                <p className="select-none truncate text-xs text-muted-foreground max-lg:shrink-0 lg:ps-2">
                   {runningCount} running
                 </p>
               ) : null}
@@ -438,10 +448,10 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
             </div>
           </FeatureTip>
           <div className="flex shrink-0 items-center justify-end gap-2">
-            {condensed ? (
+            {condensed || prerender ? (
               <div
                 aria-label="Multiagent view"
-                className={cn(glass({ border: "none" }), "flex select-none rounded-full")}
+                className={cn(glass({ border: "none" }), "flex select-none rounded-full lg:hidden")}
                 role="group"
               >
                 <button
@@ -483,15 +493,16 @@ export function MultitaskDashboard({ children, enabled = true }: MultitaskDashbo
                   <span className="sr-only sm:not-sr-only">Agents</span>
                 </button>
               </div>
-            ) : (
-              <>
+            ) : null}
+            {!condensed && (
+              <div className="hidden lg:contents">
                 <PanelToggle open={chatOpen} panel="chat" shortcutKey="Q" onClick={toggleChat}>
                   <MessageSquare aria-hidden className="size-3.5" />
                 </PanelToggle>
                 <PanelToggle open={shellOpen} panel="board" shortcutKey="W" onClick={toggleBoard}>
                   <Layers3 aria-hidden className="size-3.5" />
                 </PanelToggle>
-              </>
+              </div>
             )}
           </div>
         </header>

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
-import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
+import { memo, useEffect } from "react";
+import { animate, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
+
+import { GlyphPath } from "./glyph-path";
 
 /**
  * Time each knob takes to slide between its closed and open positions. Inside Material's
@@ -51,6 +53,7 @@ function Track({
   useEffect(() => {
     const target = open ? 1 : 0;
 
+    if (progress.get() === target) return;
     if (reducedMotion) {
       progress.set(target);
 
@@ -67,15 +70,21 @@ function Track({
 
   return (
     <>
-      <motion.path d={leftD} />
-      <motion.path d={knobD} />
-      <motion.path d={rightD} />
+      <GlyphPath d={leftD} />
+      <GlyphPath d={knobD} />
+      <GlyphPath d={rightD} />
     </>
   );
 }
 
 /** The composer options trigger's icon: its knobs slide when the settings panel opens. */
-export function ComposerOptionsIcon({ open, size = 16 }: { open: boolean; size?: number }) {
+export const ComposerOptionsIcon = memo(function ComposerOptionsIcon({
+  open,
+  size = 16,
+}: {
+  open: boolean;
+  size?: number;
+}) {
   const reducedMotion = useReducedMotion() ?? false;
 
   return (
@@ -96,4 +105,4 @@ export function ComposerOptionsIcon({ open, size = 16 }: { open: boolean; size?:
       ))}
     </svg>
   );
-}
+});
