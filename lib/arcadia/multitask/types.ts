@@ -1,3 +1,4 @@
+import type { Activity } from "./activity";
 import type { SpeakRealtimeVoice } from "@/lib/schemas/speak-realtime-voice";
 
 export type ArcadiaSubagentStatus = "idle" | "working" | "blocked" | "done";
@@ -42,11 +43,19 @@ export type ArcadiaSubagent = {
   threadId?: string | null;
   /** Assignment whose live status is represented; prevents relabeling older dispatches. */
   latestGoalId?: string | null;
+  calls?: Activity["calls"];
+  earlierCalls?: number;
   /** Model recorded for the latest assignment or reply, never inferred from composer defaults. */
   modelId?: string | null;
+  /** What stopped the latest run, as the end of "Stopped because …". Null when it finished. */
+  stoppedBecause?: string | null;
+  /** The latest run left work the user can have it carry on with. */
+  resumable?: boolean;
 };
 
 export type ArcadiaMultitaskSpeakBinding = {
   agentId: string;
   sessionStartedAt: number;
+  /** A roster call stays in the global voice drawer even if its card isn't visible. */
+  fromRoster?: boolean;
 };

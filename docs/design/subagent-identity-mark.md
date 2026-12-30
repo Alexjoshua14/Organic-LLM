@@ -43,6 +43,16 @@ Callers do not need to mount filters, schedule animation, or arrange layers.
 `renderer="v0"` selects the original grid for lab comparisons; the default `"auto"`
 retains all preference and performance safeguards.
 
+## Colour lives in the dots
+
+The dots form the blob, and the blob is the agent. An agent's colour inks its dots through
+`dotClassName`, a text-colour token class (`text-chart-2`, `text-accent`), on
+`OrganicActivityMark` or `OrganicAgentMark`. Never tint the tile, a wrapper or the `className`
+background behind a mark: that leaves a grey blob on a coloured square. Leave the glass cover,
+its tint and the blur as they are; the light blur is what turns the dots into one body.
+Without `dotClassName` the dots use the foreground, so existing marks are unchanged. A toned
+grid carries `data-dot-tone`, which exempts it from the dark-mode foreground lift.
+
 ## Glass follows the owner state
 
 `OrganicActivityMark` sends its single `state` to both the dot renderer and the glass
@@ -289,11 +299,12 @@ and reduced-motion rules. Its quiet background keeps attention on the mark itsel
 ## Large standalone marks
 
 `relativeBlur` opts a mark into container-relative background blur. It establishes an inline-size
-container and expresses blur in `cqw`, calibrated to the existing 40px mark: 4.25px at 40px becomes
-10.625cqw (about 22.1px at 208px). The state spring still operates on the existing material values;
+container and scales blur from the existing 40px calibration. Above 40px, the shared filter applies
+85% of the proportional increase, so 4.25px at 40px becomes about 19.4px at 208px.
+The state spring still operates on the existing material values;
 only the rendered background filter scales. The dot field and grain are filtered together once.
-Default small marks retain pixel blur. Speak opts in so its responsive hero retains the same
-proportional softness without a resize observer or a second animation loop.
+Default small marks retain pixel blur. OrganicAgent uses this curve wherever it renders, so marks
+of the same size share the same softness without a resize observer or a second animation loop.
 
 `dotWeight` (default 1) multiplies each dot's radius, and its glass bead, before the background
 is blurred. Blur removes ink: at the calibrated 4.25px / 10.625cqw, a field of 18 dots keeps only

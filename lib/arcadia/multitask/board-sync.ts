@@ -1,3 +1,4 @@
+import type { Activity } from "./activity";
 import type { ArcadiaSubagent, ArcadiaSubagentStatus } from "@/lib/arcadia/multitask/types";
 
 import { createSubagentActivitySeed } from "./activity-seed";
@@ -15,8 +16,14 @@ export type SubagentBoardEntry = {
   statusAt: string | null;
   goal: string | null;
   latestGoalId?: string | null;
+  calls?: Activity["calls"];
+  earlierCalls?: number;
   outcome: string | null;
   modelId?: string | null;
+  /** What stopped the latest run, as the end of "Stopped because …". */
+  stoppedBecause?: string | null;
+  /** The latest run left work the user can have it carry on with. */
+  resumable?: boolean;
 };
 
 export type SubagentBoardPayload = {
@@ -72,9 +79,8 @@ function mergeEntry(
       ? WORKING_PROGRESS
       : entry.status === "blocked"
         ? (entry.outcome ?? STALLED_PROGRESS)
-        : entry.status === "done"
-          ? (entry.outcome ?? agent.progress)
-          : agent.progress;
+        : // An idle subagent with an outcome is one the user dismissed; keep what it said.
+          (entry.outcome ?? agent.progress);
 
   const progressPct =
     entry.status === "done"
@@ -87,15 +93,21 @@ function mergeEntry(
 
   const goal = entry.goal ?? agent.goal;
   const modelId = entry.modelId ?? null;
+  const stoppedBecause = entry.stoppedBecause ?? null;
+  const resumable = entry.resumable === true;
 
   if (
     agent.threadId === entry.threadId &&
     (agent.latestGoalId ?? null) === (entry.latestGoalId ?? null) &&
+    JSON.stringify(agent.calls) === JSON.stringify(entry.calls) &&
+    agent.earlierCalls === entry.earlierCalls &&
     agent.activitySeed === activitySeed &&
     agent.status === entry.status &&
     agent.statusAt === statusAt &&
     agent.goal === goal &&
     (agent.modelId ?? null) === modelId &&
+    (agent.stoppedBecause ?? null) === stoppedBecause &&
+    (agent.resumable ?? false) === resumable &&
     agent.progress === progress &&
     agent.progressPct === progressPct &&
     agent.milestones === milestones
@@ -108,10 +120,14 @@ function mergeEntry(
     activitySeed,
     threadId: entry.threadId,
     latestGoalId: entry.latestGoalId ?? null,
+    calls: entry.calls,
+    earlierCalls: entry.earlierCalls,
     status: entry.status,
     statusAt,
     goal,
     modelId,
+    stoppedBecause,
+    resumable,
     progress,
     progressPct,
     milestones,

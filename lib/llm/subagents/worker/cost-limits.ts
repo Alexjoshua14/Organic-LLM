@@ -1,26 +1,60 @@
 import type { ModelMessage, PrepareStepFunction, ToolSet } from "ai";
 
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
-import { AGENT_MODEL } from "@/lib/llm/helpers";
 import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
-import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
+import {
+  SubagentStopError,
+  type SubagentFinishReason,
+} from "@/lib/llm/subagents/threads/finish-reason";
+import { computeUsageCostUsd, getModelCost, listedModelCost } from "@/lib/rate-limit/llm-cost";
 import { models } from "@/lib/schemas/chat-models";
 
-export const SUBAGENT_TOTAL_OUTPUT_TOKENS = 16_000;
-/** Estimated input includes messages, instructions and serialized tool schemas on every step. */
+/**
+ * Output caps, by what the model charges for output. `SUBAGENT_MAX_RUN_COST_USD` is what bounds
+ * spend; these stop one runaway reply. Thinking counts toward both. At $0.50 per million tokens
+ * the old 4,000/16,000 caps ended Haiku runs that had cost under a cent.
+ */
+const OUTPUT_CAPS = {
+  cheap: { reply: 32_000, run: 128_000 },
+  priced: { reply: 16_000, run: 48_000 },
+} as const;
+/** USD per million output tokens. A model with no listed price gets the lower caps. */
+const CHEAP_OUTPUT_USD_PER_MILLION = 5;
+/** Models that allow less than their cap in one reply (AI Gateway catalog, Dec 28, 2026). */
+const MODEL_REPLY_CAPS: Readonly<Record<string, number>> = {
+  "openai/gpt-4o-mini": 16_000,
+  "openai/gpt-oss-20b": 8_000,
+  "perplexity/sonar": 8_000,
+};
+
+const SUBAGENT_MAX_STEPS = 12;
+const SUBAGENT_RESEARCH_MAX_STEPS = 20;
+
+/** Smallest reply worth paying for as a report. Thinking counts toward it. */
+export const MIN_REPORT_OUTPUT_TOKENS = 1_200;
+/** With less room than this, a step that can call tools risks being cut off, so the run reports. */
+const MIN_TOOL_STEP_OUTPUT_TOKENS = 8_000;
+
 /** Lives here, not in prepare-input, so orchestrator-tools can read it at module load. */
 export const SUBAGENT_THREAD_CONTEXT_MESSAGES = 30;
 /**
  * Per-step input ceiling for a worker. 24k blocked research assignments (a Lyra dispatch estimated
  * 38k) before they could run. The USD ceiling below, not this, bounds spend, and workers default
- * to the economy (Haiku) tier, so the larger window stays cheap.
+ * to the economy (Haiku) tier, so the larger window stays cheap. The estimate includes messages,
+ * instructions and serialized tool schemas.
  */
-export const SUBAGENT_MAX_INPUT_TOKENS = 64_000;
+export const SUBAGENT_MAX_INPUT_TOKENS = 96_000;
 /**
- * Hard per-run USD ceiling. The next step wraps up once spend reaches 80% of this,
- * and no further model call starts once spend reaches the ceiling.
+ * A resumed run starts with at most this much input. Compacting inside a run ends its tool use, so
+ * earlier work is shortened before the first step, with half the window left to work in.
  */
-export const SUBAGENT_MAX_RUN_COST_USD = 0.25;
+export const SUBAGENT_RESUME_INPUT_TOKENS = SUBAGENT_MAX_INPUT_TOKENS / 2;
+/**
+ * Per-run USD ceiling, and the limit that protects spend. Each reply is sized to what the run can
+ * still afford, with enough held back to write a report; at 80% the run stops using tools. Input
+ * is estimated before a call, so the bound is as good as that estimate.
+ */
+export const SUBAGENT_MAX_RUN_COST_USD = 1;
 const SUBAGENT_RUN_COST_FINISH_RATIO = 0.8;
 
 const COMPACTION_MARKER = "\n…[compacted to stay within the token budget]…\n";
@@ -36,30 +70,51 @@ export type SubagentStepUsage = {
   inputTokenDetails?: { cacheReadTokens?: number };
 };
 
-export function subagentRunLimits(research: boolean) {
-  const defaults = AGENT_MODEL();
+export function subagentRunLimits(research: boolean, modelId: string) {
+  const outputPrice = listedModelCost(modelId)?.outputPerMillion;
+  const caps =
+    outputPrice !== undefined && outputPrice <= CHEAP_OUTPUT_USD_PER_MILLION
+      ? OUTPUT_CAPS.cheap
+      : OUTPUT_CAPS.priced;
 
   return {
-    maxOutputTokens: defaults.maxOutputTokens,
-    maxSteps: research ? defaults.maxStepCount : 8,
-    totalOutputTokens: SUBAGENT_TOTAL_OUTPUT_TOKENS,
+    maxOutputTokens: Math.min(caps.reply, MODEL_REPLY_CAPS[modelId] ?? caps.reply),
+    maxSteps: research ? SUBAGENT_RESEARCH_MAX_STEPS : SUBAGENT_MAX_STEPS,
+    totalOutputTokens: caps.run,
     maxInputTokens: SUBAGENT_MAX_INPUT_TOKENS,
     maxRunCostUsd: SUBAGENT_MAX_RUN_COST_USD,
   };
 }
 
-/**
- * A run whose full first step could already cross its ceiling is told to answer without tools
- * (see `prepareSubagentStep`).
- */
-export function subagentToolsCallable(modelId: string, research: boolean): boolean {
-  const limits = subagentRunLimits(research);
+/** Output tokens `budgetUsd` still buys once a call's input is paid for. */
+function affordableOutputTokens(modelId: string, budgetUsd: number, inputTokens: number): number {
+  const outputUsdPerToken = getModelCost(modelId).outputPerMillion / 1_000_000;
+  const left = budgetUsd - computeUsageCostUsd(modelId, { inputTokens, outputTokens: 0 });
 
+  if (left <= 0) return 0;
+
+  return outputUsdPerToken > 0 ? Math.floor(left / outputUsdPerToken) : Number.MAX_SAFE_INTEGER;
+}
+
+/** Held back while tools run: a short report over the largest input a step may send. */
+function reportReserveUsd(modelId: string): number {
+  return computeUsageCostUsd(modelId, {
+    inputTokens: SUBAGENT_MAX_INPUT_TOKENS,
+    outputTokens: MIN_REPORT_OUTPUT_TOKENS,
+  });
+}
+
+/**
+ * False when the model costs too much to take even one tool step and still report within the run
+ * ceiling. That run answers from the context it was sent (see `prepareSubagentStep`).
+ */
+export function subagentToolsCallable(modelId: string, inputTokens: number): boolean {
   return (
-    computeUsageCostUsd(modelId, {
-      inputTokens: limits.maxInputTokens,
-      outputTokens: limits.maxOutputTokens,
-    }) < limits.maxRunCostUsd
+    affordableOutputTokens(
+      modelId,
+      SUBAGENT_MAX_RUN_COST_USD - reportReserveUsd(modelId),
+      inputTokens
+    ) >= MIN_TOOL_STEP_OUTPUT_TOKENS
   );
 }
 
@@ -496,10 +551,12 @@ export function prepareSubagentStep(args: {
   research: boolean;
   modelId?: string;
   maxRunCostUsd?: number;
+  /** The run's time for tools is up; what is left is for the report. */
+  outOfTime?: boolean;
 }) {
-  const limits = subagentRunLimits(args.research);
+  const modelId = args.modelId ?? models.anthropic.haiku.id;
+  const limits = subagentRunLimits(args.research, modelId);
   const maxRunCostUsd = args.maxRunCostUsd ?? limits.maxRunCostUsd;
-  const effectiveModelId = args.modelId ?? models.anthropic.haiku.id;
   // Missing provider usage must not turn the total allowance into an unlimited loop.
   const usedOutput = args.steps.reduce(
     (sum, step) =>
@@ -509,41 +566,32 @@ export function prepareSubagentStep(args: {
   const remainingOutput = limits.totalOutputTokens - usedOutput;
 
   if (args.stepNumber >= limits.maxSteps || remainingOutput <= 0) {
-    throw new Error("Subagent run allowance exhausted; no further model call was started.");
-  }
-
-  const usedCostUsd = estimateSubagentStepsCostUsd(args.steps, effectiveModelId);
-
-  if (usedCostUsd >= maxRunCostUsd) {
-    throw new Error(
-      `Subagent run allowance exhausted (cost $${usedCostUsd.toFixed(4)} reached $${maxRunCostUsd.toFixed(2)} ceiling); no further model call was started.`
+    throw new SubagentStopError(
+      "Subagent run allowance exhausted; no further model call was started.",
+      remainingOutput <= 0 ? "output_limit" : "step_limit"
     );
   }
 
-  // A full next step at the input cap can cross $0.25 before the 80% mark on pricier models.
-  const projectedFullStepUsd = computeUsageCostUsd(effectiveModelId, {
-    inputTokens: limits.maxInputTokens,
-    outputTokens: limits.maxOutputTokens,
-  });
-  const costFinishing =
-    usedCostUsd >= maxRunCostUsd * SUBAGENT_RUN_COST_FINISH_RATIO ||
-    usedCostUsd + projectedFullStepUsd >= maxRunCostUsd;
+  const usedCostUsd = estimateSubagentStepsCostUsd(args.steps, modelId);
+  const remainingUsd = maxRunCostUsd - usedCostUsd;
+  const costStop = () =>
+    new SubagentStopError(
+      `Subagent run allowance exhausted (cost $${usedCostUsd.toFixed(4)} reached $${maxRunCostUsd.toFixed(2)} ceiling); no further model call was started.`,
+      "cost_limit"
+    );
 
-  let finishing =
-    args.stepNumber === limits.maxSteps - 1 ||
-    remainingOutput <= limits.maxOutputTokens ||
-    costFinishing;
+  if (remainingUsd <= 0) throw costStop();
+
   const finishingInstructions = `${args.instructions}${FINISHING_INSTRUCTIONS_SUFFIX}`;
-  let instructions = finishing ? finishingInstructions : args.instructions;
   let messages = args.messages;
-  let inputTokens = estimateStepInputTokens(instructions, args.toolSchemaText, messages);
+  let inputTokens = estimateStepInputTokens(args.instructions, args.toolSchemaText, messages);
+  let compactedToFit = false;
 
   if (inputTokens > limits.maxInputTokens) {
     // When compacting mid-run, target the finishing instructions budget so we can wrap up cleanly.
-    const targetInstructions = finishingInstructions;
     const compacted = compactSubagentStepMessages({
       messages: args.messages,
-      instructions: targetInstructions,
+      instructions: finishingInstructions,
       toolSchemaText: args.toolSchemaText,
       maxInputTokens: limits.maxInputTokens,
       stepNumber: args.stepNumber,
@@ -551,8 +599,7 @@ export function prepareSubagentStep(args: {
 
     if (compacted.compacted && compacted.estimatedInputTokens <= limits.maxInputTokens) {
       messages = compacted.messages;
-      finishing = true;
-      instructions = targetInstructions;
+      compactedToFit = true;
       inputTokens = compacted.estimatedInputTokens;
     } else if (compacted.estimatedInputTokens < inputTokens) {
       inputTokens = compacted.estimatedInputTokens;
@@ -560,20 +607,57 @@ export function prepareSubagentStep(args: {
   }
 
   if (inputTokens > limits.maxInputTokens) {
-    throw new Error(
-      `Subagent input exceeds its cost limit (${inputTokens} estimated tokens; limit ${limits.maxInputTokens}). Send a smaller assignment or less context.`
+    throw new SubagentStopError(
+      `Subagent input exceeds its cost limit (${inputTokens} estimated tokens; limit ${limits.maxInputTokens}). Send a smaller assignment or less context.`,
+      "input_limit"
     );
   }
 
-  // Finishing edits the instructions, which invalidates this run's Claude thinking.
-  if (finishing) messages = withoutSignedThinking(messages);
+  const toolStepOutput = affordableOutputTokens(
+    modelId,
+    remainingUsd - reportReserveUsd(modelId),
+    inputTokens
+  );
+  const outOfMoney =
+    usedCostUsd >= maxRunCostUsd * SUBAGENT_RUN_COST_FINISH_RATIO ||
+    toolStepOutput < MIN_TOOL_STEP_OUTPUT_TOKENS;
+  const wrapUp: SubagentFinishReason | null = outOfMoney
+    ? "cost_limit"
+    : remainingOutput <= limits.maxOutputTokens
+      ? "output_limit"
+      : compactedToFit
+        ? "input_limit"
+        : args.outOfTime
+          ? "time_limit"
+          : args.stepNumber === limits.maxSteps - 1
+            ? "step_limit"
+            : null;
+  const affordable = wrapUp
+    ? affordableOutputTokens(modelId, remainingUsd, inputTokens)
+    : toolStepOutput;
+
+  if (affordable < MIN_REPORT_OUTPUT_TOKENS) throw costStop();
+  // The finishing instructions edit the request, which invalidates this run's Claude thinking.
+  if (wrapUp) messages = withoutSignedThinking(messages);
 
   return {
-    maxOutputTokens: Math.min(limits.maxOutputTokens, remainingOutput),
-    ...(finishing ? { toolChoice: "none" as const, instructions } : {}),
+    maxOutputTokens: Math.min(limits.maxOutputTokens, remainingOutput, affordable),
+    ...(wrapUp ? { toolChoice: "none" as const, instructions: finishingInstructions } : {}),
     ...(messages !== args.messages ? { messages } : {}),
+    /** The limit that makes this the run's last step. A first step is the whole run, not a cut. */
+    ...(wrapUp && args.stepNumber > 0 ? { wrapUp } : {}),
   };
 }
+
+type WorkerStep = Parameters<PrepareStepFunction<ToolSet>>[0]["steps"][number];
+
+/** What a run has so far: enough to report from if its next step never returns. */
+export type SubagentRunProgress = {
+  steps: ReadonlyArray<WorkerStep>;
+  messages: ModelMessage[];
+  /** The limit that made the latest step the last one. */
+  wrapUp?: SubagentFinishReason;
+};
 
 export function withSubagentCostLimits<
   T extends {
@@ -587,12 +671,26 @@ export function withSubagentCostLimits<
     research: boolean;
     modelId?: string;
     maxRunCostUsd?: number;
+    /** Epoch ms after which the run may only write its report. */
+    wrapUpAt?: number;
+    onStepReady?: (progress: SubagentRunProgress) => void;
   }
 ) {
+  const { wrapUpAt, onStepReady, ...limits } = args;
   const prepareStep: PrepareStepFunction<ToolSet> = async ({ stepNumber, steps, messages }) => {
     await budgetHooks.prepareStep();
+    const { wrapUp, ...settings } = prepareSubagentStep({
+      ...limits,
+      stepNumber,
+      steps,
+      messages,
+      outOfTime: wrapUpAt !== undefined && Date.now() >= wrapUpAt,
+    });
 
-    return prepareSubagentStep({ ...args, stepNumber, steps, messages });
+    // A copy: the SDK adds each finished step to its own array.
+    onStepReady?.({ steps: [...steps], messages: settings.messages ?? messages, wrapUp });
+
+    return settings;
   };
 
   return { ...budgetHooks, prepareStep };

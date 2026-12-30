@@ -1,7 +1,7 @@
-import type { LanguageModelUsage, UIMessage } from "ai";
+import type { JSONValue, LanguageModelUsage, ModelMessage, UIMessage } from "ai";
 
 import { describe, expect, mock, test } from "bun:test";
-import { planReportRecovery } from "@/lib/llm/subagents/worker/deliverable";
+import { planOutOfTimeReport, planReportRecovery } from "@/lib/llm/subagents/worker/deliverable";
 import { runSubagentThreadTurn } from "@/lib/llm/subagents/worker/run-in-thread";
 import { runWorkerGoalWithModel } from "@/lib/llm/subagents/worker/run-with-model";
 import { subagentRunLimits } from "@/lib/llm/subagents/worker/cost-limits";
@@ -18,17 +18,40 @@ const input = {
   modelId: models.anthropic.haiku.id,
   research: false,
   instructions: "Only use verified sources.",
+  toolSchemaText: "[]",
   messages: [{ role: "user" as const, content: goal.goal }],
 };
 const step = {
   toolResults: [{ toolCallId: "lookup" }],
   usage: { inputTokens: 2500, outputTokens: 250 } as LanguageModelUsage,
 };
+const lookup = (value: unknown): ModelMessage[] => [
+  {
+    role: "assistant",
+    content: [
+      { type: "reasoning", text: "" },
+      { type: "text", text: "I am checking." },
+      { type: "tool-call", toolCallId: "lookup", toolName: "lookup", input: {} },
+    ],
+  },
+  {
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "lookup",
+        toolName: "lookup",
+        output: { type: "json", value: value as JSONValue },
+      },
+    ],
+  },
+];
+const silence: ModelMessage = { role: "assistant", content: [{ type: "reasoning", text: "" }] };
 const attempt = {
   text: "",
   finishReason: "stop",
   steps: [step],
-  responseMessages: [{ role: "assistant" as const, content: "I am checking." }],
+  responseMessages: [...lookup("Found one."), silence],
   content: [{ type: "tool-call", toolCallId: "lookup" }],
 };
 
@@ -83,29 +106,84 @@ describe("worker deliverables", () => {
 
   for (const count of [1, 5, 20]) {
     test("one text-only synthesis is possible after reading " + count + " tickets", () => {
-      const stepCount = count === 20 ? 3 : 1;
+      const tickets = Array.from({ length: count }, (_, i) => ({ key: "TEST-" + i }));
       const plan = planReportRecovery(
         {
           ...attempt,
-          steps: Array(stepCount).fill(step),
-          responseMessages: [
-            {
-              role: "assistant",
-              content: JSON.stringify(
-                Array.from({ length: count }, (_, i) => ({ key: "TEST-" + i }))
-              ),
-            },
-          ],
+          steps: Array(count === 20 ? 3 : 1).fill(step),
+          responseMessages: [...lookup(tickets), silence],
         },
         input
-      );
-      expect(plan?.instructions).toContain(input.instructions);
-      expect(plan?.instructions).toContain("cannot call tools");
-      expect(plan?.messages).toHaveLength(2);
-      expect(plan?.maxOutputTokens).toBeLessThanOrEqual(1200);
-      expect(plan).not.toHaveProperty("tools");
+      )!;
+
+      expect(plan.messages.map(({ role }) => role)).toEqual(["user", "assistant", "tool", "user"]);
+      expect(plan.messages.at(-1)!.content).toContain("cannot call tools");
+      expect(JSON.stringify(plan.messages)).toContain("TEST-" + (count - 1));
+      expect(JSON.stringify(plan.messages)).not.toContain('"reasoning"');
+      // The caller keeps the run's own instructions and tools, so the plan carries neither.
+      expect(Object.keys(plan).sort()).toEqual(["maxOutputTokens", "messages"]);
     });
   }
+
+  test("the report gets a full step, a short one near the spending limit, then none", () => {
+    const after = (cost: string) => () =>
+      planReportRecovery(
+        { ...attempt, steps: [{ ...step, providerMetadata: { gateway: { cost } } }] },
+        { ...input, modelId: models.anthropic.sonnet.id }
+      )?.maxOutputTokens;
+
+    expect(after("0.01")()).toBe(subagentRunLimits(false, models.anthropic.sonnet.id).maxOutputTokens);
+    expect(after("0.9")()).toBe(1_200);
+    expect(after("0.995")).toThrow("spending limit");
+  });
+
+  test("a cut-off reply gets one request for a shorter report, even before any tool ran", () => {
+    const cut = { ...attempt, text: "Half of the", finishReason: "length" };
+    const plan = planReportRecovery(cut, input)!;
+    const first = planReportRecovery(
+      { ...cut, steps: [{ ...step, toolResults: [] }], content: [], responseMessages: [silence] },
+      input
+    )!;
+
+    for (const { messages } of [plan, first]) {
+      const closing = String(messages.at(-1)!.content);
+
+      expect(closing).toContain("Return the requested report now");
+      expect(closing).toContain("cut off");
+      expect(closing).toContain("Half of the");
+    }
+  });
+
+  test("a cut-off reply that can't be recovered keeps its draft and says which limit it was", () => {
+    const steps = Array(subagentRunLimits(false, input.modelId).maxSteps).fill(step);
+    const attemptAt = () =>
+      planReportRecovery({ ...attempt, text: "Half of the", finishReason: "length", steps }, input);
+
+    let stop: unknown;
+
+    try {
+      attemptAt();
+    } catch (error) {
+      stop = error;
+    }
+    expect(stop).toMatchObject({ finishReason: "step_limit", draft: "Half of the" });
+  });
+
+  test("a run out of time reports briefly from its evidence, or says it has none", () => {
+    const progress = { steps: [step], messages: [...input.messages, ...lookup("Found one.")] };
+    const plan = planOutOfTimeReport(progress, input);
+
+    expect(plan.maxOutputTokens).toBe(4_000);
+    expect(JSON.stringify(plan.messages)).toContain("Found one.");
+    // Writing that needs no tools can run out of time too. The assignment is enough to answer.
+    expect(
+      planOutOfTimeReport({ steps: [], messages: input.messages }, input).messages.map(
+        ({ role }) => role
+      )
+    ).toEqual(["user", "user"]);
+    expect(() => planOutOfTimeReport(undefined, input)).toThrow("ran out of time");
+  });
+
   test("unresolved tools, denied approvals, provider stops and exhausted allowances never repeat", () => {
     for (const change of [
       { content: [{ type: "tool-approval-request" }] },
@@ -113,10 +191,9 @@ describe("worker deliverables", () => {
       { content: [{ type: "tool-call", toolCallId: "unsatisfied" }] },
       { steps: [] },
       { finishReason: "content-filter" },
-      { finishReason: "length" },
       { finishReason: "error" },
-      { steps: Array(subagentRunLimits(false).maxSteps).fill(step) },
-      { steps: [{ ...step, providerMetadata: { gateway: { cost: "0.25" } } }] },
+      { steps: Array(subagentRunLimits(false, input.modelId).maxSteps).fill(step) },
+      { steps: [{ ...step, providerMetadata: { gateway: { cost: "1" } } }] },
       { steps: [{ ...step, usage: {} as LanguageModelUsage }] },
     ])
       expect(() => planReportRecovery({ ...attempt, ...change }, input)).toThrow();

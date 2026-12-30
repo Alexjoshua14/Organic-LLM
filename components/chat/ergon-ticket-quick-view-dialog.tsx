@@ -7,12 +7,15 @@ import type {
 } from "@/lib/chat/ergon-ticket-quick-view-types";
 
 import { useEffect, useId, useState, type RefObject } from "react";
-import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { useAuth } from "@clerk/nextjs";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
-import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
-import { ErgonMark } from "@/components/ergon/ErgonMark";
+import {
+  ERGON_TICKET_DETAIL,
+  ERGON_TICKET_TITLE,
+  ErgonTicketBody,
+  ErgonTicketHeading,
+  ticketDetail,
+} from "@/components/chat/ergon-ticket-details";
 import {
   Dialog,
   DialogContent,
@@ -42,61 +45,6 @@ type ErgonTicketQuickViewDialogProps = {
    */
   returnFocusRef?: RefObject<HTMLElement | null>;
 };
-
-/** Project, then labels, then the remaining facts: one line to scan instead of labelled rows. */
-function TicketMeta({ issue }: { issue: TicketQuickViewIssue }) {
-  const facts = [
-    issue.assignee,
-    issue.priority,
-    issue.dueDate ? `Due ${issue.dueDate}` : null,
-  ].filter(Boolean);
-
-  if (!issue.project && issue.labels.length === 0 && facts.length === 0) return null;
-
-  return (
-    <div className="flex flex-wrap items-center gap-inline-xs text-xs text-muted-foreground">
-      {issue.project ? <span className="font-medium text-foreground">{issue.project}</span> : null}
-      {issue.labels.map((label) => (
-        <span key={label} className="rounded-full bg-muted/60 px-inset-sm py-stack-xs text-2xs">
-          {label}
-        </span>
-      ))}
-      {facts.length > 0 ? <span>{facts.join(" · ")}</span> : null}
-    </div>
-  );
-}
-
-function PullRow({ pull }: { pull: TicketQuickViewPull }) {
-  const label = `#${pull.number}`;
-  const meta = pull.verified
-    ? [pull.draft ? "Draft" : null, pull.state ?? null].filter(Boolean).join(" · ")
-    : "Unverified";
-
-  return (
-    <li className="flex min-w-0 items-start justify-between gap-inline-sm rounded-lg bg-background/40 px-inset-sm py-stack-xs">
-      <div className="min-w-0 space-y-stack-xs">
-        <p className="truncate text-sm font-medium text-foreground">
-          {pull.title ?? `${pull.owner}/${pull.repo}${label}`}
-        </p>
-        <p className="text-2xs text-muted-foreground">
-          {pull.owner}/{pull.repo}
-          {label}
-          {meta ? ` · ${meta}` : ""}
-          {!pull.verified ? " · open on GitHub to confirm" : ""}
-        </p>
-      </div>
-      <a
-        className="organic-focus organic-lumen-interactive inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
-        href={pull.url}
-        rel="noopener noreferrer"
-        target="_blank"
-        aria-label={`Open ${pull.owner}/${pull.repo} pull request ${pull.number} on GitHub`}
-      >
-        <ExternalLink aria-hidden="true" className="size-3.5" />
-      </a>
-    </li>
-  );
-}
 
 export function ErgonTicketQuickViewDialog({
   ticketId,
@@ -195,23 +143,18 @@ export function ErgonTicketQuickViewDialog({
         closeClassName="organic-focus organic-lumen-interactive right-inset-sm top-inset-sm inline-flex size-9 items-center justify-center opacity-80 hover:opacity-100 focus-visible:outline-none"
       >
         <DialogHeader className="space-y-stack-sm text-start">
-          <div className="flex items-start gap-inline-sm pe-inset-lg">
-            <OrganicAgentMark className="size-11 shrink-0" seed="ergon" state="idle" />
-            <div className="min-w-0 space-y-stack-xs">
-              <p className="inline-flex items-center gap-inline-xs text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                <ErgonMark className="size-3.5 text-accent" />
-                Ergon
-              </p>
-              <DialogTitle id={titleId} className="wrap-anywhere text-base leading-snug">
+          <ErgonTicketHeading
+            title={
+              <DialogTitle id={titleId} className={ERGON_TICKET_TITLE}>
                 {state.kind === "ready" ? state.issue.title : ticketId}
               </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                {state.kind === "ready" && state.issue.status
-                  ? `${ticketId} · ${state.issue.status}`
-                  : ticketId}
+            }
+            detail={
+              <DialogDescription className={ERGON_TICKET_DETAIL}>
+                {state.kind === "ready" ? ticketDetail(state.issue) : ticketId}
               </DialogDescription>
-            </div>
-          </div>
+            }
+          />
         </DialogHeader>
 
         {state.kind === "loading" || state.kind === "idle" ? (
@@ -236,37 +179,7 @@ export function ErgonTicketQuickViewDialog({
         ) : null}
 
         {state.kind === "ready" ? (
-          <div className="space-y-stack-md">
-            <TicketMeta issue={state.issue} />
-
-            {state.issue.overview ? (
-              <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none wrap-anywhere">
-                <ChatMessageMarkdown
-                  wrapCodeBlocks
-                  content={state.issue.overview}
-                  id={`ergon-${ticketId}`}
-                />
-              </div>
-            ) : null}
-
-            {state.pullRequests.length > 0 ? (
-              <ul aria-label="Linked pull requests" className="space-y-stack-xs">
-                {state.pullRequests.map((pull) => (
-                  <PullRow key={`${pull.owner}/${pull.repo}#${pull.number}`} pull={pull} />
-                ))}
-              </ul>
-            ) : null}
-
-            <a
-              className="organic-focus organic-lumen-interactive inline-flex min-h-11 w-full items-center justify-center gap-inline-xs rounded-lg border border-border/60 bg-background/50 px-inset-md text-sm font-medium text-foreground hover:text-foreground"
-              href={state.issue.openUrl}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Open in Ergon
-              <ArrowUpRight aria-hidden="true" className="size-3.5" />
-            </a>
-          </div>
+          <ErgonTicketBody issue={state.issue} pullRequests={state.pullRequests} />
         ) : null}
       </DialogContent>
     </Dialog>

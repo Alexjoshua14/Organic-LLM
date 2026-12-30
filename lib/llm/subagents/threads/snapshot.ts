@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { SubagentActivityRecord } from "./activity-record";
 
 import { createHash } from "crypto";
 
@@ -8,6 +9,7 @@ import {
   SUBAGENT_GOAL_MESSAGE_SOURCE,
   SUBAGENT_REPLY_MESSAGE_SOURCE,
   subagentGoalBrief,
+  subagentReplyFinish,
   uiMessageText,
 } from "@/lib/llm/subagents/threads/messages";
 import {
@@ -21,6 +23,8 @@ export type SubagentThreadRow = {
   agentId: string;
   status: string | null;
   statusAt: string | null;
+  /** Read for the board only. Kept out of snapshots, which feed the heartbeat and prompts. */
+  activity?: SubagentActivityRecord | null;
 };
 
 /**
@@ -38,6 +42,8 @@ export type SubagentThreadSnapshot = {
   lastGoal: string | null;
   latestGoalId?: string | null;
   lastOutcome: string | null;
+  /** Why the latest run stopped short, and what to do about it. Null while a run is under way. */
+  lastFinish?: string | null;
   /** Model recorded on the latest assignment or reply; null when it is unknown. */
   modelId?: string | null;
 };
@@ -134,6 +140,7 @@ export function buildSubagentThreadSnapshot(
     lastGoal: lastTextOfRole(messages, "user"),
     latestGoalId,
     lastOutcome: lastTextOfRole(messages, "assistant"),
+    lastFinish: subagentReplyFinish(messages.at(-1)),
     modelId: latestModelId(messages),
   };
 }
@@ -177,6 +184,7 @@ export function formatSubagentStatusFragment(
     const parts = [`- ${s.name} (${s.role}, agentId=${s.agentId}) — ${STATUS_LABEL[s.status]}`];
 
     if (s.lastGoal) parts.push(`  Latest assignment: ${s.lastGoal}`);
+    if (s.lastFinish) parts.push(`  How it ended: ${s.lastFinish}`);
     if (s.lastOutcome) parts.push(`  Latest outcome: ${s.lastOutcome}`);
 
     return parts.join("\n");

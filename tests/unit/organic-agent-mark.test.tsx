@@ -31,6 +31,20 @@ test("a Stage specialist renders the same material as the main agent", () => {
   expect(child).toContain("blur(28px)");
 });
 
+test("an agent's colour inks the dots, not the tile", () => {
+  const toned = renderToString(<OrganicAgentMark dotClassName="text-chart-2" />);
+  const plain = renderToString(<OrganicAgentMark />);
+  const grid = (html: string) => html.match(/<svg[^>]*organic-agent-dot-grid[^>]*>/)?.[0] ?? "";
+  const root = (html: string) => html.match(/<div[^>]*>/)?.[0] ?? "";
+
+  expect(grid(toned)).toContain("text-chart-2");
+  expect(grid(toned)).not.toContain("text-foreground");
+  expect(grid(toned)).toContain("data-dot-tone");
+  expect(root(toned)).not.toContain("chart-2");
+  expect(grid(plain)).toContain("text-foreground");
+  expect(grid(plain)).not.toContain("data-dot-tone");
+});
+
 test("hero applies Speak's size once, and only when asked", () => {
   const hero = renderToString(<OrganicAgentMark hero className="extra" />);
   const plain = renderToString(<OrganicAgentMark className="extra" />);

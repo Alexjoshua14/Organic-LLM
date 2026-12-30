@@ -57,6 +57,8 @@ export type SubagentRunSettings = {
   effort?: ChatEffortLevel;
   /** Narrows the subagent's tool policy; it can never add to it. */
   tools?: string[];
+  /** The message that starts this run when it isn't the assignment itself: a resumed run. */
+  messageId?: string;
   /** Spend limiter hold (COA-902) to reconcile against this run. */
   reservationId?: string;
 };

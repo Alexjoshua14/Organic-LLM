@@ -57,9 +57,12 @@ import {
   type ContextEffortLevel,
 } from "@/lib/memory/context-effort";
 import { coreInputScopes } from "@/lib/core-input/scopes";
+import { useArcadiaCompact } from "@/hooks/use-arcadia-compact";
 import { useBtwSession } from "@/hooks/use-btw-session";
+import { useSideTicket } from "@/hooks/use-side-ticket";
 import { useThreadTuningSession } from "@/hooks/use-thread-tuning-session";
 import { useThreadTuningSettings } from "@/hooks/use-thread-tuning-settings";
+import { useSubmitBinding } from "@/hooks/use-submit-binding";
 import { coreInputSnapshots } from "@/lib/core-input/snapshot-store";
 import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
@@ -119,6 +122,7 @@ const ArcadiaChatSettingsDialog = dynamic(() =>
 );
 const ChatStylePicker = dynamic(() => import("./chat-style-picker").then((m) => m.ChatStylePicker));
 const BtwPanel = dynamic(() => import("./btw/btw-panel").then((m) => m.BtwPanel));
+const SideTicket = dynamic(() => import("./btw/side-ticket").then((m) => m.SideTicket));
 const ThreadTuningPanel = dynamic(() =>
   import("./thread-tuning/thread-tuning-panel").then((m) => m.ThreadTuningPanel)
 );
@@ -308,6 +312,16 @@ export const Chat: React.FC<ChatProps> = ({
     effortRef: selectedEffortRef,
     ephemeralScopeKey: btwScope?.key,
   });
+  // An Ergon ticket a side question brought up. It outlives the side thread.
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
+  const sideTicket = useSideTicket({
+    messages: btw.messages,
+    threadId: threadId ?? "",
+    chatRootRef,
+  });
+  // With the conversation hidden the chat is only its composer, too short for a panel.
+  const ticketFitsBeside = sideTicket.beside && !conversationHidden;
+  const ticketBeside = sideTicket.isOpen && ticketFitsBeside;
   // Thread tuning (experimental, Arcadia): intent and persona panels that own the composer
   // the way /btw does. Only one side panel is open at a time.
   const threadTuningFlag = useThreadTuningSettings(
@@ -317,6 +331,8 @@ export const Chat: React.FC<ChatProps> = ({
   const threadTuningEnabled =
     threadTuningFlag && requestedExperience === "arcadia" && Boolean(threadId);
   const tuning = useThreadTuningSession({ threadId, enabled: threadTuningEnabled });
+  // Arcadia's send key (Settings → Chats; Shift+Enter by default). Aion keeps Enter.
+  const arcadiaSubmitBinding = useSubmitBinding();
 
   useMorphFlip(
     composerAnchorRef,
@@ -326,6 +342,7 @@ export const Chat: React.FC<ChatProps> = ({
       arcadiaMultitask?.shellOpen ?? false,
       composerSlot ? "slot" : "no-slot",
       btw.isOpen ? "btw" : tuning.isOpen ? "tuning" : "main",
+      ticketBeside ? "ticket" : "no-ticket",
     ].join(":"),
     {
       spring: COMPOSER_SHIFT_SPRING,
@@ -752,6 +769,9 @@ export const Chat: React.FC<ChatProps> = ({
   const messageCountRef = useRef(messages.length);
 
   messageCountRef.current = messages.length;
+  const lastMessageIdRef = useRef<string | undefined>(undefined);
+
+  lastMessageIdRef.current = messages.at(-1)?.id;
   const openBtw = btw.open;
   const closeBtw = btw.close;
   const {
@@ -796,6 +816,16 @@ export const Chat: React.FC<ChatProps> = ({
     },
     [submitTuningText, bounceRejectedText]
   );
+  const sendStateRef = useRef({ id, status, isCheckingStream });
+
+  sendStateRef.current = { id, status, isCheckingStream };
+  const refreshBudgetAfterCompact = useCallback((compactedThreadId: string) => {
+    if (sendStateRef.current.id === compactedThreadId) setContextBudgetRefreshKey((key) => key + 1);
+  }, []);
+  const { compact: runArcadiaCompact, notice: compactionNotice } = useArcadiaCompact(
+    threadId,
+    refreshBudgetAfterCompact
+  );
   const slashCommands = useMemo(
     () =>
       experience === "arcadia" && threadId
@@ -804,10 +834,21 @@ export const Chat: React.FC<ChatProps> = ({
               if (messageCountRef.current === 0) {
                 toast.info("/btw asks about this thread, so it needs a message first.");
 
-                return;
+                return false;
               }
               closeTuningPanel();
               openBtw(question);
+            },
+            compact: (argument: string) => {
+              const lastMessageId = lastMessageIdRef.current;
+
+              if (!lastMessageId) {
+                toast.info("/compact needs a message in this thread first.");
+
+                return;
+              }
+              closeTuningPanel();
+              void runArcadiaCompact(argument, lastMessageId);
             },
             ...(threadTuningEnabled
               ? {
@@ -823,11 +864,17 @@ export const Chat: React.FC<ChatProps> = ({
               : {}),
           }
         : undefined,
-    [experience, threadId, openBtw, closeTuningPanel, threadTuningEnabled, openTuning, submitTuning]
+    [
+      experience,
+      threadId,
+      openBtw,
+      closeTuningPanel,
+      threadTuningEnabled,
+      openTuning,
+      submitTuning,
+      runArcadiaCompact,
+    ]
   );
-  const sendStateRef = useRef({ id, status, isCheckingStream });
-
-  sendStateRef.current = { id, status, isCheckingStream };
   const sendMessageIfIdle = useCallback<typeof sendMessage>(
     async (...args) => {
       const current = sendStateRef.current;
@@ -1049,13 +1096,16 @@ export const Chat: React.FC<ChatProps> = ({
     <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
       <DiagramTakeoverProvider>
         <div
+          ref={chatRootRef}
           data-arcadia-chat-root
           className={[
             "w-full",
             "min-w-0",
             conversationHidden ? "h-auto" : "h-full",
             confineInMultitaskDashboard ? "max-h-none" : "sm:max-h-[calc(100dvh-2rem)]",
-            overlayComposer ? "relative" : "",
+            overlayComposer || ticketBeside ? "relative" : "",
+            // The open ticket's own width, so it covers neither the transcript nor the composer.
+            ticketBeside ? "pr-96" : "",
             "flex",
             "flex-col",
             "overflow-x-hidden",
@@ -1081,7 +1131,7 @@ export const Chat: React.FC<ChatProps> = ({
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height)"
+                    ? "absolute inset-x-0 top-0 -bottom-(--arcadia-composer-height) [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
@@ -1104,6 +1154,7 @@ export const Chat: React.FC<ChatProps> = ({
                     <ChatThread
                       aiActionPayload={aiAction}
                       chatId={id}
+                      compactionNotice={compactionNotice}
                       status={status}
                       turnNotice={visibleTurnNotice({
                         notice: turnNotice?.threadId === id ? turnNotice.notice : null,
@@ -1112,7 +1163,16 @@ export const Chat: React.FC<ChatProps> = ({
                       })}
                       contentClassName={
                         overlayComposer
-                          ? "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]"
+                          ? [
+                              "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
+                              // The multiagent header floats over the transcript on a phone: clear it,
+                              // so the first message starts below it and later ones scroll under it.
+                              // Never less than the thread's own top padding (pt-16) beside the chrome.
+                              confineInMultitaskDashboard &&
+                                "pt-[max(var(--arcadia-header-height,0px),calc(var(--spacing)*16))]",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")
                           : persona === "remy"
                             ? MEMORY_PANEL_RESERVE_PADDING
                             : undefined
@@ -1232,6 +1292,7 @@ export const Chat: React.FC<ChatProps> = ({
                     messages={btw.messages}
                     status={btw.status}
                     onClose={btw.close}
+                    onShowTicket={sideTicket.open}
                   />
                 ) : null}
               </AnimatePresence>
@@ -1293,6 +1354,18 @@ export const Chat: React.FC<ChatProps> = ({
                   contextEffortRef={contextEffortRef}
                   slashCommands={slashCommands}
                   sideThreadKey={tuningOpen ? tuning.sessionKey : btw.sessionId}
+                  submitBinding={
+                    requestedExperience === "arcadia" ? arcadiaSubmitBinding : undefined
+                  }
+                  lessons={
+                    onboardingSurface != null
+                      ? {
+                          surface: onboardingSurface,
+                          hasReply: messages.some((message) => message.role === "assistant"),
+                          paused: btw.isOpen || tuningOpen,
+                        }
+                      : undefined
+                  }
                   placeholder={
                     tuningOpen
                       ? tuningMode === "persona"
@@ -1334,6 +1407,14 @@ export const Chat: React.FC<ChatProps> = ({
               </div>
             </div>
           </div>
+          {sideTicket.ticket ? (
+            <SideTicket
+              beside={ticketFitsBeside}
+              open={sideTicket.isOpen}
+              ticket={sideTicket.ticket}
+              onClose={sideTicket.close}
+            />
+          ) : null}
           <DiagramTakeoverShell />
           {experience === "arcadia" && id ? (
             <ArcadiaChatSettingsDialog

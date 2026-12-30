@@ -71,10 +71,10 @@ import {
   workerModelMessages,
 } from "@/lib/llm/subagents/worker/prepare-input";
 import {
-  SUBAGENT_MAX_RUN_COST_USD,
   SUBAGENT_THREAD_CONTEXT_MESSAGES,
   subagentRunLimits,
 } from "@/lib/llm/subagents/worker/cost-limits";
+import { checkToolAccess } from "@/lib/llm/subagents/worker/tool-access";
 import { resolveEffectiveSubagentStatus } from "@/lib/llm/subagents/threads/status";
 import { getWorkbenchManpage } from "@/lib/llm/subagents/worktable/manpages";
 import {
@@ -102,7 +102,6 @@ import {
   WORKTABLE_LIMITS,
   WorktableItemInputSchema,
 } from "@/lib/llm/subagents/worktable/types";
-import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { ChatEffortLevelSchema } from "@/lib/schemas/chat-effort";
 import { chatModelById } from "@/lib/schemas/chat-models";
 
@@ -137,6 +136,8 @@ export type OrchestratorToolsInput = {
   memoryEnabled?: boolean;
   /** True on heartbeat-triggered turns, which dispatch under a tighter cap. */
   autonomous: boolean;
+  /** The parent handles Ergon writes through its own approval flow. */
+  ergonReadOnly?: true;
   /**
    * Automatic dispatches left before the user speaks again, from prepare. Enforced here when the
    * worktable (which otherwise holds the counter) is unavailable.
@@ -213,7 +214,7 @@ export function countAutonomousDispatchesSinceUser(messages: ReadonlyArray<UIMes
 export const ORCHESTRATOR_TOOL_INSTRUCTIONS = [
   "Use dispatch_subagent only when the budget-first policy in [Orchestrator] warrants a specialist. Prefer one economy worker; additional parallel dispatches need additionalDispatchReason, and standard/frontier modelTier needs modelReason.",
   'Use worktable to keep reusable context bundles — create once, update single items, and send again. Call worktable({ action: "man", topic }) for detailed LLM manpages on shorthand, budget, rabbit_hole, or any specialist.',
-  "You assemble each worker call: the brief, context and memory refs, the model, effort and a tool allowlist. When the user names a model, pass their words as model and report a refusal instead of choosing another. Different models on the same brief go to different specialists. tools only narrows a specialist's own tools. Use context_lookup, when you have it, to find memories, rabbit holes and Strata pages, then attach memory:<id>, rabbithole:<session>[/<node>] or strata:<pageId>.",
+  "You assemble each worker call: the brief, context and memory refs, the model, effort and a tool allowlist. When the user names a model, pass their words as model and report a refusal instead of choosing another. Different models on the same brief go to different specialists. tools only narrows a specialist's own tools. Dispatches are read-only unless you set access to write; do that only when the user asked for the change, and never tell them a read-only run changed something. Use context_lookup, when you have it, to find memories, rabbit holes and Strata pages, then attach memory:<id>, rabbithole:<session>[/<node>] or strata:<pageId>.",
   "Use shorthand references (node:<id>, connector:<slice>, out:<agentId>, msg:<id>, th:<threadId>, bundle:<id>) to bundle context without copying bulky text. Route connector:github to Reed, connector:dossier|education|career|resume to Lyra, and connector:preferences to Archer. Select only relevant bundle items and source excerpts. Use dryRun to inspect complete input and USD budget sizing.",
 ].join(" ");
 
@@ -324,6 +325,12 @@ const DispatchToolInputSchema = z.object({
     .optional()
     .describe(
       "Allowlist that narrows the specialist's own tools for this run; [] gives none. Omit for all of theirs. A dryRun lists them."
+    ),
+  access: z
+    .enum(["read", "write"])
+    .optional()
+    .describe(
+      "Default read: the run gets no tool that changes anything outside its own thread, whatever the brief says. write only when the user asked for that change, e.g. to file or update a ticket or start a coding agent."
     ),
   memories: z
     .enum(["auto", "none"])
@@ -865,6 +872,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
     if (!effort.ok) return { success: false, ok: false, error: effort.error };
 
+    const access = args.access ?? "read";
     const brief = args.brief.trim();
 
     if (!brief) return { success: false, ok: false, error: "The brief is empty." };
@@ -1065,9 +1073,11 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       modelId: selection.modelId,
       modelTier: selection.tier,
       modelReason: args.modelReason?.trim(),
+      ergonReadOnly: input.ergonReadOnly,
       context,
       bundles: bundles.map((bundle) => ({ id: bundle.id, name: bundle.name })),
       subagentContext: { version: 1, items: rendered.items, history: selectedHistory.selection },
+      access,
     });
 
     const inspectFn =
@@ -1133,6 +1143,9 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
           };
 
       if (!allowed.ok) return { success: false, ok: false, agentId, error: allowed.error };
+      const permitted = checkToolAccess(args.tools, access);
+
+      if (!permitted.ok) return { success: false, ok: false, agentId, error: permitted.error };
     }
     const toolList = inspection.tools?.effective ?? null;
 
@@ -1166,13 +1179,9 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
     const droppedHistory = availableHistory - selectedHistory.messages.length;
     const truncated = rendered.manifest.filter((item) => item.truncated).length;
-    const maxOutputTokens = subagentRunLimits(persona?.tools.research === true).maxOutputTokens;
-    const ceilingUsd = Math.max(
-      SUBAGENT_MAX_RUN_COST_USD,
-      computeUsageCostUsd(selection.modelId, {
-        inputTokens: inspection.budget.estimatedInputTokens,
-        outputTokens: maxOutputTokens,
-      })
+    const { maxOutputTokens, maxRunCostUsd: ceilingUsd } = subagentRunLimits(
+      persona?.tools.research === true,
+      selection.modelId
     );
 
     if (droppedHistory > 0) omissions.push(`${droppedHistory} earlier thread message(s) not sent.`);
@@ -1188,7 +1197,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     if (removedTools?.length) omissions.push(`Tools withheld: ${removedTools.join(", ")}.`);
     if (inspection.tools && !inspection.tools.callable) {
       omissions.push(
-        `Tool calls are off: a full step on this model can exceed the $${SUBAGENT_MAX_RUN_COST_USD.toFixed(2)} run ceiling, so it answers from the context sent.`
+        `Tool calls are off: on this model a tool step and a report can exceed the $${ceilingUsd.toFixed(2)} run ceiling, so it answers from the context sent.`
       );
     }
     if (!inspection.tools) omissions.push("The tool list couldn't be inspected.");
@@ -1210,6 +1219,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
             withheld: removedTools ?? [],
             callable: inspection.tools.callable,
             alwaysAttached: CONTEXT_READER_TOOL_NAME,
+            access,
           }
         : null,
       memories: rendered.manifest

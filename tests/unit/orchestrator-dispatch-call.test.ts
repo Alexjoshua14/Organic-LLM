@@ -4,8 +4,9 @@ import type { OrchestratorToolDeps } from "@/lib/llm/subagents/orchestrator/orch
 import type { SubagentSpendReservationPort } from "@/lib/llm/subagents/orchestrator/spend-reservation";
 import type { SubagentThreadRow } from "@/lib/llm/subagents/threads/snapshot";
 
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
+import { installConnectedErgon, uninstallConnectedErgon } from "../helpers/ergon-connected";
 import {
   resolveDispatchEffort,
   resolveDispatchModel,
@@ -260,6 +261,54 @@ describe("tool allowlist", () => {
   });
 });
 
+describe("access", () => {
+  beforeAll(() => installConnectedErgon({ owner: OWNER }));
+  afterAll(uninstallConnectedErgon);
+
+  test("a dispatch reads unless it asks to write, whatever the brief says", async () => {
+    const { run, deps, assignment } = harness();
+    const result = await run("dispatch_subagent", {
+      agent: "planner",
+      brief: "Read-only review of COA-1. You can update the ticket.",
+    });
+
+    expect(result.call.tools.access).toBe("read");
+    expect(result.call.tools.effective).toContain("ergon_get_issue");
+    expect(result.call.tools.effective).not.toContain("ergon_save_issue");
+    expect(deps.enqueueWorker).toHaveBeenCalledTimes(1);
+    expect(assignment("agent-planner").metadata).toMatchObject({ access: "read" });
+  });
+
+  test("write access reaches the saved assignment and its tools", async () => {
+    const { run, assignment } = harness();
+    const result = await run("dispatch_subagent", { agent: "planner", brief, access: "write" });
+
+    expect(result.call.tools.access).toBe("write");
+    expect(result.call.tools.effective).toContain("ergon_save_issue");
+    expect(assignment("agent-planner").metadata).toMatchObject({ access: "write" });
+  });
+
+  test("naming a write tool in a read-only dispatch is refused before anything is queued", async () => {
+    const { run, deps } = harness();
+    const tools = ["ergon_get_issue", "ergon_save_issue"];
+    const refused = await run("dispatch_subagent", { agent: "planner", brief, tools });
+
+    expect(refused).toMatchObject({ success: false });
+    expect(refused.error).toContain("read-only, so it can't include ergon_save_issue.");
+    expect(deps.ensureChild).not.toHaveBeenCalled();
+    expect(deps.enqueueWorker).not.toHaveBeenCalled();
+
+    const allowed = await run("dispatch_subagent", {
+      agent: "planner",
+      brief,
+      tools,
+      access: "write",
+    });
+
+    expect(allowed.call.tools.effective).toEqual([...tools, "read_context_item"]);
+  });
+});
+
 describe("assembled call", () => {
   test("a dry run reports model, effort, tools, memories, cost and reservation", async () => {
     const reserve = mock(async () => ({ ok: true as const, reservationId: "r", reservedUsd: 1 }));
@@ -286,7 +335,7 @@ describe("assembled call", () => {
     });
     expect(result.call.tools.effective.length).toBeGreaterThan(0);
     expect(result.call.cost.estimatedColdCostUsd).toBeGreaterThan(0);
-    expect(result.call.cost.ceilingUsd).toBeGreaterThanOrEqual(0.25);
+    expect(result.call.cost.ceilingUsd).toBe(1);
     expect(reserve).not.toHaveBeenCalled();
     expect(deps.enqueueWorker).not.toHaveBeenCalled();
   });

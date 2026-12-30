@@ -1,7 +1,7 @@
 {
   "name": "@coalescence-labs/design",
-  "version": "0.1.0",
-  "description": "Coalescence Labs design system. Lumen: warm rim light in dark themes, a soft shadow in light themes, with CSS tokens, variants and React rim hooks.",
+  "version": "0.1.1",
+  "description": "Coalescence Labs design system. Lumen: warm rim light in dark themes, a soft shadow in light themes, with CSS tokens, variants and React rim hooks. Rollover: a toggle label whose letters ripple on hover and roll to the next wording.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Coalescence Labs",
@@ -15,10 +15,15 @@
   },
   "exports": {
     "./lumen.css": "./css/lumen.css",
+    "./rollover.css": "./css/rollover.css",
     "./tailwind.css": "./css/tailwind.css",
     "./lumen": {
       "types": "./dist/lumen.d.ts",
       "import": "./dist/lumen.js"
+    },
+    "./rollover": {
+      "types": "./dist/rollover.d.ts",
+      "import": "./dist/rollover.js"
     },
     "./package.json": "./package.json"
   },
@@ -48,6 +53,7 @@
   "keywords": [
     "design-system",
     "lumen",
+    "rollover",
     "css",
     "react",
     "agent-skills"

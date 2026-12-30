@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/chat/[id]/btw", () => {
-  test("answers with the selected model over a compact snapshot and no tools", async () => {
+  test("answers with the selected model over a compact snapshot", async () => {
     const model = ChatModels.find(
       (m) => !m.adminOnly && m.id !== DEFAULT_CHAT_MODEL.id && m.id !== AUTO_CHAT_MODEL_ID
     )!;

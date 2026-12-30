@@ -31,6 +31,7 @@ import { UserMessageSurface } from "./user-message-surface";
 
 import { ErgonTaskResult } from "@/components/ergon/ErgonTaskResult";
 import { GenUIStreamingPart } from "@/components/chat/gen-ui/GenUIStreamingPart";
+import { GrowToggle } from "@/components/chat/gen-ui/GrowToggle";
 import { ResearchToolResult } from "@/components/chat/gen-ui/ResearchToolResult";
 import { GenUIToolResult } from "@/components/chat/gen-ui/GenUIToolResult";
 import { RestaurantCarousel } from "@/components/chat/gen-ui/blocks/restaurant-card/RestaurantCarousel";
@@ -60,6 +61,8 @@ import { RENDER_GEN_UI_TOOL_NAME } from "@/lib/llm/gen-ui-tool";
 import { KANBAN_BOARD_TOOL_NAME } from "@/lib/llm/kanban-tool";
 import { MISE_PLAN_TOOL_NAME } from "@/lib/llm/mise-tool";
 import { MANAGE_TASKS_TOOL_NAME } from "@/lib/schemas/ergon-tasks";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
+import { ComposerLessonCard } from "@/components/onboarding/lessons/composer-lesson-card";
 import { peekKanbanCommandType } from "@/lib/schemas/kanban";
 import { cn } from "@/lib/utils";
 import { ChatAIActionEnum } from "@/types/ai";
@@ -317,6 +320,19 @@ const AIMessage: FC<ChatMessageProps> = ({
             if (part.state === "output-available") {
               return (
                 <ErgonTaskResult key={`${message.id}-${i}-ergon-tasks`} output={part.output} />
+              );
+            }
+
+            return null;
+          }
+
+          if (toolName === SHOW_COMPOSER_LESSON_TOOL_NAME) {
+            if (part.state === "output-available") {
+              return (
+                <ComposerLessonCard
+                  key={`${message.id}-${i}-composer-lesson`}
+                  output={part.output}
+                />
               );
             }
 
@@ -983,7 +999,7 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
 
   const innerContent = (
     <>
-      <div className={cn(long && !expanded && "line-clamp-6")}>
+      <div className={cn(long && !expanded && "user-message-faded line-clamp-6")}>
         {message.parts.map((part, i) => {
           switch (part.type) {
             case "text":
@@ -998,13 +1014,13 @@ const UserMessage: FC<ChatMessageProps> = ({ message, embedded = false }) => {
         })}
       </div>
       {long && (
-        <button
-          className="mt-2 text-sm text-muted-foreground hover:text-foreground underline underline-offset-2"
-          type="button"
-          onClick={() => setExpanded((e) => !e)}
-        >
-          {expanded ? "Show less" : "Show more"}
-        </button>
+        <GrowToggle
+          className="user-message-more hover:text-foreground"
+          expanded={expanded}
+          label="Show more"
+          rolling
+          onToggle={() => setExpanded((e) => !e)}
+        />
       )}
     </>
   );

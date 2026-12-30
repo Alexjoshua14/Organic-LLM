@@ -60,6 +60,24 @@ export const prototypes: PrototypeEntry[] = [
     },
   },
   {
+    slug: "arcadia-shell",
+    title: "Arcadia shells",
+    description: "Compare three ways to talk to a team, follow its work and review a decision.",
+    about: {
+      inHeader: true,
+      what:
+        "Three interactive layouts for the same simulated Arcadia conversation. " +
+        "Presence gives the team one voice, Roster gives everyone a thread, " +
+        "and Briefing puts the next decision first.",
+      authorThoughts: "This top area takes up what feels like too much space on mobile.",
+      howToUse:
+        "Start the sample trip, preview the decision, and switch layouts mid-draft to compare them. " +
+        "On a phone, the numbered button at the top right opens the layouts, scenes and reset. " +
+        "All activity is simulated.",
+    },
+    ranking: { importance: 9, createdAt: "2026-12-25", updatedAt: "2026-12-25" },
+  },
+  {
     slug: "session-glyphs",
     title: "Session glyphs",
     description:
@@ -216,6 +234,19 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-06-19",
       updatedAt: "2026-06-19",
+    },
+  },
+  {
+    slug: "composer-onboarding",
+    title: "Composer lessons",
+    description:
+      "The composer's in-place lessons (send key, search and memory, /btw, threads) on the real, docked composer.",
+    about: {
+      what: "The shipped CoreInput docked at the bottom, as in Chat and Arcadia, running its own lessons on simulated sends and your real lesson progress.",
+      howToUse:
+        "Start lessons runs every lesson this surface can teach, one after another: do what each one says and it moves on. Switch between Arcadia and Chat, and check light and dark, a narrow window and Reduce Motion.",
+      adminQuestion:
+        "Should a learned send key turn the hint beside Send into keycaps, or disappear?",
     },
   },
   {
@@ -485,6 +516,25 @@ export const prototypes: PrototypeEntry[] = [
       frequency: 3,
       createdAt: "2026-11-14",
       updatedAt: "2026-11-14",
+    },
+  },
+  {
+    slug: "jev-stage",
+    title: "Jev Stage",
+    description:
+      "Stage with Jev as the first hop: a cheap intelligent switch that ranks direct tools and LLM paths (Respond / Orchestrate), with an insight panel for confidence and spend.",
+    about: {
+      what: "A promotable Stage fork. User messages hit Jev first; Jev ranks Stage-surface tools and LLM tools (streamed Respond with $0.20/$0.10 budgets, Arcadia-shaped Orchestrate). Real /stage is untouched. Insight panel pages past turns with confidence, cost, and thumbs evals.",
+      howToUse:
+        "Open the lab, send a message. Watch the sticky Insight card: what Jev ranked, top confidences, spend glance. Thumbs and an optional note evaluate the turn. Mobile uses a chip that opens a sheet.",
+      authorThoughts:
+        "Jev as a very cheap, very fast way to process the user's message while using the full power of language models where reasonable, but directly invoking tools when that's more likely what the user is trying to do.",
+    },
+    ranking: {
+      importance: 9,
+      frequency: 5,
+      createdAt: "2026-11-20",
+      updatedAt: "2026-11-20",
     },
   },
 ];

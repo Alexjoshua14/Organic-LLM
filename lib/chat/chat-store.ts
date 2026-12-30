@@ -20,6 +20,7 @@ import { UIMessage } from "ai";
 import { auth } from "@clerk/nextjs/server";
 
 import { createLogger } from "../logger";
+import { withoutTurnTrace } from "../thread-metrics/trace";
 import { SYSTEM_PROMPT, PROMETHEUS_SYSTEM_PROMPT } from "../system-prompt/prompt-v0";
 import SPARK_SYSTEM_PROMPT from "../system-prompt";
 import { getStateString } from "../supabase/organicStateStore";
@@ -124,8 +125,11 @@ interface getContextProps {
   contextEffort?: ContextEffortLevel;
 }
 
-export async function createChat(experience?: "arcadia"): Promise<Result<string>> {
-  const res = await createChatSupabase(undefined, experience);
+export async function createChat(
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
+  const res = await createChatSupabase(undefined, experience, options);
 
   if (res.error) {
     logger.error("createChat", `Error creating chat: ${res.error.message}`);
@@ -160,7 +164,9 @@ export async function loadChat(
     `Chat loaded: ${res.data?.thread.id}, ${res.data?.messages.length} messages`
   );
 
-  return res;
+  if (!res.data) return res;
+
+  return { ...res, data: { ...res.data, messages: res.data.messages.map(withoutTurnTrace) } };
 }
 
 /**

@@ -55,17 +55,43 @@ activity appears at the end of the thread. Older rows with no matching live snap
 loop or transcript fetch. Rendering lives in `components/chat/subagent-activity.tsx` and
 `chat-thread.tsx`; dispatch validation lives in `lib/arcadia/multitask/inline-dispatches.ts`.
 
-**Layout.** Multiagent view is a **per-thread toggle** (default off). Working sandbox agents
-do not force the dashboard. When on: chat shares the ordinary Arcadia canvas, without a
-separate glass frame or thread-style badge. The header shows the current message recipient
-instead of a dashboard title. Clicking that name fans out the orchestrator and subagents
+**Stopped subagents.** A run that fails, is killed or hits a limit reads "Needs attention" until the
+user acts on it. Its row says why it stopped and offers **Dismiss** and **Resume**; the strip has its
+own Dismiss.
+
+- **Dismiss** sets the subagent to idle. Its thread, its messages and the reason all stay, and Resume
+  moves inside the row.
+- **Resume** runs the same assignment again with fresh limits, starting from what the stopped run had
+  gathered. The row goes live again rather than a second one appearing. It is also offered when a run
+  reported early because of a limit. It isn't offered when a tool needs approval, because the run
+  would stop at the same place.
+- Both send the status timestamp shown on the board to
+  `POST /api/chat/[id]/arcadia/subagents/[subagentThreadId]`. The server checks it on arrival and
+  again when updating the row. An old tab can't overwrite a newer run, and two clicks start one run.
+  Resume passes the same message limit and plan budget as sending a message.
+- The buttons live in `components/chat/subagent-stop-actions.tsx`. What a resumed run is given is in
+  [Subagent dispatch context](./aion/subagent-context.md#resuming-a-stopped-run).
+
+**Layout.** Multiagent view is stored per thread (`threads.arcadia_multitask_view`). The
+per-user Quick Settings switch **Arcadia multiagent** (default on) decides it once, on the
+server, when an Arcadia thread is created: the switch is mirrored into the `core_input`
+settings cookie, `createChat("arcadia")` writes it to the new row, and the Arcadia layout uses
+it for the persistent host's first render, so a new thread paints in the right mode with no
+client flip. After that the thread's own value wins on every device; Exit and the floating
+Multiagent control still change it. Entering Multiagent applies at once; leaving first checks
+that no stream is running. Changing the switch affects new threads only. Working sandbox
+agents do not force the dashboard. When on: chat shares the
+ordinary Arcadia canvas, without a separate glass frame or thread-style badge. The header
+shows the current message recipient instead of a dashboard title, plus an easy-to-find
+**Speak with orchestrator** control (realtime voice on the current thread; subagent Speak
+lines stay available). Clicking the recipient name fans out the orchestrator and subagents
 as pills in roster order; choosing a recipient collapses the pills to the same left edge.
 Selection changes styling without reordering the expanded slots. Mobile keeps that picker
-in a horizontally scrollable row. The board shows condensed cards, with one board scroll
-region and a docked composer stack so layers
-do not paint over each other. Wide screens (`lg` / `MULTITASK_DASHBOARD_WIDE_MIN_PX`) keep
-board + chat side by side at the original 70% chat / 30% board split. Focusing or selecting
-an agent keeps both column widths stable.
+in a horizontally scrollable row. The board shows condensed cards with distinct seeded
+OrganicAgent presence and live states, with one board scroll region and a docked composer
+stack so layers do not paint over each other. Wide screens (`lg` /
+`MULTITASK_DASHBOARD_WIDE_MIN_PX`) keep board + chat side by side at the original 70% chat /
+30% board split. Focusing or selecting an agent keeps both column widths stable.
 
 **Thread viewport — Locked 2026-10-11.** Multiagent reuses Arcadia's `Chat` and the shared
 `Conversation` component, including its instant bottom positioning on initial render.
@@ -116,6 +142,11 @@ Limits:
   unavailable. Heartbeat turns are steered to start the next unblocked step of work the user
   asked for (e.g. architecture drafting once research lands), not review or judging cycles.
   Only the orchestrator dispatches.
+- Dispatches are read-only unless the orchestrator sets `access: "write"`
+  ([Read-only by default](aion/subagent-context.md#read-only-by-default)).
+
+The board counts only working agents as running. A blocked agent has stopped, so it stays visible
+and reads as needing attention.
 
 A message sent straight to one subagent is still delivered verbatim.
 `ARCADIA_ORCHESTRATOR_DISPATCH_ENABLED=false` restores Jev router auto-dispatch. Code:
@@ -163,8 +194,9 @@ shell wants enqueue-only submits; do not enable it for the Arcadia multitask orc
 window if visible streaming is required. See [`docs/message-send-queue.md`](./message-send-queue.md).
 
 **Side questions (`/btw`):** `/btw <question>` opens an unsaved side thread above the composer.
-It answers from a compact snapshot of the thread (summary plus recent turns, no tools) and
-works while the main turn streams. CoreInput takes the side thread's settings while it is
+It answers from a compact snapshot of the thread (summary plus recent turns) and works while
+the main turn streams. Its only tools read Ergon tickets: ask for one and it opens beside the
+chat, or in a drawer where the chat is narrow. CoreInput takes the side thread's settings while it is
 open and morphs back on close. See
 [Composer preferences → `/btw`](../content/dev-docs/composer-preferences.md#btw-side-questions-arcadia).
 

@@ -6,8 +6,9 @@
 @import "tw-animate-css";
 @import "./FocusFeedback.css";
 @import "./CodePalette.css";
-/* Lumen ships as @coalescence-labs/design (llm/design); Organic uses its source. */
+/* Lumen and Rollover ship as @coalescence-labs/design (llm/design); Organic uses its source. */
 @import "../llm/design/css/lumen.css";
+@import "../llm/design/css/rollover.css";
 @import "../llm/design/css/tailwind.css";
 
 @source "../components/**/*.{js,ts,jsx,tsx,mdx}";
@@ -329,10 +330,6 @@
   h6 {
     @apply cursor-default select-none font-commissioner;
   }
-
-  .page-transform {
-    @apply transition-all duration-150;
-  }
 }
 
 /* User font preference (applied by FontProvider) */
@@ -417,8 +414,69 @@ body.font-theme-commissioner {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Full-bleed pages (e.g. welcome) skip the inset card; keep the control cluster flush with the top edge. */
+:root {
+  --workspace-chrome-height: calc(var(--spacing) * 14);
+  --page-nav-height: calc(var(--spacing) * 11);
+  --page-nav-leading-inset: calc(var(--spacing) * 4);
+  --page-nav-trailing-inset: var(--spacing-inset-sm);
+  --workspace-chrome-top: env(safe-area-inset-top, 0px);
+  --workspace-chrome-clearance: calc(var(--workspace-chrome-height) + var(--workspace-chrome-top));
+  --page-nav-clearance: calc(var(--workspace-chrome-clearance) + var(--page-nav-height));
+}
+
+.page-nav-row {
+  min-block-size: var(--page-nav-height);
+  padding-inline: var(--page-nav-leading-inset) var(--page-nav-trailing-inset);
+}
+
+/* Full-bleed pages skip the inset card. Pages with a navigation row also align the sidebar
+   trigger to the cluster's existing desktop band. */
 @media (min-width: 768px) {
+  :root {
+    --workspace-chrome-top: 0px;
+  }
+
+  /* The rail, its reserved width, the page inset and the corner controls move together.
+     Native transitions reverse from the current position on a second toggle. */
+  .sidebar-motion {
+    @apply duration-200 ease-in-out;
+  }
+
+  [data-sidebar-state="expanded"] .sidebar-motion {
+    @apply duration-250;
+  }
+
+  /* The toggle stays fixed. Clear its hit area before the title travels behind it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar-wordmark {
+      @apply transition-opacity delay-150 duration-100 ease-out;
+    }
+
+    [data-collapsible="offcanvas"] .sidebar-wordmark {
+      @apply opacity-0 delay-0 duration-75;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-motion {
+      transition-property: none;
+    }
+  }
+
+  main.app-shell:has([data-page-nav-row]) {
+    position: relative;
+  }
+
+  body:has([data-page-nav-row]) .desktop-sidebar-trigger {
+    inset-block-start: 0;
+    block-size: var(--workspace-chrome-height);
+    padding-inline-start: var(--page-nav-leading-inset);
+  }
+
+  body:has([data-page-nav-row]) .control-cluster {
+    translate: none;
+  }
+
   body:has([data-page-chrome="full-bleed"]) .control-cluster {
     transform: translateY(0) !important;
   }
@@ -511,6 +569,27 @@ body.font-theme-commissioner {
   margin: 0;
 }
 
+/* A long message fades into its "Show more" row instead of stopping mid-sentence. */
+.user-message-faded {
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing) * 14), transparent);
+}
+
+.user-message-more {
+  margin-bottom: calc(var(--spacing) * -3);
+}
+
+/* Focus is in the text alone: Lumen's ink and a soft glow, with no fill and no line. */
+.user-message-more.organic-focus:focus-visible {
+  color: color-mix(in oklch, var(--cl-lumen-deep-oklch), var(--foreground));
+  background: none;
+  box-shadow: none;
+  text-shadow: 0 0 var(--spacing-inset-sm) rgb(var(--cl-lumen) / 0.5);
+}
+
+.dark .user-message-more.organic-focus:focus-visible {
+  color: var(--cl-lumen-oklch);
+}
+
 :root:not(.dark) .user-message-lumen > .lumen-rim-backlight {
   display: none;
 }
@@ -588,10 +667,16 @@ body.font-theme-commissioner {
   box-shadow: var(--cl-lumen-shadow-hover);
 }
 
-/* A small dark-mode lift beneath the material; both renderers retain linked dot opacity. */
+/*
+ * A small dark-mode lift beneath the material; both renderers retain linked dot opacity.
+ * A mark given its own colour (`dotClassName`, marked `data-dot-tone`) keeps that ink.
+ */
 .dark .organic-agent-dot-grid {
-  color: oklch(0.99 0.003 145);
   filter: drop-shadow(0 0 0.65px rgb(255 255 255 / 0.18));
+}
+
+.dark .organic-agent-dot-grid:not([data-dot-tone]) {
+  color: oklch(0.99 0.003 145);
 }
 
 /*

@@ -7,13 +7,25 @@ import type { RunWorkerGoalResult } from "@/lib/llm/subagents/worker/run";
 import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
 import type { ChatEffortLevel, EffortProviderOptions } from "@/lib/schemas/chat-effort";
+import type { SubagentRunProgress } from "./cost-limits";
+import type {
+  SaveSubagentActivity,
+  SubagentActivityRecord,
+  SubagentToolHooks,
+} from "@/lib/llm/subagents/threads/activity-record";
 
 import { randomUUID } from "crypto";
 
 import { generateText, isStepCount } from "ai";
 
-import { subagentRunLimits, withSubagentCostLimits } from "./cost-limits";
-import { planReportRecovery, requireReport } from "./deliverable";
+import {
+  compactSubagentStepMessages,
+  SUBAGENT_RESUME_INPUT_TOKENS,
+  subagentRunLimits,
+  withSubagentCostLimits,
+} from "./cost-limits";
+import { hasReport, planOutOfTimeReport, planReportRecovery, requireReport } from "./deliverable";
+import { replayableMessages } from "./replay";
 import { researchToolParts } from "./research-tool-parts";
 import {
   buildSubagentThreadSystem,
@@ -27,8 +39,15 @@ import {
   defaultOrchestratorAwarenessBus,
   type OrchestratorAwarenessBus,
 } from "@/lib/llm/subagents/orchestrator/awareness";
+import { createActivityRecorder } from "@/lib/llm/subagents/threads/activity-record";
+import {
+  SubagentStopError,
+  type SubagentFinishReason,
+} from "@/lib/llm/subagents/threads/finish-reason";
 import { buildLockedWorkerSystem } from "@/lib/llm/subagents/hard-set/shell";
 import { readSubagentContext } from "@/lib/llm/subagents/threads/context-items";
+import { isResumedAssignment } from "@/lib/llm/subagents/threads/resume";
+import { createWorkCollector, withSavedWork } from "@/lib/llm/subagents/threads/saved-work";
 import { summarizeContextBudgetUsage } from "@/lib/chat/context-budget-usage";
 import {
   buildSubagentGoalMessage,
@@ -41,7 +60,7 @@ import {
 } from "@/lib/llm/subagents/worker/run-with-model";
 import { buildEffortProviderOptions } from "@/lib/schemas/chat-effort";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { createLlmBudgetHooks, isPlanBudgetStopError } from "@/lib/plans/llm-budget-hooks";
 
 /** Messages of the subagent's own thread handed to the model each run. */
 export { SUBAGENT_THREAD_CONTEXT_MESSAGES, buildSubagentThreadSystem } from "./prepare-input";
@@ -52,6 +71,11 @@ export type SubagentThreadStore = {
   loadMessage?(threadId: string, messageId: string): Promise<UIMessage | null>;
   appendMessages(threadId: string, messages: UIMessage[]): Promise<boolean>;
   setStatus(threadId: string, status: SubagentThreadStatus): Promise<void>;
+  /** Omit to run without recording tool activity for the board. */
+  saveActivity?(
+    threadId: string,
+    ...args: Parameters<SaveSubagentActivity>
+  ): ReturnType<SaveSubagentActivity>;
 };
 
 export type SubagentTurnGenerate = (args: {
@@ -66,11 +90,13 @@ export type SubagentTurnGenerate = (args: {
   messages: ModelMessage[];
   assignment?: UIMessage;
   toolAllowlist?: ReadonlyArray<string>;
+  toolHooks?: SubagentToolHooks;
   providerOptions: EffortProviderOptions & {
     gateway: Pick<GatewayProviderOptions, "zeroDataRetention" | "user" | "tags">;
   };
 }) => Promise<{
   text: string;
+  finishReason?: SubagentFinishReason;
   toolParts?: UIMessage["parts"];
   usage?: LanguageModelUsage;
   providerMetadata?: unknown;
@@ -102,11 +128,24 @@ export type RunSubagentThreadTurnInput = {
   store: SubagentThreadStore;
   /** Exact owned assignment loaded by the queue, independent of the history window. */
   assignment?: UIMessage;
+  /** For a resumed run: the tool activity already on the board for this assignment. */
+  previousActivity?: SubagentActivityRecord | null;
   generate?: SubagentTurnGenerate;
   recordUsage?: SubagentUsageRecorder;
   bus?: OrchestratorAwarenessBus;
   now?: () => number;
 };
+
+/**
+ * A run shares its route's 300 seconds with the orchestrator's own reply, so work and report
+ * together aim for under four minutes. Past the first mark a run stops calling tools; past the
+ * second it is stopped, and reports from what it had. The SDK waits for a tool that is still
+ * running, so one started late can push past that; the report then gets the shorter time.
+ */
+const WRAP_UP_AFTER_MS = 120_000;
+const WORK_TIMEOUT_MS = 180_000;
+const REPORT_TIMEOUT_MS = 40_000;
+const LATE_REPORT_TIMEOUT_MS = 20_000;
 
 const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const {
@@ -117,23 +156,40 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     assignment,
     tools: toolPolicy,
     toolAllowlist,
+    toolHooks,
     ...options
   } = args;
   const research = toolPolicy?.research === true;
-  const limits = subagentRunLimits(research);
+  const limits = subagentRunLimits(research, options.model);
 
   let messages = options.messages;
-  let prepared = await prepareWorkerTools({
-    chatId,
-    initialMessageCount,
-    sbUserId,
-    assignment,
-    system,
-    toolPolicy,
-    toolAllowlist,
-    model: options.model,
-    messages,
-  });
+  const prepare = (messageCount: number) =>
+    prepareWorkerTools({
+      chatId,
+      initialMessageCount: messageCount,
+      sbUserId,
+      assignment,
+      system,
+      toolPolicy,
+      toolAllowlist,
+      model: options.model,
+      messages,
+    });
+  let prepared = await prepare(initialMessageCount);
+
+  if (assignment && isResumedAssignment(assignment)) {
+    const compacted = compactSubagentStepMessages({
+      messages,
+      instructions: prepared.instructions,
+      toolSchemaText: prepared.toolSchemaText,
+      maxInputTokens: SUBAGENT_RESUME_INPUT_TOKENS,
+    });
+
+    if (compacted.compacted) {
+      messages = compacted.messages;
+      prepared = await prepare(messages.length);
+    }
+  }
   const historyMode = assignment ? readSubagentContext(assignment)?.history.mode : undefined;
 
   if (
@@ -152,17 +208,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     if (trimmed.messages.length < messages.length) {
       messages = trimmed.messages;
       prepared = trimmed.inspection.fits
-        ? await prepareWorkerTools({
-            chatId,
-            initialMessageCount: messages.length,
-            sbUserId,
-            assignment,
-            system,
-            toolPolicy,
-            toolAllowlist,
-            model: options.model,
-            messages,
-          })
+        ? await prepare(messages.length)
         : { ...prepared, budget: trimmed.inspection.budget };
     }
   }
@@ -174,8 +220,9 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     readSubagentContext(assignment) &&
     budget.estimatedInputTokens + budget.reservedToolTokens > budget.inputLimitTokens
   )
-    throw new Error(
-      `Subagent input needs ${budget.estimatedInputTokens} estimated tokens plus ${budget.reservedToolTokens} for tool results. Select less history/context or start a fresh assignment.`
+    throw new SubagentStopError(
+      `Subagent input needs ${budget.estimatedInputTokens} estimated tokens plus ${budget.reservedToolTokens} for tool results. Select less history/context or start a fresh assignment.`,
+      "input_limit"
     );
 
   const hasTools = Object.keys(tools).length > 0;
@@ -187,16 +234,37 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     route: "/api/chat/queue",
   });
 
-  const abortSignal = AbortSignal.timeout(180_000);
+  const startedAt = Date.now();
+  const abortSignal = AbortSignal.timeout(WORK_TIMEOUT_MS);
+  const run: { progress?: SubagentRunProgress } = {};
+  const limitHooks = withSubagentCostLimits(budgetHooks, {
+    instructions,
+    toolSchemaText,
+    research,
+    modelId: options.model,
+    wrapUpAt: startedAt + WRAP_UP_AFTER_MS,
+    onStepReady: (progress) => {
+      run.progress = progress;
+    },
+  });
+  // Null when time ran out: what the run had gathered can still become a report.
   const result = await generateText({
     ...options,
+    onToolExecutionStart: toolHooks?.onToolExecutionStart,
+    onToolExecutionEnd: toolHooks?.onToolExecutionEnd,
     messages,
-    ...withSubagentCostLimits(budgetHooks, {
-      instructions,
-      toolSchemaText,
-      research,
-      modelId: options.model,
-    }),
+    ...limitHooks,
+    onStepFinish: async (step) => {
+      // The SDK stops between steps, so time can run out right after a tool returned.
+      if (run.progress) {
+        run.progress = {
+          ...run.progress,
+          steps: [...run.progress.steps, step],
+          messages: [...run.progress.messages, ...step.response.messages],
+        };
+      }
+      await limitHooks.onStepFinish(step);
+    },
     instructions,
     maxOutputTokens: limits.maxOutputTokens,
     tools,
@@ -204,39 +272,90 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     stopWhen: isStepCount(limits.maxSteps),
     maxRetries: 1,
     abortSignal,
+  }).catch((error: unknown) => {
+    if (abortSignal.aborted) return null;
+    throw error;
   });
 
-  const recovery = planReportRecovery(result, {
+  const runInput = {
     modelId: options.model,
     research,
     instructions,
     messages,
-  });
-  // This call deliberately has no tools and shares both the deadline and ledger.
+    toolSchemaText,
+  };
+  const recovery = result
+    ? planReportRecovery(result, runInput)
+    : planOutOfTimeReport(run.progress, runInput);
+  const finishReason: SubagentFinishReason = !result
+    ? "time_limit"
+    : result.finishReason === "length"
+      ? "output_limit"
+      : (run.progress?.wrapUp ?? "completed");
+  const draft =
+    result?.finishReason === "length" && hasReport(result.text) ? result.text.trim() : undefined;
+  // Tools are declared because the evidence holds their calls, but none can run. The call shares
+  // the ledger, and always has some time left to it.
   const report = recovery
     ? await generateText({
         model: options.model,
         providerOptions: options.providerOptions,
+        instructions,
+        tools,
+        toolChoice: "none",
         ...recovery,
         ...budgetHooks,
         maxRetries: 0,
-        abortSignal,
+        abortSignal: AbortSignal.timeout(
+          Math.max(
+            LATE_REPORT_TIMEOUT_MS,
+            startedAt + WORK_TIMEOUT_MS + REPORT_TIMEOUT_MS - Date.now()
+          )
+        ),
+      }).catch((error: unknown) => {
+        const what = !result
+          ? "The worker ran out of time, and the report request failed"
+          : result.finishReason === "length"
+            ? "The report was cut off, and the request for a shorter one failed"
+            : "The tools finished, but the report request failed";
+        const stop = stopReason(error);
+
+        throw new SubagentStopError(
+          `${what}: ${shortError(error)}`,
+          stop === "error" && finishReason !== "completed" ? finishReason : stop,
+          { draft, cause: error }
+        );
       })
     : null;
 
   if (report && report.finishReason !== "stop") {
-    throw new Error("The final report was interrupted. The assignment is incomplete.");
+    throw new SubagentStopError(
+      "The final report was interrupted. The assignment is incomplete.",
+      report.finishReason === "length" ? "output_limit" : "provider_stopped",
+      { draft: hasReport(report.text) ? report.text.trim() : draft }
+    );
   }
-  const steps = report ? [...result.steps, ...report.steps] : result.steps;
+  const workSteps = result?.steps ?? run.progress?.steps ?? [];
 
   return {
-    text: report?.text ?? result.text,
-    ...(research ? { toolParts: researchToolParts(result.steps) } : {}),
-    usage: result.totalUsage,
-    providerMetadata: result.providerMetadata,
-    contextUsage: summarizeContextBudgetUsage(options.model, steps, true),
+    text: report ? requireReport(report.text, draft) : (result?.text ?? ""),
+    finishReason,
+    ...(research ? { toolParts: researchToolParts(workSteps) } : {}),
+    usage: result?.totalUsage,
+    providerMetadata: result?.providerMetadata,
+    contextUsage: summarizeContextBudgetUsage(
+      options.model,
+      [...workSteps, ...(report?.steps ?? [])],
+      true
+    ),
   };
 };
+
+function stopReason(error: unknown): SubagentStopError["finishReason"] {
+  if (error instanceof SubagentStopError) return error.finishReason;
+
+  return isPlanBudgetStopError(error) ? "plan_limit" : "error";
+}
 
 /**
  * One async worker run inside the subagent's own thread: read only that thread, reply into it,
@@ -257,6 +376,25 @@ export async function runSubagentThreadTurn(
   };
 
   await store.setStatus(threadId, "working").catch(() => undefined);
+  const activity = store.saveActivity
+    ? createActivityRecorder({
+        goalId: goal.goalId,
+        previous: input.previousActivity,
+        save: (record, claim) => store.saveActivity!(threadId, record, claim),
+      })
+    : null;
+  const work = createWorkCollector();
+  const toolHooks: SubagentToolHooks = {
+    onToolExecutionStart: (event) => {
+      work.onToolExecutionStart(event);
+      activity?.onToolExecutionStart(event);
+    },
+    onToolExecutionEnd: (event) => {
+      work.onToolExecutionEnd(event);
+      activity?.onToolExecutionEnd(event);
+    },
+  };
+
   publish({
     kind: "progress",
     goalId: goal.goalId,
@@ -294,6 +432,7 @@ export async function runSubagentThreadTurn(
 
       history = frozen;
     }
+    if (isResumedAssignment(assignment)) history = withSavedWork(history, goal.goalId);
 
     const result = await generate({
       usageSurface: input.usageSurface,
@@ -306,8 +445,10 @@ export async function runSubagentThreadTurn(
         ? buildLockedWorkerSystem(input.lockedPersona)
         : buildSubagentThreadSystem(input.workerName, input.workerRole),
       ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
-      messages: await workerModelMessages(history, assignment),
+      // A reply saved from a direct chat can hold thinking from that chat's own prompt and tools.
+      messages: replayableMessages(await workerModelMessages(history, assignment), input.modelId),
       ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
+      toolHooks,
       providerOptions: {
         ...buildEffortProviderOptions(input.modelId, input.effort),
         gateway: {
@@ -326,6 +467,7 @@ export async function runSubagentThreadTurn(
       });
 
     const text = requireReport(result.text);
+    const cutShort = result.finishReason !== undefined && result.finishReason !== "completed";
 
     const saved = await store.appendMessages(threadId, [
       buildSubagentReplyMessage({
@@ -333,6 +475,8 @@ export async function runSubagentThreadTurn(
         toolParts: result.toolParts,
         goalId: goal.goalId,
         modelId: input.modelId,
+        finishReason: result.finishReason,
+        work: cutShort ? work.saved() : undefined,
         contextUsage:
           result.contextUsage ??
           (result.usage
@@ -346,6 +490,7 @@ export async function runSubagentThreadTurn(
     ]);
 
     if (!saved) throw new Error("Could not save subagent result");
+    await activity?.flush();
     await store.setStatus(threadId, "done");
 
     const summary = summarizeOutcome(text);
@@ -362,17 +507,21 @@ export async function runSubagentThreadTurn(
     return { runtimeRole: "worker", goalId: goal.goalId, events, completed: true };
   } catch (err) {
     const error = shortError(err);
+    const draft = err instanceof SubagentStopError ? err.draft : undefined;
 
     await store
       .appendMessages(threadId, [
         buildSubagentReplyMessage({
-          text: `I couldn't finish this: ${error}`,
+          text: `I couldn't finish this: ${error}${draft ? `\n\nUnfinished draft:\n\n${draft}` : ""}`,
           goalId: goal.goalId,
           modelId: input.modelId,
           failed: true,
+          finishReason: stopReason(err),
+          work: work.saved(),
         }),
       ])
       .catch(() => false);
+    await activity?.flush();
     await store.setStatus(threadId, "blocked").catch(() => undefined);
     publish({ kind: "failure", goalId: goal.goalId, agentId: goal.agentId, error, at: now() });
 

@@ -11,6 +11,8 @@ export type ExternalContentFetchResult = {
   finalUrl: string;
   source: ExternalContentSource;
   truncated: boolean;
+  /** The page's own title, when the extractor reports one. Untrusted, like the text. */
+  title?: string;
 };
 
 export type ExternalContentFetchError = {
@@ -36,7 +38,8 @@ export type UntrustedContentKind =
   | "web_search_result"
   | "source_snippet"
   | "source_title"
-  | "raw_user_input";
+  | "raw_user_input"
+  | "ticket";
 
 export type FetchConfirmationRequest = {
   url: string;

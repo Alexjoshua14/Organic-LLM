@@ -22,6 +22,8 @@ export type AssembledCallView = {
   toolCount: number;
   withheldCount: number;
   toolsCallable: boolean | null;
+  /** Null on calls saved before dispatches carried access. */
+  access: "read" | "write" | null;
   memoryCount: number;
   memoryRefs: string[];
   estimatedInputTokens: number | null;
@@ -103,6 +105,7 @@ export function parseAssembledCall(output: unknown): AssembledCallView | null {
     toolCount: effective.length,
     withheldCount: withheld.length,
     toolsCallable: typeof tools?.callable === "boolean" ? tools.callable : null,
+    access: tools?.access === "read" || tools?.access === "write" ? tools.access : null,
     memoryCount: memories.length,
     memoryRefs,
     estimatedInputTokens: num(cost?.estimatedInputTokens),
@@ -113,6 +116,13 @@ export function parseAssembledCall(output: unknown): AssembledCallView | null {
     reservationId: reservationStatus === "reserved" ? str(reservation?.reservationId, 64) : null,
     omissions,
   };
+}
+
+/** What the run was allowed to do, for the line that also counts its tools. */
+export function accessLabel(call: AssembledCallView): string | null {
+  if (!call.access || call.toolsCallable === false) return null;
+
+  return call.access === "write" ? "can make changes" : "read-only";
 }
 
 export function reservationLabel(call: AssembledCallView): string | null {

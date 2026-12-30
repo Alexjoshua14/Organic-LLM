@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSchema } from "ai";
 
+import { traceToolSet } from "@/lib/jev-stage/trace-events";
+import { windowTrace } from "@/lib/jev-stage/ticket-snapshots";
+
 import { createErgonTicketTools, ergonConfigForUser } from "@/lib/llm/ergon-ticket-tools";
 import {
   ERGON_TEST_OWNER,
@@ -16,7 +19,10 @@ const options = { toolCallId: "test", messages: [] };
 beforeEach(async () => {
   await installConnectedErgon({ token: TOKEN });
 });
-afterEach(uninstallConnectedErgon);
+afterEach(async () => {
+  delete process.env.WRITE_RECEIPTS_DISABLED;
+  await uninstallConnectedErgon();
+});
 
 describe("connected Ergon tickets", () => {
   test("denies every profile without its own connection and any connection without write scope", async () => {
@@ -46,7 +52,42 @@ describe("connected Ergon tickets", () => {
     );
   });
 
+  test("Jev records the actual rolling query and update times without clipping the model result", async () => {
+    const issue = {
+      id: "DEMO-12",
+      updatedAt: "2026-06-02T14:03:00Z",
+      description: "Menu options. ".repeat(400),
+    };
+    const { calls, callTool } = recordingErgonCalls(() => ({ issues: [issue] }));
+    const tools = await createErgonTicketTools(ERGON_TEST_OWNER, {
+      callTool,
+      rollingWindows: true,
+      readOnly: true,
+    });
+    const input = { updatedWithinMinutes: 20, query: "seasonal ".repeat(15), state: "started" };
+    const traced = traceToolSet(tools, (event) => {
+      expect(JSON.parse(event.args)).toEqual(input);
+      expect(JSON.parse(event.output!)).toEqual({
+        readAt: expect.any(Number),
+        issues: [{ id: issue.id, updatedAt: issue.updatedAt }],
+      });
+    });
+    const result = await traced.ergon_list_issues!.execute!(input, options);
+
+    expect(calls[0].input).toEqual({
+      updatedAt: "-PT20M",
+      state: input.state,
+      query: input.query,
+      limit: 25,
+    });
+    expect(result).toMatchObject({ issues: [issue] });
+    expect(windowTrace("ergon_list_issues", input, { error: "Unavailable" })).toBeUndefined();
+    expect(windowTrace("ergon_list_issues", {}, result)).toBeUndefined();
+  });
+
   test("calls Ergon as the connected user with bounded input and returns real identifiers", async () => {
+    // Read-backs are covered in write-receipts.test.ts; this test is about the forwarded calls.
+    process.env.WRITE_RECEIPTS_DISABLED = "true";
     const { calls, callTool } = recordingErgonCalls((name) => {
       const issue = { id: "COA-258", title: "Ship the bridge", url: "/issue/COA-258" };
 
@@ -105,21 +146,25 @@ describe("connected Ergon tickets", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  test("clears only explicitly named fields and preserves supplied zero and empty values", async () => {
-    const { calls, callTool } = recordingErgonCalls(() => ({ id: "COA-258" }));
+  test("clears only explicitly named fields and preserves supplied zero values", async () => {
+    const { calls: all, callTool } = recordingErgonCalls(() => ({ id: "COA-258" }));
+    const writes = () => all.filter((call) => call.name === "save_issue");
     const tools = await createErgonTicketTools(ERGON_TEST_OWNER, { callTool });
 
-    await tools.ergon_save_issue!.execute!(
-      { id: "COA-258", description: "", clearFields: ["assignee"] },
-      options
-    );
-    expect(calls[0].input).toEqual({ id: "COA-258", description: "", assignee: null });
+    // Blanking an existing description takes clearFields, not an empty string.
+    expect(
+      await tools.ergon_save_issue!.execute!({ id: "COA-258", description: "" }, options)
+    ).toHaveProperty("error");
+    expect(writes()).toHaveLength(0);
+
+    await tools.ergon_save_issue!.execute!({ id: "COA-258", clearFields: ["assignee"] }, options);
+    expect(writes()[0].input).toEqual({ id: "COA-258", assignee: null });
 
     await tools.ergon_save_issue!.execute!(
       { id: "COA-258", estMinutes: 0, clearFields: ["description", "dueDate"] },
       options
     );
-    expect(calls[1].input).toEqual({
+    expect(writes()[1].input).toEqual({
       id: "COA-258",
       estMinutes: 0,
       description: null,
@@ -127,7 +172,10 @@ describe("connected Ergon tickets", () => {
     });
 
     await tools.ergon_save_issue!.execute!({ id: "COA-258", clearFields: [] }, options);
-    expect(calls[2].input).toEqual({ id: "COA-258" });
+    expect(writes()[2].input).toEqual({ id: "COA-258" });
+
+    await tools.ergon_save_issue!.execute!({ title: "Ship", description: "" }, options);
+    expect(JSON.parse(JSON.stringify(writes()[3].input))).toEqual({ title: "Ship" });
   });
 
   test("rejects setting and clearing the same field before making a request", async () => {

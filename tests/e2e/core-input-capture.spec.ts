@@ -120,7 +120,10 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
       .evaluate((node) => getComputedStyle(node).color);
 
   await page.mouse.move(0, 0);
-  await expect.poll(async () => color("Composer options")).toBe(await color("Add files"));
+  // Read both each time: either one may still be fading when the pointer leaves.
+  await expect
+    .poll(async () => (await color("Composer options")) === (await color("Add files")))
+    .toBe(true);
   await toggle();
   await expect(panel).toBeVisible();
   await page.mouse.move(0, 0);
@@ -151,6 +154,8 @@ async function checkNextOptions(page: Page, surface: string, phone: boolean, dar
   await expect(model).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
+  // The portal can be visible before the picker moves focus on the next frame.
+  await expect(page.getByRole("menuitemradio", { checked: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(model).toBeFocused();

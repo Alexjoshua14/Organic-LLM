@@ -31,6 +31,20 @@ type Action = {
   write?: boolean;
 };
 
+/** What a finished call covered, so calls of the same kind can be summarized together. */
+export type ConnectorTally = {
+  /** Calls with the same kind share one summary clause. */
+  kind: string;
+  past: string;
+  singular: string;
+  plural: string;
+  /** One key per item; undefined when the item has no id and can only be counted. */
+  keys: (string | undefined)[];
+  /** Lists always show a number. Reads and writes name their tickets while there are few. */
+  counted: boolean;
+  scope?: string;
+};
+
 export type ConnectorActivity = {
   connector: ConnectorIdentity;
   verb: Action["verb"];
@@ -41,6 +55,8 @@ export type ConnectorActivity = {
   ticket?: ConnectorTicket;
   tickets: ConnectorTicket[];
   details: string[];
+  /** Present only for confirmed results. */
+  tally?: ConnectorTally;
 };
 
 const ERGON = { id: "ergon", name: "Ergon" };
@@ -115,7 +131,7 @@ function ticketId(value: unknown): string | undefined {
     : undefined;
 }
 
-function externalUrl(value: unknown): string | undefined {
+export function externalUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
 
   try {
@@ -155,6 +171,9 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
           ? "running"
           : "preparing";
 
+  // Ergon answered, or failed to, without the read-back confirming the write.
+  if (asRecord(output.receipt).status === "pending") status = "unconfirmed";
+
   // A call still pending after its reply ended never got an answer; for a write, the change
   // may or may not have landed in Ergon.
   if (call.streamEnded && (status === "preparing" || status === "running")) {
@@ -169,6 +188,7 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
   let action: Action;
   let ticket: ConnectorTicket | undefined;
   let tickets: ConnectorTicket[] = [];
+  let tally: ConnectorTally | undefined;
   const details: string[] = [];
 
   if (list) {
@@ -187,6 +207,15 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
       if (toolName === "ergon_list_issues") {
         tickets = items.flatMap((value) => readTicket(value) ?? []);
       }
+      tally = {
+        kind: toolName,
+        past: action.past,
+        singular: list.singular,
+        plural: list.plural,
+        keys: items.map((value) => readTicket(value)?.id ?? textValue(asRecord(value).id)),
+        counted: true,
+        scope: project ? ` in ${project}` : undefined,
+      };
     }
     if (project) action.subject += ` in ${project}`;
     if (query) details.push(`Search query “${query}”`);
@@ -270,6 +299,26 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     return null;
   }
 
+  if (status === "done" && !tally && ticket) {
+    tally = {
+      kind: action.past,
+      past: toolName === "ergon_save_comment" ? `${action.past} on` : action.past,
+      singular: "issue",
+      plural: "issues",
+      keys: [ticket.id],
+      counted: false,
+    };
+  } else if (status === "done" && read && !ticket) {
+    tally = {
+      kind: toolName,
+      past: action.past,
+      singular: read,
+      plural: `${read}s`,
+      keys: [textValue(input.id)],
+      counted: true,
+    };
+  }
+
   const title = ticket?.title ?? requestedTitle;
   const issueState = textValue(output.status);
 
@@ -312,6 +361,7 @@ function ergonActivity(call: ConnectorCall): ConnectorActivity | null {
     ticket,
     tickets,
     details,
+    tally,
   };
 }
 

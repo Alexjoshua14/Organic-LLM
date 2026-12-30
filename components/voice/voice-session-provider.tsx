@@ -1,5 +1,7 @@
 "use client";
 
+import { JEV_STAGE_CHANGED_EVENT } from "@/lib/jev-stage/approval-schema";
+
 import type { StageTurnSettings } from "@/lib/stage/schema";
 import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 import type { SpeakRealtimeVoice } from "@/lib/schemas/speak-realtime-voice";
@@ -48,6 +50,7 @@ export type VoiceConnectOptions = {
 
 export type VoiceSessionValue = {
   stage: boolean;
+  jevStage?: boolean;
   phase: LiveVoicePhase;
   connected: boolean;
   connecting: boolean;
@@ -87,7 +90,7 @@ export type VoiceSessionValue = {
    * (fresh thread, seeded goal/progress, distinct voice id).
    */
   speakToSubagent: (seed: SpeakSubagentSeed) => Promise<void>;
-  disconnect: () => void;
+  disconnect: (waitForServer?: true) => void | Promise<void>;
   resetSession: () => void;
   sendSubagentProgress: ReturnType<typeof useRealtimeVoice>["sendSubagentProgress"];
   sendSubagentMilestone: ReturnType<typeof useRealtimeVoice>["sendSubagentMilestone"];
@@ -150,9 +153,12 @@ export function VoiceSessionProvider({
   const [surface, setSurfaceState] = useState<SpeakScreenSurface | null>(null);
 
   const handleEffects = useCallback((effects: SpeakToolClientEffect[]) => {
-    for (const effect of effects)
-      if (effect.type === "stage_view")
+    for (const effect of effects) {
+      if (effect.type === "stage_view") {
         window.dispatchEvent(new CustomEvent(STAGE_VIEW_EVENT, { detail: effect.command }));
+      }
+      if (effect.type === "jev_stage_changed") window.dispatchEvent(new Event(JEV_STAGE_CHANGED_EVENT));
+    }
     setVisual((prev) => applyVoiceEffects(prev, effects));
   }, []);
 
@@ -210,12 +216,24 @@ export function VoiceSessionProvider({
     [voice]
   );
   const resume = useCallback(() => void voice.resume(), [voice]);
-  const disconnect = useCallback(() => void voice.disconnect(), [voice]);
+  const handoff = useRef(0);
+  const disconnect = useCallback(
+    (waitForServer?: true) => {
+      handoff.current++;
+      if (waitForServer === true) return voice.disconnect(true);
+      void voice.disconnect();
+    },
+    [voice]
+  );
 
   const speakToSubagent = useCallback(
     async (seed: SpeakSubagentSeed) => {
-      if (voice.connected || voice.connecting) {
+      const attempt = ++handoff.current;
+
+      if (voice.connected || voice.connecting || voice.paused) {
         await voice.disconnect();
+        // A later choice or End while disconnect was pending cancels this microphone start.
+        if (attempt !== handoff.current) return;
       }
 
       setVisual(EMPTY_VOICE_VISUAL_STATE);
@@ -234,6 +252,7 @@ export function VoiceSessionProvider({
   );
 
   const resetSession = useCallback(() => {
+    handoff.current++;
     void voice.resetSession();
     setVisual(EMPTY_VOICE_VISUAL_STATE);
   }, [voice]);
@@ -241,6 +260,7 @@ export function VoiceSessionProvider({
   const value = useMemo<VoiceSessionValue>(
     () => ({
       stage: voice.stage,
+      jevStage: voice.jevStage,
       phase: voice.phase,
       connected: voice.connected,
       connecting: voice.connecting,
@@ -279,6 +299,7 @@ export function VoiceSessionProvider({
     }),
     [
       voice.stage,
+      voice.jevStage,
       voice.phase,
       voice.connected,
       voice.connecting,

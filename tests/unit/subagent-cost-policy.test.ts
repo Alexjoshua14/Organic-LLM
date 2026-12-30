@@ -13,6 +13,8 @@ import {
 import { getModelCost } from "@/lib/rate-limit/llm-cost";
 import { models } from "@/lib/schemas/chat-models";
 
+const haiku = models.anthropic.haiku.id;
+
 const step = {
   stepNumber: 0,
   steps: [] as Array<{ usage: { outputTokens?: number } }>,
@@ -49,18 +51,18 @@ describe("subagent model selection", () => {
 
 describe("bounded worker steps", () => {
   test("ordinary workers and research workers have smaller distinct loop allowances", () => {
-    expect(subagentRunLimits(false).maxSteps).toBe(8);
-    expect(subagentRunLimits(true).maxSteps).toBe(12);
-    expect(subagentRunLimits(true).maxInputTokens).toBe(64_000);
-    expect(subagentRunLimits(true).maxRunCostUsd).toBe(0.25);
-    expect(prepareSubagentStep(step).maxOutputTokens).toBe(4_000);
+    expect(subagentRunLimits(false, haiku).maxSteps).toBe(12);
+    expect(subagentRunLimits(true, haiku).maxSteps).toBe(20);
+    expect(subagentRunLimits(true, haiku).maxInputTokens).toBe(96_000);
+    expect(subagentRunLimits(true, haiku).maxRunCostUsd).toBe(1);
+    expect(prepareSubagentStep(step).maxOutputTokens).toBe(32_000);
   });
 
   test("total output reduces the next call's cap and forces a usable final response", () => {
     const next = prepareSubagentStep({
       ...step,
       stepNumber: 4,
-      steps: [{ usage: { outputTokens: 15_100 } }],
+      steps: [{ usage: { outputTokens: 127_100 } }],
     });
 
     expect(next.maxOutputTokens).toBe(900);
@@ -69,16 +71,16 @@ describe("bounded worker steps", () => {
   });
 
   test("the last allowed step wraps up without starting another tool cycle", () => {
-    expect(prepareSubagentStep({ ...step, stepNumber: 11 }).toolChoice).toBe("none");
-    expect(prepareSubagentStep({ ...step, research: false, stepNumber: 7 }).toolChoice).toBe(
+    expect(prepareSubagentStep({ ...step, stepNumber: 19 }).toolChoice).toBe("none");
+    expect(prepareSubagentStep({ ...step, research: false, stepNumber: 11 }).toolChoice).toBe(
       "none"
     );
-    expect(() => prepareSubagentStep({ ...step, stepNumber: 12 })).toThrow("allowance exhausted");
+    expect(() => prepareSubagentStep({ ...step, stepNumber: 20 })).toThrow("allowance exhausted");
   });
 
   test("exhausted or missing usage cannot start unbounded extra calls", () => {
     expect(() =>
-      prepareSubagentStep({ ...step, steps: [{ usage: { outputTokens: 16_000 } }] })
+      prepareSubagentStep({ ...step, steps: [{ usage: { outputTokens: 128_000 } }] })
     ).toThrow("allowance exhausted");
     expect(() =>
       prepareSubagentStep({
@@ -90,7 +92,7 @@ describe("bounded worker steps", () => {
   });
 
   test("large tool results and tool definitions are counted before another model call", () => {
-    const large = "a distinct piece of captured evidence. ".repeat(10_000);
+    const large = "a distinct piece of captured evidence. ".repeat(20_000);
 
     expect(() =>
       prepareSubagentStep({ ...step, messages: [{ role: "user", content: large }] })
@@ -100,7 +102,7 @@ describe("bounded worker steps", () => {
     );
   });
 
-  test("later steps compact oversized tool results and finish instead of raising the 24k limit", () => {
+  test("later steps compact oversized tool results and finish instead of raising the input limit", () => {
     const evidence = "captured evidence from a primary source. ".repeat(12_000);
     const messages = [
       { role: "user" as const, content: "Compare the lease options and cite the sources." },
@@ -167,7 +169,7 @@ describe("bounded worker steps", () => {
   });
 
   test("a later step with one huge assignment compacts; a single huge step-0 message still throws", () => {
-    const large = "a distinct piece of captured evidence. ".repeat(10_000);
+    const large = "a distinct piece of captured evidence. ".repeat(20_000);
     const prepared = prepareSubagentStep({
       ...step,
       stepNumber: 2,
@@ -199,20 +201,73 @@ function inputTokensCosting(modelId: string, usd: number): number {
   return Math.round((usd / getModelCost(modelId).inputPerMillion) * 1_000_000);
 }
 
-describe("per-run dollar ceiling", () => {
-  const haiku = models.anthropic.haiku.id;
+describe("output caps follow the model's price", () => {
+  test("cheap models get room to write; priced, unlisted and small-output models get less", () => {
+    const caps = (modelId: string) => {
+      const { maxOutputTokens, totalOutputTokens } = subagentRunLimits(true, modelId);
 
+      return [maxOutputTokens, totalOutputTokens];
+    };
+
+    expect(caps(haiku)).toEqual([32_000, 128_000]);
+    expect(caps(models.anthropic.sonnet.id)).toEqual([16_000, 48_000]);
+    expect(caps(models.anthropic.opus_5_5.id)).toEqual([16_000, 48_000]);
+    expect(caps("example/unlisted")).toEqual([16_000, 48_000]);
+    expect(caps("openai/gpt-oss-20b")[0]).toBe(8_000);
+  });
+
+  test("no step can spend past the ceiling, and tools stop while a report is affordable", () => {
+    for (const modelId of [
+      haiku,
+      models.anthropic.sonnet.id,
+      models.anthropic.opus_5_5.id,
+      "anthropic/claude-fable-5.2",
+    ]) {
+      const { outputPerMillion } = getModelCost(modelId);
+
+      for (const spentUsd of [0, 0.3, 0.6, 0.79, 0.9]) {
+        const next = prepareSubagentStep({
+          ...step,
+          modelId,
+          stepNumber: 1,
+          steps: [{ usage: { inputTokens: inputTokensCosting(modelId, spentUsd), outputTokens: 0 } }],
+        });
+        const worstUsd = spentUsd + (next.maxOutputTokens * outputPerMillion) / 1_000_000;
+
+        expect(worstUsd).toBeLessThanOrEqual(SUBAGENT_MAX_RUN_COST_USD);
+        expect(next.maxOutputTokens).toBeGreaterThanOrEqual(1_200);
+        if (spentUsd >= 0.8) expect(next.toolChoice).toBe("none");
+      }
+    }
+  });
+
+  test("a step names the limit that made it the last one", () => {
+    const at = (change: object) => prepareSubagentStep({ ...step, stepNumber: 1, ...change }).wrapUp;
+
+    expect(at({})).toBeUndefined();
+    expect(at({ stepNumber: 19 })).toBe("step_limit");
+    expect(at({ outOfTime: true })).toBe("time_limit");
+    expect(at({ steps: [{ usage: { outputTokens: 127_100 } }] })).toBe("output_limit");
+    expect(
+      at({ steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.85), outputTokens: 0 } }] })
+    ).toBe("cost_limit");
+    // A model too costly for tools answers in one step. Nothing was cut short.
+    expect(at({ stepNumber: 0, modelId: "anthropic/claude-fable-5.2" })).toBeUndefined();
+  });
+});
+
+describe("per-run dollar ceiling", () => {
   test("spend near 80% forces a tool-free wrap-up and spend past the ceiling stops the run", () => {
-    expect(SUBAGENT_MAX_RUN_COST_USD).toBe(0.25);
+    expect(SUBAGENT_MAX_RUN_COST_USD).toBe(1);
     const below = prepareSubagentStep({
       ...step,
       stepNumber: 1,
-      steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.16), outputTokens: 100 } }],
+      steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.7), outputTokens: 100 } }],
     });
     const wrapping = prepareSubagentStep({
       ...step,
       stepNumber: 1,
-      steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.21), outputTokens: 0 } }],
+      steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.81), outputTokens: 0 } }],
     });
 
     expect(below.toolChoice).toBeUndefined();
@@ -222,7 +277,7 @@ describe("per-run dollar ceiling", () => {
       prepareSubagentStep({
         ...step,
         stepNumber: 1,
-        steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 0.26), outputTokens: 0 } }],
+        steps: [{ usage: { inputTokens: inputTokensCosting(haiku, 1.01), outputTokens: 0 } }],
       })
     ).toThrow(/allowance exhausted \(cost \$/);
     expect(() =>
@@ -237,7 +292,7 @@ describe("per-run dollar ceiling", () => {
 
   test("another full step that would cross the ceiling finishes before that call", () => {
     const sonnet = models.anthropic.sonnet.id;
-    const spentUsd = 0.15;
+    const spentUsd = 0.75;
     const next = prepareSubagentStep({
       ...step,
       stepNumber: 1,

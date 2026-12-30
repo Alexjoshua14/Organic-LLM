@@ -27,6 +27,56 @@ that quote. User quotes are verified against the owned source message. Live outp
 at dispatch time. Identical attached content from the same source is delivered once; the
 manifest records `duplicateOf` for repeated items.
 
+## Read-only by default
+
+`access` is `"read"` unless the orchestrator sets `"write"`, which it should do only when the user
+asked for the change. A read-only run isn't given the tools that change things (filing or updating
+a ticket, commenting, starting a coding agent), so the limit doesn't depend on the brief's wording
+or on the model obeying it. Naming one of those tools in a read-only dispatch is refused. The same
+rule applies when the assignment is sized and when it runs, and an assignment saved without
+`access` reads only.
+
+A message the user sends straight to a subagent has write access. A dispatch chosen by the
+fallback router is read-only. The dispatch card says "read-only" or "can make changes".
+
+`WORKER_READ_TOOLS` in `lib/llm/subagents/worker/tool-access.ts` and
+`lib/llm/ergon-read-tools.ts` list the tools a read-only run keeps. A tool in neither counts as a
+write, so a new read tool needs an entry.
+
+One tool that sends something out is allowed in a read-only run: `report_organic_bug`, the opt-in
+product feedback tool. It takes no free text, only reports a failure the server saw in that run,
+and exists only for accounts that turned it on. A dispatch that names its own tool list still gets
+only the tools on that list.
+
+## A run that ends without a report
+
+Some runs finish their tools and then stop with only thinking, or nothing. The worker then makes
+one more request with the same instructions and tools, tool use off, the collected results, and a
+closing user turn that asks for the report. For Claude models all thinking is left out, because
+Claude rejects thinking replayed in a changed conversation and any request that ends on the
+assistant's turn. If that request fails or returns nothing, the run is marked blocked and says
+which step failed. It never repeats a tool call. Code: `lib/llm/subagents/worker/deliverable.ts`
+and `replay.ts`.
+
+## Resuming a stopped run
+
+When the user resumes a stopped assignment, a new message starts the next run. It keeps the
+assignment's goal ID, model, effort, tools, access, attached context and privacy setting, and it
+repeats the brief. Only the limits start again, so each resume can cost up to one run's ceiling.
+
+- **What carries over.** A run that stops short saves its tool calls and bounded results in its
+  reply's metadata, which is encrypted with the message and never sent to a model as it is. A resumed
+  run gets them back as tool results, labelled as evidence. A call that never answered says so, and
+  asks the run to check before repeating it.
+- **Compaction.** If the earlier work is over half the input limit, it is shortened before the first
+  step. Compacting inside a run ends its tool use; doing it first leaves the run able to work. This
+  only shortens text. It doesn't summarize with a model.
+- **A killed run** saves nothing, so its resume starts again from the brief. The resume first frees
+  the queue item, stream marker and lease that the dead run still held, even after Dismiss.
+  A recent dispatch stays active, and work still waiting for a slot keeps its place in the queue.
+
+Code: `lib/llm/subagents/threads/resume.ts`, `saved-work.ts` and `stopped-run.ts`.
+
 ## History and preflight
 
 `history: "continue"` is the default and preserves the recent worker-history prefix.
@@ -36,7 +86,7 @@ assignment and reloaded when queued work executes; missing selected history bloc
 instead of substituting newer messages. A fresh run cannot also select history IDs.
 
 Preflight uses the actual persona, registered tool schemas, selected history and assignment.
-The existing input limit is 24,000 estimated tokens, with 4,000 reserved for subsequent tool
+The input limit is 96,000 estimated tokens, with 4,000 reserved for subsequent tool
 results. An oversized assignment fails before queueing. No automatic summary call or implicit
 history removal occurs. `dryRun: true` returns the same manifest without creating a child,
 saving an assignment, queueing work, or consuming a dispatch allowance.
