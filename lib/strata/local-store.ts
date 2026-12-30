@@ -13,7 +13,7 @@ import {
   decryptStrataSectionFromLocalStorage,
   encryptStrataSectionForLocalStorage,
 } from "@/lib/crypto/strata-local-encryption";
-
+import { activeSession, titleOf } from "@/lib/strata/work/document";
 import { parseWork, serializeWork, storedWork } from "@/lib/strata/work/storage";
 
 const LOCAL_PAGES_KEY = "strata:pages:v1";
@@ -130,6 +130,7 @@ export async function getLocalStrataPage(pageId: string): Promise<StrataPageWith
 
       const metadata = stored.contentJson ?? null;
       const work = key === "refined_text" ? storedWork(metadata) : undefined;
+
       sections[key] = {
         key,
         content: decryptedContent,
@@ -166,6 +167,7 @@ export async function saveLocalStrataPage(
       const section = page.sections[key];
 
       const metadata = section.contentJson;
+
       encryptedSections[key] = {
         content: await encryptStrataSectionForLocalStorage(section.content, {
           pageId: page.page.id,
@@ -226,4 +228,46 @@ export async function saveLocalStrataPage(
   const withoutCurrent = pages.filter((p) => p.id !== nextPage.id);
 
   writeLocalPagesIndex([nextPage, ...withoutCurrent]);
+}
+
+/** The optional library filter needs one label from an existing backup. Avoid
+ * opening any other section or adding private names to the cleartext index. */
+export async function localWorkLabel(pageId: string, ownerId: string): Promise<string | null> {
+  const raw = safeParse<LocalPageData>(globalThis.localStorage.getItem(pageStorageKey(pageId)));
+
+  if (!raw?.page || raw.page.id !== pageId || raw.page.owner_id !== ownerId) return null;
+  const stored = storedWork(raw.sections?.refined_text?.contentJson ?? null);
+
+  if (!stored) return null;
+  const doc = parseWork(
+    await decryptStrataSectionFromLocalStorage(stored, {
+      pageId: `${pageId}:work`,
+      sectionKey: "refined_text",
+    })
+  );
+  const cook = activeSession(doc);
+
+  if (cook) {
+    const active = doc.versions.find((v) => v.id === cook.versionId);
+
+    if (active?.artifact.kind === "recipe") {
+      const recipe = active.artifact.recipe;
+
+      return `Resume cooking · Step ${cook.step + 1} of ${recipe.steps.length} · ${recipe.title}`;
+    }
+  }
+  const latest = doc.draft ?? doc.versions.at(-1);
+
+  if (latest) {
+    const title = titleOf(latest.artifact).trim();
+    const kind = { recipe: "Recipe", study: "Color study", note: "Note" }[latest.artifact.kind];
+
+    return [doc.draft ? "Draft" : `Version ${doc.versions.length}`, kind, title]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (doc.clips.length)
+    return doc.clips.length === 1 ? "1 saved excerpt" : `${doc.clips.length} saved excerpts`;
+
+  return doc.direction.trim() ? "Page preference" : null;
 }

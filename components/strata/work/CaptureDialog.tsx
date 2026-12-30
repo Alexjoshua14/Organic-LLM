@@ -26,6 +26,7 @@ import {
 import { clientRandomUUID } from "@/lib/client-uuid";
 import {
   attachCapture,
+  CaptureConflict,
   captureLinks,
   captureReply,
   recipeExcerpt,
@@ -177,7 +178,7 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
       if (fresh) {
         // A failed write can be retried on the same page, without creating a second one.
         setTargets({
-          ownerId,
+          ...targets,
           pages: [{ id: pageId, title: initial.page.title }, ...targets.pages],
         });
         setDestination(pageId);
@@ -214,7 +215,7 @@ export function CaptureDialog({ input, onClose }: { input: Input; onClose: () =>
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error && err.message.startsWith("This page already has a draft")
+        err instanceof CaptureConflict
           ? err.message
           : "Couldn’t confirm the save. Check the page before retrying."
       );

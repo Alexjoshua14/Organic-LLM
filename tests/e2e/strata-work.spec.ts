@@ -66,6 +66,10 @@ test("start, leave and resume a cooking session, then fork an earlier recipe", a
   await fill(page, "Notes for this cook", "Too salty");
   await snap(page, "cook");
   await page.getByRole("link", { name: "Strata", exact: true }).click();
+  await click(page, "Work on this device");
+  await expect(page.getByText("Resume cooking · Step 2 of 2 · Ginger broth")).toBeVisible();
+  await page.getByRole("searchbox", { name: "Find a page" }).fill("Ginger broth");
+  await snap(page, "library");
   await page.getByRole("link", { name: /Lunch experiments/ }).click();
   await expect(page.getByText("Step 2 of 2")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Ginger/ })).toBeChecked();
@@ -532,4 +536,38 @@ test("compare a different day three and keep only a chosen change and one unreso
     passages: [],
     freshReader: true,
   });
+});
+
+test("a lost save response followed by a retry creates one page and one excerpt", async ({
+  page,
+}) => {
+  await open(page, false, "#/rabbit");
+  const stored = buildStrataPageDefaults(
+    "00000000-0000-4000-8000-000000000008",
+    "Retry",
+    "00000000-0000-4000-8000-000000000001"
+  );
+  stored.page.revision = 0;
+  let creates = 0;
+  let writes = 0;
+  await page.route("**/fixture/page", async (route) => {
+    const req = route.request();
+    if (req.method() === "PUT" && !req.postDataJSON().id) creates++;
+    if (req.method() !== "POST") return route.fulfill({ json: stored });
+    const changes = req.postDataJSON() as StrataChanges;
+    writes++;
+    for (const section of changes.sections) stored.sections[section.key] = section;
+    stored.page.revision = 1;
+    await route.abort("connectionreset");
+  });
+  await click(page, "Bring to Strata");
+  await fill(page, "Page title", "Retry");
+  await click(page, "Save and open");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t confirm");
+  await expect(page.getByLabel("Destination")).toHaveValue(stored.page.id);
+  await expect(page.getByLabel("Destination").locator('option[value="new"]')).toHaveCount(1);
+  await click(page, "Save and open");
+  await expect(page.getByText("Page material · 1")).toBeVisible();
+  expect(creates).toBe(1);
+  expect(writes).toBe(1);
 });

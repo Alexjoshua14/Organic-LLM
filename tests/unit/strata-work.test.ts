@@ -5,7 +5,7 @@ import * as backend from "@/lib/supabase/server";
 import * as crypto from "@/lib/crypto/message-encryption";
 import { getStrataPageById, saveStrataDocument } from "@/data/supabase/strata";
 import { buildStrataPageDefaults } from "@/lib/schemas/strata";
-import { getLocalStrataPage, saveLocalStrataPage } from "@/lib/strata/local-store";
+import { getLocalStrataPage, saveLocalStrataPage, localWorkLabel } from "@/lib/strata/local-store";
 import { resolveEditorStart } from "@/lib/strata/editor-document";
 import {
   activeSession,
@@ -121,6 +121,10 @@ test("a device backup encrypts the work, keeps other fields intact and rejects d
     expect(bytes).not.toContain("Separate synthesis");
     const loaded = await getLocalStrataPage(pageId);
     expect(loaded?.sections).toEqual(data.sections);
+    expect(await localWorkLabel(pageId, owner)).toBe(
+      "Resume cooking · Step 1 of 2 · Field kitchen"
+    );
+    expect(await localWorkLabel(pageId, "another-owner")).toBeNull();
     expect(resolveEditorStart(data, loaded, true, false).kind).toBe("ready");
     const damaged = JSON.parse(bytes);
     damaged.sections.refined_text.contentJson.work = damaged.sections.refined_text.content;

@@ -9,7 +9,15 @@ import { type StrataPage } from "@/lib/schemas/strata";
 import { formatStrataLibraryDate } from "@/lib/strata/library-presentation";
 import { cn } from "@/lib/utils";
 
-export function StrataPageCard({ page, deviceOnly }: { page: StrataPage; deviceOnly: boolean }) {
+export function StrataPageCard({
+  page,
+  deviceOnly,
+  resume,
+}: {
+  page: StrataPage;
+  deviceOnly: boolean;
+  resume?: string;
+}) {
   const dateLabel = formatStrataLibraryDate(page.updated_at);
 
   return (
@@ -31,6 +39,7 @@ export function StrataPageCard({ page, deviceOnly }: { page: StrataPage; deviceO
           >
             {page.title}
           </h3>
+          {resume && <p className="text-sm text-muted-foreground wrap-anywhere">{resume}</p>}
           <p className="flex flex-wrap items-center gap-inline-sm text-xs text-muted-foreground @3xl:hidden">
             {deviceOnly && <span>On device</span>}
             <time suppressHydrationWarning dateTime={page.updated_at}>

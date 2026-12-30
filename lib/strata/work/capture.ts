@@ -90,14 +90,28 @@ export function recipeExcerpt(recipe: RecipeCardBody) {
   return recipeCardToMarkdown({ ...recipe, type: "recipe-card", version: 1 });
 }
 
+export class CaptureConflict extends Error {}
+
 export function attachCapture(page: StrataPageWithSections, input: Clip, recipe?: RecipeCardBody) {
   const clip = ClipSchema.parse(input);
   const section = page.sections.refined_text;
   const work = workFromSection(section) ?? emptyWork();
 
-  if (work.clips.some((c) => c.id === clip.id)) return page;
+  const existing = work.clips.find((c) => c.id === clip.id);
+  if (existing) {
+    if (
+      JSON.stringify(existing) !== JSON.stringify(clip) ||
+      (recipe && !work.draft?.sourceIds.includes(clip.id))
+    )
+      throw new CaptureConflict(
+        "An earlier copy was saved. Check the page before adding a changed excerpt."
+      );
+    return page;
+  }
   if (recipe && work.draft)
-    throw new Error("This page already has a draft. Save just the excerpt or choose another page.");
+    throw new CaptureConflict(
+      "This page already has a draft. Save just the excerpt or choose another page."
+    );
 
   const next = {
     ...work,

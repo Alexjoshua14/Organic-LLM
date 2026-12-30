@@ -50,6 +50,7 @@ test("linking excerpts is idempotent and never silently feeds Strata generation 
   const initial = buildStrataPageDefaults("id", "Page", "owner");
   const next = attachCapture(initial, clip, recipe);
   expect(attachCapture(next, clip)).toBe(next);
+  expect(() => attachCapture(next, { ...clip, body: "Now changed" })).toThrow("earlier copy");
   expect(generationSnapshot(next.sections)).toEqual(generationSnapshot(initial.sections));
   expect(() => attachCapture(next, { ...clip, id: crypto.randomUUID() }, recipe)).toThrow(
     "already has a draft"

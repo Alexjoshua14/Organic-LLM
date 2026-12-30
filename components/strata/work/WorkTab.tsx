@@ -431,7 +431,10 @@ export function WorkTab({
                     value={view === "draft" ? draft : view === "version" ? selected : undefined}
                     onDraft={view === "draft" ? edit : undefined}
                     onAdd={onAddSources}
-                    onRemove={(id) => update((current) => removeClip(current, id))}
+                    onRemove={(id) => {
+                      setUndo(undefined);
+                      update((current) => removeClip(current, id));
+                    }}
                   />
                 </aside>
               </div>

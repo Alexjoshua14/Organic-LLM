@@ -33,6 +33,7 @@ import {
   getLocalOnlyMode,
   getLocalStrataPage,
   listLocalStrataPages,
+  localWorkLabel,
   saveLocalStrataPage,
 } from "@/lib/strata/local-store";
 import { strataBrowserChrome } from "@/lib/strata/workspace-layout";
@@ -111,6 +112,14 @@ export function StrataBrowser({
 }) {
   const router = useRouter();
   const [device, setDevice] = useState<StrataPage[]>([]);
+  const [filterWork, setFilterWork] = useState(false);
+  const [summaries, setSummaries] = useState<{
+    owner: string;
+    labels: Map<string, string>;
+    skipped: boolean;
+  }>();
+  const onlyWork = filterWork && !readOnly;
+  const work = onlyWork && summaries?.owner === ownerId ? summaries : undefined;
   const [storageError, setStorageError] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
@@ -174,13 +183,55 @@ export function StrataBrowser({
     );
   }, [device, pages, alphabetical, titles]);
 
+  useEffect(() => {
+    if (!onlyWork) return;
+    let cancelled = false;
+
+    async function loadLabels() {
+      const available = new Set(
+        entries.filter(({ page }) => page.owner_id === ownerId).map(({ page }) => page.id)
+      );
+      const labels = new Map<string, string>();
+      let skipped = false;
+      const local = await listLocalStrataPages();
+
+      for (const page of local) {
+        if (cancelled) return;
+        if (page.owner_id !== ownerId || !available.has(page.id)) continue;
+        try {
+          const label = await localWorkLabel(page.id, ownerId);
+
+          if (label) labels.set(page.id, label);
+        } catch {
+          skipped = true;
+        }
+      }
+      if (!cancelled) setSummaries({ owner: ownerId, labels, skipped });
+    }
+    void loadLabels().catch(() => {
+      if (!cancelled) setSummaries({ owner: ownerId, labels: new Map(), skipped: true });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, onlyWork, ownerId]);
   const visible = useMemo(() => {
     const term = query.toLocaleLowerCase().trim();
 
-    return term
-      ? entries.filter(({ page }) => page.title.toLocaleLowerCase().includes(term))
-      : entries;
-  }, [entries, query]);
+    if (!term && !onlyWork) return entries;
+
+    return entries.filter(({ page }) => {
+      const label = work?.labels.get(page.id);
+
+      return (
+        (!onlyWork || label) &&
+        (!term ||
+          page.title.toLocaleLowerCase().includes(term) ||
+          label?.toLocaleLowerCase().includes(term))
+      );
+    });
+  }, [entries, query, onlyWork, work]);
   const untitled = useMemo(
     () => visible.filter(({ page }) => isUntitledStrataTitle(page.title)),
     [visible]
@@ -300,6 +351,21 @@ export function StrataBrowser({
                   placeholder="Find a page"
                 />
               </label>
+              {!readOnly && (
+                <Button
+                  variant={onlyWork ? "default" : "outline"}
+                  type="button"
+                  aria-pressed={onlyWork}
+                  className="organic-lumen-interactive min-h-11 rounded-full"
+                  onClick={() => {
+                    setLimit(PAGE_BATCH_SIZE);
+                    setSummaries(undefined);
+                    setFilterWork(!filterWork);
+                  }}
+                >
+                  Work on this device
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -383,11 +449,23 @@ export function StrataBrowser({
           </p>
         )}
 
-        {visible.length ? (
+        {onlyWork && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {!work
+              ? "Reading device copies…"
+              : "Showing the last activity saved here. Synced pages may have newer changes."}
+            {work?.skipped && " Some device copies could not be read."}
+          </p>
+        )}
+        {onlyWork && !work ? null : visible.length ? (
           <>
             <ul className="min-w-0 rounded-xl border border-border/50 bg-background/55 px-inset-sm py-inset-xs backdrop-blur-sm dark:bg-background/40">
               {visible.slice(0, limit).map((entry) => (
-                <StrataPageCard key={entry.page.id} {...entry} />
+                <StrataPageCard
+                  key={entry.page.id}
+                  {...entry}
+                  resume={work?.labels.get(entry.page.id)}
+                />
               ))}
             </ul>
             {limit < visible.length && (
@@ -402,7 +480,21 @@ export function StrataBrowser({
           </>
         ) : (
           <div className="flex flex-wrap items-center gap-inline-sm border-t border-border/50 py-inset-xl text-sm text-muted-foreground">
-            {!entries.length ? (
+            {onlyWork && !work?.labels.size ? (
+              <>
+                No work in these device copies.
+                <Button
+                  variant="ghost"
+                  className="organic-lumen-interactive min-h-11 rounded-full"
+                  onClick={() => {
+                    setFilterWork(false);
+                    setSummaries(undefined);
+                  }}
+                >
+                  Show all pages
+                </Button>
+              </>
+            ) : !entries.length ? (
               readOnly ? (
                 "No synced pages."
               ) : (
