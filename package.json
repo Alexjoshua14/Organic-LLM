@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "dev:full": "concurrently -k -n APP,WEBHOOK \"bun run dev\" \"bun run webhook:local\"",
-    "prebuild": "cd llm/morph-physics && bun install && bun run build",
+    "prebuild": "if [ -d llm/design/node_modules ]; then bun install --cwd llm/design --frozen-lockfile; fi && cd llm/morph-physics && bun install && bun run build",
     "build": "bun scripts/release-notes.ts snapshot && next build",
     "start": "next start",
     "lint": "eslint . --fix",
