@@ -33,7 +33,7 @@ See [deployment and encryption notes](../../docs/memory-feedback.md) for both SQ
 
 ## Verification
 
-Run `bun run test:unit` and `bun run test:integration` using the standard preloads. Run `bash scripts/test-memory-lifecycle-db.sh` with the existing local Postgres 17 Docker image for standalone SQL checks. The database CI job also exercises the migrations inside its disposable Supabase fixture.
+Run `bun run test:unit` and `bun run test:integration` using the standard preloads. Run `bash scripts/test-memory-lifecycle-db.sh` with the existing local Postgres 17 Docker image for standalone SQL checks. To check an entire offline run across a database restart, use `bun run test:unit tests/fixtures/memory-evaluation-postgres.test.ts` with the same image. The database CI job also exercises the migrations inside its disposable Supabase fixture.
 
 | Coverage | Tests |
 | --- | --- |
