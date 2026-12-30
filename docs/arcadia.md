@@ -55,6 +55,23 @@ activity appears at the end of the thread. Older rows with no matching live snap
 loop or transcript fetch. Rendering lives in `components/chat/subagent-activity.tsx` and
 `chat-thread.tsx`; dispatch validation lives in `lib/arcadia/multitask/inline-dispatches.ts`.
 
+**Stopped subagents.** A run that fails, is killed or hits a limit reads "Needs attention" until the
+user acts on it. Its row says why it stopped and offers **Dismiss** and **Resume**; the strip has its
+own Dismiss.
+
+- **Dismiss** sets the subagent to idle. Its thread, its messages and the reason all stay, and Resume
+  moves inside the row.
+- **Resume** runs the same assignment again with fresh limits, starting from what the stopped run had
+  gathered. The row goes live again rather than a second one appearing. It is also offered when a run
+  reported early because of a limit. It isn't offered when a tool needs approval, because the run
+  would stop at the same place.
+- Both send the status timestamp shown on the board to
+  `POST /api/chat/[id]/arcadia/subagents/[subagentThreadId]`. The server checks it on arrival and
+  again when updating the row. An old tab can't overwrite a newer run, and two clicks start one run.
+  Resume passes the same message limit and plan budget as sending a message.
+- The buttons live in `components/chat/subagent-stop-actions.tsx`. What a resumed run is given is in
+  [Subagent dispatch context](./aion/subagent-context.md#resuming-a-stopped-run).
+
 **Layout.** Multiagent view is stored per thread (`threads.arcadia_multitask_view`). The
 per-user Quick Settings switch **Arcadia multiagent** (default on) decides it once, on the
 server, when an Arcadia thread is created: the switch is mirrored into the `core_input`
