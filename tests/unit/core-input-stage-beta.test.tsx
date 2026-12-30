@@ -326,9 +326,11 @@ test("Stage's voice call and screen context send presentations the server accept
       <Stage />
     </VoiceSessionProvider>
   );
-  const start = () => app.getByRole("button", { name: "Start voice session" });
-  await waitFor(() => expect(start().hasAttribute("disabled")).toBe(false));
-  fireEvent.click(start());
+  // As in stageLoaded, avoid traversing the entire canvas on every DOM mutation.
+  await waitFor(() =>
+    expect(app.container.querySelector<HTMLButtonElement>('button[aria-label="Start voice session"]')?.disabled).toBe(false)
+  );
+  fireEvent.click(app.getByRole("button", { name: "Start voice session" }));
   await waitFor(() => expect(harness.callsTo("session")).toHaveLength(1));
   const session = harness.callsTo("session")[0].body;
   expect(session.stageSettings).toMatchObject({

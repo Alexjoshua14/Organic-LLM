@@ -11,6 +11,7 @@ import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-opti
 import { KNOWLEDGE_INJECTION_GUARDRAIL, KNOWLEDGE_SYSTEM_PROMPT } from "@/lib/knowledge/prompts";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
 import { eligibleDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
@@ -115,17 +116,17 @@ ${memoriesBlock}`;
 
   if (!(await memoryStillCurrent(sbUserId.data, permit))) return changed();
   try {
+    const hooks = await createAuthenticatedLlmBudgetHooks({
+      modelId: budgetModelId(KNOWLEDGE_MODEL),
+      operation: "/api/profile/knowledge",
+    });
     const result = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(KNOWLEDGE_MODEL),
-        operation: "/api/profile/knowledge",
-      })),
+      ...guardMemoryDispatch(sbUserId.data, permit, hooks),
       model: KNOWLEDGE_MODEL,
       instructions: system,
       prompt,
       maxOutputTokens: 900,
       providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
-      maxRetries: 0,
       abortSignal: req.signal,
     });
 
