@@ -218,7 +218,16 @@ export type ChatProps = {
   assistantSession?: StrataPageAssistantSession | null;
 };
 
-export const Chat: React.FC<ChatProps> = ({
+/** Session pages opt into lab actions. The shared chat itself also runs in
+ * standalone surfaces with no account provider or access to Strata. */
+export function SessionChat(props: ChatProps) {
+  const { visible } = useGatewayVisibility();
+
+  return <Chat {...props} canCapture={visible === true} />;
+}
+
+export const Chat: React.FC<ChatProps & { canCapture?: boolean }> = ({
+  canCapture = false,
   chatData,
   initialComposerSettings,
   endpoint,
@@ -241,7 +250,6 @@ export const Chat: React.FC<ChatProps> = ({
         ? "chat"
         : null;
   const { refreshSidebarChats } = useSharedChatContext();
-  const { visible: canUseStrata } = useGatewayVisibility();
   /**
    * The unified persona rides along on the main chat and Arcadia (no `persona` prop); the
    * single-purpose personas (Remy, Strata, Aion…) keep their own voice.
@@ -1179,7 +1187,7 @@ export const Chat: React.FC<ChatProps> = ({
                   >
                     <ChatThread
                       aiActionPayload={aiAction}
-                      canCapture={canUseStrata === true}
+                      canCapture={canCapture}
                       chatId={id}
                       openAtLatest={threadSurface ? hydrated : undefined}
                       compactionNotice={compactionNotice}

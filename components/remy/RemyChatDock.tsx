@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 
-import { Chat } from "@/components/chat/chat";
+import { SessionChat } from "@/components/chat/chat";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/third-party/ui/sheet";
 import { ensureRemyPlannerThread } from "@/lib/remy/planner-thread";
 import { cn } from "@/lib/utils";
@@ -114,7 +114,7 @@ export function RemyChatDock({ open, onOpenChange, initialDraft, askContext }: R
             </p>
           ) : null}
           {chatData ? (
-            <Chat chatData={chatData} initialDraft={composerDraft} persona="remy" />
+            <SessionChat chatData={chatData} initialDraft={composerDraft} persona="remy" />
           ) : null}
         </div>
       </SheetContent>

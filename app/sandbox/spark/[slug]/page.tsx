@@ -4,7 +4,7 @@ import { UIMessage } from "ai";
 import { cache } from "react";
 
 import Page from "@/components/layout/page";
-import { Chat } from "@/components/chat/chat";
+import { SessionChat } from "@/components/chat/chat";
 import { loadChat } from "@/lib/chat/chat-store";
 import { generateChatTitle } from "@/lib/llm/chat-helpers";
 import { updateChatTitle } from "@/data/supabase/chat";
@@ -81,7 +81,7 @@ export default async function ChatPage({
 
   return (
     <Page>
-      <Chat
+      <SessionChat
         chatData={chatData}
         endpoint="/api/chat/spark"
         initialMessage={initialMessage}

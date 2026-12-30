@@ -8,7 +8,7 @@ import { ChatLoadError } from "./chat-load-error";
 import Page from "@/components/layout/page";
 import { readCoreInputInitialSettings } from "@/lib/core-input/server-settings";
 import { coreInputScopes } from "@/lib/core-input/scopes";
-import { Chat } from "@/components/chat/chat";
+import { SessionChat } from "@/components/chat/chat";
 import { PerfServerPhases } from "@/components/perf/perf-server-phases";
 import { loadChat } from "@/lib/chat/chat-store";
 import { PERF_DURATIONS, PERF_PHASES } from "@/lib/perf/journeys";
@@ -93,7 +93,7 @@ export default async function ChatPage({
       <PerfServerPhases journey="to-chat" phases={getPhaseCollector()} />
       <Page>
         <div className="w-full h-full">
-          <Chat
+          <SessionChat
             initialComposerSettings={initialComposerSettings}
             chatData={chatData}
             initialDraft={draft}

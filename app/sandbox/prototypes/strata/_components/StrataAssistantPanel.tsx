@@ -17,7 +17,7 @@ function OpeningAssistant() {
   );
 }
 
-const Chat = dynamic(() => import("@/components/chat/chat").then((module) => module.Chat), {
+const Chat = dynamic(() => import("@/components/chat/chat").then((module) => module.SessionChat), {
   loading: OpeningAssistant,
 });
 

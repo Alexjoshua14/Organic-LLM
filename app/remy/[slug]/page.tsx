@@ -1,7 +1,7 @@
 import { UIMessage } from "ai";
 
 import Page from "@/components/layout/page";
-import { Chat } from "@/components/chat/chat";
+import { SessionChat } from "@/components/chat/chat";
 import { loadChat } from "@/lib/chat/chat-store";
 import { getNMessages } from "@/data/supabase/chat";
 import { Thread } from "@/lib/schemas/chat";
@@ -42,7 +42,7 @@ export default async function RemyPage({
   return (
     <Page>
       <div className="max-w-[calc(100dvw-2rem)] md:max-w-[calc(100dvw-18rem)] lg:max-w-4xl w-full h-full">
-        <Chat chatData={chatData} initialMessage={initialMessage} persona="remy" />
+        <SessionChat chatData={chatData} initialMessage={initialMessage} persona="remy" />
       </div>
     </Page>
   );
