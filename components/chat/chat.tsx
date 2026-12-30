@@ -1374,6 +1374,7 @@ export const Chat: React.FC<ChatProps> = ({
               {composerSlot}
               {!btw.isOpen && !tuningOpen ? (
                 <UsageLimitStrip
+                  className={overlayComposer ? "bg-background" : undefined}
                   view={spendLimit.view}
                   onTryNow={spendLimit.tryNow}
                   onWaitForMe={spendLimit.waitForMe}
