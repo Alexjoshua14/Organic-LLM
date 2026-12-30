@@ -1,20 +1,22 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as ai from "ai";
 import { NoObjectGeneratedError } from "ai";
-import * as budgetHooks from "@/lib/plans/llm-budget-hooks";
 import * as memoryOperations from "@/lib/memory/operations";
 import * as metrics from "@/lib/llm/metrics";
 import * as profiles from "@/data/supabase/profiles";
+import { mockAllowedAuthenticatedBudget } from "../helpers/llm-budget";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 
-import {
+// Install the offline owner budget before the generator binds its hooks.
+const restoreBudget = mockAllowedAuthenticatedBudget();
+const {
   clampText,
   generateProfileFromMemory,
   normalizePlan,
   PROFILE_MODEL_SCHEMAS,
   salvageTruncatedSection,
   toProfileSection,
-} from "@/lib/profile-generation";
+} = await import("@/lib/profile-generation");
 
 const { asSchema } = ai;
 
@@ -172,9 +174,6 @@ const restores: Array<() => void> = [];
 beforeAll(() => {
   restores.push(
     mockModulePreservingReal("ai", ai, { generateText: fakeGenerateText }),
-    mockModulePreservingReal("@/lib/plans/llm-budget-hooks", budgetHooks, {
-      createOwnerLlmBudgetHooks: async () => ({}),
-    }),
     mockModulePreservingReal("@/lib/memory/operations", memoryOperations, {
       searchMemoriesForUser: async () => ({ data: { results: memories }, error: null }),
     }),
@@ -191,6 +190,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const restore of restores) restore();
+  restoreBudget();
 });
 
 const run = () =>
