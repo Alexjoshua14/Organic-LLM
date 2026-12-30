@@ -19,7 +19,6 @@ function tiptap() {
   editor.setAttribute("role", "textbox");
   editor.setAttribute("contenteditable", "true");
   editor.append(paragraph);
-  document.body.append(editor);
 
   return { editor, paragraph };
 }
