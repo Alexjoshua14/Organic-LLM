@@ -1,11 +1,18 @@
 import type { UIMessage } from "ai";
 import type { SubagentContext } from "./context-items";
+import type { SavedSubagentWork } from "./saved-work";
 import type { SubagentModelTier } from "@/lib/llm/subagents/orchestrator/cost-policy";
 import type { SubagentAccess } from "@/lib/llm/subagents/worker/tool-access";
 import type { ContextBudgetUsage } from "@/lib/chat/context-budget";
 import type { ChatEffortLevel } from "@/lib/schemas/chat-effort";
 
 import { randomUUID } from "crypto";
+
+import {
+  describeSubagentFinish,
+  isSubagentFinishReason,
+  type SubagentFinishReason,
+} from "./finish-reason";
 
 /**
  * Message conventions inside a subagent's own thread. The orchestrator's assignment arrives as a
@@ -39,6 +46,8 @@ export type SubagentGoalMessageMetadata = {
   access?: SubagentAccess;
   /** Encrypted with the assignment; metadata is excluded from model conversion. */
   subagentContext?: SubagentContext;
+  /** The user asked a stopped run to carry on. Same goal id, new message and new limits. */
+  resumed?: true;
 };
 
 export type SubagentReplyMessageMetadata = {
@@ -46,8 +55,22 @@ export type SubagentReplyMessageMetadata = {
   goalId: string;
   modelId: string;
   failed?: true;
+  /** Why the run ended. Older replies omit it. */
+  finishReason?: SubagentFinishReason;
+  /** What the run had gathered when it stopped short. Only a resumed run reads it. */
+  work?: SavedSubagentWork;
   contextUsage?: ContextBudgetUsage;
 };
+
+/** How the run behind a reply ended, or null when it just finished or never said. */
+export function subagentReplyFinish(message: UIMessage | undefined): string | null {
+  const metadata = message?.metadata as Partial<SubagentReplyMessageMetadata> | undefined;
+
+  return metadata?.source === SUBAGENT_REPLY_MESSAGE_SOURCE &&
+    isSubagentFinishReason(metadata.finishReason)
+    ? describeSubagentFinish(metadata.finishReason, metadata.failed !== true)
+    : null;
+}
 
 /** Plain text of a UI message (text parts only). */
 export function uiMessageText(message: UIMessage, trim = true): string {
@@ -123,6 +146,8 @@ export function buildSubagentReplyMessage(args: {
   goalId: string;
   modelId: string;
   failed?: boolean;
+  finishReason?: SubagentFinishReason;
+  work?: SavedSubagentWork;
   id?: string;
   toolParts?: UIMessage["parts"];
   contextUsage?: ContextBudgetUsage;
@@ -135,6 +160,8 @@ export function buildSubagentReplyMessage(args: {
       goalId: args.goalId,
       modelId: args.modelId,
       ...(args.failed ? { failed: true as const } : {}),
+      ...(args.finishReason ? { finishReason: args.finishReason } : {}),
+      ...(args.work ? { work: args.work } : {}),
       ...(args.contextUsage ? { contextUsage: args.contextUsage } : {}),
     },
     parts: [...(args.toolParts ?? []), { type: "text", text: args.text }],

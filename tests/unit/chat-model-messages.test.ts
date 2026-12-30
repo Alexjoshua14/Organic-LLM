@@ -120,6 +120,50 @@ test("a follow-up drops Claude's signed thinking and keeps other providers' reas
   expect(history[1].parts[0]).toBe(claudeThinking);
 });
 
+test("a Gemini follow-up keeps the thought signature on the original Gen UI call", async () => {
+  const block = {
+    type: "measure",
+    version: 1,
+    title: "Range",
+    domain: { min: 0, max: 10 },
+    rows: [{ id: "a", label: "A", range: [2, 5] }],
+  };
+  const messages = await convertChatModelMessages([
+    { id: "u1", role: "user", parts: [{ type: "text", text: "Show the range." }] },
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-render_gen_ui",
+          toolCallId: "chart",
+          state: "output-available",
+          input: { block },
+          output: { block },
+          callProviderMetadata: { google: { thoughtSignature: "chart-signature" } },
+        },
+      ],
+    },
+    { id: "u2", role: "user", parts: [{ type: "text", text: "What were the limits?" }] },
+  ]);
+
+  expect(messages[1]).toMatchObject({
+    role: "assistant",
+    content: [
+      {
+        type: "tool-call",
+        toolCallId: "chart",
+        input: { block },
+        providerOptions: { google: { thoughtSignature: "chart-signature" } },
+      },
+    ],
+  });
+  expect(messages[2]).toMatchObject({
+    role: "tool",
+    content: [{ type: "tool-result", toolCallId: "chart" }],
+  });
+});
+
 test("a turn that stopped while still thinking is left out instead of sent empty", async () => {
   const messages = await convertChatModelMessages([
     { id: "u1", role: "user", parts: [{ type: "text", text: "Which route?" }] },

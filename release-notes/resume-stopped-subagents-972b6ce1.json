@@ -1,0 +1,5 @@
+{
+  "title": "Resume or dismiss a subagent that stopped",
+  "detail": "When a subagent hits a limit, its row says why. Resume carries on from what it had already found, with fresh limits. Dismiss clears “Needs attention” and keeps its work.",
+  "path": "components/chat/subagent-stop-actions.tsx"
+}

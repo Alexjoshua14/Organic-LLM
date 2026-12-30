@@ -1,10 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+
+import { buildComponentPage } from "../fixtures/component-browser";
 
 /**
  * Compact CoreInput in a real browser engine: the real editor, reflow logic, buttons and the
@@ -17,51 +15,16 @@ import { expect, test } from "@playwright/test";
  * And one behaviour: a tap on the composer's empty space focuses the draft.
  */
 
-let directory: string;
-let javascript: string;
-let css: string;
-
-const html = () => `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${css}</style>
-<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif}</style>
-</head><body class="bg-background text-foreground"><div id="root"></div>
-<script src="/fixture.js"></script></body></html>`;
+// The empty row depends on actual glyph widths. Use the app's Satoshi faces so a runner's
+// system font can't put the same 375px phone on the opposite side of the wrap boundary.
+let open: ReturnType<typeof buildComponentPage>;
 
 test.beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "organic-composer-reflow-"));
-  const script = join(directory, "fixture.js");
-  const sheet = join(directory, "app.css");
-
-  execFileSync("bun", [
-    "tests/fixtures/build-browser-fixture.ts",
-    "tests/fixtures/composer-reflow-harness.tsx",
-    script,
-  ]);
-  execFileSync("bun", [
-    "tests/fixtures/build-app-css.ts",
-    sheet,
-    "components/chat/core-input/compact.css",
-    "components/chat/core-input/editor/composer-editor.css",
-  ]);
-  javascript = readFileSync(script, "utf8");
-  css = readFileSync(sheet, "utf8");
-});
-
-test.afterAll(() => {
-  if (directory) rmSync(directory, { recursive: true, force: true });
+  open = buildComponentPage("tests/fixtures/composer-reflow-harness.tsx");
 });
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/*", (route) => {
-    const isScript = route.request().url().endsWith("fixture.js");
-
-    return route.fulfill({
-      contentType: isScript ? "text/javascript" : "text/html",
-      body: isScript ? javascript : html(),
-    });
-  });
-  await page.goto("http://composer-reflow.test");
+  await open(page, false, "");
   await expect(page.locator('[data-row] [role="textbox"]')).toBeVisible();
   // Count every layout change on the row from here on.
   await page.evaluate(() => {
@@ -239,8 +202,7 @@ test.describe("phone (touch)", () => {
     page,
   }) => {
     await page.locator('[data-row] [role="textbox"]').click();
-    // Short enough for one line in any font. Without Satoshi (CI) the placeholder alone may
-    // stack the empty composer; the word brings it back once typing rests.
+    // Start with a draft that fits comfortably beside the buttons.
     await page.keyboard.type("A thought");
     await page.waitForTimeout(SETTLE_MS);
     expect(await stacked(page)).toBe(false);
@@ -324,6 +286,83 @@ test.describe("phone (touch)", () => {
     await expect(draft).toHaveText("Dictated words");
     await page.keyboard.type("!");
     await expect(draft).toHaveText("Dictated words!");
+  });
+
+  test("a wider fallback font does not leave a fitting hint stacked", async ({ page }) => {
+    const row = page.locator("[data-row]");
+    let releaseFont!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFont = resolve;
+    });
+
+    await page.route("**/late.woff2", async (route) => {
+      await gate;
+      await route.fulfill({
+        path: "public/fonts/Satoshi-Regular.woff2",
+        contentType: "font/woff2",
+      });
+    });
+    const requested = page.waitForRequest("**/late.woff2");
+
+    try {
+      await page.addStyleTag({
+        content: `@font-face{font-family:Late;src:url(/late.woff2);font-display:swap}
+        [data-row] .editor-surface p { font-family: Late, monospace }`,
+      });
+      await requested;
+      // Narrow in Satoshi, wider than the row in a monospaced fallback.
+      await page.evaluate(() => {
+        (window as unknown as { __setPlaceholder: (text: string) => void }).__setPlaceholder(
+          "I will fill this in"
+        );
+      });
+      await expect(row).toHaveAttribute("data-expanded", "true");
+    } finally {
+      releaseFont();
+    }
+    await page.evaluate(async () => {
+      await document.fonts.load("1em Late");
+      await document.fonts.ready;
+    });
+    await frames(page, 3);
+    expect(await stacked(page)).toBe(false);
+    expect(await flips(page)).toBe(2);
+  });
+
+  test("the same empty hint fits before and after crossing its wrap boundary", async ({ page }) => {
+    const row = page.locator("[data-row]");
+    const hint = page.locator('[data-row] [role="textbox"] p').first();
+
+    await expect(row).toHaveAttribute("data-expanded", "false");
+    // Measure the actual text with the browser. The placeholder is a pseudo-element, so
+    // use a sibling with the same inherited type, outside the contenteditable.
+    const spare = await hint.evaluate((line) => {
+      const label = document.createElement("span");
+      const style = getComputedStyle(line, "::before");
+
+      label.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+      label.style.fontFamily = style.fontFamily;
+      label.style.fontSize = style.fontSize;
+      label.style.fontWeight = style.fontWeight;
+      label.textContent = line.dataset.placeholder!;
+      document.body.append(label);
+      const room = line.getBoundingClientRect().width - label.getBoundingClientRect().width;
+
+      label.remove();
+
+      return room;
+    });
+    const size = page.viewportSize()!;
+
+    expect(spare).toBeGreaterThan(0);
+    const boundary = size.width - Math.floor(spare);
+
+    await page.setViewportSize({ ...size, width: boundary - 1 });
+    await expect(row).toHaveAttribute("data-expanded", "true");
+    await page.setViewportSize({ ...size, width: boundary });
+    await expect(row).toHaveAttribute("data-expanded", "false");
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await flips(page)).toBe(2);
   });
 
   test("a new placeholder (a /btw side question) shows, labels the draft and is measured", async ({

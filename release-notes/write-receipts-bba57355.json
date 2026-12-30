@@ -1,0 +1,5 @@
+{
+  "title": "“Saved” now means it was checked",
+  "detail": "Memories, tickets, tasks and rabbit holes are checked after saving. If a save can’t be confirmed, you’re told it’s pending instead of done.",
+  "path": "lib/llm/write-receipts.ts"
+}

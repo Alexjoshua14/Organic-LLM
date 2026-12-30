@@ -5,7 +5,13 @@ import { StrictMode, useEffect } from "react";
 import { render } from "../helpers/render";
 
 import { usePerfSession } from "@/hooks/use-perf-session";
-import { isPerfEnabled, setPerfEnabled, setPerfSessionAllowed } from "@/lib/perf/enabled";
+import { resetPerfConsent } from "@/lib/perf/consent";
+import {
+  setPerfConsentOn,
+  isPerfEnabled,
+  setPerfEnabled,
+  setPerfSessionAllowed,
+} from "@/lib/perf/enabled";
 import {
   addServerPhases,
   clearPerfTraces,
@@ -100,6 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetPerfConsent();
   setPerfSessionAllowed(false);
   clearPerfTraces();
   sessionStorage.clear();
@@ -184,6 +191,31 @@ describe("signed-in perf collection", () => {
       observer.emit();
     });
     expect(getPerfSnapshot().active?.marks).toHaveLength(0);
+  });
+
+  test("withdrawal disconnects load, long-task and LCP observers and clears retained timings", () => {
+    window.history.replaceState(null, "", "/");
+    Object.defineProperty(globalThis.PerformanceObserver, "supportedEntryTypes", {
+      value: ["longtask", "largest-contentful-paint"],
+    });
+    setPerfConsentOn(true);
+    render(<App {...signedIn} />);
+    paintComposer();
+    expect(getPerfSnapshot().traces).toHaveLength(1);
+    expect(observers.length).toBeGreaterThanOrEqual(2);
+
+    act(() => resetPerfConsent());
+    expect(observers.every((observer) => observer.disconnected)).toBe(true);
+    expect(getPerfSnapshot()).toEqual({ active: null, traces: [] });
+
+    // A queued observer callback from the old session must not mark a new load.
+    setPerfConsentOn(true);
+    act(() => {
+      startJourney("load", "after-sign-in");
+      for (const observer of observers) observer.emit();
+    });
+    expect(getPerfSnapshot().active?.marks).toHaveLength(0);
+    setPerfConsentOn(false);
   });
 
   test("Strict Mode effect replay leaves one completed home load and cleans up observers", () => {

@@ -29,7 +29,7 @@ export function ChatEmptyStateGuide({ className }: ChatEmptyStateGuideProps) {
       >
         <MessageSquare aria-hidden className="size-7 text-lumen" strokeWidth={1.25} />
       </div>
-      <h2 className="font-commissioner text-xl font-light tracking-wide text-foreground sm:text-2xl">
+      <h2 className="w-full font-commissioner text-xl font-light tracking-wide text-foreground sm:text-2xl">
         Start a conversation
       </h2>
       <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">

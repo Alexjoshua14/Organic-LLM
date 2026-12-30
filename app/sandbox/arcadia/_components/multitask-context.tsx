@@ -21,6 +21,8 @@ import { createContext, useContext } from "react";
 export type HeartbeatNoticeListener = (message: UIMessage) => void;
 
 export type ArcadiaMultitaskValue = {
+  /** Composer preference for the loading frame and first server paint. */
+  initialClassicComposer?: boolean;
   /** Thread on screen — the orchestrator's or one subagent's. */
   threadId: string;
   /** Orchestrator that owns the board; equals `threadId` unless a subagent thread is open. */
@@ -43,7 +45,9 @@ export type ArcadiaMultitaskValue = {
   shellOpen: boolean;
   setShellOpen: (open: boolean) => void;
   selectAgent: (id: string | null) => void;
-  speakTo: (agentId: string) => Promise<void>;
+  speakTo: (agentId: string, source?: "card" | "roster") => Promise<void>;
+  /** Two-way Realtime voice with the orchestrator in this thread (COA-241). */
+  speakToOrchestrator: () => Promise<void>;
   endSpeak: () => void;
   /** Apply live worker awareness from the chat stream onto roster cards. */
   applyAwarenessEvent: (event: WorkerAwarenessEvent) => void;

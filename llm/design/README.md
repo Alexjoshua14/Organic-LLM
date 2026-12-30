@@ -4,15 +4,10 @@ The Coalescence Labs design system, shared across our apps. It is developed insi
 (`llm/design/`) and published to npm, so other apps install a pinned version and update when they
 choose.
 
-The first part is **Lumen**: how a surface shows depth.
-
-| Theme | Lumen is | What it reads as |
+| Part | What it is | Spec |
 | --- | --- | --- |
-| Dark | Natural light | A warm rim of light coming up from behind and around the surface |
-| Light | Shadow | A soft shadow, in the dark theme's background colour, that lifts the surface |
-
-Every variant provides both. The full spec is
-[`docs/design/lumen.md`](https://github.com/Alexjoshua14/Organic-LLM/blob/main/docs/design/lumen.md).
+| [**Lumen**](#lumen) | How a surface shows depth | [`docs/design/lumen.md`](https://github.com/Alexjoshua14/Organic-LLM/blob/main/docs/design/lumen.md) |
+| [**Rollover**](#rollover) | How a toggle's label changes | [`docs/design/rollover.md`](https://github.com/Alexjoshua14/Organic-LLM/blob/main/docs/design/rollover.md) |
 
 ## Install
 
@@ -20,10 +15,22 @@ Every variant provides both. The full spec is
 bun add @coalescence-labs/design
 ```
 
-Requirements: class-based dark mode (an ancestor, usually `<html>`, carries `.dark`) and React 18
-or 19 for the hooks.
+Requirements: React 18 or 19 for the hooks and components. Lumen also needs class-based dark mode
+(an ancestor, usually `<html>`, carries `.dark`).
 
-## CSS
+Each part has its own CSS and React entry, so an app takes only what it uses. Every CSS variable
+starts with `--cl-`.
+
+## Lumen
+
+| Theme | Lumen is | What it reads as |
+| --- | --- | --- |
+| Dark | Natural light | A warm rim of light coming up from behind and around the surface |
+| Light | Shadow | A soft shadow, in the dark theme's background colour, that lifts the surface |
+
+Every variant provides both.
+
+### CSS
 
 ```css
 @import "tailwindcss";
@@ -36,12 +43,11 @@ Import after Tailwind so the package's `@layer components` rules join Tailwind's
 
 ### Variables
 
-Every variable starts with `--cl-`.
-
 | Variable | Default | Set it to |
 | --- | --- | --- |
 | `--cl-lumen-surface-dark` | `oklch(0.141 0.005 285.823)` | Your dark theme's background. The light-mode shadow is made from it. |
 | `--cl-lumen-orb-size` | `2rem` | The orb's diameter. |
+| `--cl-lumen-field-spread` | `1rem` | Blur radius of the dark focused-field glow. |
 | `--cl-lumen-orb-color` | base Lumen | A colour for one orb, e.g. `kelvinToCss(2800)`. |
 
 Read-only tokens: `--cl-lumen`, `--cl-lumen-rim`, `--cl-lumen-deep` (RGB channels, for
@@ -52,7 +58,7 @@ Read-only tokens: `--cl-lumen`, `--cl-lumen-rim`, `--cl-lumen-deep` (RGB channel
 The rim hooks write `--cl-lumen-inset`, `-outset`, `-band`, `-blur`, `-bleed`,
 `--cl-lumen-chip-radius` and `--cl-lumen-shell-radius` on the host element.
 
-## Variants
+### Variants
 
 | Variant | Markup | Use |
 | --- | --- | --- |
@@ -67,7 +73,7 @@ The rim hooks write `--cl-lumen-inset`, `-outset`, `-band`, `-blur`, `-bleed`,
 
 The class names come from Organic LLM, where Lumen started. They are part of this package's API.
 
-## React
+### React
 
 ```tsx
 import { LumenShell, useLumenRim, useLumenRimHostRef } from "@coalescence-labs/design/lumen";
@@ -97,20 +103,65 @@ Also exported: `lumenRimGeometry`, `LUMEN_RIM_RATIOS`, `kelvinToRgb`, `kelvinToC
 Lumen Kelvin anchors (`LUMEN_KELVIN_DEEP` 2800K, `LUMEN_KELVIN_BASE` 3000K, `LUMEN_KELVIN_RIM`
 3200K).
 
+## Rollover
+
+A toggle's label in one motion language, letter after letter: hovering ripples the letters where
+they stand, and toggling rolls the ending over to the other wording ("Show more" to "Show less").
+What both wordings share stays put.
+
+It moves text and nothing else. Colour, size, font and focus come from your button, in either
+theme.
+
+### CSS
+
+```css
+@import "@coalescence-labs/design/rollover.css";
+```
+
+It needs neither Tailwind nor Lumen. `RolloverLabel` does need this file: without it, both wordings
+show at once.
+
+### Variables
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `--cl-rollover-duration` | `280ms` | One letter's roll, and its colour change. Stay within 220–360ms. |
+| `--cl-rollover-ripple` | `320ms` | One letter's ripple on hover. Stay within 220–360ms. |
+| `--cl-rollover-stagger` | `14ms` | The delay from one letter to the next. Stay within 10–20ms. |
+| `--cl-rollover-ease` | `cubic-bezier(0.22, 1, 0.36, 1)` | The roll's easing. |
+
+Set them on `:root` or any ancestor of the label. `RolloverLabel` writes `--cl-rollover-letter` and
+`--cl-rollover-place` on each letter.
+
+### React
+
+```tsx
+import { RolloverLabel } from "@coalescence-labs/design/rollover";
+
+<button aria-expanded={open} type="button" onClick={() => setOpen(!open)}>
+  <RolloverLabel closed="Show more" open={open} opened="Show less" />
+</button>;
+```
+
+`RolloverLabel` must be the direct child of a `<button>`, because the ripple answers the button's
+hover. Screen readers get the current wording as plain text. With reduced motion the wording
+changes at once.
+
 ## For coding agents: `/transpile`
 
-Lumen is meant to travel beyond React and CSS. The package ships two
+Lumen and Rollover are meant to travel beyond React and CSS. The package ships two
 [agent skills](./skills/) that let a coding agent (Claude Code, Codex, a local model, anything
-that can read files and run commands) rebuild the **latest** Lumen natively in another technology,
-such as SwiftUI, a Rust TUI, Blender, Godot or Flutter, and integrate it into your project.
+that can read files and run commands) rebuild the **latest** version of either natively in another
+technology, such as SwiftUI, a Rust TUI, Blender, Godot or Flutter, and integrate it into your
+project.
 
 | Skill | Does |
 | --- | --- |
-| [`transpile`](./skills/transpile/SKILL.md) | Ports a system to a target: separates Lumen's essence (intent per theme, ratios, states, timings, rules) from the web mechanism, maps each platform assumption to the target with a grade (exact, equivalent, approximated, omitted), fits the project's conventions, verifies parity, and records provenance so the port can be updated. |
+| [`transpile`](./skills/transpile/SKILL.md) | Ports a system to a target: separates its essence (intent, ratios, states, timings, rules) from the web mechanism, maps each platform assumption to the target with a grade (exact, equivalent, approximated, omitted), fits the project's conventions, verifies parity, and records provenance so the port can be updated. |
 | [`survey`](./skills/survey/SKILL.md) | Builds a current, cited model of a system from the published source and spec, with coverage checks, and diffs it against a previous model. `transpile` runs it first, every time. |
 
-The skills hold the *method*, never a copy of Lumen: every value comes from the version being
-read, so a port is always of the current Lumen, and updating a port means re-surveying and
+The skills hold the *method*, never a copy of the design: every value comes from the version being
+read, so a port is always of the current design, and updating a port means re-surveying and
 applying the "Changes since" diff.
 
 **Use it:**
@@ -121,15 +172,15 @@ bun add -d @coalescence-labs/design          # or npm pack it anywhere
 mkdir -p .claude/skills && ln -s ../../node_modules/@coalescence-labs/design/skills/transpile .claude/skills/transpile && ln -s ../../node_modules/@coalescence-labs/design/skills/survey .claude/skills/survey
 ```
 
-Then ask: *"/transpile Lumen to SwiftUI for this app"*. For other agents, point them at
-`node_modules/@coalescence-labs/design/skills/transpile/SKILL.md` (or the same path on
+Then ask: *"/transpile Lumen to SwiftUI for this app"*, or name Rollover instead. For other agents,
+point them at `node_modules/@coalescence-labs/design/skills/transpile/SKILL.md` (or the same path on
 [unpkg](https://unpkg.com/@coalescence-labs/design/skills/transpile/SKILL.md)) and ask them to
 follow it.
 
 ## Versioning
 
-Semver. Renaming a variable or class, or changing how a variant looks, is a breaking change
-(a minor bump while at 0.x, a major bump from 1.0).
+Semver. Renaming a variable or class, or changing how a variant or effect looks, is a breaking
+change (a minor bump while at 0.x, a major bump from 1.0).
 
 ## Releasing
 

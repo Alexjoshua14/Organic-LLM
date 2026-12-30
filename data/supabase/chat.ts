@@ -1,11 +1,20 @@
 "use server";
 
+import type { ChatSnapshot } from "@/lib/chat/thread-message-page";
+
 import { randomUUID } from "crypto";
 
 import { UIMessage } from "ai";
 import { auth } from "@clerk/nextjs/server";
 
+import {
+  buildMessageContentContext,
+  decodeThreadMessages,
+  decryptMessageRowContent,
+  normalizeStoredString,
+} from "./message-rows";
 import { getSupabaseUserId } from "./profiles";
+import { queryMessagePage, toMessagePage } from "./thread-message-page";
 
 import { Message, Thread, ThreadSchema } from "@/lib/schemas/chat";
 import { Result, SimpleResult } from "@/types";
@@ -36,18 +45,6 @@ type ThreadOwnerContext = {
   ownerId: string;
 };
 
-function normalizeStoredString(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function buildMessageContentContext(ownerId: string, threadId: string): EncryptionContext {
-  return {
-    userId: ownerId,
-    threadId,
-    fieldName: "messages.content",
-  };
-}
-
 function buildThreadSummaryContext(ownerId: string, threadId: string): EncryptionContext {
   return {
     userId: ownerId,
@@ -74,38 +71,9 @@ function encryptMessageRowContent(message: Message, ownerId: string): Message {
   };
 }
 
-function decryptMessageRowContent(message: Message, ownerId: string): Message {
-  return {
-    ...message,
-    content: decryptFromStorage(
-      normalizeStoredString(message.content),
-      buildMessageContentContext(ownerId, message.thread_id)
-    ),
-  };
-}
-
-function decodeThreadMessages(messages: Message[], ownerId: string): UIMessage[] {
-  const uiMessages = messages
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
-    .filter((message) => message !== null);
-
-  if (uiMessages.length !== messages.length) {
-    logger.error("getMessages", "A message was not converted to UIMessage");
-  }
-
-  return uiMessages;
-}
-
-/** Newest-first rows (as queried) → chronological `UIMessage`s, decrypted for `ownerId`. */
+/** Newest-first rows (as queried) → chronological messages. */
 function decodeRecentMessageRows(rows: Message[], ownerId: string): UIMessage[] {
-  return rows
-    .map((message) => convertMessageToUIMessage(decryptMessageRowContent(message, ownerId)))
-    .filter((message) => message !== null)
-    .reverse();
-}
-
-function encryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
-  return encryptForStorage(summaryText, buildThreadSummaryContext(ownerId, chatId));
+  return decodeThreadMessages(rows, ownerId).reverse();
 }
 
 function decryptThreadSummaryText(summaryText: string, ownerId: string, chatId: string): string {
@@ -345,13 +313,10 @@ export async function getChatsForSettingsForCurrentUser(
 
 // Message management functions
 /**
- * Loads all messages for a thread as UIMessage array (compatible with AI SDK)
- * @param threadId - The thread ID
- * @returns Array of UIMessage objects
+ * Full history by default. An opted-in page reads only the newest rows, using the same
+ * authenticated client, parallel thread read and server timing as a full load.
  */
-export async function loadChat(
-  chatId: string
-): Promise<Result<{ thread: Thread; messages: UIMessage[] }>> {
+export async function loadChat(chatId: string, mode?: "latest"): Promise<Result<ChatSnapshot>> {
   // The timed steps below are shipped to the browser with the page (see PerfServerPhases) so the
   // performance dashboard can show where the server's time went. They are timed in place, with
   // no extra await, so the reads still start in the same tick as before.
@@ -366,11 +331,13 @@ export async function loadChat(
   const [{ data: thread, error: threadErr }, { data: messages, error: messagesErr }] =
     await Promise.all([
       sb.from("threads").select("*").eq("id", chatId).single(),
-      sb
-        .from("messages")
-        .select("*")
-        .eq("thread_id", chatId)
-        .order("created_at", { ascending: true }),
+      mode === "latest"
+        ? queryMessagePage(sb, chatId)
+        : sb
+            .from("messages")
+            .select("*")
+            .eq("thread_id", chatId)
+            .order("created_at", { ascending: true }),
     ]);
 
   recordRequestPhase(PERF_DURATIONS.srvQuery, queryStart);
@@ -391,7 +358,9 @@ export async function loadChat(
   const decryptStart = performance.now();
   const chat = {
     thread: ThreadSchema.parse(thread),
-    messages: decodeThreadMessages(messages as Message[], thread.owner_id),
+    ...(mode === "latest"
+      ? toMessagePage(messages, thread.owner_id)
+      : { messages: decodeThreadMessages(messages as Message[], thread.owner_id) }),
   };
 
   recordRequestPhase(PERF_DURATIONS.srvDecrypt, decryptStart);
@@ -504,7 +473,11 @@ export async function saveChat(params: {
  * @param chatId - The chat ID
  * @returns Chat ID
  */
-export async function createChat(chatId?: string, experience?: "arcadia"): Promise<Result<string>> {
+export async function createChat(
+  chatId?: string,
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
   if (experience !== undefined && experience !== "arcadia") {
     return { data: null, error: new Error("Invalid chat experience") };
   }
@@ -534,7 +507,14 @@ export async function createChat(chatId?: string, experience?: "arcadia"): Promi
     .insert({
       id,
       owner_id: supabaseUserId.data,
-      ...(experience === "arcadia" ? { feature: "arcadia", path: `/sandbox/arcadia/${id}` } : {}),
+      ...(experience === "arcadia"
+        ? {
+            feature: "arcadia",
+            path: `/sandbox/arcadia/${id}`,
+            // Decided once, here, from the user's default, so the first render is already right.
+            arcadia_multitask_view: options?.arcadiaMultitaskView === true,
+          }
+        : {}),
     })
     .select("id")
     .single();
@@ -1385,7 +1365,8 @@ export async function getConversationSummary(chatId: string): Promise<Result<str
 
 export async function updateConversationSummary(
   chatId: string,
-  conversationSummary: string
+  conversationSummary: string,
+  expectedOwnerId?: string
 ): Promise<SimpleResult> {
   if (conversationSummary.trim().length === 0) {
     return {
@@ -1404,16 +1385,21 @@ export async function updateConversationSummary(
     };
   }
 
+  const ownerId = threadOwnerContext.data.ownerId;
+
+  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) {
+    return { ok: false, error: new Error("Thread owner changed") };
+  }
+
   const { error } = await sb
     .from("threads")
     .update({
-      conversation_summary: encryptConversationSummaryValue(
-        conversationSummary,
-        threadOwnerContext.data.ownerId,
-        chatId
-      ),
+      conversation_summary: encryptConversationSummaryValue(conversationSummary, ownerId, chatId),
     })
-    .eq("id", chatId);
+    .eq("id", chatId)
+    .eq("owner_id", ownerId)
+    .select("id")
+    .single();
 
   if (error) {
     return {

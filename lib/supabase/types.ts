@@ -1139,39 +1139,42 @@ export type Database = {
       perf_events: {
         Row: {
           build: string
+          cls: number | null
           conn: string
           device: string
           hour: string
           id: number
           journey: string
           kind: string
-          ms: number
+          ms: number | null
           phase: string
           route: string
           trigger: string
         }
         Insert: {
           build: string
+          cls?: number | null
           conn: string
           device: string
           hour: string
           id?: never
           journey: string
           kind: string
-          ms: number
+          ms?: number | null
           phase: string
           route: string
           trigger: string
         }
         Update: {
           build?: string
+          cls?: number | null
           conn?: string
           device?: string
           hour?: string
           id?: never
           journey?: string
           kind?: string
-          ms?: number
+          ms?: number | null
           phase?: string
           route?: string
           trigger?: string
@@ -2510,6 +2513,22 @@ export type Database = {
         Args: { p_force?: boolean; p_message_id: string }
         Returns: boolean
       }
+      perf_cls_summary: {
+        Args: { p_since: string; p_threshold: number }
+        Returns: {
+          device: string
+          journey: string
+          kind: string
+          p50: number
+          p75: number
+          p95: number
+          p99: number
+          phase: string
+          route: string
+          samples: number
+          within_budget: number
+        }[]
+      }
       perf_daily: {
         Args: { p_since: string }
         Returns: {
@@ -2518,6 +2537,29 @@ export type Database = {
           p50: number
           p95: number
           samples: number
+        }[]
+      }
+      perf_insights: {
+        Args: {
+          p_device: string
+          p_hourly: boolean
+          p_journey: string
+          p_kind: string
+          p_phase: string
+          p_route: string
+          p_since: string
+          p_target: number
+          p_until: string
+        }
+        Returns: {
+          bucket: string
+          dimension: string
+          p50: number
+          p75: number
+          p95: number
+          p99: number
+          samples: number
+          within_budget: number
         }[]
       }
       perf_prune: { Args: { p_keep?: string }; Returns: number }

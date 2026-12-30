@@ -138,6 +138,9 @@ function ReflowHarness() {
   );
 }
 
+document.body.classList.add("p-inset-lg");
+// Typing tests start with the app face. A separate case holds a later font load open.
+await document.fonts.load("1em Satoshi");
 createRoot(document.getElementById("root")!).render(
   <PromptInputProvider>
     <ReflowHarness />

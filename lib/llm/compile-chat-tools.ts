@@ -17,7 +17,13 @@ import { createKanbanBoardTool, type KanbanStreamWriter } from "@/lib/llm/kanban
 import { KANBAN_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/kanban";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { createManageTasksTool } from "@/lib/llm/ergon-tasks-tool";
+import {
+  COMPOSER_LESSON_TOOL_INSTRUCTIONS,
+  createShowComposerLessonTool,
+} from "@/lib/llm/composer-lesson-tool";
+import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
 import { createErgonTicketTools, ERGON_TICKET_INSTRUCTIONS } from "@/lib/llm/ergon-ticket-tools";
+import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import {
   ERGON_CHECKPOINT_INSTRUCTIONS,
   ERGON_RESUME_CHECKPOINT_INSTRUCTIONS,
@@ -111,6 +117,11 @@ export type CompileChatToolsParams = {
   chatId?: string;
   /** `validatedMessages.length` — how many turns the model already has in context. */
   initialMessageCount?: number;
+  /**
+   * Ids of the messages in context. Arcadia keeps old pinned turns beside the recent block,
+   * so a count alone would make the history tool skip as many omitted turns as there are pins.
+   */
+  contextMessageIds?: readonly string[];
   sbUserId: string;
   writer?: WebSearchStreamWriter;
   /** Rabbit hole drawer assistant tools. */
@@ -148,6 +159,7 @@ async function compileBaseChatTools({
   chatStyle,
   chatId,
   initialMessageCount,
+  contextMessageIds,
   sbUserId,
   writer,
   rabbitHoleSessionId,
@@ -181,6 +193,8 @@ async function compileBaseChatTools({
       toolInstructions +=
         "\nYou have read-only access to search_memories for personalization. Rabbit hole chat never writes to the user's memory store — recall only.\n";
     }
+
+    toolInstructions += `\n${writeReceiptInstructions()}`;
 
     const baseCompiled = { tools, toolInstructions };
 
@@ -237,6 +251,7 @@ async function compileBaseChatTools({
 
     Object.assign(tools, delphi.tools);
     toolInstructions += delphi.toolInstructions ? `${delphi.toolInstructions}\n` : "";
+    toolInstructions += writeReceiptInstructions();
 
     tools["render_gen_ui"] = createRenderGenUiTool("display-only");
     toolInstructions += `${DELPHI_GEN_UI_TOOL_INSTRUCTIONS}\n`;
@@ -301,6 +316,14 @@ async function compileBaseChatTools({
   // Durable Ergon todos: always available so Aion can capture/manage tasks in any chat.
   tools["manage_tasks"] = createManageTasksTool();
   toolInstructions += `${MANAGE_TASKS_TOOL_INSTRUCTIONS}\n`;
+  // One rule covers every write tool in this path, connected tickets included.
+  toolInstructions += writeReceiptInstructions();
+
+  // Composer lessons exist on the surfaces whose composer runs them: main chat and Arcadia.
+  if (experience === undefined || experience === "arcadia") {
+    tools[SHOW_COMPOSER_LESSON_TOOL_NAME] = createShowComposerLessonTool();
+    toolInstructions += `${COMPOSER_LESSON_TOOL_INSTRUCTIONS}\n`;
+  }
 
   // One read of the user's Ergon connection serves every Ergon gate below. Callers that already
   // started it earlier in the request pass it in, so the round trip overlaps other setup.
@@ -352,7 +375,11 @@ async function compileBaseChatTools({
   }
 
   if (useGetMoreMessages && chatId != null && initialMessageCount != null) {
-    tools["get_more_chat_history"] = createGetMoreMessagesTool(chatId, initialMessageCount);
+    tools["get_more_chat_history"] = createGetMoreMessagesTool(
+      chatId,
+      initialMessageCount,
+      contextMessageIds
+    );
     tools["get_full_chat_history"] = createGetFullChatHistoryTool(chatId);
     tools["get_messages_from_date"] = createGetMessagesFromDateTool(chatId);
     toolInstructions +=

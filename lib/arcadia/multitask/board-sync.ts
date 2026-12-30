@@ -20,6 +20,10 @@ export type SubagentBoardEntry = {
   earlierCalls?: number;
   outcome: string | null;
   modelId?: string | null;
+  /** What stopped the latest run, as the end of "Stopped because …". */
+  stoppedBecause?: string | null;
+  /** The latest run left work the user can have it carry on with. */
+  resumable?: boolean;
 };
 
 export type SubagentBoardPayload = {
@@ -75,9 +79,8 @@ function mergeEntry(
       ? WORKING_PROGRESS
       : entry.status === "blocked"
         ? (entry.outcome ?? STALLED_PROGRESS)
-        : entry.status === "done"
-          ? (entry.outcome ?? agent.progress)
-          : agent.progress;
+        : // An idle subagent with an outcome is one the user dismissed; keep what it said.
+          (entry.outcome ?? agent.progress);
 
   const progressPct =
     entry.status === "done"
@@ -90,6 +93,8 @@ function mergeEntry(
 
   const goal = entry.goal ?? agent.goal;
   const modelId = entry.modelId ?? null;
+  const stoppedBecause = entry.stoppedBecause ?? null;
+  const resumable = entry.resumable === true;
 
   if (
     agent.threadId === entry.threadId &&
@@ -101,6 +106,8 @@ function mergeEntry(
     agent.statusAt === statusAt &&
     agent.goal === goal &&
     (agent.modelId ?? null) === modelId &&
+    (agent.stoppedBecause ?? null) === stoppedBecause &&
+    (agent.resumable ?? false) === resumable &&
     agent.progress === progress &&
     agent.progressPct === progressPct &&
     agent.milestones === milestones
@@ -119,6 +126,8 @@ function mergeEntry(
     statusAt,
     goal,
     modelId,
+    stoppedBecause,
+    resumable,
     progress,
     progressPct,
     milestones,

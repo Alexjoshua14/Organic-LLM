@@ -21,6 +21,8 @@ export const ARCADIA_ROLE_VOICE_PRESETS: Readonly<Record<string, SpeakRealtimeVo
   scout: "verse",
   synthesizer: "ballad",
   coordinator: "echo",
+  /** Main Arcadia orchestrator voice line (COA-241); kept off the specialist presets. */
+  orchestrator: DEFAULT_SPEAK_REALTIME_VOICE,
   archivist: "shimmer",
   /** Fallback role when a demo agent has no preset. */
   generalist: DEFAULT_SPEAK_REALTIME_VOICE,

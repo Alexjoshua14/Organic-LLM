@@ -1,7 +1,7 @@
 "use client";
 
 import type { StageController } from "@/components/stage/stage";
-import type { StageOperation, StageTurnSettings } from "@/lib/stage/schema";
+import type { StageState, StageOperation, StageTurnSettings } from "@/lib/stage/schema";
 import type {
   JevStageActionKind,
   JevStageBundle,
@@ -34,6 +34,7 @@ import {
   newJevStageInterruption,
   type JevStageInterruption,
 } from "@/lib/jev-stage/interruption";
+import type { TrackedErgonTicket } from "@/lib/jev-stage/ergon-tracking";
 import { createLiveStreamBatch } from "@/lib/jev-stage/live-stream-batch";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { shortModel } from "@/lib/jev-stage/trace-view";
@@ -138,7 +139,22 @@ export function useJevStage(): StageController & {
   const [visible, setVisibleContent] = useState("");
   const [bundle, setBundle] = useState<JevStageBundle>(emptyJevStageBundle);
   const sources = useMemo(() => visibleTicketSources(bundle, visible), [bundle, visible]);
-  const { reading, failedSince } = useErgonTicketTracking(sources);
+  const current = useRef(bundle);
+  const [trackingNotices, setTrackingNotices] = useState<
+    { afterId: string | undefined; message: StageState["messages"][number] }[]
+  >([]);
+  const reportTrackedStatus = useCallback((previous: TrackedErgonTicket, ticket: TrackedErgonTicket) => {
+    const afterId = current.current.stage.messages.at(-1)?.id;
+    const message = {
+      id: crypto.randomUUID(),
+      role: "assistant" as const,
+      text: `${ticket.id} moved from ${previous.status} to ${ticket.status} in Ergon.`,
+    };
+
+    setTrackingNotices((existing) => [...existing, { afterId, message }].slice(-24));
+  }, []);
+  const { reading, failedSince, trackedTickets, updateTracking, clearTracking } =
+    useErgonTicketTracking({ ...sources, onTrackedStatusChange: reportTrackedStatus });
   const { state, ticketRoot, tickets = NO_TICKETS } = useLiveTickets(bundle, sources, reading);
   const [approvals, setApprovals] = useState<JevApprovalCard[]>([]);
   const [deciding, setDeciding] = useState(false);
@@ -173,7 +189,6 @@ export function useJevStage(): StageController & {
         ? "Waiting for the designer"
         : "Building your stage pieces"
     : null;
-  const current = useRef(bundle);
   const sendLock = useRef(false);
   const mounted = useRef(true);
   const latestRequest = useRef<string | null>(null);
@@ -413,7 +428,7 @@ export function useJevStage(): StageController & {
             method: "POST",
             cache: "no-store",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message, requestId, settings }),
+            body: JSON.stringify({ message, requestId, settings, trackedTickets: trackedTickets.current }),
             signal: abort.signal,
           });
 
@@ -439,6 +454,10 @@ export function useJevStage(): StageController & {
                 coded = { kind, message: event.message };
                 return;
               }
+            }
+            if (event.type === "ergon_tracking") {
+              updateTracking(event.change);
+              return;
             }
             if (event.type === "admission") {
               markAdmission(event.phase, event.t);
@@ -612,7 +631,7 @@ export function useJevStage(): StageController & {
 
       return submitted;
     },
-    [accept]
+    [accept, trackedTickets, updateTracking]
   );
 
   const send = useCallback(
@@ -713,6 +732,8 @@ export function useJevStage(): StageController & {
       });
 
       resetRevision.current = data.stage.revision;
+      clearTracking();
+      setTrackingNotices([]);
       latestRequest.current = null;
       accept(data);
       setApprovals([]);
@@ -728,7 +749,7 @@ export function useJevStage(): StageController & {
 
       return false;
     }
-  }, [accept]);
+  }, [accept, clearTracking]);
 
   const setEval = useCallback(
     async (turnId: string, signal: "up" | "down", note?: string | null) => {
@@ -787,9 +808,28 @@ export function useJevStage(): StageController & {
   const shownInterruption =
     interruption && submittedMessage?.id === interruption.requestId ? interruption : null;
 
+  const stageWithTrackingNotices = useMemo(() => {
+    if (!trackingNotices.length) return state;
+
+    const messages = state.messages;
+    const availableIds = new Set(messages.map(({ id }) => id));
+    const notices = trackingNotices.filter(({ afterId }) => !afterId || !availableIds.has(afterId));
+
+    return {
+      ...state,
+      messages: [
+        ...notices.map(({ message }) => message),
+        ...messages.flatMap((message) => [
+          message,
+          ...trackingNotices.filter(({ afterId }) => afterId === message.id).map((notice) => notice.message),
+        ]),
+      ],
+    };
+  }, [state, trackingNotices]);
+
   return useMemo(
     () => ({
-      state,
+      state: stageWithTrackingNotices,
       ticketRoot,
       setVisibleContent,
       historyState: bundle.stage,
@@ -831,7 +871,7 @@ export function useJevStage(): StageController & {
     }),
     [
       bundle.stage,
-      state,
+      stageWithTrackingNotices,
       ticketRoot,
       sources.asOf,
       failedSince,

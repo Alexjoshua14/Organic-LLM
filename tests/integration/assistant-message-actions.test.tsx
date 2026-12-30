@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 import { render } from "../helpers/render";
@@ -52,41 +52,6 @@ mock.module("sonner", () => ({
     success: mockToastSuccess,
     error: mockToastError,
   },
-}));
-
-mock.module("@heroui/button", () => ({
-  Button: ({
-    children,
-    onPress,
-    isDisabled,
-    isIconOnly: _isIconOnly,
-    variant: _variant,
-    size: _size,
-    tabIndex,
-    onClick: triggerOnClick,
-    ...rest
-  }: {
-    children: ReactNode;
-    onPress?: () => void;
-    isDisabled?: boolean;
-    isIconOnly?: boolean;
-    variant?: string;
-    size?: string;
-    tabIndex?: number;
-  } & ComponentProps<"button">) => (
-    <button
-      disabled={isDisabled}
-      tabIndex={tabIndex}
-      type="button"
-      {...rest}
-      onClick={(e) => {
-        triggerOnClick?.(e);
-        onPress?.();
-      }}
-    >
-      {children}
-    </button>
-  ),
 }));
 
 type AssistantMessageActionsProps = { text: string; showPinAndCopy: boolean };

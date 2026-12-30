@@ -32,14 +32,12 @@ type SubagentCardProps = {
 };
 
 /*
- * Hover motion. The mark travels furthest, so it gets the longest ease (400ms); fill and text
- * follow in 300ms. Both sit inside the 250-400ms standard-enter range in
- * docs/design/motion-and-text-timing.md, on the same curve as the Speak bar, and stop under
- * reduced motion.
+ * Hover motion. The mark travels furthest (200ms); text follows. Short organic easing, no fill
+ * change — Lumen carries attention. Stops under reduced motion.
  */
-const HOVER_EASE = "ease-[cubic-bezier(0.25,0.46,0.45,0.94)] motion-reduce:transition-none";
-const MARK_MOTION = `transition-transform duration-400 ${HOVER_EASE}`;
-const TEXT_MOTION = `duration-300 ${HOVER_EASE}`;
+const HOVER_EASE = "ease-out motion-reduce:transition-none";
+const MARK_MOTION = `transition-transform duration-200 ${HOVER_EASE}`;
+const TEXT_MOTION = `duration-200 ${HOVER_EASE}`;
 
 export function SubagentCard({
   agent,
@@ -77,14 +75,13 @@ export function SubagentCard({
     <AgentCardSurface
       selected={selected}
       className={cn(
-        "cursor-pointer p-3 pb-2 transition-[background-color,box-shadow]",
-        TEXT_MOTION,
+        "cursor-pointer p-3 pb-2 transition-[box-shadow,opacity]",
+        TEXT_MOTION
         // The mark grows to most of the card's height on hover, press, selection and live call.
         // Full height would be (p-3 top + 50px mark + pb-2 bottom) / 50px = 1.4; 1.3 stays inside.
         // The mark sits 2px below the card's centre (12px top padding, 8px bottom), so it scales
         // about 63% down: that origin puts the grown mark's centre on the card's centre at 1.3.
-
-        "active:not-has-[[data-speak-glass-bar]:active]:bg-background/60"
+        // Mark scale and type weight carry hover and press; there is no background fill.
       )}
     >
       {agent.threadId ? (

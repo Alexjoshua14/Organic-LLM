@@ -1,0 +1,5 @@
+{
+  "title": "Work with your Strata pages from Jev Stage",
+  "detail": "Ask Jev Stage to find, read or change a Strata page and it shows the result on the Stage. If the page changed somewhere else in the meantime, your edit isn’t saved over it.",
+  "path": "lib/jev-stage/app-tools.ts"
+}

@@ -58,21 +58,23 @@ test("repeated presses keep one mark that always clears, and reduced motion mark
         return reduced;
       },
     }) as unknown as MediaQueryList) as typeof matchMedia;
-  const { unmount } = renderHook(() => useLumenPress({ current: root }));
+  try {
+    renderHook(() => useLumenPress({ current: root }));
 
-  tool.click();
-  tool.click();
-  expect(tool.hasAttribute("data-lumen-press")).toBe(true);
-  // No animation runs in the test DOM, so the bound clears it.
-  await new Promise((resolve) => setTimeout(resolve, LUMEN_PRESS_CLEAR_MS + 50));
-  expect(tool.hasAttribute("data-lumen-press")).toBe(false);
+    tool.click();
+    tool.click();
+    expect(tool.hasAttribute("data-lumen-press")).toBe(true);
+    // No animation runs in the test DOM, so the bound clears it.
+    await new Promise((resolve) => setTimeout(resolve, LUMEN_PRESS_CLEAR_MS + 50));
+    expect(tool.hasAttribute("data-lumen-press")).toBe(false);
 
-  reduced = true;
-  tool.click();
-  expect(tool.hasAttribute("data-lumen-press")).toBe(false);
-  unmount();
-  window.matchMedia = matchMedia;
-  root.remove();
+    reduced = true;
+    tool.click();
+    expect(tool.hasAttribute("data-lumen-press")).toBe(false);
+  } finally {
+    window.matchMedia = matchMedia;
+    root.remove();
+  }
 });
 
 test("activity a control stands for pulses success or failure only when it was slow", async () => {

@@ -88,7 +88,7 @@ describe("voice performance dashboard", () => {
     });
     expect(getVoiceTrace()).toEqual({ recording: false, spans: [] });
     act(() => {
-      setPerfConsentOn(true, false);
+      setPerfConsentOn(true, { confirmed: false });
       startVoiceTrace();
       report();
     });

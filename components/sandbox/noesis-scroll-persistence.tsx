@@ -3,6 +3,7 @@
 import { useStickToBottomContext } from "use-stick-to-bottom";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { NEAR_END_PX } from "@/lib/dom/follow-near-end";
 import {
   applyNoesisScrollSnapshot,
   reportNoesisScrollRestoreStatus,
@@ -13,14 +14,13 @@ import {
 } from "@/lib/sandbox/noesis-scroll-storage";
 
 const SAVE_DEBOUNCE_MS = 120;
-const AT_BOTTOM_OFFSET_PX = 70;
 
 function readScrollSnapshot(scrollEl: HTMLElement) {
   const maxScrollTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
 
   return {
     scrollTop: scrollEl.scrollTop,
-    isAtBottom: maxScrollTop - scrollEl.scrollTop <= AT_BOTTOM_OFFSET_PX,
+    isAtBottom: maxScrollTop - scrollEl.scrollTop <= NEAR_END_PX,
   };
 }
 

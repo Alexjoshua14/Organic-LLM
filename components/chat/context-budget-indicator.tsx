@@ -44,6 +44,7 @@ type ContextBudgetIndicatorProps = {
   streamBudget?: ContextBudgetEstimate | null;
   /** When set, compose locally from scaffold + these messages. */
   threadMessages?: UIMessage[];
+  partialHistory?: boolean;
   className?: string;
 };
 
@@ -292,10 +293,16 @@ export function ContextCompositionBar({ budget }: { budget: ContextBudgetEstimat
 }
 
 /** Hover-card body. Exported so the lab can pin it open while styling. */
-export function ContextBudgetPopover({ budget }: { budget: ContextBudgetEstimate }) {
-  const coverage = getThreadContextCoverage(budget);
+export function ContextBudgetPopover({
+  budget,
+  partialHistory,
+}: {
+  budget: ContextBudgetEstimate;
+  partialHistory?: boolean;
+}) {
+  const coverage = partialHistory ? null : getThreadContextCoverage(budget);
   const composition = getContextComposition(budget);
-  const headroomTurns = getContextHeadroomTurns(budget);
+  const headroomTurns = partialHistory ? null : getContextHeadroomTurns(budget);
   const usage = budget.lastTurn?.usage;
   const memories = budget.memoryContext ? summarizeContextMemories(budget.memoryContext) : null;
   const cacheShare =
@@ -308,7 +315,9 @@ export function ContextBudgetPopover({ budget }: { budget: ContextBudgetEstimate
       <div className="flex items-start gap-4">
         <ContextDonut budget={budget} size="lg" />
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium text-foreground">Next send estimate</p>
+          <p className="text-sm font-medium text-foreground">
+            {partialHistory ? "Estimate for loaded messages" : "Next send estimate"}
+          </p>
           <p className="font-mono text-xs text-muted-foreground">
             {formatTokenCount(budget.nextSubmitTokens)} /{" "}
             {formatTokenCount(budget.inputBudgetTokens)} input tokens
@@ -353,17 +362,23 @@ export function ContextBudgetPopover({ budget }: { budget: ContextBudgetEstimate
         ) : null}
 
         <DetailGroup title="In context">
-          <DetailRow
-            label="Thread in context"
-            value={
-              <>
-                {coverage ? `${coverage.percent}%` : "—"}
-                <span className="ml-1.5 text-muted-foreground">
-                  {budget.packedMessageCount} / {budget.totalThreadMessages} msgs
-                </span>
-              </>
-            }
-          />
+          {partialHistory ? (
+            <p className="text-xs text-muted-foreground">
+              Earlier messages can still be included when you send.
+            </p>
+          ) : (
+            <DetailRow
+              label="Thread in context"
+              value={
+                <>
+                  {coverage ? `${coverage.percent}%` : "—"}
+                  <span className="ml-1.5 text-muted-foreground">
+                    {budget.packedMessageCount} / {budget.totalThreadMessages} msgs
+                  </span>
+                </>
+              }
+            />
+          )}
           <DetailRow label="Memories" value={formatMemoriesLabel(budget)} />
           {memories ? (
             <>
@@ -401,11 +416,13 @@ export function ContextBudgetPopover({ budget }: { budget: ContextBudgetEstimate
             label="Model window"
             value={`${formatTokenCount(budget.contextWindowTokens)} tok`}
           />
-          <DetailRow
-            label="Free input space"
-            value={`${formatTokenCount(budget.remainingInputTokens)} tok`}
-            valueClassName="font-medium text-foreground-secondary"
-          />
+          {!partialHistory && (
+            <DetailRow
+              label="Free input space"
+              value={`${formatTokenCount(budget.remainingInputTokens)} tok`}
+              valueClassName="font-medium text-foreground-secondary"
+            />
+          )}
           {headroomTurns != null ? (
             <DetailRow
               label="Headroom"
@@ -431,19 +448,23 @@ export { CONTEXT_BUDGET_DRAFT_RESERVE_CLASS } from "./context-budget-reserve";
 export function ContextBudgetIndicatorView({
   budget,
   draftTokens = 0,
+  partialHistory,
   className,
 }: {
   budget: ContextBudgetEstimate;
   draftTokens?: number;
+  partialHistory?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const pctLabel = Math.round(budget.fillRatio * 100);
-  const coverage = getThreadContextCoverage(budget);
+  const coverage = partialHistory ? null : getThreadContextCoverage(budget);
   const resolvedModel = formatResolvedModelLabel(budget);
-  const coverageLabel = coverage
-    ? `${coverage.percent}% thread in context`
-    : "thread coverage unavailable";
+  const coverageLabel = partialHistory
+    ? "estimate for loaded messages only"
+    : coverage
+      ? `${coverage.percent}% thread in context`
+      : "thread coverage unavailable";
   const draftLabel =
     draftTokens > 0 ? `, your message about ${draftTokens.toLocaleString()} tokens` : "";
 
@@ -478,7 +499,7 @@ export function ContextBudgetIndicatorView({
         side="top"
         sideOffset={10}
       >
-        <ContextBudgetPopover budget={budget} />
+        <ContextBudgetPopover budget={budget} partialHistory={partialHistory} />
       </HoverCardContent>
     </HoverCard>
   );
@@ -497,6 +518,7 @@ export const ContextBudgetIndicator: React.FC<ContextBudgetIndicatorProps> = ({
   refreshKey,
   streamBudget,
   threadMessages,
+  partialHistory,
   className,
 }) => {
   const budget = useThreadContextBudget({
@@ -520,6 +542,11 @@ export const ContextBudgetIndicator: React.FC<ContextBudgetIndicatorProps> = ({
   const draftTokens = useDraftTokenCount(draftText);
 
   return (
-    <ContextBudgetIndicatorView budget={budget} className={className} draftTokens={draftTokens} />
+    <ContextBudgetIndicatorView
+      budget={budget}
+      className={className}
+      draftTokens={draftTokens}
+      partialHistory={partialHistory}
+    />
   );
 };

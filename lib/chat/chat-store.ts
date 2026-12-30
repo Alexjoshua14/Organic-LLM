@@ -14,6 +14,7 @@
  */
 import type { MemoryItemType } from "@/lib/schemas/memory";
 import type { ContextEffortLevel } from "../memory/context-effort";
+import type { ChatSnapshot } from "./thread-message-page";
 import type { ContextMemoryReference } from "./context-memory";
 
 import { UIMessage } from "ai";
@@ -125,8 +126,11 @@ interface getContextProps {
   contextEffort?: ContextEffortLevel;
 }
 
-export async function createChat(experience?: "arcadia"): Promise<Result<string>> {
-  const res = await createChatSupabase(undefined, experience);
+export async function createChat(
+  experience?: "arcadia",
+  options?: { arcadiaMultitaskView?: boolean }
+): Promise<Result<string>> {
+  const res = await createChatSupabase(undefined, experience, options);
 
   if (res.error) {
     logger.error("createChat", `Error creating chat: ${res.error.message}`);
@@ -143,10 +147,8 @@ export async function createChat(experience?: "arcadia"): Promise<Result<string>
   return res;
 }
 
-export async function loadChat(
-  id: string
-): Promise<Result<{ thread: Thread; messages: UIMessage[] }>> {
-  const res = await loadChatSupabase(id);
+export async function loadChat(id: string, mode?: "latest"): Promise<Result<ChatSnapshot>> {
+  const res = await loadChatSupabase(id, mode);
 
   if (res.error) {
     logger.error("loadChat", `Error loading chat: ${res.error.message}`);

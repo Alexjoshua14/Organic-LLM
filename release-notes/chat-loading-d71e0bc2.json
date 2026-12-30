@@ -1,0 +1,5 @@
+{
+  "title": "Chat opens at the latest reply with the composer in place",
+  "detail": "Main chat and Arcadia show the message box and its controls as soon as the thread starts opening. They stay in place as the conversation arrives, including on phones and in narrow panes.",
+  "path": "components/chat/chat-page-loading.tsx"
+}

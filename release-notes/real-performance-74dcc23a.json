@@ -1,0 +1,5 @@
+{
+  "title": "Admins can explore real conversation speeds",
+  "detail": "See how often conversations are ready within 250 ms, how quickly older messages appear and how much pages shift. Compare shared measurements by page, device and app version.",
+  "path": "app/admin/performance/page.tsx"
+}

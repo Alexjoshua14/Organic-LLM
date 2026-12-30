@@ -42,6 +42,8 @@ export function ComposerAddFilesButton({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
+        // The thread lesson's cue lands here (see `composer-lesson-layer.tsx`).
+        data-lesson-target="add"
         title={files && onThreadReference ? "Add photos, files, or a thread" : label}
       >
         <PlusIcon className="size-4" />

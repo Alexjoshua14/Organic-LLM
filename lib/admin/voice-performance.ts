@@ -4,10 +4,10 @@ import { PERF_MAX_MS } from "@/lib/perf/events";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
 import {
   isP95Reliable,
-  isPerfMigrationMissing,
+  isMissing,
   PERF_RANGES,
   type PerfRange,
-  type PerfRpcClient,
+  type RpcClient,
 } from "@/lib/perf/summary-core";
 import {
   SPEAK_BACKGROUND_METRICS,
@@ -46,7 +46,7 @@ function summarize(row: z.infer<typeof Aggregate> | undefined): Summary {
 
 /** The whole-window quantiles come from Postgres separately. Never average bucket percentiles. */
 export async function loadVoicePerformance(
-  client: PerfRpcClient,
+  client: RpcClient,
   range: PerfRange,
   now = Date.now()
 ): Promise<Result> {
@@ -59,7 +59,7 @@ export async function loadVoicePerformance(
     p_hourly: hourly,
   });
 
-  if (isPerfMigrationMissing(error)) return { status: "pending" };
+  if (isMissing(error)) return { status: "pending" };
   if (error || !Array.isArray(data)) return { status: "error" };
 
   const rows = new Map<SpeakBackgroundMetric, Map<number | null, z.infer<typeof Aggregate>>>();

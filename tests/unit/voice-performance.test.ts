@@ -3,7 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { initialVoiceMetric, loadVoicePerformance } from "@/lib/admin/voice-performance";
 import { PERF_MAX_MS } from "@/lib/perf/events";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
-import type { PerfRpcClient } from "@/lib/perf/summary-core";
+import type { RpcClient } from "@/lib/perf/summary-core";
 
 const PLAYBACK = PERF_DURATIONS.speakPlayback;
 const SETUP = PERF_DURATIONS.speakSetup;
@@ -30,7 +30,7 @@ function row(
   };
 }
 
-function client(response: { data: unknown; error: { code?: string } | null }): PerfRpcClient {
+function client(response: { data: unknown; error: { code?: string } | null }): RpcClient {
   return {
     rpc: mock(async () => response),
   };

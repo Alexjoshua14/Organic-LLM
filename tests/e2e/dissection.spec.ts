@@ -228,3 +228,317 @@ for (const [width, surface] of [
     await page.screenshot({ path: join(out!, `${prefix}-${surface}-${width}.png`) });
   });
 }
+
+async function waitForInitialScroll(scroller: Locator) {
+  await expect.poll(() => scrollTop(scroller)).toBeGreaterThan(500);
+  // The follower positions itself from a ResizeObserver. Let WebKit deliver its initial
+  // scroll event before simulating a second, opposite scroll.
+  await scroller.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+}
+
+test("switching Arcadia threads opens at the latest reply with a working editor and actions", async ({
+  page,
+}) => {
+  await openPage(page, true, "surface=arcadia&paged&switch");
+  const scroller = thread(page);
+
+  await waitForInitialScroll(scroller);
+  await scroller.evaluate((node) => {
+    node.scrollTop = node.scrollTop / 2;
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("switch-thread")));
+  const latest = page.locator('[data-dissect-origin="reply-5"]');
+
+  await expect(latest).toBeInViewport();
+  await expect(page.locator('[data-dissect-origin^="prior-"]')).toHaveCount(0);
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(4);
+
+  const editor = page.locator(".editor-surface[contenteditable=true]");
+
+  await editor.click();
+  await page.keyboard.type("New thread draft");
+  await expect(editor).toHaveText("New thread draft");
+
+  const dissect = latest.getByRole("button", { name: /^Dissect:/ });
+  await dissect.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Dissect");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await editor.focus();
+  await dissect.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Dissect");
+  await page.keyboard.press("Enter");
+  await expect(closeButton(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card(page)).toHaveCount(0);
+  await expect(editor).toHaveText("New thread draft");
+});
+
+test("a large pasted prompt keeps whole Markdown blocks through Show more and Show less", async ({
+  page,
+}) => {
+  await openPage(page, true, "surface=arcadia&paged&paste");
+  await waitForInitialScroll(thread(page));
+  const preview = page.locator(".user-message-faded");
+  const end = page.getByRole("link", { name: "observations" });
+
+  await expect(preview).toContainText("Red light");
+  await expect(preview).toContainText("Violet light");
+  await expect(page.getByText("Sample 240")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
+  await expect(page.getByText("Sample 240")).toBeAttached();
+  await expect(end).toHaveAttribute("href", "https://example.org/optics");
+  await page.getByRole("button", { name: "Show less", exact: true }).click();
+  await expect(end).toHaveCount(0);
+  await expect(preview).toContainText("Violet light");
+});
+
+test("deferred settings open on first use and reopen after dismissal", async ({ page }) => {
+  await openPage(page, true, "surface=arcadia&paged");
+  await waitForInitialScroll(thread(page));
+  for (const name of ["Chat settings", "Quick settings"]) {
+    const dialog = page.getByRole("dialog", { name });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (name === "Chat settings") await page.keyboard.press("Control+.");
+      else await page.getByRole("button", { name: "Open quick settings" }).click();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  }
+});
+
+/** Exercise history in the real Arcadia scroller, including the overlays and the SDK's follower. */
+test("Arcadia loads earlier messages only on the way up and keeps the reader's place", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+
+  page.on("request", (request) => {
+    if (request.url().includes("/arcadia/messages")) requests.push(request.url());
+  });
+  await openPage(page, false, "surface=arcadia&paged");
+  const scroller = thread(page);
+  const first = page.locator('[data-dissect-origin="reply-1"]');
+  const earlier = page.getByRole("button", { name: "Load earlier messages" });
+
+  await waitForInitialScroll(scroller);
+  await expect(page.locator("[data-dissect-origin]")).toHaveCount(5);
+  expect(requests).toHaveLength(0);
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const older = (id: string) => ({
+    id,
+    role: "assistant",
+    parts: [{ type: "text", text: "A much earlier reply. ".repeat(40) }],
+  });
+  let retry = false;
+
+  await page.route("**/arcadia/messages?*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("before");
+
+    if (cursor === "page-one") {
+      await pending;
+
+      return route.fulfill({ json: { messages: [older("reply-old")], olderCursor: "page-two" } });
+    }
+    if (cursor !== "page-two") return route.abort();
+    if (!retry) {
+      retry = true;
+
+      return route.fulfill({ status: 503 });
+    }
+
+    return route.fulfill({ json: { messages: [older("reply-first")], olderCursor: null } });
+  });
+
+  const moveTo = (top: number) =>
+    scroller.evaluate((el, value) => {
+      el.scrollTop = value;
+    }, top);
+  const y = () => first.evaluate((el) => el.getBoundingClientRect().top);
+
+  await moveTo(150);
+  await expect(page.getByText("Loading earlier messages…")).toBeAttached();
+  await moveTo(80);
+  const before = await y();
+
+  release();
+  await expect(page.locator('[data-dissect-origin="reply-old"]')).toHaveCount(1);
+  await expect(earlier).toBeAttached();
+  await expect.poll(async () => Math.abs((await y()) - before)).toBeLessThanOrEqual(1);
+  expect(requests).toHaveLength(1);
+
+  await moveTo(0);
+  const failed = page.getByRole("button", { name: /earlier messages. Retry/ });
+
+  await expect(failed).toBeVisible();
+  expect(requests).toHaveLength(2);
+  await failed.press("Enter");
+  await expect(page.locator('[data-dissect-origin="reply-first"]')).toHaveCount(1);
+  await expect(earlier).toHaveCount(0);
+  await moveTo(0);
+  await expect(page.locator("[data-dissect-origin]")).toHaveCount(7);
+  expect(requests).toHaveLength(3);
+});
+
+/** WebKit eases a wheel notch over several frames, so the first reading can be mid-scroll. */
+async function waitForScrollToRest(scroller: Locator) {
+  await scroller.evaluate(async (el) => {
+    let still = 0;
+    let previous = el.scrollTop;
+
+    while (still < 5) {
+      await new Promise(requestAnimationFrame);
+      still = el.scrollTop === previous ? still + 1 : 0;
+      previous = el.scrollTop;
+    }
+  });
+}
+
+async function jumpBackDuringHistoryRead(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openPage(page, true, "surface=arcadia&paged");
+  const scroller = thread(page);
+  const fromEnd = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+
+  await waitForInitialScroll(scroller);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route("**/arcadia/messages?*", async (route) => {
+    await pending;
+
+    return route.fulfill({
+      json: {
+        messages: [
+          {
+            id: "older",
+            role: "assistant",
+            parts: [{ type: "text", text: "Earlier. ".repeat(300) }],
+          },
+        ],
+        olderCursor: null,
+      },
+    });
+  });
+  await scroller.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(page.getByText("Loading earlier messages…")).toBeVisible();
+  await page.getByRole("button", { name: "Scroll to latest message" }).click();
+  await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+
+  const finishRead = async () => {
+    release();
+    await expect(page.locator('[data-dissect-origin="older"]')).toBeAttached();
+  };
+
+  return { finishRead, fromEnd, scroller };
+}
+
+test("Arcadia stays at the latest reply when the reader jumps back during a history read", async ({
+  page,
+}) => {
+  const { finishRead, fromEnd } = await jumpBackDuringHistoryRead(page);
+
+  await finishRead();
+  await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+});
+
+test("adding history above a reader near the end preserves their reading position", async ({
+  page,
+}) => {
+  const { finishRead, fromEnd, scroller } = await jumpBackDuringHistoryRead(page);
+
+  await scroller.hover({ position: { x: 10, y: 200 } });
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fromEnd).toBeGreaterThan(80);
+  await waitForScrollToRest(scroller);
+  const before = await fromEnd();
+
+  expect(before).toBeLessThanOrEqual(120);
+  await finishRead();
+  // A history response must not look like a growing reply, even after scrolling settles.
+  const maxDrift = await scroller.evaluate(async (el, gap) => {
+    const until = performance.now() + 650;
+    let largest = 0;
+
+    do {
+      await new Promise(requestAnimationFrame);
+      largest = Math.max(largest, Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop - gap));
+    } while (performance.now() < until);
+
+    return largest;
+  }, before);
+
+  expect(maxDrift).toBeLessThanOrEqual(2);
+});
+
+test("a short Arcadia page waits for an upward gesture", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await openPage(page, false, "surface=arcadia&paged&short");
+  const scroller = thread(page);
+
+  await expect(page.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
+  expect(await scroller.evaluate((el) => el.scrollHeight === el.clientHeight)).toBe(true);
+  await page.route("**/arcadia/messages?*", (route) =>
+    route.fulfill({
+      json: {
+        messages: [
+          { id: "first", role: "user", parts: [{ type: "text", text: "First question" }] },
+        ],
+        olderCursor: null,
+      },
+    })
+  );
+  await scroller.dispatchEvent("wheel", { deltaY: -50 });
+  await expect(page.getByText("First question")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load earlier messages" })).toHaveCount(0);
+});
+
+for (const [width, dark] of [
+  [1280, true],
+  [390, false],
+] as const) {
+  for (const paged of [false, true]) {
+    test(`capture Arcadia history ${width} ${paged ? "after" : "before"}`, async ({ page }) => {
+      test.skip(!out, "set CAPTURE_DIR to capture");
+      await page.setViewportSize({ width, height: 844 });
+      await openPage(page, dark, "surface=arcadia" + (paged ? "&paged" : ""));
+      const scroller = thread(page);
+
+      await waitForInitialScroll(scroller);
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      await page.route("**/arcadia/messages?*", async (route) => {
+        await pending;
+        return route.fulfill({ json: { messages: [], olderCursor: null } });
+      });
+      await scroller.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      if (paged) await expect(page.getByText("Loading earlier messages…")).toBeVisible();
+      await page.screenshot({
+        path: join(out!, `history-${width}-${paged ? "after" : "before"}.png`),
+      });
+      release();
+    });
+  }
+}

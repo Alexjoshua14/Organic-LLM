@@ -12,6 +12,9 @@ import { createHash } from "node:crypto";
 import { streamText, stepCountIs, tool, type ModelMessage, type ToolSet } from "ai";
 import { z } from "zod";
 
+import type { ErgonTrackingSession } from "./ergon-tracking";
+import { createStageErgonReadTools } from "./ergon-read";
+
 import {
   estimateInputCostUsd,
   maxOutputTokensForBudget,
@@ -25,6 +28,7 @@ import {
   JEV_STAGE_MODEL_MAX_STEPS,
   JEV_STAGE_RESPOND_OUTPUT_BUDGET_USD,
 } from "./constants";
+import { strataResultPreview } from "./strata-result";
 import { cacheByProvider, finishModelCall, markFirstToken, replyAfterLastCorrection, startCallClock } from "./trace";
 import {
   contextManifest,
@@ -135,6 +139,7 @@ export function createJevRespondTools(args: {
   state: StageState;
   settings?: StageTurnSettings;
   effects: JevRespondEffects;
+  ergonTools?: ToolSet;
   message?: string;
   onSummary?: (summary: string) => void;
   onDesignBrief?: (brief: string) => void;
@@ -147,7 +152,7 @@ export function createJevRespondTools(args: {
 
   const tools: ToolSet = {
     ...createStageTurnTools(args.ownerId, settings),
-
+    ...args.ergonTools,
     update_summary: tool({
       description: "Replace the durable thread summary with a concise update.",
       inputSchema: z.object({ summary: z.string().min(1).max(3000) }),
@@ -372,6 +377,7 @@ export function jevRespondSpeechLines(args: {
 
 export async function streamJevRespond(args: {
   ownerId: string;
+  ergonTracking?: ErgonTrackingSession;
   clerkUserId: string;
   requestId: string;
   state: StageState;
@@ -401,7 +407,10 @@ export async function streamJevRespond(args: {
   limitError: RespondOutputBudgetExceededError | RespondInputBudgetExceededError | null;
   approvalCount: number;
 }> {
-  const model = await resolveRespondModel(args);
+  const [model, ergonTools] = await Promise.all([
+    resolveRespondModel(args),
+    createStageErgonReadTools(args.ownerId, args.ergonTracking),
+  ]);
   const packed = packMessagesForInputBudget(
     [
       ...args.state.messages.map((message) => ({ role: message.role, text: message.text })),
@@ -449,6 +458,7 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
   const tools = { ...createJevRespondTools({
     ownerId: args.ownerId,
     state: args.state,
+    ergonTools,
     settings: args.settings,
     effects,
     message: args.userRequest ?? args.message,
@@ -657,11 +667,16 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
     });
     await Promise.all(approvals.map((approval) => saveJevApproval(args.ownerId, approval)));
 
+    const reply = replyAfterLastCorrection(text, steps);
+    const showResult = !reply.trim() && !effects.designBrief && !limitError;
+
     return {
       approvalCount: approvals.length,
       text: approvals.length
         ? "Review the proposed action on the Stage before I continue."
-        : replyAfterLastCorrection(text, steps),
+        : showResult
+          ? strataResultPreview(steps)
+          : reply,
       summary: effects.summary,
       designBrief: effects.designBrief,
       effects,

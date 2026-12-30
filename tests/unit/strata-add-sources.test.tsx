@@ -26,7 +26,12 @@ const GENERATED = {
 let save: { mockRestore(): void };
 
 beforeEach(() => {
-  save = spyOn(actions, "saveStrataChangesAction").mockResolvedValue(undefined);
+  let revision = 0;
+
+  save = spyOn(actions, "saveStrataChangesAction").mockImplementation(async () => ({
+    revision: ++revision,
+    conflict: false,
+  }));
 });
 afterEach(() => {
   // Leaving the page saves, so the stub has to outlast it.
@@ -54,7 +59,8 @@ function open(
       initialData={
         {
           page: {
-            id: "00000000-0000-4000-8000-000000000099",
+            id: crypto.randomUUID(),
+            revision: 0,
             owner_id: "owner",
             title: "Tides",
             updated_at: "2026-12-23T00:00:00.000Z",

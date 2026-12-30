@@ -20,11 +20,14 @@ const HINT_PREFIX = "ol:perf-consent:";
 
 let state: PerfConsentUiState = "loading";
 let currentUserId: string | null = null;
+// A delayed GET must not undo a newer opt-out or apply to the next account.
+let revision = 0;
+let pendingWrite: Promise<boolean> | undefined;
 const listeners = new Set<() => void>();
 
-function apply(next: PerfConsentUiState) {
+function apply(next: PerfConsentUiState, layout = false) {
   state = next;
-  setPerfConsentOn(next === "on");
+  setPerfConsentOn(next === "on", { layout });
   if (next !== "on") clearPerfReportQueue();
   for (const listener of listeners) listener();
 }
@@ -54,6 +57,8 @@ export function subscribePerfConsent(listener: () => void): () => void {
 export function primePerfConsent(userId: string) {
   if (currentUserId === userId) return;
   clearVoiceTrace();
+  revision++;
+  pendingWrite = undefined;
   clearPerfReportQueue();
   currentUserId = userId;
   state = "loading";
@@ -64,70 +69,113 @@ export function primePerfConsent(userId: string) {
   } catch {
     hinted = false;
   }
-  setPerfConsentOn(hinted, false);
+  setPerfConsentOn(hinted, { confirmed: false });
 }
 
 /** Fetches the account's server-held choice. Fails closed: any error means "do not collect". */
 export async function loadPerfConsent(userId: string): Promise<void> {
   primePerfConsent(userId);
+  if (pendingWrite) {
+    await pendingWrite;
+
+    return;
+  }
+  const request = ++revision;
 
   try {
     const res = await fetch("/api/perf/consent", { cache: "no-store" });
 
+    if (revision !== request) return;
     if (!res.ok) return apply("unavailable");
 
-    const json = (await res.json()) as { state?: string };
+    const json = (await res.json()) as { state?: string; layout?: boolean };
+
+    if (revision !== request) return;
     const next = json.state;
 
     if (next === "on" || next === "off" || next === "unset" || next === "unavailable") {
       if (currentUserId === userId) {
         writeHint(userId, next === "on");
-        apply(next);
+        apply(next, json.layout === true);
       }
 
       return;
     }
     apply("unavailable");
   } catch {
-    apply("unavailable");
+    if (revision === request) apply("unavailable");
   }
 }
 
-/**
- * Turns sharing on or off for this account, going forward. Applied immediately; reverted if the
- * server cannot record it, so the toggle never claims something that is not true.
- */
-export async function setPerfConsent(enabled: boolean): Promise<boolean> {
+/** Serialize writes so a slow first-visit opt-in cannot arrive after a newer opt-out. */
+export async function setPerfConsent(
+  enabled: boolean,
+  source: "settings" | "notice" = "settings"
+): Promise<boolean> {
+  const initial = source === "notice";
+
+  if (initial && (!enabled || state !== "unset" || pendingWrite)) return false;
+  const request = ++revision;
   const previous = state;
   const userId = currentUserId;
+  const earlier = pendingWrite;
 
-  apply(enabled ? "on" : "off");
-
-  try {
-    const res = await fetch("/api/perf/consent", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    });
-    const json = (await res.json().catch(() => null)) as { state?: string } | null;
-    const confirmed = enabled ? "on" : "off";
-
-    if (res.ok && json?.state === confirmed) {
-      if (userId) writeHint(userId, enabled);
-
-      return true;
-    }
-  } catch {
-    // fall through to the revert
+  // Stop immediately. Do not start sharing until the server confirms the choice.
+  if (!enabled) {
+    if (userId) writeHint(userId, false);
+    apply("off");
   }
-  apply(previous === "loading" ? "unavailable" : previous);
 
-  return false;
+  const send = async () => {
+    if (earlier) await earlier;
+    if (revision !== request || currentUserId !== userId) return false;
+
+    try {
+      const res = await fetch("/api/perf/consent", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(initial ? { enabled, initial } : { enabled }),
+      });
+      const json = (await res.json().catch(() => null)) as { state?: string } | null;
+
+      if (revision !== request) return false;
+      const confirmed = enabled ? "on" : "off";
+
+      if (initial && res.ok && json?.state === "off") {
+        if (userId) writeHint(userId, false);
+        apply("off");
+
+        return false;
+      }
+      if (res.ok && json?.state === confirmed) {
+        if (userId) writeHint(userId, enabled);
+        apply(confirmed);
+
+        return true;
+      }
+    } catch {
+      // A failed save cannot grant sharing permission.
+    }
+    if (revision === request) apply(previous === "off" ? "off" : "unavailable");
+
+    return false;
+  };
+
+  const write = send();
+
+  pendingWrite = write;
+  try {
+    return await write;
+  } finally {
+    if (pendingWrite === write) pendingWrite = undefined;
+  }
 }
 
 /** Sign-out: forget everything account-specific. */
 export function resetPerfConsent() {
   clearVoiceTrace();
+  revision++;
+  pendingWrite = undefined;
   currentUserId = null;
   apply("loading");
 }

@@ -95,7 +95,7 @@ describe("report recovery through the real worker, SDK and Gateway client", () =
     gateway.script.push(
       ...Array.from({ length: 3 }, () => [
         thinking,
-        ...Array.from({ length: 6 }, () => readItem()),
+        ...Array.from({ length: 10 }, () => readItem()),
       ]),
       [thinking],
       [says(REPORT)]
@@ -106,7 +106,7 @@ describe("report recovery through the real worker, SDK and Gateway client", () =
     expect(run.text).toBe(REPORT);
     expect(gateway.requests).toHaveLength(5);
     expect(JSON.stringify(last.prompt)).toContain("compacted to stay within the token budget");
-    expect(partTypes(last).filter((type) => type === "tool-result")).toHaveLength(18);
+    expect(partTypes(last).filter((type) => type === "tool-result")).toHaveLength(30);
     expectReportRequest([]);
   });
 
@@ -181,6 +181,110 @@ describe("a report that can't be produced", () => {
     expect(run.text).toContain("The tools finished, but the report request failed:");
     expect(run).toMatchObject({ failed: true, states: ["working", "blocked"] });
     expect(gateway.requests).toHaveLength(3);
+  });
+});
+
+describe("a reply cut off at its output limit", () => {
+  const cutOff = (text: string) => ({ finish: "length", content: [thinking, says(text)] }) as never;
+  const finishOf = (run: Awaited<ReturnType<typeof runAssignment>>) =>
+    run.saved.at(-1)?.metadata as { finishReason?: string };
+
+  test("is asked for once more, shorter, and the orchestrator learns why", async () => {
+    gateway.script.push([thinking, readItem()], cutOff("The notes agr"), [says(REPORT)]);
+    const run = await runAssignment({ items: ["Alpha evidence."] });
+
+    expect(run).toMatchObject({ text: REPORT, failed: false, states: ["working", "done"] });
+    expect(finishOf(run).finishReason).toBe("output_limit");
+    expect(gateway.requests).toHaveLength(3);
+    expectReportRequest(["Alpha evidence.", "The notes agr"]);
+  });
+
+  test("never throws the draft away when the shorter report fails too", async () => {
+    gateway.script.push(cutOff("First draft."), cutOff("Second draft."));
+    const run = await runAssignment();
+
+    expect(run.text).toContain("I couldn't finish this:");
+    expect(run.text).toContain("Unfinished draft:\n\nSecond draft.");
+    expect(run).toMatchObject({ failed: true, states: ["working", "blocked"] });
+    expect(finishOf(run).finishReason).toBe("output_limit");
+  });
+
+  test("keeps the first draft when the second request is refused", async () => {
+    gateway.script.push(cutOff("First draft."));
+    const run = await runAssignment();
+
+    expect(run.text).toContain("the request for a shorter one failed");
+    expect(run.text).toContain("First draft.");
+    expect(finishOf(run).finishReason).toBe("output_limit");
+  });
+});
+
+describe("a run that is out of time", () => {
+  const realTimeout = AbortSignal.timeout;
+  let work: AbortController;
+
+  beforeEach(() => {
+    work = new AbortController();
+    AbortSignal.timeout = (ms) =>
+      ms === 180_000 ? work.signal : realTimeout.call(AbortSignal, ms);
+  });
+  afterEach(() => {
+    AbortSignal.timeout = realTimeout;
+  });
+  const timeOut = () => work.abort(new DOMException("Timed out.", "TimeoutError"));
+  /** Time runs out while the model is answering the nth request. */
+  const timeOutDuring = (nth: number) => {
+    const next = gateway.script.shift.bind(gateway.script);
+
+    gateway.script.shift = () => {
+      if (gateway.requests.length !== nth) return next();
+      timeOut();
+      throw work.signal.reason;
+    };
+  };
+
+  test("reports from what it had when a model call is stopped", async () => {
+    gateway.script.push([thinking, readItem()], [says(REPORT)]);
+    timeOutDuring(2);
+    const run = await runAssignment({ items: ["Alpha evidence."] });
+
+    expect(run).toMatchObject({ text: REPORT, failed: false, states: ["working", "done"] });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
+    expect(gateway.requests).toHaveLength(3);
+    expectReportRequest(["Alpha evidence.", "time for this assignment is up"]);
+  });
+
+  test("still answers when no tool had run yet", async () => {
+    gateway.script.push([says(REPORT)]);
+    timeOutDuring(1);
+    const run = await runAssignment();
+
+    expect(run).toMatchObject({ text: REPORT, failed: false });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
+  });
+
+  test("waits for a running tool, so its result is in the report", async () => {
+    gateway.script.push([thinking, readItem()], [says(REPORT)]);
+    const run = await runAssignment({
+      items: ["Alpha evidence."],
+      onActivity: ({ calls }) => {
+        if (calls.length > 0 && !work.signal.aborted) timeOut();
+      },
+    });
+
+    expect(run).toMatchObject({ text: REPORT, failed: false });
+    expect(gateway.requests).toHaveLength(2);
+    expectReportRequest(["Alpha evidence."]);
+  });
+
+  test("is blocked, with the limit named, when that report fails too", async () => {
+    gateway.script.push([thinking, readItem()]);
+    timeOutDuring(2);
+    const run = await runAssignment({ items: ["Alpha evidence."] });
+
+    expect(run.text).toContain("ran out of time, and the report request failed");
+    expect(run).toMatchObject({ failed: true, states: ["working", "blocked"] });
+    expect(run.saved.at(-1)?.metadata).toMatchObject({ finishReason: "time_limit" });
   });
 });
 

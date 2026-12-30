@@ -1,3 +1,4 @@
+import { assertStrataPreviewWritable } from "@/lib/strata/preview-read-only";
 import { supabaseServer } from "@/lib/supabase/server";
 
 /**
@@ -113,6 +114,7 @@ export async function appendStrataNoteUpdate(params: {
   update: Uint8Array;
   clientId: string;
 }): Promise<{ id: string }> {
+  assertStrataPreviewWritable();
   const sb = (await supabaseServer()) as any;
   const { data, error } = await sb
     .from("strata_note_updates")
@@ -137,6 +139,7 @@ export async function upsertStrataNoteSnapshot(params: {
   stateVector: Uint8Array;
   version: number;
 }): Promise<void> {
+  assertStrataPreviewWritable();
   const sb = (await supabaseServer()) as any;
   const { error } = await sb.from("strata_note_snapshots").upsert(
     {
@@ -157,6 +160,7 @@ export async function deleteStrataNoteUpdates(
   noteId: string,
   ids: string[]
 ): Promise<void> {
+  assertStrataPreviewWritable();
   if (ids.length === 0) return;
   const sb = (await supabaseServer()) as any;
   const { error } = await sb

@@ -82,6 +82,11 @@ export const ErgonTasksToolOutputSchema = z.object({
   tasks: z.array(ErgonTaskSummarySchema),
   count: z.number().int().optional(),
   error: z.string().optional(),
+  /** Read-back receipts for writes (COA-650); absent on reads. */
+  receipts: z
+    .array(z.looseObject({ id: z.string().nullable(), status: z.enum(["verified", "pending"]) }))
+    .optional(),
+  guidance: z.string().optional(),
 });
 
 export type ErgonTasksToolOutput = z.infer<typeof ErgonTasksToolOutputSchema>;
