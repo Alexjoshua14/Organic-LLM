@@ -126,6 +126,16 @@ test("play on a phone without saving, then keep a color study and reopen it", as
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
+test("opening the saved conversation fragment lands on the source reply in a long thread", async ({
+  page,
+}) => {
+  await open(page, false, "#message-reply-4");
+  await expect(page.locator("#message-reply-4")).toBeInViewport();
+  await expect(page.locator("#message-reply-23")).not.toBeInViewport();
+  await page.locator("#message-reply-23").scrollIntoViewIfNeeded();
+  await expect(page.locator("#message-reply-23")).toBeInViewport();
+});
+
 test("bring one recipe from a chat, then add a chosen branch excerpt and link to the same page", async ({
   page,
 }) => {

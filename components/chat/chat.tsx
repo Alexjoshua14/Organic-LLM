@@ -112,6 +112,7 @@ import {
 } from "@/lib/mermaid/diagram-takeover-context";
 import { isEditableEventTarget } from "@/lib/dom/is-editable-event-target";
 import { useThreadHistory } from "@/hooks/use-thread-history";
+import { useGatewayVisibility } from "@/hooks/use-gateway-visibility";
 import { useBackgroundThreadMessages } from "@/hooks/use-background-thread-messages";
 import { useMorphFlip } from "@/hooks/use-morph-flip";
 import { COMPOSER_SHIFT_MIN_PX, COMPOSER_SHIFT_SPRING } from "@/lib/chat/composer-shift-spring";
@@ -240,6 +241,7 @@ export const Chat: React.FC<ChatProps> = ({
         ? "chat"
         : null;
   const { refreshSidebarChats } = useSharedChatContext();
+  const { visible: canUseStrata } = useGatewayVisibility();
   /**
    * The unified persona rides along on the main chat and Arcadia (no `persona` prop); the
    * single-purpose personas (Remy, Strata, Aion…) keep their own voice.
@@ -1177,6 +1179,7 @@ export const Chat: React.FC<ChatProps> = ({
                   >
                     <ChatThread
                       aiActionPayload={aiAction}
+                      canCapture={canUseStrata === true}
                       chatId={id}
                       openAtLatest={threadSurface ? hydrated : undefined}
                       compactionNotice={compactionNotice}

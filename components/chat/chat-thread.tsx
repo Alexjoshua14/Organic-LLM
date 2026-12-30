@@ -5,8 +5,9 @@ import type { ThreadCompactionNotice as CompactionNotice } from "@/hooks/use-arc
 import type { ChatStatus, UIMessage } from "ai";
 import type { ChatTurnNotice as TurnNotice } from "@/lib/chat/turn-notice";
 
-import { FC, Fragment, useId } from "react";
+import { FC, Fragment, useEffect, useId, useRef } from "react";
 import { isDataUIPart } from "ai";
+import { useStickToBottomContext } from "use-stick-to-bottom";
 
 import { ConversationContent } from "../third-party/ai-elements/conversation";
 
@@ -22,7 +23,6 @@ import {
 import { threadLayout } from "./thread-layout";
 import { ThreadCompactionNotice } from "./thread-compaction-notice";
 
-import { useGatewayVisibility } from "@/hooks/use-gateway-visibility";
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import {
   inlineSubagentDispatch,
@@ -46,6 +46,8 @@ type ChatThreadProps = {
   openAtLatest?: boolean;
   /** Owning thread id; forwarded to messages for stateful gen-UI (Ergon kanban). */
   chatId?: string;
+  /** Only an authenticated chat host can offer the lab handoff. */
+  canCapture?: boolean;
   variant?: "default" | "compact";
   className?: string;
   /** Extra class for the scrollable content (e.g. bottom padding when memory panel can overlay). */
@@ -79,11 +81,38 @@ function hasRowContent(message: UIMessage, hideInlineDispatches: boolean): boole
   );
 }
 
+// A link from Strata opens the original reply. The follower normally positions a
+// hydrated thread at its end, after the browser's own fragment navigation.
+function LinkedReply({ messages }: { messages: UIMessage[] }) {
+  const { scrollRef, stopScroll } = useStickToBottomContext();
+  const positioned = useRef(false);
+
+  useEffect(() => {
+    if (positioned.current || !location.hash.startsWith("#message-")) return;
+    const message = messages.find(
+      ({ id }) => location.hash === `#message-${encodeURIComponent(id)}`
+    );
+    if (!message) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`message-${message.id}`);
+      if (!target || !scrollRef.current?.contains(target)) return;
+      stopScroll();
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+      positioned.current = true;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [messages, scrollRef, stopScroll]);
+
+  return null;
+}
+
 export const ChatThread: FC<ChatThreadProps> = ({
   messages,
   history,
   openAtLatest = Boolean(history),
   chatId,
+  canCapture = false,
   className,
   contentClassName,
   status,
@@ -95,7 +124,6 @@ export const ChatThread: FC<ChatThreadProps> = ({
   compactionNotice,
 }) => {
   const activityId = useId();
-  const { visible: canUseStrata } = useGatewayVisibility();
   const multitask = useArcadiaMultitaskOptional();
   const choiceReceiptMessageIds = useChoiceReceiptMessageIds();
   const agents =
@@ -207,6 +235,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
             renderEmptyState && messages.length === 0 ? "gap-0" : "gap-8"
           )}
         >
+          {canCapture && chatId && <LinkedReply key={chatId} messages={messages} />}
           {modelSummary.shouldUseThreadBadge && modelSummary.label ? (
             <div className="flex justify-end -mb-3">
               <span className="rounded-full border border-border/50 bg-background-tertiary/35 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
@@ -252,7 +281,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                         index === lastAssistantIndex && (status === "ready" || status === "error")
                       }
                       chatId={chatId}
-                      canCapture={canUseStrata === true}
+                      canCapture={canCapture}
                       hideInlineDispatches={hideInlineDispatches}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined

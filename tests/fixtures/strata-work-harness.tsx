@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ChatMessage } from "@/components/chat/chat-message";
+import { ChatThread } from "@/components/chat/chat-thread";
+import { Conversation } from "@/components/third-party/ai-elements/conversation";
 import { RabbitHoleArticle } from "@/app/rabbitholes/_components/RabbitHoleArticle";
 import { StrataPageClient } from "@/app/sandbox/prototypes/strata/_components/StrataPageClient";
 import { StrataBrowser } from "@/app/sandbox/prototypes/strata/_components/StrataBrowser";
@@ -65,6 +67,24 @@ function Harness() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   const id = path.slice(home.length + 1);
+  if (path.startsWith("message-"))
+    return (
+      <div className="flex h-dvh flex-col">
+        <Conversation>
+          <ChatThread
+            chatId="thread-1"
+            canCapture
+            openAtLatest
+            status="ready"
+            messages={Array.from({ length: 24 }, (_, i) => ({
+              id: "reply-" + i,
+              role: "assistant",
+              parts: [{ type: "text", text: "This is reply " + i }],
+            }))}
+          />
+        </Conversation>
+      </div>
+    );
   if (id.endsWith("000008")) return <SyncedPage />;
   if (path === "/synced")
     return (
