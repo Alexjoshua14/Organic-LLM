@@ -20,6 +20,7 @@ import { stageNavigation, resolveStageView } from "./views";
 import { fileStageCaptures, placeStageRecall, type StageCapture } from "./knowledge";
 import { recallStageMemories, rememberStageCaptures } from "./memory";
 
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { compileContinuity } from "@/lib/continuity/sources";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
@@ -106,6 +107,7 @@ export async function runStageTurn(
     const gate = await requirePlanBudget({ clerkUserId: id.clerkUserId, sbUserId: id.ownerId });
 
     if (gate) throw new StageTurnError("Your plan budget is exhausted.", gate.status);
+    const permit = await memoryPermit(id.ownerId, settings?.memory !== false);
     const { state: base } = await readStage(id.ownerId);
     const limited = await checkLlmMessageLimit(id.ownerId);
 
@@ -122,7 +124,8 @@ export async function runStageTurn(
         ...id,
         state: base,
         message,
-        settings,
+        settings: { ...settings, memory: !!permit },
+        memoryGeneration: permit?.generation ?? null,
         addedContext: addedContext?.text,
       });
     } catch (error) {
@@ -153,7 +156,7 @@ export async function runStageTurn(
     if (result.view && !selectedView)
       throw new StageTurnError("The requested view is no longer available.", 409);
     // Memory is opt-out on Stage: its job is to remember on the user's behalf.
-    const memoryEnabled = settings?.memory !== false;
+    const memoryEnabled = !!permit && (await memoryStillCurrent(id.ownerId, permit));
     const hasKnowledge = result.captures.length > 0 || (!!result.recall && memoryEnabled);
 
     if (selectedView && !job && !result.subagents?.length && !hasKnowledge) {
@@ -186,8 +189,6 @@ export async function runStageTurn(
 
       return navigated ?? (await readStage(id.ownerId)).state;
     }
-    const recalled =
-      result.recall && memoryEnabled ? await recallStageMemories(id.ownerId, result.recall) : null;
     let filedCaptures: StageCapture[] = [];
     const assistantId = crypto.randomUUID();
     const state = await mutateStage(
@@ -269,14 +270,10 @@ export async function runStageTurn(
         const filing = fileStageCaptures(placed, result.captures);
 
         filedCaptures = filing.filed;
-        const organized =
-          recalled && result.recall
-            ? placeStageRecall(filing.state, result.recall, recalled)
-            : filing.state;
 
         return filing.unfiled.length
-          ? keepUnfiledInReply(organized, assistantId, filing.unfiled)
-          : organized;
+          ? keepUnfiledInReply(filing.state, assistantId, filing.unfiled)
+          : filing.state;
       },
       {
         requestId,
@@ -288,14 +285,22 @@ export async function runStageTurn(
     );
     const latest = state ?? (await readStage(id.ownerId)).state;
 
-    if (state && memoryEnabled && filedCaptures.length) {
+    if (state && permit && memoryEnabled && filedCaptures.length) {
       const captures = filedCaptures;
 
-      after(() => rememberStageCaptures(id.ownerId, captures));
+      after(() => rememberStageCaptures(id.ownerId, captures, permit.generation, requestId));
     }
 
     scheduleStageDesign(id, latest);
     scheduleStageSubagents(id, latest);
+
+    // Only the immediate UI response may contain Recall. Never copy the results
+    // into a saved event, a designer's input, or a specialist's delayed work.
+    if (state && result.recall && permit && memoryEnabled) {
+      const recalled = await recallStageMemories(id.ownerId, result.recall, permit.generation);
+
+      if (recalled) return placeStageRecall(latest, result.recall, recalled);
+    }
 
     return latest;
   } finally {

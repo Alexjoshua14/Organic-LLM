@@ -3,6 +3,8 @@ import "server-only";
 import type { MessageSendQueueRow, MessageSendQueueStatus } from "@/lib/schemas/message-send-queue";
 
 import { OPEN_QUEUE_STATUSES } from "@/lib/schemas/message-send-queue";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import { resolveMemoryEnabledForExperience } from "@/lib/chat/chat-experience";
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/supabase-admin";
 
@@ -21,6 +23,16 @@ export async function insertQueuedMessage(args: {
   payload?: MessageSendQueueRow["payload"];
 }): Promise<MessageSendQueueRow | null> {
   const { ownerId, threadId, body, targetAgentId, payload } = args;
+
+  const permit = payload?.subagentRun
+    ? null
+    : await memoryPermit(
+        ownerId,
+        resolveMemoryEnabledForExperience(payload?.experience, payload?.memory)
+      );
+  const admitted = payload?.subagentRun
+    ? payload
+    : { ...payload, memoryGeneration: permit?.generation };
 
   // Next position within the thread (FIFO).
   const { data: last, error: lastError } = await supabaseAdmin
@@ -53,7 +65,7 @@ export async function insertQueuedMessage(args: {
       thread_id: threadId,
       target_agent_id: targetAgentId ?? null,
       body,
-      payload: payload ?? {},
+      payload: admitted,
       position,
       status: "pending",
     })

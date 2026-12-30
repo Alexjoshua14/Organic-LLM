@@ -21,6 +21,8 @@ const GATED =
 
 const EXEMPT: Record<string, string> = {
   "app/api/chats/activity/route.ts": "Reads owned thread attention metadata; no model call.",
+  "app/api/memory/lifecycle/route.ts":
+    "Owner ledger, deterministic review and the existing Ollama search index only. No generative model call.",
   "app/api/memory/feedback/route.ts":
     "Reads the signed-in owner's saved feedback or history; no model call.",
   "app/api/prototypes/jev-stage/tracking/route.ts":

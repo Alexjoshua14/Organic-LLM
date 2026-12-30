@@ -68,7 +68,7 @@ const SPEC_ROWS: SpecRowDef[] = [
     production: {
       text: MEMORY_LEGACY_QDRANT_COLLECTION,
       tooltip:
-        "Pre-cutover Mem0 collection (one vector per memory). This sandbox still queries it directly for A/B; live Mem0 uses memories_v2 after cutover.",
+        "Pre-cutover Mem0 collection (one vector per memory). Live comparisons are retired. Production retrieval uses memories_v2.",
     },
     candidate: {
       text: MEMORY_V2_COLLECTION,
@@ -530,7 +530,7 @@ export default function MemoryMigrationTestsPage() {
                 Memory retrieval comparison
               </h1>
               <p className="text-xs text-muted-foreground leading-snug mb-2 max-w-2xl">
-                Paired searches: same query against legacy{" "}
+                This page documents the former paired search against legacy{" "}
                 <span className="font-mono text-[11px] text-foreground/85">
                   {MEMORY_LEGACY_QDRANT_COLLECTION}
                 </span>{" "}
@@ -699,7 +699,7 @@ export default function MemoryMigrationTestsPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Run paired searches
+                  Live comparison retired
                 </span>
                 {loading ? (
                   <div
@@ -720,6 +720,7 @@ export default function MemoryMigrationTestsPage() {
                     <button
                       key={n}
                       type="button"
+                      disabled
                       onClick={() => run(n)}
                       className={cn(
                         "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium",
@@ -735,10 +736,12 @@ export default function MemoryMigrationTestsPage() {
               {!loading && !data && !error ? (
                 <ul className="mt-2 text-[12px] text-muted-foreground space-y-0.5 list-disc pl-4 max-w-xl">
                   <li>
-                    Queries are sampled from your stored memories when possible, then padded with
-                    fixed probe phrases so every run hits the full count.
+                    Direct index queries could return archived or superseded memories. This
+                    comparison no longer reads personal data.
                   </li>
-                  <li>Results below show legacy hits beside v2 chunk hits for the same query.</li>
+                  <li>
+                    Administrators can use Memory evaluations with fictional histories instead.
+                  </li>
                 </ul>
               ) : null}
             </section>

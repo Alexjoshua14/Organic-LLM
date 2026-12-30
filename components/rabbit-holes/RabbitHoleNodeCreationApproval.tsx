@@ -7,7 +7,7 @@ import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 
 import { glass } from "@/components/design-system/primitives";
-import { GENERATE_RABBIT_HOLE_NODE_TOOL_NAME } from "@/lib/llm/rabbit-hole-assistant-tools";
+import { GENERATE_RABBIT_HOLE_NODE_TOOL_NAME } from "@/lib/rabbit-holes/constants";
 import { cn } from "@/lib/utils";
 
 type RabbitHoleNodeCreationApprovalProps = {

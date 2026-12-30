@@ -8,6 +8,8 @@ import type {
 
 import { randomUUID } from "crypto";
 
+import { isMemoryItem, memoryReferenceOnly } from "../threads/memory-context";
+
 import { WORKTABLE_LIMITS } from "./types";
 import { findBundle } from "./operations";
 
@@ -76,7 +78,7 @@ export function selectDispatchBundles(
         const range = chosen?.find((selected) => selected.itemId === item.id);
 
         if (!range || (range.offset === undefined && range.limit === undefined)) return item;
-        if (item.kind === "live_subagent_output") {
+        if (item.kind === "live_subagent_output" || isMemoryItem(item)) {
           const remaining =
             item.sourceLimit === undefined ? undefined : item.sourceLimit - (range.offset ?? 0);
 
@@ -170,6 +172,7 @@ export async function renderDispatchContext(args: {
       agentId: resolved.agentId,
       sourceMessageId: resolved.sourceMessageId,
       sourceOffset: resolved.sourceOffset,
+      ...(resolved.sourceLimit !== undefined ? { sourceLimit: resolved.sourceLimit } : {}),
       ...(resolved.sourceRef ? { sourceRef: resolved.sourceRef } : {}),
       bundleId,
       bundleItemId,
@@ -205,7 +208,9 @@ export async function renderDispatchContext(args: {
 
     manifest.push({ ...preview.manifest, estimatedTokens: estimateTokenCountSync(rendered) });
 
-    return rendered;
+    // The encrypted assignment stores no memory text. The preview is rebuilt
+    // with current owner-scoped evidence only for actual model inputs.
+    return isMemoryItem(item) ? "" : rendered;
   };
 
   for (const bundle of args.bundles) {
@@ -226,7 +231,9 @@ export async function renderDispatchContext(args: {
   return { context: sections.join("\n\n"), items: snapshots, manifest };
 }
 
-function describeItem(item: WorktableItem) {
+function describeItem(input: WorktableItem) {
+  const item = memoryReferenceOnly(input);
+
   return {
     id: item.id,
     kind: item.kind,
@@ -235,7 +242,7 @@ function describeItem(item: WorktableItem) {
     ...(item.sourceMessageId ? { sourceMessageId: item.sourceMessageId } : {}),
     ...(item.sourceRef ? { sourceRef: item.sourceRef } : {}),
     text:
-      item.kind === "live_subagent_output"
+      item.kind === "live_subagent_output" || isMemoryItem(item)
         ? "(resolved when sent)"
         : item.text.slice(0, WORKTABLE_LIMITS.itemChars),
     originalChars: item.text.length,

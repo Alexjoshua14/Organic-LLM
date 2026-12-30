@@ -358,7 +358,7 @@ export function MemoryFeedbackEditor({
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
               This is the copy you shared. It stays with your feedback until you remove it, even if
-              you edit or delete the original memory.
+              you correct, archive or erase the original memory.
             </p>
             <Button
               disabled={busy}
@@ -385,8 +385,8 @@ export function MemoryFeedbackEditor({
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
               This exact memory content will be shared with the admin of Organic LLM for product
-              improvement. The copy stays with your feedback even if you delete the original. You
-              can remove the shared copy at any time.
+              improvement. The copy stays with your feedback even if you archive or erase the
+              original. You can remove the shared copy at any time.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy} size="sm" onClick={() => saveSharedMemory()}>

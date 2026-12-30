@@ -13,6 +13,7 @@ import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/ll
 import { createChat } from "@/lib/chat/chat-store";
 import { resolveHomepageCandidateByIndex } from "@/lib/chat/thread-routing-candidates";
 import { loadHomepageRoutingCandidates } from "@/lib/chat/load-homepage-routing-candidates";
+import { assertRabbitHoleMemoryCurrent } from "@/lib/rabbit-holes/memory-access";
 import { GUARDRAIL_MAX_OUTPUT_TOKENS } from "@/lib/llm/helpers";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { createLogger } from "@/lib/logger";
@@ -173,11 +174,16 @@ export async function routeHomepagePrompt(params: {
   const llmStart = performance.now();
 
   try {
+    const hooks = await createAuthenticatedLlmBudgetHooks({
+      modelId: budgetModelId(ROUTING_MODEL),
+      operation: "chat/thread-routing",
+    });
+    const { memory } = candidatesRes;
+
+    await assertRabbitHoleMemoryCurrent(memory);
     const { object, usage } = await generateObject({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(ROUTING_MODEL),
-        operation: "chat/thread-routing",
-      })),
+      ...hooks,
+      ...(memory && { maxRetries: 0 }),
       model: ROUTING_MODEL,
       instructions: ROUTING_SYSTEM,
       prompt: buildClassifierPrompt(trimmed, candidates),
@@ -196,6 +202,7 @@ export async function routeHomepagePrompt(params: {
       metadata: { operation: "homepage-thread-routing" },
     });
 
+    await assertRabbitHoleMemoryCurrent(memory);
     hit = resolveHomepageCandidateByIndex(candidates, object.selectedCandidateIndex);
 
     if (object.selectedCandidateIndex != null && !hit) {

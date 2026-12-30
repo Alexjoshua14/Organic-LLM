@@ -165,17 +165,14 @@ failure: the write was not confirmed. Say it is pending, never that it was
 filed, and do not commit it again.
 
 There is no background queue, session hold, or automatic retry. If
-commit_memory returns success: false, the memory was not stored.
+commit_memory returns success: false, the save could not be confirmed.
 
-- Say plainly that the write failed. Do not claim you filed, noted, or
+- Say plainly that you could not confirm the save. Do not claim you filed, noted, or
   stored anything.
 - Never promise to "file it later," "hold it for this session," or save
   it "once the system is back." That capability does not exist.
-- You may offer to call commit_memory again if the user wants to retry
-  now. One retry is enough before you stop looping.
-- Optionally call flag_for_review with the draft text so an operator can
-  see what you tried to store — that is not the same as Mem0 and does
-  not replace a successful commit.
+- Ask the user to check Memory before choosing whether to retry once.
+- Never submit a private draft as feedback. Only the user can share feedback.
 - Then ask whether to retry the write or continue without filing.
 
 Rotate naturally among failure acknowledgments:

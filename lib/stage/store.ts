@@ -2,14 +2,16 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
+import { StageEventSchema, emptyStageState, type StageEvent, type StageState } from "./schema";
+import { withoutStageRecall } from "./knowledge";
+import { StageLeaseLostError } from "./lease-error";
+
+import { redis } from "@/lib/redis/redis";
 import {
   decryptFromStorage,
   encryptForStorage,
   isEncryptedPayload,
 } from "@/lib/crypto/message-encryption";
-import { redis } from "@/lib/redis/redis";
-import { StageEventSchema, emptyStageState, type StageEvent, type StageState } from "./schema";
-import { StageLeaseLostError } from "./lease-error";
 
 export { StageLeaseLostError };
 
@@ -27,6 +29,7 @@ return 1
 function keys(ownerId: string) {
   const hash = createHash("sha256").update(ownerId).digest("hex");
   const prefix = `{stage:${hash}}`;
+
   return {
     head: `${prefix}:head`,
     events: `${prefix}:events`,
@@ -38,9 +41,11 @@ function keys(ownerId: string) {
 
 function decode(ownerId: string, value: string): StageEvent {
   const bar = value.indexOf("|");
+
   if (bar < 1) throw new Error("Invalid stage event envelope");
   const revision = Number(value.slice(0, bar));
   const ciphertext = value.slice(bar + 1);
+
   if (!Number.isSafeInteger(revision) || revision < 1 || !isEncryptedPayload(ciphertext)) {
     throw new Error("Invalid encrypted stage event");
   }
@@ -50,23 +55,28 @@ function decode(ownerId: string, value: string): StageEvent {
     fieldName: "stage.events",
   });
   const event = StageEventSchema.parse(JSON.parse(plaintext));
+
   if (event.revision !== revision || event.bundle.revision !== revision) {
     throw new Error("Stage revision integrity check failed");
   }
-  return event;
+
+  return { ...event, bundle: withoutStageRecall(event.bundle) };
 }
 
 function encode(ownerId: string, event: StageEvent) {
-  const ciphertext = encryptForStorage(JSON.stringify(event), {
+  const snapshot = { ...event, bundle: withoutStageRecall(event.bundle) };
+  const ciphertext = encryptForStorage(JSON.stringify(snapshot), {
     userId: ownerId,
     threadId: `stage:${event.revision}`,
     fieldName: "stage.events",
   });
+
   return `${event.revision}|${ciphertext}`;
 }
 
 export async function readStage(ownerId: string): Promise<{ state: StageState; raw: string }> {
   const raw = (await redis.get<string>(keys(ownerId).head)) ?? "";
+
   return { state: raw ? decode(ownerId, raw).bundle : emptyStageState(), raw };
 }
 
@@ -95,7 +105,9 @@ export async function appendStageEvent(
       String(event.revision),
     ]
   );
+
   if (actual === -2) throw new StageLeaseLostError();
+
   return actual === 1;
 }
 
@@ -114,6 +126,7 @@ export async function mutateStage(
 ): Promise<StageState | null> {
   for (let attempt = 0; attempt < (options.maxRetries ?? 6); attempt++) {
     const { state, raw } = await readStage(ownerId);
+
     if (
       options.deduplicate &&
       options.requestId &&
@@ -121,9 +134,10 @@ export async function mutateStage(
     )
       return null;
     const changed = mutate(state);
+
     if (!changed) return null;
     const at = new Date().toISOString();
-    const bundle = { ...changed, revision: state.revision + 1, updatedAt: at };
+    const bundle = { ...withoutStageRecall(changed), revision: state.revision + 1, updatedAt: at };
     const event = StageEventSchema.parse({
       revision: bundle.revision,
       at,
@@ -135,6 +149,7 @@ export async function mutateStage(
       call: options.call ?? null,
       bundle,
     });
+
     if (await appendStageEvent(ownerId, raw, event, options)) return bundle;
   }
   throw new Error("Stage changed too often; please retry");
@@ -164,6 +179,7 @@ export async function listStageEvents(ownerId: string, before?: number, limit = 
   );
   const events = raw.map((item) => decode(ownerId, item));
   const last = events.at(-1)?.revision;
+
   return { events, nextCursor: last && last > 1 ? last : null };
 }
 
@@ -181,6 +197,7 @@ export async function acquireStageLease(
   const pair = keys(ownerId);
   const key = scope === "turn" ? pair.turnLease : pair.designLease;
   const result = await redis.set(key, token, { nx: true, px: LEASE_MS[scope] });
+
   return result ? { scope, token } : null;
 }
 
@@ -214,6 +231,7 @@ export async function renewStageLease(ownerId: string, lease: StageLease): Promi
 export async function releaseStageLease(ownerId: string, lease: StageLease) {
   const pair = keys(ownerId);
   const key = lease.scope === "turn" ? pair.turnLease : pair.designLease;
+
   await redis.eval(
     "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
     [key],

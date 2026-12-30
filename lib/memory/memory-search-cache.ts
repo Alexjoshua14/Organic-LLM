@@ -6,7 +6,7 @@
  * using the same helpers as message storage (`memory.cache.semantic_search` field).
  *
  * **Entry point:** {@link searchMemoriesWithL1Cache} — prefer this over calling
- * {@link searchMemoriesForUser} directly when latency matters and staleness (~45s) is acceptable.
+ * {@link searchMemoriesForUser} directly when latency matters and validate against the owner sequence on every hit.
  */
 import "server-only";
 
@@ -14,6 +14,8 @@ import type { EncryptionContext } from "@/lib/crypto/message-encryption";
 import type { Result } from "@/types";
 
 import { createHash } from "crypto";
+
+import { memoryPermit } from "./lifecycle/authority";
 
 import { createLogger } from "@/lib/logger";
 import { encryptForStorage, decryptFromStorage } from "@/lib/crypto/message-encryption";
@@ -47,24 +49,26 @@ function normalizeQueryForKey(query: string): string {
 }
 
 /** Stable key: user + sha256(normalized query + limit). */
-function buildCacheKey(userId: string, query: string, limit: number): string {
+function buildCacheKey(userId: string, query: string, limit: number, sequence: number): string {
   const normalized = normalizeQueryForKey(query);
   const hash = createHash("sha256").update(`${normalized}:${limit}`).digest("hex").slice(0, 32);
 
-  return `${userId}:${hash}`;
+  // The extractor accepts day precision only. Never carry a hit into a new validity window.
+  return `${userId}:${sequence}:${new Date().toISOString().slice(0, 10)}:${hash}`;
 }
 
 /**
  * Synchronous cache read: decrypt + schema-validate. Returns `null` on miss or corrupt entry.
  */
-export function tryGetCachedMemorySearch(
+function tryGetCachedMemorySearch(
   userId: string,
+  sequence: number,
   query: string,
   limit: number
 ): SearchResultType | null {
   if (!userId || !query.trim()) return null;
 
-  const key = buildCacheKey(userId, query, limit);
+  const key = buildCacheKey(userId, query, limit, sequence);
   const entry = cache.get(key);
 
   if (!entry) return null;
@@ -92,8 +96,9 @@ export function tryGetCachedMemorySearch(
 }
 
 /** Encrypts a successful Mem0 payload and stores it under {@link buildCacheKey}. */
-export function setCachedMemorySearch(
+function setCachedMemorySearch(
   userId: string,
+  sequence: number,
   query: string,
   limit: number,
   data: SearchResultType
@@ -107,7 +112,7 @@ export function setCachedMemorySearch(
     });
     const ciphertext = encryptForStorage(payload, encryptionContextForUser(userId));
 
-    cache.set(buildCacheKey(userId, query, limit), {
+    cache.set(buildCacheKey(userId, query, limit, sequence), {
       streamData: ciphertext,
       timestamp: Date.now(),
     });
@@ -136,10 +141,18 @@ export type MemorySearchWithCacheMetrics = {
 export async function searchMemoriesWithL1Cache(
   userId: string,
   query: string,
-  limit: number
+  limit: number,
+  deps = { permit: memoryPermit, search: searchMemoriesForUser }
 ): Promise<{ result: Result<SearchResultType, string>; metrics: MemorySearchWithCacheMetrics }> {
   const t0 = performance.now();
-  const cached = tryGetCachedMemorySearch(userId, query, limit);
+  const unavailable = () => ({
+    result: { data: null, error: "Memory is unavailable." },
+    metrics: { cacheHit: false, memorySearchMs: performance.now() - t0 },
+  });
+  const permit = await deps.permit(userId);
+
+  if (!permit) return unavailable();
+  const cached = tryGetCachedMemorySearch(userId, permit.sequence, query, limit);
 
   if (cached) {
     return {
@@ -148,10 +161,12 @@ export async function searchMemoriesWithL1Cache(
     };
   }
 
-  const result = await searchMemoriesForUser(userId, query, { limit });
+  const result = await deps.search(userId, query, { limit });
+
+  if ((await deps.permit(userId))?.sequence !== permit.sequence) return unavailable();
 
   if (!result.error && result.data) {
-    setCachedMemorySearch(userId, query, limit, result.data);
+    setCachedMemorySearch(userId, permit.sequence, query, limit, result.data);
   }
 
   return {

@@ -13,6 +13,7 @@ import { after } from "next/server";
 import { contextManifest, contextSegment } from "./context-manifest";
 import { finishModelCall, startCallClock, summarizeCalls } from "./trace";
 import { buildJevTraceView, jevTraceTiming, traceForInsight } from "./trace-view";
+import { jevPromptState, usedSavedMemory } from "./memory-boundary";
 import { rankJevDesignerBlocks } from "./designer-block-rank";
 import { acquireJevStageLease, mutateJevStage, releaseJevStageLease } from "./store";
 import { bindTicketBoards } from "./ticket-snapshots";
@@ -150,10 +151,15 @@ export async function runJevStageDesign(
       const job = current.stage.design;
 
       if (job?.id !== jobId || job.status !== "working") return current;
-      if (
+      // Old queued briefs can contain saved text. This guard also applies to retries.
+      const fromMemory = current.insights.some(
+        (entry) => entry.turnId === jobId && usedSavedMemory(entry)
+      );
+      const expired =
         job.phase === "working" &&
-        Date.now() - Date.parse(job.startedAt) >= DESIGN_COMMIT_DEADLINE_MS
-      ) {
+        Date.now() - Date.parse(job.startedAt) >= DESIGN_COMMIT_DEADLINE_MS;
+
+      if (fromMemory || expired) {
         return {
           ...current,
           stage: {
@@ -162,7 +168,9 @@ export async function runJevStageDesign(
             design: {
               ...job,
               status: "failed",
-              error: "The designer stopped before finishing. Retry when ready.",
+              error: fromMemory
+                ? "This design used saved memory. Start a new design without it."
+                : "The designer stopped before finishing. Retry when ready.",
             },
           },
         };
@@ -187,9 +195,12 @@ export async function runJevStageDesign(
 
     if (job?.id !== jobId || job.status !== "working" || job.phase !== "working") return;
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(DESIGN_MODEL_DEADLINE_MS)]);
-    const blockTypes = await runtime.rank(job.brief);
+    const insight = start.insights.find((entry) => entry.turnId === jobId);
 
-    capture = captureDesignerAttempts(start.insights.find((insight) => insight.turnId === jobId));
+    // Missing trace means unknown provenance. The ordinary catalog needs no Jev call.
+    const blockTypes = insight?.trace?.length ? await runtime.rank(job.brief) : undefined;
+
+    capture = captureDesignerAttempts(insight);
     const { observe, apply } = capture;
     let base = start.stage;
     let feedback: string | undefined;
@@ -197,7 +208,7 @@ export async function runJevStageDesign(
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await runtime.generate({
         ...identity,
-        state: base,
+        state: jevPromptState(base, start.insights),
         brief: job.brief,
         presentationProfile: "jev-stage",
         blockTypes,

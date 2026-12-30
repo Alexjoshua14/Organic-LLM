@@ -1,5 +1,7 @@
-import React, { useCallback, useState } from "react";
-import { Settings, Trash, X } from "lucide-react";
+import type React from "react";
+
+import Link from "next/link";
+import { Settings } from "lucide-react";
 import {
   Modal,
   ModalBody,
@@ -8,19 +10,12 @@ import {
   ModalHeader,
   useDisclosure,
 } from "@heroui/modal";
-import { AnimatePresence, motion } from "framer-motion";
 
 import { Separator } from "@/components/third-party/ui/separator";
 import { MemoryItemType } from "@/lib/schemas/memory";
 import { Button } from "@/components/third-party/ui/button";
-import { useArchetypeContext } from "@/lib/context/archetype-context";
-import { createLogger } from "@/lib/logger";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/third-party/ui/tooltip";
-import { Spinner } from "@/components/third-party/ui/spinner";
 import { dateStringCompare } from "@/lib/utils";
 import { formatDate } from "@/lib/format/stringFormatting";
-
-const logger = createLogger("components/archetype/interfaces/memory.tsx");
 
 type MemoryListProps = {
   memories: MemoryItemType[];
@@ -31,73 +26,23 @@ type MemoryItemProps = {
 };
 
 const MemoryItem: React.FC<MemoryItemProps> = ({ memory }) => {
-  const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
-
-  const { archetypeData, setArchetypeData } = useArchetypeContext();
-
-  // TODO: Refactor into custom hook
-  const [requestConfirmDelete, setRequestConfirmDelete] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-
-  const handleDeleteMemory = useCallback(() => {
-    setRequestConfirmDelete(true);
-  }, [setRequestConfirmDelete]);
-
-  const handleConfirmedMemoryDeletion = useCallback(() => {
-    logger.log("handleConfirmedMemoryDeletion", "Starting memory deletion process");
-    setIsDeleting(true);
-    // Safeguards
-    try {
-      if (!requestConfirmDelete) {
-        logger.log("handleConfirmedMemoryDeletion", "Request to confirm delete was not true");
-
-        return;
-      }
-
-      if (!archetypeData || archetypeData.kind !== "memory") {
-        logger.log(
-          "handleConfirmedMemoryDeletion",
-          "archetypeData missing or not of kind 'memory'"
-        );
-
-        return;
-      }
-
-      const memoryId = memory.id;
-
-      // TODO: Implement actual functionality
-      const newMemories = archetypeData.memories.filter((m) => m.id !== memoryId);
-      const res = setArchetypeData({ ...archetypeData, memories: newMemories });
-
-      if (!res) {
-        throw new Error("Archetype update failed");
-      }
-      logger.log("handleConfirmedMemoryDeletion", "Memory deleted successfully");
-      onClose();
-    } catch (error) {
-      logger.error("handleConfirmedMemoryDeletion", "Error deleting memory", error);
-
-      return;
-    } finally {
-      setIsDeleting(false);
-    }
-  }, [archetypeData, setArchetypeData, memory.id, requestConfirmDelete]);
+  const { isOpen, onOpen, onOpenChange } = useDisclosure();
 
   return (
     <div className="flex gap-2 items-center">
       <span className="flex-1 text-sm text-foreground line-clamp-2 text-ellipsis">
         {memory.memory}
       </span>
-      <div className="group-hover:opacity-100 opacity-0 transition-opacity duration-150 h-full flex items-center justify-center">
-        <Button className="cursor-pointer" size="icon" variant="glass" onClick={onOpen}>
-          <Settings color="var(--secondary-foreground)" size={18} />
+      <div className="flex h-full items-center justify-center">
+        <Button aria-label="Memory details" size="icon" variant="glass" onClick={onOpen}>
+          <Settings aria-hidden />
         </Button>
         <Modal isOpen={isOpen} onOpenChange={onOpenChange}>
           <ModalContent>
             {() => (
               <>
                 <ModalHeader>
-                  <h1>Edit Memory</h1>
+                  <h1>Memory details</h1>
                 </ModalHeader>
                 <ModalBody className="flex flex-col justify-between max-h-[75dvh]">
                   <div className="flex-1 w-full font-medium overflow-y-auto">{memory.memory}</div>
@@ -131,56 +76,9 @@ const MemoryItem: React.FC<MemoryItemProps> = ({ memory }) => {
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  {requestConfirmDelete ? (
-                    <div className="flex gap-4 items-center">
-                      <AnimatePresence>
-                        <motion.div
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: "100%" }}
-                          initial={{ opacity: 0, y: "100%" }}
-                          transition={{ duration: 0.18 }}
-                          whileHover={{ scale: 1.03 }}
-                          whileTap={{ scale: 0.97 }}
-                        >
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                className="w-28 flex items-center justify-center"
-                                color="var(--destructive)"
-                                disabled={isDeleting}
-                                variant="destructive"
-                                onClick={handleConfirmedMemoryDeletion}
-                              >
-                                {isDeleting ? <Spinner /> : "Confirm Delete"}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              {isDeleting ? "Deleting memory..." : "Delete memory"}
-                            </TooltipContent>
-                          </Tooltip>
-                        </motion.div>
-                      </AnimatePresence>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button variant="glass" onClick={() => setRequestConfirmDelete(false)}>
-                            <X color="var(--secondary-foreground)" size={18} />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Cancel</TooltipContent>
-                      </Tooltip>
-                    </div>
-                  ) : (
-                    <div className="flex gap-2 items-center">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button variant="glass" onClick={handleDeleteMemory}>
-                            <Trash color="var(--destructive)" size={18} />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Delete memory</TooltipContent>
-                      </Tooltip>
-                    </div>
-                  )}
+                  <Button asChild variant="outline">
+                    <Link href="/settings?tab=memory">Manage saved memories</Link>
+                  </Button>
                 </ModalFooter>
               </>
             )}

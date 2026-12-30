@@ -8,6 +8,7 @@ import { generateText, type LanguageModelUsage } from "ai";
 import { persistAionPresenceTurns } from "@/lib/aion/presence/persist-turns";
 import { resolveFeatureThread } from "@/lib/chat/resolve-feature-thread";
 import { formatSessionContext, loadSessionContext } from "@/lib/llm/session-context";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { createLogger } from "@/lib/logger";
 import {
   checkAionPresenceTurn,
@@ -47,6 +48,8 @@ export type AionEventDeps = {
   checkAionPresenceTurn: typeof checkAionPresenceTurn;
   recordAionPresenceUsage: typeof recordAionPresenceUsage;
   resolveFeatureThread: typeof resolveFeatureThread;
+  permit?: typeof memoryPermit;
+  current?: typeof memoryStillCurrent;
   loadSessionContext: typeof loadSessionContext;
   formatSessionContext: typeof formatSessionContext;
   generateText: typeof generateText;
@@ -156,15 +159,23 @@ export function createAionEventHandler(deps: AionEventDeps) {
 
     let sessionContext: string | null = null;
 
+    const permit = await (deps.permit ?? memoryPermit)(sbUserId, body.memory === true);
+
     if (thread.resumed) {
       const loaded = await deps.loadSessionContext({
         ownerId: sbUserId,
         threadId: thread.threadId,
-        memoryEnabled: body.memory === true,
+        memoryEnabled: !!permit,
         limits,
       });
 
-      sessionContext = deps.formatSessionContext(loaded, limits) || null;
+      const current = permit && (await (deps.current ?? memoryStillCurrent)(sbUserId, permit));
+
+      sessionContext =
+        deps.formatSessionContext(
+          current ? loaded : { ...loaded, summary: null, memories: [] },
+          limits
+        ) || null;
     }
 
     const system = buildAionPresenceSystemPrompt({
@@ -185,6 +196,7 @@ export function createAionEventHandler(deps: AionEventDeps) {
 
     try {
       const result = await deps.generateText({
+        ...(permit ? { maxRetries: 0 } : {}),
         model: modelId,
         abortSignal: req.signal,
         instructions: system,
@@ -226,6 +238,7 @@ export function createAionEventHandler(deps: AionEventDeps) {
 
     const persist = await deps.persistAionPresenceTurns({
       threadId: thread.threadId,
+      memoryGeneration: permit?.generation,
       event: body.event,
       eventMessageId,
       replyText,

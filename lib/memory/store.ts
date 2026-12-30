@@ -1,76 +1,77 @@
 import "server-only";
 
-/**
- * Memory store — low-level, server-only. No auth, no rate limits.
- * Expects Mem0 user id (Supabase id). Only operations.ts (and tests) should
- * import and call these functions. See lib/memory/README.md for contract.
- */
-
-import { Message, SearchMemoryOptions, SearchResult } from "mem0ai/oss";
-import { UIMessage } from "@ai-sdk/react";
-
-import { convertUIMessageToMem0Message } from "../chat/message-transform";
+import type { Message, SearchMemoryOptions, SearchResult } from "mem0ai/oss";
+import type { UIMessage } from "ai";
+import type { MemorySource } from "./lifecycle/state";
 
 import { getMemory } from "./client";
+import { checkMemorySnapshot, readManagedMemories, readMemoryFence } from "./lifecycle/authority";
+import { hydrateLegacyHits, resolveHits, searchIds, toMemoryItem } from "./lifecycle/index-store";
+import { ingestEvidence, userEvidence } from "./lifecycle/ingest";
+import { lifecycle } from "./lifecycle/service";
+import { isCurrentlyApplicable, MemoryOff, requireCurrentMemory } from "./lifecycle/state";
 
 import { recordMemorySearchAvailability } from "@/lib/runtime/memory-availability";
-import { createLogger } from "@/lib/logger";
-import { isRedactPIIInMemoryEnabled, redactPII, redactUIMessages } from "@/lib/pii/redact";
+import { isRedactPIIInMemoryEnabled, redactPII } from "@/lib/pii/redact";
 import {
   diagnoseMemoryStoreFailure,
   MemoryUnavailableError,
 } from "@/lib/memory/memory-store-failure";
 import { runMemoryStore } from "@/lib/memory/run-memory-store";
 
-const logger = createLogger("lib/memory/store.ts");
-
-const NO_CHAT_ID_PLACEHOLDER = "no-chat-id" as const;
-
-/** Mem0 OSS getAll defaults to limit 100; raise so UI and ownership checks see more rows. */
-export const MEM0_GET_ALL_LIMIT = 2000;
-
-/** Mem0.get uses the encrypted vector store, but unlike getAll it has no user filter. */
-export async function getMemoryById(memoryId: string) {
-  return runMemoryStore("getMemoryById", () => getMemory().get(memoryId));
+function safeText(text: string) {
+  return isRedactPIIInMemoryEnabled() ? redactPII(text) : text;
 }
 
-/**
- * Searches for memories based on a query. Low-level: expects Mem0 user id
- * (Supabase user id in this app), not Clerk id.
- * By default grabs top 3 relevant memories.
- * On Qdrant/mem0 failure, throws {@link MemoryUnavailableError} so callers can return Result.
- */
+export async function getMemoryById(memoryId: string, userId: string) {
+  const fence = await readMemoryFence(userId);
+
+  if (!fence.enabled) throw new MemoryOff();
+  const row = await lifecycle().find(userId, memoryId);
+
+  await checkMemorySnapshot(userId, fence);
+
+  return row && isCurrentlyApplicable(row.item) ? { ...toMemoryItem(row.item), userId } : null;
+}
+
+/** Only a candidate source. Never propagate caller-supplied owner, filter or agent overrides. */
 export async function searchMemories(
   query: string,
   userId: string,
   options?: SearchMemoryOptions
 ): Promise<SearchResult> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
+  if (!userId) throw new Error("User ID is required");
+  if (!query.trim()) return { results: [], relations: [] };
+  const fence = await readMemoryFence(userId);
 
-  if (!query.trim()) {
-    return { results: [], relations: [] };
-  }
+  if (!fence.enabled) throw new MemoryOff();
+  const limit = Math.min(200, Math.max(1, Math.floor(Number(options?.limit) || 3)));
 
   try {
-    logger.log("searchMemories", `Searching for memories (queryLength=${query.length})`);
-    const result = await runMemoryStore("searchMemories", () =>
-      getMemory().search(query, {
-        userId,
-        limit: options?.limit ?? 3,
-        ...options,
-      })
-    );
+    // Backfill candidates that are stale or archived. Bound the cost of a sparse active set.
+    let accepted: ReturnType<typeof resolveHits> = [];
+    let size = limit;
 
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const found = await runMemoryStore("searchMemories", () =>
+        getMemory().search(query, { userId, limit: size })
+      );
+      const ids = searchIds(userId, found.results);
+      const records = await readManagedMemories(userId, ids);
+
+      const eligible = await hydrateLegacyHits(userId, ids, records);
+
+      accepted = resolveHits(userId, found.results, eligible);
+      if (accepted.length >= limit || found.results.length < size || size >= 1000) break;
+      size = Math.min(1000, Math.max(16, size * 3));
+    }
+    requireCurrentMemory(await readMemoryFence(userId), fence);
     recordMemorySearchAvailability("available");
-    logger.log("searchMemories", `Found ${result.results?.length} memories`);
 
-    return result;
+    return { results: accepted.slice(0, limit), relations: [] };
   } catch (error) {
     const { kind } = diagnoseMemoryStoreFailure(error);
 
-    // A per-account decryption error or unrecognised response says nothing about shared reachability.
     if (kind === "embedder" || kind === "network" || kind === "qdrant" || kind === "sqlite") {
       recordMemorySearchAvailability("unavailable");
     }
@@ -78,202 +79,96 @@ export async function searchMemories(
   }
 }
 
-/**
- * Fetches all memories for a user. Low-level: expects Mem0 user id
- * (Supabase user id in this app), not Clerk id.
- * On Qdrant/mem0 failure, throws {@link MemoryUnavailableError} so callers can return Result.
- */
 export async function getAllMemories(userId: string): Promise<SearchResult> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
-
+  if (!userId) throw new Error("User ID is required");
   try {
-    const result: SearchResult = await runMemoryStore("getAllMemories", () =>
-      getMemory().getAll({
-        userId,
-        limit: MEM0_GET_ALL_LIMIT,
-      })
-    );
+    const { records } = await lifecycle().snapshot(userId);
 
-    return result;
+    return {
+      results: records
+        .filter(({ item }) => isCurrentlyApplicable(item))
+        .map(({ item }) => toMemoryItem(item)),
+      relations: [],
+    };
   } catch (error) {
+    if (error instanceof MemoryOff) throw error;
     throw new MemoryUnavailableError(diagnoseMemoryStoreFailure(error).kind);
   }
 }
 
-/**
- * Adds the latest messages to memory. Low-level: expects Mem0 user id
- * (Supabase user id in this app). Should only contain new messages.
- */
 export async function addLatestMessagesToMemory(
   messages: UIMessage[],
   userId: string,
-  chatId?: string
+  chatId?: string,
+  generation?: number
 ): Promise<SearchResult> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
+  const inputs = userEvidence(messages).map(({ messageId, text }) => ({
+    text: safeText(text),
+    source: {
+      kind: "inferred",
+      speaker: "user",
+      channel: "conversation",
+      messageId,
+      threadId: chatId,
+    } satisfies MemorySource,
+  }));
 
-  const memory = getMemory();
-
-  logger.log("addLatestMessagesToMemory", `Adding ${messages.length} messages to memory`);
-
-  const messagesToStore = isRedactPIIInMemoryEnabled()
-    ? (redactUIMessages(messages as Parameters<typeof redactUIMessages>[0]) as UIMessage[])
-    : messages;
-  const interactions: Message[] = messagesToStore.map((m) =>
-    convertUIMessageToMem0Message(m, chatId ?? NO_CHAT_ID_PLACEHOLDER)
-  );
-
-  const result = await runMemoryStore("addLatestMessagesToMemory", () =>
-    memory.add(interactions, {
-      userId,
-      ...(chatId ? { metadata: { chat_id: chatId } } : {}),
-    })
-  );
-
-  logger.log("addLatestMessagesToMemory", `Added ${result.results?.length} messages to memory`);
-  // Do not log result.results in production; it may contain message content.
-  logger.debug("addLatestMessagesToMemory", "Mem0 add results", result.results?.length ?? 0);
-
-  return result;
+  return ingestEvidence(userId, inputs, generation);
 }
 
-/**
- * Adds an interaction to memory. Low-level: expects Mem0 user id
- * (Supabase user id in this app). Should be latest user message and AI response.
- */
-export async function addInteractionToMemory(
-  userQuery: string,
-  aiResponse: string,
-  userId: string
-): Promise<SearchResult> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
-  logger.log("addInteractionToMemory", `Adding interaction to memory`);
-
-  const memory = getMemory();
-
-  const safeUserQuery = isRedactPIIInMemoryEnabled() ? redactPII(userQuery) : userQuery;
-  const safeAiResponse = isRedactPIIInMemoryEnabled() ? redactPII(aiResponse) : aiResponse;
-
-  let result: SearchResult;
-
-  try {
-    const interaction: Message[] = [
-      {
-        role: "user",
-        content: safeUserQuery,
-      },
-      {
-        role: "assistant",
-        content: safeAiResponse,
-      },
-    ];
-
-    result = await runMemoryStore("addInteractionToMemory", () =>
-      memory.add(interaction, {
-        userId,
-      })
-    );
-    logger.log("addInteractionToMemory", `Added interaction to memory`);
-    logger.debug("addInteractionToMemory", "Mem0 add results", result.results?.length ?? 0);
-  } catch {
-    return {
-      results: [],
-      relations: [],
-    };
-  }
-
-  return result;
-}
-
-/**
- * Adds explicit Mem0 `Message[]` for a user (intentional writes, e.g. Delphi `commit_memory`).
- * Low-level: no auth, no rate limits. Callers must pass a server-resolved Mem0 user id.
- */
 export async function addMemory(
   messages: Message[],
   userId: string,
   options: {
     metadata?: Record<string, unknown>;
     infer?: boolean;
+    generation?: number;
+    sourceMessageId?: string;
+    sourceCallId?: string;
   }
 ): Promise<SearchResult> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
+  const metadata = options.metadata ?? {};
+  const channel = String(metadata.source ?? "import").slice(0, 80);
+  const verbatim = options.infer === false;
+  const ref =
+    options.sourceMessageId ??
+    (typeof metadata.dmzEntryId === "string" ? metadata.dmzEntryId : undefined);
+  const threadId =
+    typeof metadata.chat_id === "string" && metadata.chat_id ? metadata.chat_id : undefined;
 
-  const memory = getMemory();
+  // Stage and DMZ wrap generated/imported text in a user role. Do not attribute it to the owner.
+  // Delphi is an intentional tool save, not evidence that the user spoke the generated phrasing.
+  const inputs = messages.flatMap((message, index) => {
+    if (message.role !== "user" || typeof message.content !== "string") return [];
+    const source: MemorySource = {
+      kind: verbatim && channel !== "delphi" ? "explicit" : "inferred",
+      speaker: channel === "delphi" ? "assistant" : "other",
+      channel,
+      threadId,
+      messageId: ref && messages.length > 1 ? ref + "-" + index : ref,
+      callId: options.sourceCallId,
+    };
 
-  const messagesToStore: Message[] = messages.map((m) => {
-    if (typeof m.content !== "string") {
-      return m;
-    }
-    const content = isRedactPIIInMemoryEnabled() ? redactPII(m.content) : m.content;
-
-    return { role: m.role, content };
+    return [{ text: safeText(message.content), source, metadata, verbatim }];
   });
 
-  logger.log(
-    "addMemory",
-    `Adding ${messagesToStore.length} message(s) to memory (infer=${options.infer ?? true})`
-  );
-
-  const result = await runMemoryStore("addMemory", () =>
-    memory.add(messagesToStore, {
-      userId,
-      metadata: options.metadata,
-      infer: options.infer ?? true,
-    })
-  );
-
-  logger.debug("addMemory", "Mem0 add results", result.results?.length ?? 0);
-
-  return result;
+  return ingestEvidence(userId, inputs, options.generation);
 }
 
-/**
- * Wipes all memories for a user. Low-level: expects Mem0 user id
- * (Supabase user id in this app). If exposing from UI, use a
- * wipeMemoryForCurrentUser() wrapper that resolves the current user server-side.
- */
-export async function wipeMemory(userId: string): Promise<boolean> {
-  if (!userId) {
-    throw new Error("User ID is required");
-  }
+/** Compatibility for Delphi Undo and DMZ retraction. Destructive erasure is a different API. */
+export async function archiveMemory(memoryId: string, userId: string, revision: number) {
+  const { item } = await lifecycle().change(userId, memoryId, revision, { action: "archive" });
 
-  try {
-    const memory = getMemory();
-
-    await runMemoryStore("wipeMemory", () => memory.deleteAll({ userId }));
-    logger.log("wipeMemory", "Memory wiped successfully");
-  } catch {
-    return false;
-  }
-
-  return true;
+  return item.status === "archived";
 }
 
-/**
- * Deletes a memory from the database. Low-level: no auth or ownership check.
- * Callers must pass a Mem0 user id (Supabase id in this app). Prefer
- * deleteMemoryForCurrentUser for UI-facing deletes.
- */
-export async function deleteMemory(memoryId: string): Promise<boolean> {
-  const memory = getMemory();
+/** Legacy bulk action is recoverable. Restarting only processes the remaining active records. */
+export async function archiveAllMemories(userId: string): Promise<boolean> {
+  const { records } = await lifecycle().snapshot(userId, { management: true });
 
-  if (!memoryId) {
-    throw new Error("Memory ID is required");
+  for (const { item } of records) {
+    if (!(await archiveMemory(item.id, userId, item.revision))) return false;
   }
 
-  try {
-    await runMemoryStore("deleteMemory", () => memory.delete(memoryId));
-  } catch {
-    return false;
-  }
-
-  return true;
+  return !(await lifecycle().snapshot(userId, { management: true })).records.length;
 }

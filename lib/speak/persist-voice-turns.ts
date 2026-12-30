@@ -84,7 +84,7 @@ export async function persistSpeakVoiceTurns(
     persisted += 1;
   }
 
-  const memoryEnabled = session.memoryEnabled === true;
+  const memoryEnabled = session.memoryEnabled === true && session.memoryGeneration !== undefined;
   const final = args.final === true;
 
   const postProcess = async () => {
@@ -96,7 +96,8 @@ export async function persistSpeakVoiceTurns(
       const added = await deps.addLatestMessagesToMemoryForUser(
         args.userId,
         exchanges.map((t) => voiceTurnToUIMessage(t, session.sessionId)),
-        threadId
+        threadId,
+        session.memoryGeneration
       );
 
       if (added.error) {
@@ -112,8 +113,8 @@ export async function persistSpeakVoiceTurns(
       logger.warn("persistSpeakVoiceTurns", `title failed: ${title.error.message}`);
     }
 
-    if (final || exchanges.length > 0) {
-      const summary = await deps.updateChatSummary(threadId);
+    if (memoryEnabled && (final || exchanges.length > 0)) {
+      const summary = await deps.updateChatSummary(threadId, session.memoryGeneration);
 
       if (summary.error) {
         logger.warn("persistSpeakVoiceTurns", `summary failed: ${summary.error}`);

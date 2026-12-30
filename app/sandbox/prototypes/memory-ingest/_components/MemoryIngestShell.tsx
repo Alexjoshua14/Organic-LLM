@@ -136,10 +136,14 @@ export function MemoryIngestShell({ chatData }: MemoryIngestShellProps) {
   }, [commitFailed]);
 
   const onForgetFiled = useCallback(
-    async (id: string): Promise<boolean> => {
-      const ok = await forgetFiled(id);
+    async (id: string, revision: number): Promise<boolean> => {
+      const ok = await forgetFiled(id, revision);
 
-      setPoliteAnnouncement(ok ? "Removed from memory." : "Couldn't remove that — try again.");
+      setPoliteAnnouncement(
+        ok
+          ? "Archived. Restore this memory in Settings."
+          : "Couldn’t confirm archive. Check Settings and try again."
+      );
 
       return ok;
     },

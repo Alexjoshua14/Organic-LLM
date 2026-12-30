@@ -1,6 +1,9 @@
 import "server-only";
 
+import type { StageState } from "@/lib/stage/schema";
+
 import { JEV_STAGE_TURN_DEADLINE_MS } from "./constants";
+import { jevPromptState } from "./memory-boundary";
 import { withJevStageSteering } from "./steering";
 import { mutateJevStage, readJevStage } from "./store";
 import { cacheByProvider, finishModelCall, summarizeCalls } from "./trace";
@@ -11,7 +14,6 @@ import {
   scheduleStageSubagents,
   type StageSubagentRuntime,
 } from "@/lib/stage/subagents";
-import type { StageState } from "@/lib/stage/schema";
 
 type Identity = { ownerId: string; clerkUserId: string };
 
@@ -20,7 +22,11 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
     namespace: "jev-stage",
     route: "/api/prototypes/jev-stage",
     ergonReadOnly: true,
-    read: async (id) => ({ state: (await readJevStage(id)).stage }),
+    async read(id) {
+      const bundle = await readJevStage(id);
+
+      return { state: jevPromptState(bundle.stage, bundle.insights) };
+    },
     async mutate(id, _cause, update) {
       let changed = false;
       const bundle = await mutateJevStage(
@@ -30,6 +36,7 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
 
           if (!state) return current;
           changed = true;
+
           return {
             ...current,
             stage: {
@@ -42,7 +49,7 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
         AbortSignal.timeout(JEV_STAGE_TURN_DEADLINE_MS)
       );
 
-      return changed ? (bundle?.stage ?? null) : null;
+      return changed && bundle ? jevPromptState(bundle.stage, bundle.insights) : null;
     },
     steer: (job, run) => withJevStageSteering(ownerId, job.id, `${job.name}: ${job.goal}`, run),
     async onUsage(job, { steps, ...usage }) {
@@ -58,6 +65,7 @@ function specialistRuntime(ownerId: string): StageSubagentRuntime {
         (current) => {
           if (!current.insights.some((entry) => entry.specialistIds?.includes(job.id)))
             return current;
+
           return {
             ...current,
             stage: { ...current.stage, revision: current.stage.revision + 1 },
@@ -93,5 +101,6 @@ export async function recoverJevStageSpecialists(ownerId: string, state: StageSt
 
 export async function cancelJevStageSpecialist(ownerId: string, jobId: string) {
   await cancelStageSubagent(ownerId, jobId, specialistRuntime(ownerId));
+
   return readJevStage(ownerId);
 }

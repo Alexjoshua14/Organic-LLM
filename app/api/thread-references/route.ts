@@ -1,24 +1,12 @@
-import { threadReferenceActor } from "@/lib/chat/thread-reference-actor";
+import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
+import { threadReferenceAccount } from "@/lib/chat/thread-reference-actor";
 import { resolveThreadReference } from "@/lib/chat/thread-reference-resolver";
 import { parseThreadPointer } from "@/lib/chat/thread-reference";
-import { createThreadReferenceVoiceSeed } from "@/lib/chat/thread-reference-voice-seed";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import { threadReferenceVoicePointer } from "@/lib/chat/thread-reference-voice-seed";
 
 const MAX_REQUEST_BYTES = 2_048;
 const NO_STORE = { "Cache-Control": "no-store" };
-
-function hasVoiceContext(
-  reference: NonNullable<Awaited<ReturnType<typeof resolveThreadReference>>>
-): reference is NonNullable<Awaited<ReturnType<typeof resolveThreadReference>>> & {
-  summary: string;
-  messages: Array<{ role: string; text: string }>;
-} {
-  return (
-    "summary" in reference &&
-    typeof reference.summary === "string" &&
-    "messages" in reference &&
-    Array.isArray(reference.messages)
-  );
-}
 
 async function readBoundedJson(request: Request): Promise<unknown> {
   const length = Number(request.headers.get("content-length"));
@@ -50,9 +38,9 @@ async function readBoundedJson(request: Request): Promise<unknown> {
 
 export async function POST(request: Request) {
   try {
-    const ownerId = await threadReferenceActor();
-    if (!ownerId)
-      return Response.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
+    const actor = await threadReferenceAccount();
+
+    if (!actor) return Response.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
 
     let body: unknown;
     try {
@@ -69,16 +57,21 @@ export async function POST(request: Request) {
     if (!id)
       return Response.json({ error: "Invalid thread pointer" }, { status: 400, headers: NO_STORE });
 
+    const ownerId = actor.sbUserId;
     const voice = bodyObject?.variant === "voice";
+    const permit = await memoryPermit(ownerId, bodyObject?.memory === true);
+    const generation = permit?.generation ?? null;
+    // A generated label is optional. Keep owned thread navigation and the
+    // pointer-only voice handoff usable even if the plan cannot spend tokens.
+    const blocked = !voice && permit ? await requirePlanBudget(actor) : null;
     const reference = await resolveThreadReference({
       ownerId,
       threadId: id,
-      includeContext: voice,
+      memoryGeneration: voice || blocked ? null : generation,
     });
     if (!reference)
       return Response.json({ error: "Thread unavailable" }, { status: 404, headers: NO_STORE });
-    const voiceSeed =
-      voice && hasVoiceContext(reference) ? createThreadReferenceVoiceSeed(reference) : undefined;
+    const voiceSeed = voice ? threadReferenceVoicePointer(id, generation) : undefined;
     return Response.json(
       { data: reference, ...(voiceSeed ? { voiceSeed } : {}) },
       { headers: NO_STORE }

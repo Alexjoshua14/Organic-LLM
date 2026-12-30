@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { invalidRequestBody } from "@/lib/api/client-safe-error";
 import { ContinuityError } from "@/lib/continuity/store";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@/lib/continuity/sources";
 import { stageVoiceContext, STAGE_VOICE_INSTRUCTIONS } from "@/lib/stage/voice";
 import { requireLabAccess } from "@/lib/admin/lab-access";
+import { jevPromptState } from "@/lib/jev-stage/memory-boundary";
 import { readJevStage } from "@/lib/jev-stage/store";
 import { readStage } from "@/lib/stage/store";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
@@ -214,7 +217,8 @@ export async function POST(req: Request) {
     }
   }
   const modalities = parsed.data.modalities ?? DEFAULT_SPEAK_MODALITIES;
-  const memoryEnabled = parsed.data.memory === true;
+  const permit = await memoryPermit(sbUserId, !jevStage && parsed.data.memory === true);
+  const memoryEnabled = !!permit;
   const threadPolicy = parsed.data.threadPolicy ?? DEFAULT_SPEAK_THREAD_POLICY;
 
   // A resumed session must land on the same thread it was already writing to, whatever the
@@ -249,7 +253,21 @@ export async function POST(req: Request) {
     sessionContext = formatSpeakSessionContext(loaded) || null;
   }
 
-  const subagentSeed = parsed.data.subagentSeed;
+  let subagentSeed = parsed.data.subagentSeed;
+
+  if (subagentSeed?.agentId.startsWith("thread-reference:")) {
+    const { resolveThreadReferenceVoiceSeed } = await import(
+      "@/lib/chat/thread-reference-resolver"
+    );
+    const resolved = await resolveThreadReferenceVoiceSeed(
+      subagentSeed,
+      sbUserId,
+      permit?.generation ?? null
+    );
+
+    if (!resolved) return NextResponse.json({ error: "Thread unavailable" }, { status: 404 });
+    subagentSeed = resolved;
+  }
   const persona =
     parsed.data.personaSessionId && !subagentSeed && !stage
       ? await (await getPersonaStore()).load(sbUserId, parsed.data.personaSessionId)
@@ -274,14 +292,20 @@ export async function POST(req: Request) {
     jevStage,
   });
   const jev = jevStage ? await readJevStage(sbUserId) : null;
-  const stageState = jev?.stage ?? (stage ? (await readStage(sbUserId)).state : null);
+  const stageState = jev
+    ? jevPromptState(jev.stage, jev.insights)
+    : stage
+      ? (await readStage(sbUserId)).state
+      : null;
   const lastJevTurn = jev?.insights.at(-1);
 
   if (lastJevTurn) lastTurnAt = Date.parse(lastJevTurn.at);
   // Stage has no Speak thread id. Distinguish its two surfaces and their owners without
   // exposing a profile id or keeping a separate registry of calls.
   const stageTimeKey = stage
-    ? createHash("sha256").update(`voice:${jevStage ? "jev" : "stage"}:${sbUserId}`).digest("hex")
+    ? createHash("sha256")
+        .update(`voice:${jevStage ? "jev" : "stage"}:${sbUserId}`)
+        .digest("hex")
     : undefined;
   // Shared guidance first, per-session Stage state after, so the prefix stays cache-stable.
   const baseInstructions = stageState
@@ -297,7 +321,14 @@ export async function POST(req: Request) {
     ? `${baseInstructions}${buildPersonaInstructions(persona, { surface: "voice" })}`
     : baseInstructions;
 
-  const openai = new OpenAI({ apiKey });
+  if (permit && !(await memoryStillCurrent(sbUserId, permit))) {
+    return NextResponse.json(
+      { error: "Memory changed. Start the session again." },
+      { status: 409 }
+    );
+  }
+
+  const openai = new OpenAI({ apiKey, ...(permit ? { maxRetries: 0 } : {}) });
 
   let secretPayload: OpenAI.Realtime.ClientSecretCreateResponse;
 
@@ -353,6 +384,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Missing ephemeral client secret" }, { status: 502 });
   }
 
+  // If consent changed during minting, withhold the unused ephemeral secret.
+  if (permit && !(await memoryStillCurrent(sbUserId, permit))) {
+    return NextResponse.json(
+      { error: "Memory changed. Start the session again." },
+      { status: 409 }
+    );
+  }
+
   const record = await registerSpeakRealtimeSession({
     sessionId: ourSessionId,
     userId: sbUserId,
@@ -360,6 +399,7 @@ export async function POST(req: Request) {
     threadId,
     modalities,
     memoryEnabled,
+    memoryGeneration: permit?.generation,
     stage,
     stageSettings,
     contextBinding,

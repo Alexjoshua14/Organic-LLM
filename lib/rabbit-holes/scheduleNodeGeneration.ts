@@ -1,4 +1,6 @@
-"use server";
+import "server-only";
+
+import type { RabbitHoleGenerationRequest } from "./memory-access";
 
 import { after } from "next/server";
 
@@ -42,7 +44,7 @@ function normalizeSessionForSchedule(raw: unknown): unknown {
   return { ...o, nodesById: normalizedNodes };
 }
 
-export type ScheduleNodeGenerationParams = {
+export type ScheduleNodeGenerationParams = RabbitHoleGenerationRequest & {
   sessionId: string;
   nodeId: string;
   serializedSession?: string;
@@ -60,7 +62,7 @@ export type ScheduleNodeGenerationResult = {
 export async function scheduleNodeGeneration(
   params: ScheduleNodeGenerationParams
 ): Promise<ScheduleNodeGenerationResult> {
-  const { sessionId, nodeId, serializedSession } = params;
+  const { sessionId, nodeId, serializedSession, ownerId, memoryGeneration } = params;
   const jobId = crypto.randomUUID();
 
   if (serializedSession) {
@@ -72,6 +74,10 @@ export async function scheduleNodeGeneration(
       throw new Error(`Invalid session for scheduling: ${parsed.error.message}`);
     }
     const session = parsed.data;
+
+    if (session.sessionId !== sessionId || session.nodesById[nodeId]?.id !== nodeId) {
+      throw new Error("Session and generation target must match");
+    }
     const sessionWithGenerating = {
       ...session,
       generatingNodeId: nodeId,
@@ -79,13 +85,13 @@ export async function scheduleNodeGeneration(
     };
     const { ok, error } = await saveSession(JSON.stringify(sessionWithGenerating));
 
-    if (!ok && error) {
-      throw error;
+    if (!ok || error) {
+      throw error ?? new Error("Could not schedule this node");
     }
   }
 
   after(async () => {
-    await runGenerationAndPersist(sessionId, nodeId);
+    await runGenerationAndPersist(sessionId, nodeId, { ownerId, memoryGeneration });
   });
 
   return { jobId };

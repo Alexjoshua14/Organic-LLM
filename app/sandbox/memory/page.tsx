@@ -70,7 +70,7 @@ export default function MemorySandboxPage() {
               Memory lens cards (sample)
             </h2>
             <p className="text-sm text-muted-foreground mb-4">
-              Click Remove to see the exit animation.
+              Choose Archive to preview the animation. These sample cards return automatically.
             </p>
             <div className="flex flex-col gap-3">
               {initialSampleItems.map((m) => (

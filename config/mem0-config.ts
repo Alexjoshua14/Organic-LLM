@@ -29,9 +29,10 @@ export function createMem0Config({
   qdrantClient = getMemoryQdrantClient(),
 }: CreateMem0ConfigOptions = {}): MemoryConfig {
   return {
-    // Vercel application files are read-only. Auxiliary history is instance-local;
-    // durable memories remain in Qdrant.
-    ...(process.env.VERCEL === "1" ? { historyDbPath: ":memory:" } : {}),
+    // Legacy rows are read-only. Recoverable revisions now live in the encrypted authority.
+    // Do not create an independent plaintext deletion/update history on any host.
+    disableHistory: true,
+    historyDbPath: ":memory:",
     embedder: {
       provider: "ollama",
       config: {

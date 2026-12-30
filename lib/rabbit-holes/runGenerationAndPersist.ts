@@ -1,5 +1,9 @@
+import "server-only";
+
+import type { RabbitHoleGenerationRequest } from "./memory-access";
 import type { GenerationStep, RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
 
+import { assertRabbitHoleMemoryCurrent, generationMemoryAccess } from "./memory-access";
 import { runOneGenerationStep } from "./runOneGenerationStep";
 
 import {
@@ -81,9 +85,17 @@ async function recordNodeCompleted(chatThreadId: string | null | undefined): Pro
  * Step-aware orchestrator: loads session, reads generation_step, runs that step (with idempotency),
  * saves, advances step via conditional update (singularity). Loops until step is cleared.
  */
-export async function runGenerationAndPersist(sessionId: string, nodeId: string): Promise<void> {
+export async function runGenerationAndPersist(
+  sessionId: string,
+  nodeId: string,
+  request?: RabbitHoleGenerationRequest
+): Promise<void> {
   const admin = supabaseAdmin;
-  let res = await getSessionById(sessionId, admin);
+  const ownerId = await getRabbitHoleSessionOwnerId(sessionId, admin);
+
+  // Reject cross-owner requests before even touching progress flags through the admin client.
+  if (!ownerId || (request && request.ownerId !== ownerId)) return;
+  const res = await getSessionById(sessionId, admin);
 
   if (res.error || !res.data) {
     logger.error("runGenerationAndPersist", "Session not found or error loading", res.error);
@@ -108,12 +120,12 @@ export async function runGenerationAndPersist(sessionId: string, nodeId: string)
     return;
   }
 
-  const ownerId = await getRabbitHoleSessionOwnerId(sessionId, admin);
   // `saveSession` writes the client's copy of `updated_at`, which can be old when generation is
   // scheduled. Refresh it so the sidebar's working signal (stale after 5 min) sees a live run.
   await touchSession(sessionId, admin);
 
   try {
+    const memory = await generationMemoryAccess(ownerId, request);
     let step: GenerationStep | null = session.generationStep ?? "sources";
 
     while (step !== null) {
@@ -134,7 +146,10 @@ export async function runGenerationAndPersist(sessionId: string, nodeId: string)
       ) {
         sessionToSave = session;
       } else {
-        const result = await runOneGenerationStep(session, nodeId, step, { ownerId });
+        const result = await runOneGenerationStep(session, nodeId, step, {
+          ownerId,
+          ...(memory && { memory }),
+        });
 
         if (result.error || !result.data) {
           logger.error("runGenerationAndPersist", `Step ${step} failed`, result.error);
@@ -153,6 +168,8 @@ export async function runGenerationAndPersist(sessionId: string, nodeId: string)
         ...sessionToSave,
         generationStep: undefined as any,
       };
+
+      await assertRabbitHoleMemoryCurrent(memory);
       const saveResult = await saveSession(JSON.stringify(sessionToPersist), admin);
 
       if (saveResult.error) {
@@ -166,6 +183,7 @@ export async function runGenerationAndPersist(sessionId: string, nodeId: string)
         return;
       }
 
+      await assertRabbitHoleMemoryCurrent(memory);
       const toStep = nextStep(step);
       const { updated } = await advanceGenerationStep(sessionId, nodeId, step, toStep, admin);
 

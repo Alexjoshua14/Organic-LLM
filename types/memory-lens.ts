@@ -1,4 +1,6 @@
 import type { MemoryItem } from "mem0ai/oss";
+import type { MemoryRecord } from "@/lib/memory/lifecycle/state";
+import type { OnMemoryResult } from "@/components/memory/memory-management";
 
 export type SortOption = "recently-added" | "relevance";
 
@@ -48,8 +50,13 @@ export type MemoryLensContentProps = {
   displayMemories: MemoryItem[];
   isEmpty: boolean;
   error: string | null;
-  handleDeleted: (id: string) => void;
-  onRefresh: () => Promise<void>;
+  management?: {
+    enabled: boolean;
+    generation: number;
+    records: ReadonlyMap<string, MemoryRecord>;
+    onResult: OnMemoryResult;
+  };
+  onRefresh: () => void;
   /** True on first load when no data yet; show skeleton in list area only. */
   isInitialLoad?: boolean;
   /** True while a search or refresh is in progress; show subtle loading in list area. */

@@ -1,11 +1,18 @@
+import "server-only";
+
+import type { RabbitHoleMemoryAccess } from "@/lib/rabbit-holes/memory-access";
+
 import { auth } from "@clerk/nextjs/server";
 
 import { getChats } from "@/lib/chat/chat-store";
 import {
   type HomepageRouteCandidate,
+  type RabbitHoleRoutingSource,
   type ThreadListRow,
   buildHomepageRoutingCandidatesFromParts,
 } from "@/lib/chat/thread-routing-candidates";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { eligibleRabbitHoleRoutes } from "@/lib/rabbit-holes/memory-access";
 import { getConversationSummary } from "@/data/supabase/chat";
 import { getAllSessions } from "@/data/supabase/rabbitholes";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
@@ -21,16 +28,18 @@ const MAX_THREAD_FETCH = 40;
 
 /**
  * Loads thread rows with summaries plus optional rabbit-hole sessions when coalescence is on.
- * Optional dependency overrides are for unit tests only.
+ * Only an explicit launcher request may browse historical Rabbit Hole metadata.
+ * The memory snapshot stays server-side for the classifier dispatch check.
  */
 export async function loadHomepageRoutingCandidates(
   coalescenceMode: boolean,
   deps?: {
+    purpose?: "launcher";
     getChatsImpl?: typeof getChats;
     getConversationSummaryImpl?: typeof getConversationSummary;
     getAllSessionsImpl?: typeof getAllSessions;
   }
-): Promise<Result<HomepageRouteCandidate[]>> {
+): Promise<Result<HomepageRouteCandidate[]> & { memory?: RabbitHoleMemoryAccess | null }> {
   const getChatsFn = deps?.getChatsImpl ?? getChats;
   const getSummaryFn = deps?.getConversationSummaryImpl ?? getConversationSummary;
   const getSessionsFn = deps?.getAllSessionsImpl ?? getAllSessions;
@@ -46,46 +55,8 @@ export async function loadHomepageRoutingCandidates(
 
   const rows = (threadsRes.data as ThreadListRow[]).slice(0, MAX_THREAD_FETCH);
 
-  const summaryByThreadId = new Map<string, string | null>();
-
-  await Promise.all(
-    rows.map(async (row) => {
-      const summaryRes = await getSummaryFn(row.id);
-
-      if (summaryRes.error || summaryRes.data == null) {
-        summaryByThreadId.set(row.id, null);
-      } else {
-        summaryByThreadId.set(row.id, summaryRes.data);
-      }
-    })
-  );
-
-  let rabbitHoleSources: {
-    sessionId: string;
-    rootQuestion: string;
-    rootTitle?: string | null;
-    summary?: string | null;
-  }[] = [];
-
-  if (coalescenceMode) {
-    const sessionsRes = await getSessionsFn();
-
-    if (sessionsRes.error) {
-      logger.error(
-        "loadHomepageRoutingCandidates",
-        `Rabbit hole sessions fetch failed: ${sessionsRes.error.message}`
-      );
-    } else {
-      rabbitHoleSources =
-        sessionsRes.data?.map((m) => ({
-          sessionId: m.sessionId,
-          rootQuestion: m.rootQuestion,
-          rootTitle: m.rootTitle,
-          summary: m.summary,
-        })) ?? [];
-    }
-  }
-
+  const launcher = deps?.purpose === "launcher";
+  let memory: RabbitHoleMemoryAccess | null = null;
   let strataRoutingRows: StrataRoutingRow[] = [];
 
   try {
@@ -95,6 +66,11 @@ export async function loadHomepageRoutingCandidates(
       const ownerRes = await getSupabaseUserId(userId);
 
       if (!ownerRes.error && ownerRes.data) {
+        if (!launcher) {
+          const fence = await memoryPermit(ownerRes.data);
+
+          if (fence) memory = { ownerId: ownerRes.data, fence };
+        }
         strataRoutingRows = await listStrataPagesWithRoutingExcerpts(ownerRes.data);
       }
     }
@@ -106,9 +82,53 @@ export async function loadHomepageRoutingCandidates(
     strataRoutingRows = [];
   }
 
+  const summaryByThreadId = new Map<string, string | null>();
+
+  if (launcher || memory)
+    await Promise.all(
+      rows.map(async (row) => {
+        const summaryRes = await getSummaryFn(row.id);
+
+        if (summaryRes.error || summaryRes.data == null) {
+          summaryByThreadId.set(row.id, null);
+        } else {
+          summaryByThreadId.set(row.id, summaryRes.data);
+        }
+      })
+    );
+
+  let rabbitHoleSources: RabbitHoleRoutingSource[] = [];
+
+  if (coalescenceMode && (launcher || memory)) {
+    const sessionsRes = await getSessionsFn();
+
+    if (sessionsRes.error) {
+      logger.error(
+        "loadHomepageRoutingCandidates",
+        `Rabbit hole sessions fetch failed: ${sessionsRes.error.message}`
+      );
+    } else {
+      const sessions = sessionsRes.data ?? [];
+
+      rabbitHoleSources = launcher ? sessions : await eligibleRabbitHoleRoutes(memory, sessions);
+    }
+  }
+
+  if (memory && !(await memoryStillCurrent(memory.ownerId, memory.fence))) {
+    memory = null;
+    summaryByThreadId.clear();
+    rabbitHoleSources = [];
+  }
+
   return {
+    memory,
     data: buildHomepageRoutingCandidatesFromParts({
-      threads: rows,
+      // A drawer thread can otherwise reintroduce an old title as a second
+      // candidate for the same session, outside the checked browse projection.
+      threads:
+        launcher || memory?.fence.generation === 0
+          ? rows
+          : rows.filter((row) => row.feature !== "rabbit_hole"),
       summaryByThreadId,
       coalescenceMode,
       rabbitHoleSources,

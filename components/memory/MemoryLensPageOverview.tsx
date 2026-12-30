@@ -1,111 +1,66 @@
 "use client";
 
-import { use, useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 
-type OverviewResult = { ok: true; overview: string } | { ok: false; error: string };
+import { MemoryLensOverviewSkeleton } from "./MemoryLensOverviewSkeleton";
 
-const CLIENT_OVERVIEW_CACHE_MAX = 48;
-const clientOverviewCache = new Map<string, OverviewResult>();
+type OverviewResult = { overview: string } | { error: string };
 
-function overviewClientCacheKey(memoryIds: readonly string[]) {
-  return memoryIds.join("\u0000");
-}
-
-/** Clears in-memory overview cache (e.g. after a memory delete so text can change under the same id). */
-export function clearMemoryLensOverviewClientCache() {
-  clientOverviewCache.clear();
-}
-
-function loadOverview(memoryIds: readonly string[], signal: AbortSignal): Promise<OverviewResult> {
-  const key = overviewClientCacheKey(memoryIds);
-  const cached = clientOverviewCache.get(key);
-
-  if (cached?.ok === true) {
-    return Promise.resolve(cached);
-  }
-
-  return fetch("/api/memory/lens-overview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      memoryIds: [...memoryIds],
-    }),
-    signal,
-  })
-    .then(async (r) => {
-      const data = (await r.json().catch(() => ({}))) as { overview?: string; error?: string };
-
-      if (!r.ok) {
-        return {
-          ok: false as const,
-          error: typeof data.error === "string" ? data.error : "Could not load summary",
-        };
-      }
-
-      if (typeof data.overview !== "string") {
-        return { ok: false as const, error: "Invalid response" };
-      }
-
-      const ok: OverviewResult = { ok: true as const, overview: data.overview };
-
-      if (clientOverviewCache.size >= CLIENT_OVERVIEW_CACHE_MAX) {
-        const first = clientOverviewCache.keys().next().value;
-
-        if (first !== undefined) clientOverviewCache.delete(first);
-      }
-      clientOverviewCache.set(key, ok);
-
-      return ok;
-    })
-    .catch((e: unknown) => {
-      if (e instanceof DOMException && e.name === "AbortError") {
-        return { ok: false as const, error: "" };
-      }
-      const msg = e instanceof Error ? e.message : "Could not load summary";
-
-      return { ok: false as const, error: msg };
-    });
-}
-
-function MemoryLensPageOverviewInner({ memoryIds }: { memoryIds: string[] }) {
-  const promiseRef = useRef<Promise<OverviewResult> | null>(null);
-  const acRef = useRef<AbortController | null>(null);
-
-  if (!promiseRef.current) {
-    const ac = new AbortController();
-
-    acRef.current = ac;
-    promiseRef.current = loadOverview(memoryIds, ac.signal);
-  }
+function Overview({ selection }: { selection: string }) {
+  const [result, setResult] = useState<OverviewResult | null>(null);
 
   useEffect(() => {
-    return () => {
-      acRef.current?.abort();
-    };
-  }, []);
+    const controller = new AbortController();
 
-  const res = use(promiseRef.current);
+    void fetch("/api/memory/lens-overview", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: selection,
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json();
 
-  if (!res.ok) {
-    if (!res.error) return null;
+        if (controller.signal.aborted) return;
+        setResult(
+          response.ok && typeof data.overview === "string"
+            ? { overview: data.overview }
+            : { error: data.error || "Could not load summary." }
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ error: "Could not load summary." });
+      });
 
+    return () => controller.abort();
+  }, [selection]);
+
+  if (!result) return <MemoryLensOverviewSkeleton />;
+  if ("error" in result) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
-        {res.error}
+        {result.error}
       </p>
     );
   }
 
   return (
     <p className="text-sm text-muted-foreground leading-relaxed line-clamp-5 whitespace-pre-wrap">
-      {res.overview}
+      {result.overview}
     </p>
   );
 }
 
-/** Remount when `memoryIds` change so fetches abort and Suspense shows fallback again. */
-export function MemoryLensPageOverview({ memoryIds }: { memoryIds: string[] }) {
-  const stableKey = memoryIds.join("\u0000");
+/** A correction can keep the same IDs. No client-side summary survives a new generation. */
+export function MemoryLensPageOverview({
+  memoryIds,
+  generation,
+}: {
+  memoryIds: string[];
+  generation: number;
+}) {
+  const selection = JSON.stringify({ memoryIds });
 
-  return <MemoryLensPageOverviewInner key={stableKey} memoryIds={memoryIds} />;
+  return <Overview key={`${generation}-${selection}`} selection={selection} />;
 }

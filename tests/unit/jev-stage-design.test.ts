@@ -38,6 +38,61 @@ function queuedDesign() {
 }
 
 describe("Jev Stage designer", () => {
+  test("never ranks or renders a queued design from a saved-memory turn", async () => {
+    const fixture = queuedDesign();
+    const candidate = { kind: "memory_search" as const, confidence: 1, reason: "", args: {} };
+
+    fixture.bundle.insights.push(
+      withCallSummary({
+        turnId: jobId,
+        at: new Date().toISOString(),
+        userMessage: "Find saved information",
+        selected: candidate,
+        candidates: [candidate],
+        fellBack: false,
+        fallbackReason: null,
+        routerMs: 1,
+        outcome: "ok",
+        outcomeDetail: null,
+        calls: [],
+        eval: { signal: null, note: null },
+      })
+    );
+    const calls: string[] = [];
+
+    await runJevStageDesign(identity, jobId, {
+      ...fixture.runtime,
+      rank: async () => {
+        calls.push("rank");
+        return [];
+      },
+      generate: async () => {
+        calls.push("design");
+        throw new Error("Unexpected generation");
+      },
+    });
+    expect(calls).toEqual([]);
+    expect(fixture.bundle.stage.design?.status).toBe("failed");
+  });
+
+  test("an untraced design uses the normal catalog without sending its brief to Jev", async () => {
+    const fixture = queuedDesign();
+    const calls: string[] = [];
+
+    await runJevStageDesign(identity, jobId, {
+      ...fixture.runtime,
+      rank: async () => {
+        calls.push("rank");
+        return [];
+      },
+      generate: async ({ blockTypes }) => {
+        calls.push(blockTypes === undefined ? "catalog" : "ranked");
+        throw new Error("Stop after checking the catalog");
+      },
+    });
+    expect(calls).toEqual(["catalog"]);
+  });
+
   test("runs a persisted queued job, places a code block and opens overview", async () => {
     const fixture = queuedDesign();
     const candidate = { kind: "designer_brief" as const, confidence: 1, reason: "", args: {} };
@@ -58,6 +113,9 @@ describe("Jev Stage designer", () => {
         eval: { signal: null, note: null },
       })
     );
+
+    const origin = fixture.bundle.insights[0]!;
+    origin.trace = traceForInsight(origin);
 
     await runJevStageDesign(identity, jobId, {
       ...fixture.runtime,

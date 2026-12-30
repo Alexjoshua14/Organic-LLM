@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 
 test.each([
-  ["search, sorting, deletion, and voting", "./tests/fixtures/memory-lens.test.tsx"],
-  ["server rate limits and identity", "./tests/fixtures/memory-rate-limits.test.ts"],
+  ["search and sorting", "./tests/fixtures/memory-lens.test.tsx", "memory search page"],
+  ["archive and voting", "./tests/fixtures/memory-lens.test.tsx", "memory management and voting"],
+  ["correction and erase", "./tests/fixtures/memory-lens.test.tsx", "memory history"],
+  ["consent and review", "./tests/fixtures/memory-lens.test.tsx", "memory trust"],
+  ["Delphi receipt and Undo", "./tests/fixtures/memory-ingest-receipts.test.tsx", ""],
+  ["server rate limits and identity", "./tests/fixtures/memory-rate-limits.test.ts", ""],
 ])(
   "memory lens %s regressions",
-  (_name, fixture) => {
+  (_name, fixture, group) => {
     // Bun module mocks are process-global. Isolate the real page from other suites' server mocks.
     const result = Bun.spawnSync(
       [
@@ -16,6 +20,7 @@ test.each([
         "--preload",
         "./tests/preload.ts",
         fixture!,
+        ...(group ? ["-t", group, "--timeout", "15000"] : []),
       ],
       { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" }
     );

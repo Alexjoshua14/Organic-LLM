@@ -83,9 +83,12 @@ describe("POST /api/ai/aion (integration)", () => {
 
   let streamTextMock: ReturnType<typeof createMockStreamText>;
 
-  const makeHandler = () =>
+  const makeHandler = (enabled = true) =>
     createAionHandler({
       auth: mockAuth,
+      permit: async (_owner, requested) =>
+        enabled && requested ? { enabled: true, generation: 4, sequence: 5 } : null,
+      current: async (_owner, fence) => enabled && fence?.generation === 4,
       getSupabaseUserId: mockGetSupabaseUserId,
       getContext: mockGetContext as any,
       saveChat: mockSaveChat as any,
@@ -133,9 +136,10 @@ describe("POST /api/ai/aion (integration)", () => {
   test("returns 404 when user not found in supabase", async () => {
     streamTextMock = createMockStreamText();
     const handler = makeHandler();
-    mockGetSupabaseUserId.mockResolvedValueOnce(
-      { data: null, error: new Error("not found") } as any
-    );
+    mockGetSupabaseUserId.mockResolvedValueOnce({
+      data: null,
+      error: new Error("not found"),
+    } as any);
 
     const res = await handler(createJsonRequest(createTestChatRequest()));
     expect(res.status).toBe(404);
@@ -171,7 +175,11 @@ describe("POST /api/ai/aion (integration)", () => {
     expect(mockGetContext.mock.calls.length >= 1).toBe(true);
     const ctxCall = mockGetContext.mock.calls[0];
     expect(ctxCall != null).toBe(true);
-    const ctxArg = (ctxCall as unknown as [{ limit?: number; memoryEnabled?: boolean; persistedSchemasEnabled?: boolean }])[0];
+    const ctxArg = (
+      ctxCall as unknown as [
+        { limit?: number; memoryEnabled?: boolean; persistedSchemasEnabled?: boolean },
+      ]
+    )[0];
     expect(ctxArg?.limit).toBe(30);
     expect(ctxArg?.memoryEnabled).toBe(true);
     expect(ctxArg?.persistedSchemasEnabled).toBe(true);
@@ -237,6 +245,12 @@ describe("POST /api/ai/aion (integration)", () => {
 
       expect(res.status).toBe(200);
       expect(mockAddLatestMessagesToMemory.mock.calls.length >= 1).toBe(true);
+      expect(mockAddLatestMessagesToMemory.mock.calls[0]).toEqual([
+        expect.any(String),
+        [userMsg],
+        reqBody.id,
+        4,
+      ]);
     } finally {
       if (previousAionTestMode === undefined) {
         delete process.env.AION_TEST_MODE;
@@ -244,6 +258,22 @@ describe("POST /api/ai/aion (integration)", () => {
         process.env.AION_TEST_MODE = previousAionTestMode;
       }
     }
+  });
+
+  test("account Memory-off overrides an enabled Aion client", async () => {
+    streamTextMock = createMockStreamText({
+      onFinishMessages: [createTestUIMessage({ role: "assistant" })],
+    });
+    const response = await makeHandler(false)(
+      createJsonRequest(
+        createTestChatRequest({ memory: true, message: createTestUIMessage({ role: "user" }) })
+      )
+    );
+    await response.text();
+    expect(mockGetContext).toHaveBeenCalledWith(expect.objectContaining({ memoryEnabled: false }));
+    expect(mockCreateMemorySearchTool).not.toHaveBeenCalled();
+    expect(mockAddLatestMessagesToMemory).not.toHaveBeenCalled();
+    expect(mockUpdateChatSummary).not.toHaveBeenCalled();
   });
 
   test("when memory is disabled, onFinish does not call addLatestMessagesToMemory", async () => {
@@ -288,4 +318,3 @@ describe("POST /api/ai/aion (integration)", () => {
     expect(mockDeleteChatMessage.mock.calls.length >= 1).toBe(true);
   });
 });
-

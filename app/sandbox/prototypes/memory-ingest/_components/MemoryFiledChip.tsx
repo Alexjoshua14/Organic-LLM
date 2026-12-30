@@ -1,6 +1,6 @@
 "use client";
 
-import type { FiledMemory } from "../_lib/memory-ingest-filed";
+import type { FiledMemory, UndoFiling } from "../_lib/memory-ingest-filed";
 
 import { useEffect, useState } from "react";
 
@@ -16,8 +16,8 @@ export type MemoryFiledChipProps = {
   expanded: boolean;
   onToggleExpand: () => void;
   onDismiss: () => void;
-  /** Removes the memory; resolves true on success. */
-  onForget: (id: string) => Promise<boolean>;
+  /** Archives the specific confirmed revision. */
+  onForget: UndoFiling;
 };
 
 /**
@@ -41,15 +41,12 @@ export function MemoryFiledChip({
     return () => clearTimeout(t);
   }, [forgetting, expanded, onDismiss]);
 
-  const handleForget = async (id: string): Promise<boolean> => {
+  const handleForget: UndoFiling = async (id, revision) => {
     setForgetting(true);
-    const ok = await onForget(id);
+    const ok = await onForget(id, revision);
 
-    if (ok) {
-      onDismiss();
-    } else {
-      setForgetting(false);
-    }
+    // The session removes only the matching receipt, including for a delayed acknowledgement.
+    if (!ok) setForgetting(false);
 
     return ok;
   };

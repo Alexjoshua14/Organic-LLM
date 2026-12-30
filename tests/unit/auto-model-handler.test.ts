@@ -59,6 +59,21 @@ describe("POST /api/chat/auto-model", () => {
     expect(routerOptions()).toEqual({});
   });
 
+  test.each(["delphi", "remy"])(
+    "%s never sends drafts through the live gate",
+    async (experience) => {
+      const response = await post({
+        text: "A private note",
+        experience,
+        useLiveLlm: true,
+        memory: true,
+      });
+      expect(response.status).toBe(200);
+      expect(planBudgetAllows).not.toHaveBeenCalled();
+      expect(routerOptions()).toEqual({});
+    }
+  );
+
   test("a live request within budget routes through the budget-aware model calls", async () => {
     const res = await post({ text: "hello", useLiveLlm: true });
 

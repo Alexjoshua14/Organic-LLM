@@ -24,6 +24,14 @@ import { createHash } from "crypto";
 import { tool } from "ai";
 import { z } from "zod";
 
+import { memoryPreview, resolveMemoryItems } from "../threads/memory-resolution";
+import {
+  isMemoryItem,
+  memoryIsCurrent,
+  memoryReferenceOnly,
+  withoutAssignmentMemories,
+} from "../threads/memory-context";
+
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 import {
   pickRosterSlotForRole,
@@ -52,7 +60,10 @@ import {
   resolveDispatchEffort,
   resolveDispatchModel,
 } from "@/lib/llm/subagents/orchestrator/dispatch-selection";
-import { parseContextRef } from "@/lib/llm/subagents/orchestrator/context-sources";
+import {
+  parseContextRef,
+  withMemoryAccess,
+} from "@/lib/llm/subagents/orchestrator/context-sources";
 import {
   createContextLookupTool,
   MEMORY_OFF_ERROR,
@@ -121,6 +132,7 @@ export type OrchestratorToolDeps = Pick<
   | "enqueueWorker"
   | "inspectWorkerInput"
   | "contextSources"
+  | "memoryAccess"
   | "spendReservation"
 >;
 
@@ -448,7 +460,12 @@ export function resolveDispatchTarget(
  * resolve only inside this orchestrator's own thread, its children, and its active Rabbit Hole graph.
  */
 export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet {
-  const { deps, orchestratorThreadId } = input;
+  const { orchestratorThreadId } = input;
+  const deps: OrchestratorToolDeps = {
+    ...input.deps,
+    loadMessages: async (threadId, limit) =>
+      (await input.deps.loadMessages(threadId, limit)).map(withoutAssignmentMemories),
+  };
   const now = input.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
   const maxDispatchesPerTurn =
@@ -492,8 +509,11 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       : null;
   };
 
-  const contextSources = deps.contextSources;
-  const memoryEnabled = input.memoryEnabled === true;
+  const memoryAccess = input.memoryEnabled === true ? deps.memoryAccess : undefined;
+  const contextSources = deps.contextSources
+    ? withMemoryAccess(deps.contextSources, memoryAccess)
+    : undefined;
+  const memoryEnabled = !!memoryAccess;
 
   /** A memory, rabbit hole or Strata ref, read in full after the owner check. */
   const resolveContextRef = async (
@@ -599,6 +619,8 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
           resolvedBundles.push(outcome.bundle);
         }
       } else {
+        if (isMemoryItem(outcome.item))
+          return { ok: false, error: "Attach saved memories by memory:<id>." };
         resolvedItems.push(outcome.item);
       }
     }
@@ -616,7 +638,15 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       value: { ...base, ...fields, ...selectContextExcerpt(text, item) },
     });
 
-    if (item.kind === "note" || item.kind === "memory") {
+    if (item.kind === "memory") {
+      return {
+        ok: false,
+        error: memoryEnabled
+          ? "Use a memory:<id> shorthand reference instead of copied text."
+          : MEMORY_OFF_ERROR,
+      };
+    }
+    if (item.kind === "note") {
       const text = item.text;
 
       return text?.trim() ? attach(text) : { ok: false, error: `A ${item.kind} item needs text.` };
@@ -721,6 +751,13 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
     return { ok: true, value: resolved };
   };
 
+  async function visibleBundle(bundle: ContextBundle) {
+    if (!bundle.items.some(isMemoryItem) || (await memoryIsCurrent(memoryAccess)))
+      return describeBundle(bundle);
+
+    return describeBundle({ ...bundle, items: bundle.items.filter((item) => !isMemoryItem(item)) });
+  }
+
   const worktable = tool({
     description:
       "Your private worktable of reusable context bundles for subagents, plus 'man' to read LLM workbench manpages. List, view, create, update, or delete bundles, and add, replace, or remove single items. Bundles are only sent when you pass them to dispatch_subagent.",
@@ -755,7 +792,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         const bundle = args.bundle ? findBundle(table, args.bundle) : undefined;
 
         return bundle
-          ? { success: true, bundle: describeBundle(bundle) }
+          ? { success: true, bundle: await visibleBundle(bundle) }
           : { success: false, error: `No bundle "${args.bundle ?? ""}" on the worktable.` };
       }
 
@@ -772,7 +809,9 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       if (!expandedShorthand.ok) {
         return { success: false, error: expandedShorthand.error };
       }
-      const combinedItems = [...items.value, ...expandedShorthand.value.items];
+      const combinedItems = [...items.value, ...expandedShorthand.value.items].map(
+        memoryReferenceOnly
+      );
       const at = iso();
 
       const outcome = await session.mutate((table): WorktableOutcome<ContextBundle> => {
@@ -821,7 +860,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
       return args.action === "delete"
         ? { success: true, deleted: outcome.value.name }
-        : { success: true, bundle: describeBundle(outcome.value) };
+        : { success: true, bundle: await visibleBundle(outcome.value) };
     },
   });
 
@@ -929,18 +968,26 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         if (omittedBundleItems > 0) {
           omissions.push(`${omittedBundleItems} bundle item(s) not selected.`);
         }
-        if (!memoryEnabled) {
-          // Saved bundles can hold memories from a turn when memory was on.
-          bundles = bundles.map((bundle) => {
-            const items = bundle.items.filter((item) => !item.sourceRef?.startsWith("memory:"));
+        const resolved = await resolveMemoryItems(
+          bundles.flatMap((bundle) => bundle.items),
+          memoryAccess
+        );
 
-            if (items.length < bundle.items.length) {
-              omissions.push(`Memory is off: saved memories in "${bundle.name}" were left out.`);
-            }
+        bundles = bundles.map((bundle) => {
+          const items = bundle.items
+            .map((item) => resolved.get(item))
+            .filter((item) => item !== undefined);
 
-            return { ...bundle, items };
-          });
-        }
+          if (items.length < bundle.items.length) {
+            omissions.push(
+              memoryEnabled
+                ? "Changed or unavailable saved memories were omitted."
+                : "Memory is off for this turn. Saved memories were omitted."
+            );
+          }
+
+          return { ...bundle, items };
+        });
       } catch (error) {
         return {
           success: false,
@@ -1011,12 +1058,14 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       };
     }
     const { context } = rendered;
+    const preview = memoryPreview(rendered.items);
+    const contextLength = context.length + (preview ? preview.length + 2 : 0);
 
-    if (context.length > WORKTABLE_LIMITS.dispatchContextChars) {
+    if (contextLength > WORKTABLE_LIMITS.dispatchContextChars) {
       return {
         success: false,
         ok: false,
-        error: `That context is ${context.length} characters; the limit per dispatch is ${WORKTABLE_LIMITS.dispatchContextChars}. Send fewer bundles or trim items.`,
+        error: `That context is ${contextLength} characters; the limit per dispatch is ${WORKTABLE_LIMITS.dispatchContextChars}. Send fewer bundles or trim items.`,
       };
     }
     const fingerprint = createHash("sha256")
@@ -1076,7 +1125,11 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       ergonReadOnly: input.ergonReadOnly,
       context,
       bundles: bundles.map((bundle) => ({ id: bundle.id, name: bundle.name })),
-      subagentContext: { version: 1, items: rendered.items, history: selectedHistory.selection },
+      subagentContext: {
+        version: 1,
+        items: rendered.items.map(memoryReferenceOnly),
+        history: selectedHistory.selection,
+      },
       access,
     });
 
@@ -1093,7 +1146,13 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
 
     try {
       inspection = await inspectFn({
-        assignment,
+        assignment: preview
+          ? {
+              ...assignment,
+              parts: [...assignment.parts, { type: "text", text: "\n\n" + preview }],
+            }
+          : assignment,
+        ...(memoryAccess ? { memoryAccess } : {}),
         history: selectedHistory.messages,
         threadId: existing?.threadId ?? goal.goalId,
         agentId,
@@ -1360,6 +1419,13 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
         };
       }
 
+      if (preview && !(await memoryIsCurrent(memoryAccess))) {
+        return {
+          success: false,
+          ok: false,
+          error: "Memory changed before dispatch. Review the current sources and try again.",
+        };
+      }
       const saved = await deps.appendMessages(threadId, [assignment]);
 
       if (!saved)
@@ -1371,6 +1437,7 @@ export function createOrchestratorTools(input: OrchestratorToolsInput): ToolSet 
       await deps.setStatus(threadId, "working");
       await deps.enqueueWorker({
         goal,
+        ...(memoryAccess ? { memoryGeneration: memoryAccess.generation } : {}),
         threadId,
         modelId: selection.modelId,
         zeroDataRetention: input.zeroDataRetention,
@@ -1489,7 +1556,9 @@ export function withArcadiaOrchestratorTools(
                 (message.metadata as { source?: string } | undefined)?.source === "orchestrator"
             );
 
-          return assignment ? (readSubagentContext(assignment)?.items ?? []) : [];
+          return assignment
+            ? (readSubagentContext(withoutAssignmentMemories(assignment))?.items ?? [])
+            : [];
         });
 
       return items;

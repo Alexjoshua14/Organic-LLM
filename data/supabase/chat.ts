@@ -24,6 +24,7 @@ import {
   decryptFromStorage,
   encryptForStorage,
 } from "@/lib/crypto/message-encryption";
+import { eligibleDerivative, visibleSummaryPreviews } from "@/lib/memory/lifecycle/derivatives";
 import { convertMessageToUIMessage, convertUIMessageToMessage } from "@/lib/chat/message-transform";
 import { threadHrefFromRow, type ThreadListRow } from "@/lib/chat/thread-routing-candidates";
 import { PERF_DURATIONS } from "@/lib/perf/journeys";
@@ -286,7 +287,10 @@ export async function getChatsForSettings(
     };
   });
 
-  return { data: { rows, total: count ?? rows.length }, error: null };
+  return {
+    data: { rows: await visibleSummaryPreviews(owner, rows), total: count ?? rows.length },
+    error: null,
+  };
 }
 
 /** Settings → Chats: one page of threads for the signed-in Clerk user (resolves Supabase profile id). */
@@ -1314,7 +1318,11 @@ export async function getThreadScreen(
         title: title || null,
         messages: decodeRecentMessageRows((messagesRes.data ?? []) as Message[], ownerId),
         summary: summaryRes.data
-          ? decryptThreadSummaryText(summaryRes.data.summary_text, ownerId, chatId)
+          ? await eligibleDerivative(
+              ownerId,
+              `summary:${chatId}`,
+              decryptThreadSummaryText(summaryRes.data.summary_text, ownerId, chatId)
+            )
           : null,
       },
       error: null,
@@ -1358,7 +1366,11 @@ export async function getConversationSummary(chatId: string): Promise<Result<str
   }
 
   return {
-    data: decryptThreadSummaryText(data.summary_text, threadOwnerContext.data.ownerId, chatId),
+    data: await eligibleDerivative(
+      threadOwnerContext.data.ownerId,
+      `summary:${chatId}`,
+      decryptThreadSummaryText(data.summary_text, threadOwnerContext.data.ownerId, chatId)
+    ),
     error: null,
   };
 }

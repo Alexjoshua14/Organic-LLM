@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const raw = req.nextUrl.searchParams.get("coalescence");
   const coalescenceMode = raw === "true" || raw === "1";
 
-  const res = await loadHomepageRoutingCandidates(coalescenceMode);
+  const res = await loadHomepageRoutingCandidates(coalescenceMode, { purpose: "launcher" });
 
   if (res.error) {
     logRouteError(logger, "GET", res.error);

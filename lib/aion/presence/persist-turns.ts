@@ -83,6 +83,7 @@ export function aionPresenceReplyToUIMessage(args: {
 export async function persistAionPresenceTurns(
   args: {
     threadId: string;
+    memoryGeneration?: number;
     event: AionEvent;
     eventMessageId: string;
     replyText: string | null;
@@ -144,8 +145,8 @@ export async function persistAionPresenceTurns(
       logger.warn("persistAionPresenceTurns", `title failed: ${title.error.message}`);
     }
 
-    if (args.replyText) {
-      const summary = await deps.updateChatSummary(args.threadId);
+    if (args.replyText && args.memoryGeneration !== undefined) {
+      const summary = await deps.updateChatSummary(args.threadId, args.memoryGeneration);
 
       if (summary.error) {
         logger.warn("persistAionPresenceTurns", `summary failed: ${summary.error}`);

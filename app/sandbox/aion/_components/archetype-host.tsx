@@ -11,7 +11,7 @@ import { ArchetypePayload } from "@/packages/organic-ui/src/schemas/archetype";
 import { sampleMemories } from "@/test-data/sampleData";
 import { useArchetypeContext } from "@/lib/context/archetype-context";
 import { Button } from "@/components/third-party/ui/button";
-import { getCurrentUserMemories } from "@/lib/memory/operations";
+import { getCurrentUserMemories } from "@/lib/memory/actions";
 
 type ArchetypeHostProps = {
   showGlass?: boolean;

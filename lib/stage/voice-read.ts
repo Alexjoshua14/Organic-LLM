@@ -4,6 +4,7 @@ import type { getThreadScreen } from "@/data/supabase/chat";
 
 import { z } from "zod";
 
+import { withoutStageRecall } from "./knowledge";
 import { stageSpaceContext, stageViews } from "./views";
 
 /**
@@ -53,9 +54,7 @@ export function stagePiecePreview(widget: StageWidget, max: number): string | nu
         ? clip(widget.items.map((item) => item.text).join("; "), max)
         : null;
     case "recall":
-      return widget.items.length
-        ? clip(widget.items.map((item) => item.text).join("; "), max)
-        : null;
+      return null;
   }
 }
 
@@ -90,6 +89,7 @@ export function stageAmbientContext(
   presentation: StagePresentation | undefined,
   maxChars: number
 ): string {
+  state = withoutStageRecall(state);
   const visible = new Set(visiblePieceIds(state, presentation));
   const view = currentViewName(state, presentation);
   let body = "";
@@ -230,11 +230,7 @@ async function pieceContent(
         })),
       };
     case "recall":
-      return {
-        ...base,
-        query: widget.query,
-        memories: widget.items.map((item) => clip(item.text, 240)),
-      };
+      return { id: widget.id, title: "Saved memory", kind: "recall", unavailable: true };
     case "chat": {
       // Ownership is checked by the read itself; a chat the user cannot see stays unseen.
       const screen = await deps
@@ -306,7 +302,8 @@ export async function buildStageRead(
   args: { ownerId: string; state: StageState; read: StageReadArgs },
   deps: StageReadDeps
 ): Promise<Record<string, unknown>> {
-  const { state, read, ownerId } = args;
+  const { read, ownerId } = args;
+  const state = withoutStageRecall(args.state);
   const { widgets, missing, usedDefault } = resolvePieces(state, read.pieces);
   const pieces = await Promise.all(widgets.map((widget) => pieceContent(widget, ownerId, deps)));
 

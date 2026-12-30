@@ -19,16 +19,15 @@ import { getMessages, getMessagesSince, getMessageCount, getNMessages } from "@/
 import { checkExternalFetchLimit } from "@/lib/rate-limit/external-fetch";
 import { wrapWebSearchResultsForModel } from "@/lib/security/external-content";
 import { estimateTokenCount } from "@/lib/llm/chat-helpers";
+import { withoutAssignmentMemories } from "@/lib/llm/subagents/threads/memory-context";
 import { searchMemoriesWithL1Cache } from "@/lib/memory/memory-search-cache";
-import {
-  formatActivatedMemoriesBlock,
-  readActivatedMemories,
-} from "@/lib/memory/activated-thread-memories";
 import {
   ARCADIA_MEMORY_MIN_SCORE,
   MEMORY_TOOL_OVERFETCH_CAP,
   MEMORY_TOOL_OVERFETCH_MIN,
   bucketMemoriesByTier,
+  formatMemoryEvidence,
+  MEMORY_EVIDENCE_GUIDANCE,
   selectMemoriesForPrompt,
   toMemorySearchInventory,
 } from "@/lib/memory/memory-relevance";
@@ -72,13 +71,13 @@ const MERMAID_GENERATOR_MAX_OUTPUT_TOKENS = 2200;
 /** Format UIMessage[] into a plain string for the model (role + text content). */
 function formatMessagesForContext(messages: UIMessage[]): string {
   return messages
+    .map(withoutAssignmentMemories)
     .map((m) => {
       const text = m.parts
         .filter((p): p is { type: "text"; text: string } => p.type === "text")
         .map((p) => p.text)
         .join("");
-      const memoryBlock = formatActivatedMemoriesBlock(readActivatedMemories(m));
-      const body = [text.trim(), memoryBlock].filter(Boolean).join("\n\n");
+      const body = text.trim();
 
       return `[${m.role}]: ${body || "(no text)"}`;
     })
@@ -241,7 +240,12 @@ export function createMemorySearchTool(
           rawQuery: trimmedQuery,
           queryRewriteUsed: false,
           rewrittenQueries: [trimmedQuery],
-          memories: sliced,
+          memories: sliced.map((m) => ({
+            id: m.id,
+            memory: formatMemoryEvidence(m),
+            score: m.score,
+          })),
+          guidance: MEMORY_EVIDENCE_GUIDANCE,
           count: sliced.length,
           memoryInventory,
         };
@@ -321,7 +325,7 @@ export function createListRecentMemoriesTool(userId: string, writer?: WebSearchS
           since: sinceIso,
           memories: filtered.map((m) => ({
             id: m.id,
-            memory: m.memory,
+            memory: formatMemoryEvidence(m),
             createdAt: m.createdAt ?? null,
             updatedAt: m.updatedAt ?? null,
           })),

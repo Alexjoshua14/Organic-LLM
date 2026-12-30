@@ -63,8 +63,8 @@ export function MemoryFeedbackHistory() {
         Your memory feedback
       </h3>
       <p className="max-w-xl text-sm text-muted-foreground">
-        Manage your votes, shared notes, and shared memory copies here, including feedback for
-        memories you’ve deleted. Deleting a memory keeps its feedback until you remove it here.
+        Manage your votes, notes and shared copies here. These stay available until you remove them,
+        even when you archive or erase a memory.
       </p>
       {error && (
         <div className="flex items-center gap-2">

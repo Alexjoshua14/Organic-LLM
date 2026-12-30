@@ -80,6 +80,7 @@ export type SpeakRealtimeSessionRecord = {
   modalities: SpeakModalities;
   /** Enables `search_memories` and transcript ingest. Absent on records minted before this field. */
   memoryEnabled?: boolean;
+  memoryGeneration?: number;
   stage?: boolean;
   stageSettings?: StageTurnSettings;
   startedAt: number;
@@ -144,6 +145,7 @@ export async function getSpeakRealtimeSession(
 
 async function saveSpeakRealtimeSession(record: SpeakRealtimeSessionRecord): Promise<void> {
   const { contextBinding, ...stored } = record;
+
   await redis.set(
     sessionKey(record.sessionId),
     {
@@ -409,6 +411,7 @@ export async function registerSpeakRealtimeSession(args: {
   threadId: string | null;
   modalities: SpeakModalities;
   memoryEnabled?: boolean;
+  memoryGeneration?: number;
   stage?: boolean;
   stageSettings?: StageTurnSettings;
   contextBinding?: import("@/lib/continuity/schema").ContinuityBinding;
@@ -422,6 +425,7 @@ export async function registerSpeakRealtimeSession(args: {
     threadId: args.threadId,
     modalities: args.modalities,
     memoryEnabled: args.memoryEnabled === true,
+    memoryGeneration: args.memoryGeneration,
     stage: args.stage === true,
     stageSettings: args.stageSettings,
     contextBinding: args.contextBinding,

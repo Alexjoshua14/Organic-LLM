@@ -1,7 +1,9 @@
 import "server-only";
 
+import type { SubagentMemoryAccess } from "../threads/memory-context";
 import type { ContextSources } from "@/lib/llm/subagents/orchestrator/context-sources";
 
+import { formatMemoryEvidence } from "@/lib/memory/memory-relevance";
 import { createContextSources } from "@/lib/llm/subagents/orchestrator/context-sources";
 
 /**
@@ -18,7 +20,13 @@ export function createDefaultContextSources(ownerId: string): ContextSources {
 
       return run.result.error
         ? { ok: false, error: run.result.error }
-        : { ok: true, results: run.result.data?.results ?? [] };
+        : {
+            ok: true,
+            results: (run.result.data?.results ?? []).map((item) => ({
+              id: item.id,
+              memory: formatMemoryEvidence(item),
+            })),
+          };
     },
     listMemories: async () => {
       const { getMemoriesForUser } = await import("@/lib/memory/operations");
@@ -26,7 +34,13 @@ export function createDefaultContextSources(ownerId: string): ContextSources {
 
       return all.error !== null
         ? { ok: false, error: all.error }
-        : { ok: true, results: all.data?.results ?? [] };
+        : {
+            ok: true,
+            results: (all.data?.results ?? []).map((item) => ({
+              id: item.id,
+              memory: formatMemoryEvidence(item),
+            })),
+          };
     },
     rabbitHoles: async () =>
       (await import("@/lib/llm/rabbit-hole-toolset/default-deps")).defaultRabbitHoleToolsetDeps,
@@ -41,4 +55,34 @@ export function createDefaultContextSources(ownerId: string): ContextSources {
       return getStrataPageById(pageId);
     },
   });
+}
+
+/** A missing admission stamp is a denial, including jobs saved by older versions. */
+export function bindSubagentMemory(
+  ownerId: string,
+  generation?: number
+): SubagentMemoryAccess | undefined {
+  if (!ownerId || generation === undefined || !Number.isSafeInteger(generation) || generation < 0)
+    return undefined;
+
+  return {
+    generation,
+    async current() {
+      const { memoryStillCurrent } = await import("@/lib/memory/lifecycle/authority");
+
+      return memoryStillCurrent(ownerId, { generation });
+    },
+    async read(ids) {
+      const { getMemoriesForUser } = await import("@/lib/memory/operations");
+      const all = await getMemoriesForUser(ownerId);
+
+      if (all.error !== null) return new Map();
+
+      return new Map(
+        (all.data?.results ?? [])
+          .filter((item) => ids.has(item.id))
+          .map((item) => [item.id, formatMemoryEvidence(item)])
+      );
+    },
+  };
 }

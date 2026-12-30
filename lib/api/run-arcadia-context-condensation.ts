@@ -13,6 +13,7 @@ const logger = createLogger("lib/api/run-arcadia-context-condensation.ts");
 export type RunArcadiaContextCondensationParams = {
   chatId: string;
   modelId: string;
+  memoryGeneration?: number;
 };
 
 /**
@@ -74,6 +75,7 @@ export async function runArcadiaContextCondensation(
       claim,
       modelId,
       messagesToCondense,
+      memoryGeneration: params.memoryGeneration,
     });
 
     if (condenseResult.error) {

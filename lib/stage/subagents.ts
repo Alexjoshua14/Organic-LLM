@@ -23,7 +23,7 @@ import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { createErgonAgentTools, ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
 import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
 import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
-import { createMemorySearchTool, createWebSearchTool } from "@/lib/llm/llm-tool-kit";
+import { createWebSearchTool } from "@/lib/llm/llm-tool-kit";
 import { plannerSubagent } from "@/lib/llm/subagents/hard-set/agents/planner";
 import { selectSubagentModel } from "@/lib/llm/subagents/orchestrator/cost-policy";
 import { OrchestratorAwarenessBus } from "@/lib/llm/subagents/orchestrator/awareness";
@@ -48,18 +48,21 @@ export type StageSubagentRuntime = {
   read: (ownerId: string) => Promise<{ state: StageState }>;
   mutate: typeof mutateStage;
   steer?: <T>(job: StageSubagent, run: (steering?: WorkerSteering) => Promise<T>) => Promise<T>;
-  onUsage?: (job: StageSubagent, call: {
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    cachedInputTokens?: number;
-    steps: {
-      response: { modelId?: string };
-      providerMetadata?: { gateway?: Record<string, unknown> };
-      usage: { inputTokenDetails?: { cacheReadTokens?: number } };
-    }[];
-    clock: { started: number; firstTokenAt: null };
-  }) => Promise<void>;
+  onUsage?: (
+    job: StageSubagent,
+    call: {
+      model: string;
+      inputTokens: number;
+      outputTokens: number;
+      cachedInputTokens?: number;
+      steps: {
+        response: { modelId?: string };
+        providerMetadata?: { gateway?: Record<string, unknown> };
+        usage: { inputTokenDetails?: { cacheReadTokens?: number } };
+      }[];
+      clock: { started: number; firstTokenAt: null };
+    }
+  ) => Promise<void>;
 };
 
 const defaultRuntime: StageSubagentRuntime = {
@@ -78,11 +81,11 @@ export function scheduleStageSubagents(
   runtime = defaultRuntime
 ) {
   const jobs =
-    state.subagents?.filter(
-      (agent) => agent.status === "queued" && agent.backend !== "arcadia"
-    ) ?? [];
+    state.subagents?.filter((agent) => agent.status === "queued" && agent.backend !== "arcadia") ??
+    [];
 
-  if (jobs.length) after(() => Promise.all(jobs.map((agent) => runStageSubagent(actor, agent, runtime))));
+  if (jobs.length)
+    after(() => Promise.all(jobs.map((agent) => runStageSubagent(actor, agent, runtime))));
 }
 
 export async function runStageSubagent(
@@ -178,7 +181,6 @@ export async function runStageSubagent(
           ? `${plannerSubagent.instructions}\n\n${ERGON_AGENT_INSTRUCTIONS}\n${writeReceiptInstructions()}\nYou are running as a Stage specialist, not Arcadia chat. ${stageOutput}`
           : `${system.replace("Arcadia multitask shell", "Stage")}\n${stageOutput}`;
         const tools: ToolSet = {
-          ...(job.memory ? { search_memories: createMemorySearchTool(actor.ownerId) } : {}),
           ...(job.webSearch
             ? { web_search: createWebSearchTool({ maxNumResults: 3, sbUserId: actor.ownerId }) }
             : {}),
@@ -201,38 +203,44 @@ export async function runStageSubagent(
         const clock = { started: performance.now(), firstTokenAt: null };
         let cachedInputTokens: number | undefined;
         const steps: Parameters<NonNullable<StageSubagentRuntime["onUsage"]>>[1]["steps"] = [];
-        const generate = (steering?: WorkerSteering) => generateText({
-          ...hooks,
-          experimental_steering: steering?.sdk,
-          model: modelId,
-          instructions,
-          prompt: runtime.steer ? `${prompt}\n\n${stageContext}` : prompt,
-          tools,
-          output: Output.object({ schema: StageWorkerOutputSchema }),
-          stopWhen: stepCountIs(mira ? MIRA_STEP_LIMIT : GENERIC_STEP_LIMIT),
-          maxOutputTokens: mira ? 3200 : 2400,
-          abortSignal: AbortSignal.any([controller.signal, AbortSignal.timeout(RUN_TIMEOUT_MS)]),
-          providerOptions: { gateway: { zeroDataRetention: true } },
-          onStepFinish: async (step) => {
-            usage = {
-              inputTokens: usage.inputTokens + (step.usage.inputTokens ?? 0),
-              outputTokens: usage.outputTokens + (step.usage.outputTokens ?? 0),
-            };
-            if (runtime.onUsage) steps.push({
-              response: { modelId: step.response.modelId },
-              providerMetadata: step.providerMetadata,
-              usage: step.usage,
-            });
-            const cacheRead = step.usage.inputTokenDetails?.cacheReadTokens;
+        const generate = (steering?: WorkerSteering) =>
+          generateText({
+            ...hooks,
+            experimental_steering: steering?.sdk,
+            model: modelId,
+            instructions,
+            prompt: runtime.steer ? `${prompt}\n\n${stageContext}` : prompt,
+            tools,
+            output: Output.object({ schema: StageWorkerOutputSchema }),
+            stopWhen: stepCountIs(mira ? MIRA_STEP_LIMIT : GENERIC_STEP_LIMIT),
+            maxOutputTokens: mira ? 3200 : 2400,
+            abortSignal: AbortSignal.any([controller.signal, AbortSignal.timeout(RUN_TIMEOUT_MS)]),
+            providerOptions: { gateway: { zeroDataRetention: true } },
+            onStepFinish: async (step) => {
+              usage = {
+                inputTokens: usage.inputTokens + (step.usage.inputTokens ?? 0),
+                outputTokens: usage.outputTokens + (step.usage.outputTokens ?? 0),
+              };
+              if (runtime.onUsage)
+                steps.push({
+                  response: { modelId: step.response.modelId },
+                  providerMetadata: step.providerMetadata,
+                  usage: step.usage,
+                });
+              const cacheRead = step.usage.inputTokenDetails?.cacheReadTokens;
 
-            if (cacheRead != null) cachedInputTokens = (cachedInputTokens ?? 0) + cacheRead;
-            await hooks.onStepFinish(step);
-            if (!controller.signal.aborted) await steering?.pull();
-          },
-        });
+              if (cacheRead != null) cachedInputTokens = (cachedInputTokens ?? 0) + cacheRead;
+              await hooks.onStepFinish(step);
+              if (!controller.signal.aborted) await steering?.pull();
+            },
+          });
 
-        const result = await (runtime.steer ? runtime.steer(job, generate) : generate())
-          .finally(() => runtime.onUsage?.(job, { model: modelId, ...usage, cachedInputTokens, steps, clock }).catch(() => undefined));
+        const result = await (runtime.steer ? runtime.steer(job, generate) : generate()).finally(
+          () =>
+            runtime
+              .onUsage?.(job, { model: modelId, ...usage, cachedInputTokens, steps, clock })
+              .catch(() => undefined)
+        );
 
         if (controller.signal.aborted) throw new Error("Worker canceled");
         const output = result.output;
@@ -305,7 +313,11 @@ export async function cancelStageSubagent(ownerId: string, id: string, runtime =
 }
 
 /** A terminated server process must not leave a child occupying the canvas forever. */
-export async function recoverStaleStageSubagents(ownerId: string, state: StageState, runtime = defaultRuntime) {
+export async function recoverStaleStageSubagents(
+  ownerId: string,
+  state: StageState,
+  runtime = defaultRuntime
+) {
   const stale =
     state.subagents?.filter(
       (agent) =>

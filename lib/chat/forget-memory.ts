@@ -2,11 +2,10 @@
 
 import { deleteMemoryForCurrentUser } from "@/lib/memory/operations";
 
-/**
- * Delphi "Undo" for a just-filed memory. A thin wrapper over
- * {@link deleteMemoryForCurrentUser}, which verifies the memory belongs to the
- * current user (and applies the delete rate limit) before removing it from Mem0.
- */
-export async function forgetMemory(memoryId: string) {
-  return deleteMemoryForCurrentUser(memoryId);
+/** Delphi Undo is reversible. The separate irreversible action requires confirmation. */
+export async function forgetMemory(memoryId: string, revision: number) {
+  if (!Number.isSafeInteger(revision) || revision < 0)
+    return { data: null, error: "Memory changed. Refresh and try again." };
+
+  return deleteMemoryForCurrentUser(memoryId, revision);
 }

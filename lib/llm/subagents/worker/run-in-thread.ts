@@ -18,6 +18,14 @@ import { randomUUID } from "crypto";
 
 import { generateText, isStepCount } from "ai";
 
+import { resolveAssignmentMemory } from "../threads/memory-resolution";
+import {
+  isMemoryItem,
+  memoryIsCurrent,
+  reusablePageIds,
+  type SubagentMemoryAccess,
+} from "../threads/memory-context";
+
 import {
   compactSubagentStepMessages,
   SUBAGENT_RESUME_INPUT_TOKENS,
@@ -89,6 +97,7 @@ export type SubagentTurnGenerate = (args: {
   system: string;
   messages: ModelMessage[];
   assignment?: UIMessage;
+  memoryAccess?: SubagentMemoryAccess;
   toolAllowlist?: ReadonlyArray<string>;
   toolHooks?: SubagentToolHooks;
   providerOptions: EffortProviderOptions & {
@@ -128,6 +137,7 @@ export type RunSubagentThreadTurnInput = {
   store: SubagentThreadStore;
   /** Exact owned assignment loaded by the queue, independent of the history window. */
   assignment?: UIMessage;
+  memoryAccess?: SubagentMemoryAccess;
   /** For a resumed run: the tool activity already on the board for this assignment. */
   previousActivity?: SubagentActivityRecord | null;
   generate?: SubagentTurnGenerate;
@@ -147,6 +157,13 @@ const WORK_TIMEOUT_MS = 180_000;
 const REPORT_TIMEOUT_MS = 40_000;
 const LATE_REPORT_TIMEOUT_MS = 20_000;
 
+const MEMORY_CHANGED =
+  "Saved memory changed during this assignment. Dispatch it again for current context.";
+
+async function requireWorkerMemory(memory?: SubagentMemoryAccess) {
+  if (memory && !(await memoryIsCurrent(memory))) throw new Error(MEMORY_CHANGED);
+}
+
 const defaultGenerate: SubagentTurnGenerate = async (args) => {
   const {
     system,
@@ -154,6 +171,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     initialMessageCount,
     sbUserId,
     assignment,
+    memoryAccess,
     tools: toolPolicy,
     toolAllowlist,
     toolHooks,
@@ -169,6 +187,7 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
       initialMessageCount: messageCount,
       sbUserId,
       assignment,
+      memoryAccess,
       system,
       toolPolicy,
       toolAllowlist,
@@ -226,13 +245,24 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     );
 
   const hasTools = Object.keys(tools).length > 0;
-  const budgetHooks = createLlmBudgetHooks({
+  const hooks = createLlmBudgetHooks({
     ownerId: sbUserId,
     modelId: options.model,
     surface: args.usageSurface,
     operation: "subagent_worker",
     route: "/api/chat/queue",
   });
+
+  const budgetHooks = {
+    ...hooks,
+    async prepareStep() {
+      const step = await hooks.prepareStep();
+
+      await requireWorkerMemory(memoryAccess);
+
+      return step;
+    },
+  };
 
   const startedAt = Date.now();
   const abortSignal = AbortSignal.timeout(WORK_TIMEOUT_MS);
@@ -270,7 +300,8 @@ const defaultGenerate: SubagentTurnGenerate = async (args) => {
     tools,
     toolChoice: hasTools ? "auto" : "none",
     stopWhen: isStepCount(limits.maxSteps),
-    maxRetries: 1,
+    // A provider retry inside one SDK step cannot revalidate its context.
+    maxRetries: memoryAccess ? 0 : 1,
     abortSignal,
   }).catch((error: unknown) => {
     if (abortSignal.aborted) return null;
@@ -383,7 +414,9 @@ export async function runSubagentThreadTurn(
         save: (record, claim) => store.saveActivity!(threadId, record, claim),
       })
     : null;
-  const work = createWorkCollector();
+  let memoryAccess: SubagentMemoryAccess | undefined;
+  const reusablePages = new Set<string>();
+  const work = createWorkCollector(reusablePages);
   const toolHooks: SubagentToolHooks = {
     onToolExecutionStart: (event) => {
       work.onToolExecutionStart(event);
@@ -407,10 +440,16 @@ export async function runSubagentThreadTurn(
 
   try {
     const recent = await store.loadMessages(threadId, SUBAGENT_THREAD_CONTEXT_MESSAGES);
-    const assignment =
+    const original =
       input.assignment ??
       recent.find((message) => message.id === goal.goalId) ??
       buildSubagentGoalMessage({ goal: goal.goal, goalId: goal.goalId, id: goal.goalId });
+    const needsMemory =
+      input.lockedPersona?.tools.memory || readSubagentContext(original)?.items.some(isMemoryItem);
+
+    memoryAccess =
+      needsMemory && (await memoryIsCurrent(input.memoryAccess)) ? input.memoryAccess : undefined;
+    const assignment = await resolveAssignmentMemory(original, memoryAccess);
     const context = readSubagentContext(assignment);
     let history = recent.filter((message) => message.id !== assignment.id);
 
@@ -432,10 +471,20 @@ export async function runSubagentThreadTurn(
 
       history = frozen;
     }
-    if (isResumedAssignment(assignment)) history = withSavedWork(history, goal.goalId);
+    for (const id of reusablePageIds(assignment)) reusablePages.add(id);
+    if (isResumedAssignment(assignment))
+      history = withSavedWork(history, goal.goalId, reusablePages);
 
+    // A reply saved from a direct chat can hold thinking from that chat's own prompt and tools.
+    const messages = replayableMessages(
+      await workerModelMessages(history, assignment),
+      input.modelId
+    );
+
+    await requireWorkerMemory(memoryAccess);
     const result = await generate({
       usageSurface: input.usageSurface,
+      memoryAccess,
       chatId: threadId,
       initialMessageCount: history.length + 1,
       assignment,
@@ -444,9 +493,15 @@ export async function runSubagentThreadTurn(
       system: input.lockedPersona
         ? buildLockedWorkerSystem(input.lockedPersona)
         : buildSubagentThreadSystem(input.workerName, input.workerRole),
-      ...(input.lockedPersona ? { tools: input.lockedPersona.tools } : {}),
-      // A reply saved from a direct chat can hold thinking from that chat's own prompt and tools.
-      messages: replayableMessages(await workerModelMessages(history, assignment), input.modelId),
+      ...(input.lockedPersona
+        ? {
+            tools: {
+              ...input.lockedPersona.tools,
+              memory: !!memoryAccess && input.lockedPersona.tools.memory === true,
+            },
+          }
+        : {}),
+      messages,
       ...(input.toolAllowlist ? { toolAllowlist: input.toolAllowlist } : {}),
       toolHooks,
       providerOptions: {
@@ -466,6 +521,7 @@ export async function runSubagentThreadTurn(
         providerMetadata: result.providerMetadata,
       });
 
+    await requireWorkerMemory(memoryAccess);
     const text = requireReport(result.text);
     const cutShort = result.finishReason !== undefined && result.finishReason !== "completed";
 
@@ -506,8 +562,9 @@ export async function runSubagentThreadTurn(
 
     return { runtimeRole: "worker", goalId: goal.goalId, events, completed: true };
   } catch (err) {
-    const error = shortError(err);
-    const draft = err instanceof SubagentStopError ? err.draft : undefined;
+    const revoked = memoryAccess && !(await memoryIsCurrent(memoryAccess));
+    const error = revoked ? MEMORY_CHANGED : shortError(err);
+    const draft = !revoked && err instanceof SubagentStopError ? err.draft : undefined;
 
     await store
       .appendMessages(threadId, [
@@ -517,7 +574,7 @@ export async function runSubagentThreadTurn(
           modelId: input.modelId,
           failed: true,
           finishReason: stopReason(err),
-          work: work.saved(),
+          work: revoked ? undefined : work.saved(),
         }),
       ])
       .catch(() => false);

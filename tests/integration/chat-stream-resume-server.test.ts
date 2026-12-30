@@ -45,7 +45,7 @@ import { summarizeContextMemories, type ContextMemoryReference } from "@/lib/cha
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { createLogger } from "@/lib/logger";
 import {
-  readActivatedMemories,
+  withActivatedMemories,
   type ActivatedMemory,
 } from "@/lib/memory/activated-thread-memories";
 
@@ -265,7 +265,7 @@ function installPostFixture(options?: {
 }
 
 describe("server-backed chat stream resumption", () => {
-  test("retains automatic recall on the saved user message for a follow-up without fresh retrieval", async () => {
+  test("memory-off ignores historical activation text and never stamps new copies", async () => {
     const fact = "The user prefers morning meetings.";
     const model = new MockLanguageModelV4({
       doStream: async () => ({
@@ -301,10 +301,8 @@ describe("server-backed chat stream resumption", () => {
     };
     await send(user);
 
-    expect(updateChatMessageMock).toHaveBeenCalledTimes(1);
-    const persisted = updateChatMessageMock.mock.calls[0]![0].message;
-    expect(readActivatedMemories(persisted)).toEqual([{ id: "meeting-time", text: fact }]);
-    expect(persisted.parts.filter((part) => part.type === "text")).toEqual(user.parts);
+    expect(updateChatMessageMock).not.toHaveBeenCalled();
+    const persisted = withActivatedMemories(user, [{ id: "meeting-time", text: fact }]);
 
     installPostFixture({ model, history: [persisted], activatedMemories: [] });
     await send({
@@ -314,8 +312,8 @@ describe("server-backed chat stream resumption", () => {
     });
 
     expect(model.doStreamCalls).toHaveLength(2);
-    expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain(fact);
-    expect(updateChatMessageMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).not.toContain(fact);
+    expect(updateChatMessageMock).not.toHaveBeenCalled();
   });
 
   test("context usage updates preserve the ledger gate before a second model call", async () => {

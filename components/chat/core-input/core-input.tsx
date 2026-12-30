@@ -1450,6 +1450,7 @@ export const CoreInput: React.FC<CoreInputProps> = ({
               <ThreadReferenceCard
                 key={id}
                 id={id}
+                memoryEnabled={useMemories && !personaActive}
                 onRemove={() =>
                   setThreadReferences((current) => current.filter((item) => item !== id))
                 }

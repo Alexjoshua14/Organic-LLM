@@ -1,5 +1,7 @@
 "use server";
 
+import type { MemoryFence } from "@/lib/memory/lifecycle/state";
+
 import {
   convertToModelMessages,
   generateObject,
@@ -21,6 +23,14 @@ import {
 } from "@/lib/llm/summarizer-message-format";
 import { createLogger } from "@/lib/logger";
 import { claimArcadiaCompaction } from "@/lib/chat/arcadia-compaction-lock";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { withoutAssignmentMemories } from "@/lib/llm/subagents/threads/memory-context";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import {
+  eligibleDerivative,
+  eligibleSummaryMessages,
+  stampDerivative,
+} from "@/lib/memory/lifecycle/derivatives";
 import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
 import { getTokenEncoder } from "@/lib/chat/tokenizer";
 import { convertMessageToUIMessage } from "@/lib/chat/message-transform";
@@ -319,7 +329,9 @@ export async function generateChatTitle(
   // Serialize tool parts to plain text (same as updateChatSummary) so Gemini gets no
   // structured functionCall parts (thought_signature) while Arcadia/tool-heavy threads
   // still contribute Mermaid, memory search, etc. to the title summary.
-  const messagesForTitleClean = convertToolCallsToTextForSummarizer(messagesForTitle);
+  const messagesForTitleClean = convertToolCallsToTextForSummarizer(
+    messagesForTitle.map(withoutAssignmentMemories)
+  );
 
   let conversationSummary: string;
   const summarizerInstructions = useKnowledgeCapsule
@@ -386,6 +398,7 @@ export async function generateChatTitle(
     }
 
     const titleIdea = capsuleResult.data?.title ?? "";
+
     finalTitle = titleIdea.length > 0 ? titleIdea : "Chat";
 
     if (capsuleResult.data && capsuleResult.data.status !== "ok") {
@@ -410,6 +423,7 @@ export async function generateChatTitle(
     }
 
     const titleIdea = shortTitleResult.data ?? "";
+
     finalTitle = titleIdea.length > 0 ? titleIdea : "Chat";
   }
 
@@ -435,12 +449,14 @@ type SummaryDraft = { text: string; tokens: number; lastMessageId: string };
 /** Generate and validate first. The caller controls the order of the two encrypted writes. */
 async function summarizeChat(
   chatId: string,
-  ownerId: string
+  ownerId: string,
+  fence: MemoryFence
 ): Promise<Result<SummaryDraft, string>> {
   logger.log("summarizeChat", `Summarizing chat ${chatId}`);
   let { data: messages, error } = await getMessages(chatId);
 
   if (error || !messages) return { data: null, error: "Failed to load messages" };
+  messages = await eligibleSummaryMessages(chatId, messages, fence);
   const lastMessageId = messages.at(-1)?.id;
 
   if (!lastMessageId) return { data: null, error: "No messages found for chat" };
@@ -460,11 +476,15 @@ async function summarizeChat(
   const summarizeStart = performance.now();
   const summarizeResult = await generateText({
     model: MODEL_SELECTION.summarizer,
-    ...createLlmBudgetHooks({
+    ...guardMemoryDispatch(
       ownerId,
-      modelId: MODEL_SELECTION.summarizer as string,
-      operation: "chat-summary",
-    }),
+      fence,
+      createLlmBudgetHooks({
+        ownerId,
+        modelId: MODEL_SELECTION.summarizer as string,
+        operation: "chat-summary",
+      })
+    ),
     instructions: SummarizerSystemPrompt,
     temperature: 0.2,
     messages: appendSummarizerTask(modelMessages, "Summarize the conversation above."),
@@ -479,7 +499,12 @@ async function summarizeChat(
     metadata: { operation: "chat-summary", contextId: chatId },
   });
 
-  const validated = await validateSummary(ownerId, summarizeResult.text ?? "", modelMessages);
+  const validated = await validateSummary(
+    ownerId,
+    fence,
+    summarizeResult.text ?? "",
+    modelMessages
+  );
 
   if (validated.error || !validated.data) {
     return { data: null, error: validated.error ?? "No validated summary" };
@@ -490,7 +515,10 @@ async function summarizeChat(
   return { data: { text: validated.data, tokens, lastMessageId }, error: null };
 }
 
-export async function updateChatSummary(chatId: string): Promise<Result<string, string>> {
+export async function updateChatSummary(
+  chatId: string,
+  expectedGeneration?: number
+): Promise<Result<string, string>> {
   const sb = await supabaseServer();
   const { data: thread, error: threadError } = await sb
     .from("threads")
@@ -510,9 +538,13 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
 
   // Aion presence and voice can refresh an Arcadia thread outside the chat send path.
   const ownerId = thread.owner_id;
+  const fence = await memoryPermit(ownerId);
+
+  if (!fence || (expectedGeneration !== undefined && expectedGeneration !== fence.generation))
+    return { data: null, error: null };
 
   if (thread.feature === "arcadia" || thread.feature === "aion") {
-    return refreshArcadiaSummary(chatId, ownerId, "update");
+    return refreshArcadiaSummary(chatId, ownerId, "update", fence);
   }
 
   const { data: row, error } = await sb
@@ -523,11 +555,18 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
 
   if (error) return { data: null, error: error.message };
 
+  const priorText = row?.summary_text
+    ? await eligibleDerivative(
+        ownerId,
+        `summary:${chatId}`,
+        decryptThreadSummary(row.summary_text, ownerId, chatId)
+      )
+    : null;
   const previous =
-    row?.last_summarized_message_id && row.last_summarized_at
+    priorText && row?.last_summarized_message_id && row.last_summarized_at
       ? ThreadSummarySchema.parse({
           ...row,
-          summary_text: decryptThreadSummary(row.summary_text, ownerId, chatId),
+          summary_text: priorText,
         })
       : null;
   const result = previous
@@ -535,13 +574,16 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
         chatId,
         ownerId,
         previous.last_summarized_message_id,
-        previous.summary_text
+        previous.summary_text,
+        fence
       )
-    : await summarizeChat(chatId, ownerId);
+    : await summarizeChat(chatId, ownerId, fence);
 
   if (!result.data) return { data: null, error: result.error };
   const { text, tokens, lastMessageId } = result.data;
 
+  if (!(await memoryStillCurrent(ownerId, fence)))
+    return { data: null, error: "Memory changed during summarization." };
   if (!previous) {
     const preview = await updateConversationSummary(chatId, text, ownerId);
 
@@ -558,14 +600,19 @@ export async function updateChatSummary(chatId: string): Promise<Result<string, 
     ? await sb.from("thread_summaries").update(values).eq("thread_id", chatId)
     : await sb.from("thread_summaries").insert({ thread_id: chatId, ...values });
 
-  return saved.error ? { data: null, error: saved.error.message } : { data: text, error: null };
+  if (saved.error) return { data: null, error: saved.error.message };
+  if (!(await stampDerivative(ownerId, `summary:${chatId}`, text, fence)))
+    return { data: null, error: "Memory changed during summarization." };
+
+  return { data: text, error: null };
 }
 
 async function updateSummaryDraft(
   chatId: string,
   ownerId: string,
   lastMessageId: string,
-  previousSummary: string
+  previousSummary: string,
+  fence: MemoryFence
 ): Promise<Result<SummaryDraft, string>> {
   const sb = await supabaseServer();
   const latestMessageRes = await sb
@@ -621,16 +668,22 @@ async function updateSummaryDraft(
   }
 
   // Convert tool-invocation parts to text so Gemini 3 does not require thought_signature.
-  const messagesForSummary = convertToolCallsToTextForSummarizer(uiMessages as UIMessage[]);
+  const messagesForSummary = convertToolCallsToTextForSummarizer(
+    (uiMessages as UIMessage[]).map(withoutAssignmentMemories)
+  );
   const modelMessages = await convertToModelMessages(messagesForSummary);
 
   const { text: updatedSummary } = await generateText({
     model: MODEL_SELECTION.updater,
-    ...createLlmBudgetHooks({
+    ...guardMemoryDispatch(
       ownerId,
-      modelId: MODEL_SELECTION.updater as string,
-      operation: "chat-summary-update",
-    }),
+      fence,
+      createLlmBudgetHooks({
+        ownerId,
+        modelId: MODEL_SELECTION.updater as string,
+        operation: "chat-summary-update",
+      })
+    ),
     instructions: UpdateSummarizerSystemPrompt.replace("{{conversationSummary}}", previousSummary),
     temperature: 0.3,
     messages: appendSummarizerTask(
@@ -642,7 +695,7 @@ async function updateSummaryDraft(
 
   // logger.log("updateChatSummary", `Updated summary: ${updatedSummary}`);
 
-  const validatedSummaryRes = await validateSummary(ownerId, updatedSummary, modelMessages);
+  const validatedSummaryRes = await validateSummary(ownerId, fence, updatedSummary, modelMessages);
 
   if (validatedSummaryRes.error) {
     return {
@@ -692,6 +745,7 @@ async function updateSummaryDraft(
  */
 const validateSummary = async (
   ownerId: string,
+  fence: MemoryFence,
   conversationSummary: string,
   messages: ModelMessage[],
   currentPersistedConversationSummary?: string,
@@ -709,7 +763,10 @@ const validateSummary = async (
     });
 
     await validatorBudget.prepareStep();
+    if (!(await memoryStillCurrent(ownerId, fence)))
+      return { data: null, error: "Memory changed during summarization." };
     const validatorRes = await generateObject({
+      maxRetries: 0,
       onStepFinish: validatorBudget.onStepFinish,
       model: MODEL_SELECTION.validator,
       instructions: ValidatorSystemPrompt.replace(
@@ -750,11 +807,15 @@ const validateSummary = async (
     const reviserStart = performance.now();
     const reviserResult = await generateText({
       model: MODEL_SELECTION.reviser,
-      ...createLlmBudgetHooks({
+      ...guardMemoryDispatch(
         ownerId,
-        modelId: MODEL_SELECTION.reviser as string,
-        operation: "summary-reviser",
-      }),
+        fence,
+        createLlmBudgetHooks({
+          ownerId,
+          modelId: MODEL_SELECTION.reviser as string,
+          operation: "summary-reviser",
+        })
+      ),
       instructions: ReviserSystemPrompt.replace("{{conversationSummary}}", conversationSummary)
         .replace(
           "{{currentPersistedConversationSummary}}",
@@ -812,13 +873,18 @@ export async function regenerateChatSummary(chatId: string): Promise<ArcadiaSumm
 
   if (owner.error || !owner.data) return { data: null, error: "Thread owner unavailable" };
 
-  return refreshArcadiaSummary(chatId, owner.data.ownerId, "regenerate");
+  const fence = await memoryPermit(owner.data.ownerId);
+
+  if (!fence) return { data: null, error: "Memory is off or unavailable." };
+
+  return refreshArcadiaSummary(chatId, owner.data.ownerId, "regenerate", fence);
 }
 
 async function refreshArcadiaSummary(
   chatId: string,
   ownerId: string,
-  mode: "regenerate" | "update"
+  mode: "regenerate" | "update",
+  fence: MemoryFence
 ): Promise<ArcadiaSummaryResult> {
   const claim = await claimArcadiaCompaction(chatId);
 
@@ -831,21 +897,24 @@ async function refreshArcadiaSummary(
   try {
     // A first no-op compact leaves an empty row. A regenerated summary can also have no
     // marker. Neither is an incremental cursor, and neither needs a second insert.
+    const prior = claim.encryptedSummary
+      ? await eligibleDerivative(
+          ownerId,
+          `summary:${chatId}`,
+          decryptThreadSummary(claim.encryptedSummary, ownerId, chatId)
+        )
+      : null;
     const result =
-      mode === "update" && claim.lastSummarizedMessageId
-        ? await updateSummaryDraft(
-            chatId,
-            ownerId,
-            claim.lastSummarizedMessageId,
-            decryptThreadSummary(claim.encryptedSummary, ownerId, chatId)
-          )
-        : await summarizeChat(chatId, ownerId);
+      prior && mode === "update" && claim.lastSummarizedMessageId
+        ? await updateSummaryDraft(chatId, ownerId, claim.lastSummarizedMessageId, prior, fence)
+        : await summarizeChat(chatId, ownerId, fence);
 
     if (!result.data) return { data: null, error: result.error ?? "Summary generation failed" };
 
     const { text, tokens } = result.data;
     const saved = await saveArcadiaSummary({
       claim,
+      fence,
       ownerId,
       summaryText: text,
       summaryTokens: tokens,

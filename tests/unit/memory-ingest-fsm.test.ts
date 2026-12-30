@@ -51,11 +51,13 @@ describe("memoryIngestReducer", () => {
   });
 
   test("a real commit_memory write earns the writing_memory beat, held through finish until receipt clears", () => {
-    // commit_memory tool-call mid-stream is the only thing that earns the beat.
+    // The tool invocation alone cannot confirm a write.
     let s = memoryIngestReducer(
       { ...initialMemoryIngestFsmState, visual: "ingesting", lastTier: "reflex" },
       { type: "AI_ACTION", action: ChatAIActionEnum.Tool, message: "Using tool: commit_memory" }
     );
+    expect(s.visual).toBe("ingesting");
+    s = memoryIngestReducer(s, { type: "COMMITTED" });
     expect(s.visual).toBe("writing_memory");
     expect(s.intensity).toBe(0.9);
 
@@ -78,12 +80,12 @@ describe("memoryIngestReducer", () => {
     expect(s.visual).toBe("idle_ready");
   });
 
-  test("commit_failed exits writing_memory without lingering receipt beat", () => {
+  test("commit_failed never shows a success beat", () => {
     let s = memoryIngestReducer(
       { ...initialMemoryIngestFsmState, visual: "ingesting", lastTier: "reflex" },
       { type: "AI_ACTION", action: ChatAIActionEnum.Tool, message: "Using tool: commit_memory" }
     );
-    expect(s.visual).toBe("writing_memory");
+    expect(s.visual).not.toBe("writing_memory");
 
     s = memoryIngestReducer(s, { type: "COMMIT_FAILED" });
     expect(s.visual).toBe("idle_ready");

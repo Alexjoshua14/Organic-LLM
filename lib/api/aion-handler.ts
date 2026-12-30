@@ -23,6 +23,9 @@ import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt/prompt-v0";
 import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { MemoryConflict } from "@/lib/memory/lifecycle/state";
+import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { getStrataPageById } from "@/data/supabase/strata";
@@ -67,16 +70,22 @@ export type AionDeps = {
     data: string | null;
     error: Error | null;
   }>;
-  updateChatSummary: (chatId: string) => Promise<{
+  updateChatSummary: (
+    chatId: string,
+    generation?: number
+  ) => Promise<{
     data: string | null;
     error: string | null;
   }>;
   addLatestMessagesToMemory: (
     userId: string,
     messages: UIMessage[],
-    chatId?: string
+    chatId?: string,
+    generation?: number
   ) => Promise<{ data: { results: any[]; relations?: any[] } | null; error: string | null }>;
   createMemorySearchTool: (userId: string) => any;
+  permit?: typeof memoryPermit;
+  current?: typeof memoryStillCurrent;
 };
 
 export function computeAionGeneratedMessageId(
@@ -104,7 +113,6 @@ export function createAionHandler(deps: AionDeps) {
     const body = await req.json();
 
     const parseResult = ChatRequestSchema.safeParse(body);
-    const memoryEnabled = parseResult.data?.memory;
 
     if (!parseResult.success) {
       logger.error("POST", "Invalid request body: validation_failed");
@@ -127,6 +135,8 @@ export function createAionHandler(deps: AionDeps) {
       return new Response("User not found in supabase", { status: 404 });
     }
     const sbUserId = sbUserIdResult.data;
+    const permit = await (deps.permit ?? memoryPermit)(sbUserId, parseResult.data.memory === true);
+    const memoryEnabled = !!permit;
     const planGate = await deps.requirePlanBudget?.({ clerkUserId: clerkUser.userId, sbUserId });
 
     if (planGate) return planGate;
@@ -226,7 +236,9 @@ export function createAionHandler(deps: AionDeps) {
           }
         }
 
-        const messages = withoutSignedThinking(await convertToModelMessages(validatedMessages));
+        const messages = withoutSignedThinking(
+          await convertToModelMessages(validatedMessages.map(withoutMemoryCopies))
+        );
 
         const streamStartTime = performance.now();
 
@@ -264,6 +276,12 @@ export function createAionHandler(deps: AionDeps) {
         });
         const result = deps.streamText({
           ...budgetHooks,
+          ...(permit ? { maxRetries: 0 } : {}),
+          async prepareStep() {
+            await budgetHooks?.prepareStep();
+            if (permit && !(await (deps.current ?? memoryStillCurrent)(sbUserId, permit)))
+              throw new MemoryConflict();
+          },
           model: selectedModel.id,
           messages: messages,
           instructions: systemWithStrata,
@@ -279,8 +297,12 @@ export function createAionHandler(deps: AionDeps) {
             logger.error("POST", `Stream error: ${e.name}`);
           },
           tools: {
-            search_memories: deps.createMemorySearchTool(sbUserId),
-            show_memories: showMemoriesTool,
+            ...(memoryEnabled
+              ? {
+                  search_memories: deps.createMemorySearchTool(sbUserId),
+                  show_memories: showMemoriesTool,
+                }
+              : {}),
             set_state_archetype: setArchetypeStateTool,
             view_archetype: viewArchetypeTool,
             ...hubTools,
@@ -407,13 +429,19 @@ export function createAionHandler(deps: AionDeps) {
 
                   if (!aiResponse) return;
 
-                  const updateSummaryResult = await measureAsync(() => deps.updateChatSummary(id));
+                  if (permit) {
+                    const updateSummaryResult = await measureAsync(() =>
+                      deps.updateChatSummary(id, permit.generation)
+                    );
 
-                  metrics.updateChatSummaryMs = updateSummaryResult.durationMs;
-
-                  if (memoryEnabled) {
+                    metrics.updateChatSummaryMs = updateSummaryResult.durationMs;
                     const addMemoryResult = await measureAsync(() =>
-                      deps.addLatestMessagesToMemory(sbUserId, [userMessage, aiResponse], id)
+                      deps.addLatestMessagesToMemory(
+                        sbUserId,
+                        [userMessage],
+                        id,
+                        permit?.generation
+                      )
                     );
 
                     metrics.addLatestMessagesToMemoryMs = addMemoryResult.durationMs;

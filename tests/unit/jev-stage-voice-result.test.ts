@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { emptyJevStageBundle, type JevStageBundle, type JevStageTurnInsight } from "@/lib/jev-stage/schema";
+import {
+  emptyJevStageBundle,
+  type JevStageBundle,
+  type JevStageTurnInsight,
+} from "@/lib/jev-stage/schema";
+import {
+  jevPromptState,
+  jevRoutingHints,
+  previousToolResults,
+} from "@/lib/jev-stage/memory-boundary";
 import { jevVoiceToolResult } from "@/lib/jev-stage/voice-result";
 
 const REQUEST = "11111111-1111-4111-8111-111111111111";
@@ -46,9 +55,19 @@ describe("jevVoiceToolResult", () => {
     const bundle = bundleWith((b) => {
       b.stage.messages = [
         { id: REQUEST, role: "user", text: "Walk me through it" },
-        { id: OTHER, role: "assistant", text: "It starts at the router. I’ve put the rest on Stage." },
+        {
+          id: OTHER,
+          role: "assistant",
+          text: "It starts at the router. I’ve put the rest on Stage.",
+        },
       ];
-      b.stage.design = { id: REQUEST, status: "working", phase: "queued", startedAt: AT, brief: "Router" };
+      b.stage.design = {
+        id: REQUEST,
+        status: "working",
+        phase: "queued",
+        startedAt: AT,
+        brief: "Router",
+      };
       b.insights = [
         insight({
           voiceSource: {
@@ -80,7 +99,12 @@ describe("jevVoiceToolResult", () => {
       b.insights = [insight({ voiceSource: { answer: "Hey.", stageBrief: null } })];
     });
 
-    expect(result(bundle)).toEqual({ ok: true, reply: "Hey.", approvalPending: false, designStatus: null });
+    expect(result(bundle)).toEqual({
+      ok: true,
+      reply: "Hey.",
+      approvalPending: false,
+      designStatus: null,
+    });
   });
 
   test("reports this request's design, not another turn's failed job", () => {
@@ -91,9 +115,13 @@ describe("jevVoiceToolResult", () => {
 
     expect(result(bundle).designStatus).toBe("queued");
     expect(result(bundle).reply).toBe("I'm putting that on the Stage now.");
-    expect(result(bundleWith((b) => {
-      b.stage.design = { id: OTHER, status: "failed", startedAt: AT, brief: "Old" };
-    })).designStatus).toBeNull();
+    expect(
+      result(
+        bundleWith((b) => {
+          b.stage.design = { id: OTHER, status: "failed", startedAt: AT, brief: "Old" };
+        })
+      ).designStatus
+    ).toBeNull();
   });
 
   test("a design being canceled reports no status", () => {
@@ -108,7 +136,11 @@ describe("jevVoiceToolResult", () => {
     const bundle = bundleWith((b) => {
       b.stage.messages = [
         { id: REQUEST, role: "user", text: "Walk me through it" },
-        { id: OTHER, role: "assistant", text: "It starts at the router. I’ve put the rest on Stage." },
+        {
+          id: OTHER,
+          role: "assistant",
+          text: "It starts at the router. I’ve put the rest on Stage.",
+        },
       ];
     });
 
@@ -152,4 +184,56 @@ describe("jevVoiceToolResult", () => {
   test("an empty turn says so instead of claiming the Stage is up to date", () => {
     expect(result(emptyJevStageBundle()).reply).toBe("Jev finished without a reply.");
   });
+});
+
+test("legacy tool outputs cannot return via a prior lookup, a prompt, or a repeated voice request", () => {
+  const bundle = emptyJevStageBundle();
+  const toolTrace = (name: string, output: string) => ({
+    kind: "hop.tool" as const,
+    t: 1,
+    hopId: "hop",
+    tool: { name, output, args: "{}", result: null, ms: 1, ok: true, effect: null },
+  });
+  const old = insight({
+    specialistIds: [AGENT],
+    trace: [
+      toolTrace("search_memories", "private result"),
+      toolTrace("update_summary", "private summary"),
+    ],
+    voiceSource: { answer: "private answer", stageBrief: "private brief" },
+  });
+  const next = insight({
+    turnId: OTHER,
+    trace: [
+      toolTrace("read_jev_stage", "private canvas"),
+      toolTrace("web_search", "current public result"),
+    ],
+  });
+
+  bundle.insights = [old, next];
+  expect(
+    jevRoutingHints(bundle.insights, [
+      { turnId: REQUEST, goal: "private goal" },
+      { turnId: AGENT, goal: "private task" },
+      { turnId: OTHER, goal: "ordinary work" },
+    ])
+  ).toEqual({ includeViewHints: false, activeWorkers: [{ turnId: OTHER, goal: "ordinary work" }] });
+  bundle.stage.messages = [
+    { id: REQUEST, role: "user", text: "private query" },
+    { id: crypto.randomUUID(), role: "assistant", text: "private answer" },
+    { id: OTHER, role: "user", text: "ordinary question" },
+    { id: crypto.randomUUID(), role: "assistant", text: "ordinary reply" },
+  ];
+  bundle.stage.summary = "private summary";
+  expect(previousToolResults(bundle.insights)).toEqual([
+    { tool: "web_search", result: "current public result" },
+  ]);
+  const prompt = JSON.stringify(jevPromptState(bundle.stage, bundle.insights));
+  expect(prompt).not.toContain("private");
+  expect(prompt).toContain("ordinary reply");
+  expect(bundle.stage.messages).toHaveLength(4);
+  const replay = jevVoiceToolResult({ bundle, requestId: REQUEST, approvalPending: false });
+
+  expect(JSON.stringify(replay)).not.toContain("private");
+  expect(replay.reply).toContain("unavailable");
 });

@@ -4,6 +4,8 @@ import type { SubagentThreadRow } from "@/lib/llm/subagents/threads/snapshot";
 import { tool } from "ai";
 import { z } from "zod";
 
+import { withoutAssignmentMemories } from "../threads/memory-context";
+
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { subagentReplyFinish, uiMessageText } from "@/lib/llm/subagents/threads/messages";
 import { resolveEffectiveSubagentStatus } from "@/lib/llm/subagents/threads/status";
@@ -144,7 +146,7 @@ export function createReadSubagentThreadTool(args: {
           return {
             id: m.id,
             role: m.role,
-            text: uiMessageText(m),
+            text: uiMessageText(withoutAssignmentMemories(m)),
             ...(howItEnded ? { howItEnded } : {}),
           };
         })

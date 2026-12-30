@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import type { SubagentGoalMessageMetadata, SubagentReplyMessageMetadata } from "./messages";
 import type { SubagentThreadStatus } from "./status";
 
+import { withoutAssignmentMemories } from "./memory-context";
 import { readSubagentContext } from "./context-items";
 import { isSubagentFinishReason, subagentStopCause } from "./finish-reason";
 import {
@@ -73,9 +74,10 @@ export function buildSubagentResumeMessage(args: {
   recent: ReadonlyArray<UIMessage>;
   cause: string | null;
 }): UIMessage<SubagentGoalMessageMetadata> {
-  const metadata = args.original.metadata as SubagentGoalMessageMetadata;
-  const context = readSubagentContext(args.original);
-  const brief = subagentGoalBrief(args.original);
+  const original = withoutAssignmentMemories(args.original);
+  const metadata = original.metadata as SubagentGoalMessageMetadata;
+  const context = readSubagentContext(original);
+  const brief = subagentGoalBrief(original);
   const ofThisGoal = args.recent.filter(
     (message) => (message.metadata as { goalId?: string } | undefined)?.goalId === metadata.goalId
   );

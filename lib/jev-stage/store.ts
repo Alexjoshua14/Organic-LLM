@@ -10,6 +10,7 @@ import {
   encryptForStorage,
   isEncryptedPayload,
 } from "@/lib/crypto/message-encryption";
+import { withoutStageRecall } from "@/lib/stage/knowledge";
 import { redis } from "@/lib/redis/redis";
 
 /**
@@ -38,11 +39,13 @@ function decode(ownerId: string, value: string): JevStageBundle {
     fieldName: "jev-stage.bundle",
   });
 
-  return JSON.parse(plaintext) as JevStageBundle;
+  const bundle = JSON.parse(plaintext) as JevStageBundle;
+
+  return { ...bundle, stage: withoutStageRecall(bundle.stage) };
 }
 
 function encode(ownerId: string, bundle: JevStageBundle) {
-  return encryptForStorage(JSON.stringify(bundle), {
+  return encryptForStorage(JSON.stringify({ ...bundle, stage: withoutStageRecall(bundle.stage) }), {
     userId: ownerId,
     threadId: "jev-stage:head",
     fieldName: "jev-stage.bundle",
@@ -76,11 +79,14 @@ export async function finishJevStageRequest(
     [head, requests, turnLease, active],
     [encode(ownerId, bundle), requestId, lease, admittedUntil]
   );
+
   if (!saved) throw new Error("Jev Stage save lease expired");
 }
 
 export async function activeJevStageRequests(ownerId: string) {
-  return redis.zrange<string[]>(jevStageKeys(ownerId).active, Date.now(), "+inf", { byScore: true });
+  return redis.zrange<string[]>(jevStageKeys(ownerId).active, Date.now(), "+inf", {
+    byScore: true,
+  });
 }
 
 /** `beginJevStageRequest` result: this request ID is already running. */
@@ -110,7 +116,11 @@ export async function beginJevStageRequest(ownerId: string, requestId: string, l
   );
 }
 
-export async function endJevStageRequest(ownerId: string, requestId: string, admittedUntil: number) {
+export async function endJevStageRequest(
+  ownerId: string,
+  requestId: string,
+  admittedUntil: number
+) {
   await redis.eval(
     `if tonumber(redis.call('ZSCORE', KEYS[1], ARGV[1])) == tonumber(ARGV[2])
        then return redis.call('ZREM', KEYS[1], ARGV[1]) end

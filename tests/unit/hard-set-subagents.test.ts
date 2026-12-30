@@ -234,6 +234,8 @@ describe("locked subagent personas (LOCK-1)", () => {
       ownerId: "owner",
       zeroDataRetention: true,
       lockedPersona: archer,
+      // The persona's tool policy is an upper bound. The originating turn must also allow memory.
+      memoryAccess: { generation: 1, current: async () => true, read: async () => new Map() },
       store: { loadMessages: async () => [], appendMessages: async () => true, setStatus: async () => {} },
       generate,
     });

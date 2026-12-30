@@ -1,4 +1,10 @@
+import "server-only";
+
+import type { RabbitHoleMemoryAccess } from "./memory-access";
+
 import { generateText } from "ai";
+
+import { assertRabbitHoleMemoryCurrent, guardedRabbitHoleHooks } from "./memory-access";
 
 import { budgetModelId, createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import {
@@ -8,14 +14,20 @@ import {
   RABBIT_HOLE_MEMORY_SYNTHESIS_CAP,
 } from "@/lib/rabbit-holes/memory-context-models";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
-import { formatMemoriesForPrompt, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
+import {
+  formatMemoriesForPrompt,
+  MEMORY_EVIDENCE_GUIDANCE,
+  selectMemoriesForPrompt,
+} from "@/lib/memory/memory-relevance";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("lib/rabbit-holes/memory-context-builder.ts");
 
 const SYNTHESIS_SYSTEM = `You compress user memory snippets into a short personalization block for rabbit-hole article generation.
 Output 3–6 tight bullets covering: who the user is (if known), likely interest in the topic, relevant preferences, and useful background.
-Do not invent facts. If memories are thin, say what is uncertain. No preamble — bullets only. Max ~120 words.`;
+${MEMORY_EVIDENCE_GUIDANCE}
+Retain speaker, scope and time qualifiers. Omit ambiguous material. Never quote personal information in the article.
+Do not invent facts. No preamble — bullets only. Max ~120 words.`;
 
 export type RabbitHoleMemoryContextTimings = {
   memorySearchMs: number;
@@ -30,7 +42,7 @@ export type BuildRabbitHoleMemoryContextResult = {
 };
 
 export type BuildRabbitHoleMemoryContextParams = {
-  userId: string;
+  memory: RabbitHoleMemoryAccess | null;
   topicQuery: string;
   pathHistory?: string;
   rootQuestion?: string;
@@ -65,6 +77,16 @@ export async function buildRabbitHoleMemoryContextBlock(
   let memorySearchMs = 0;
   let llmSynthesisMs = 0;
 
+  const { memory } = params;
+
+  if (!memory) {
+    return {
+      contextBlock: "",
+      timings: { memorySearchMs, llmSynthesisMs, totalMs: performance.now() - started },
+      memoryHitCount: 0,
+    };
+  }
+  await assertRabbitHoleMemoryCurrent(memory);
   const searchQuery = [
     params.topicQuery.trim(),
     params.rootQuestion?.trim(),
@@ -75,11 +97,12 @@ export async function buildRabbitHoleMemoryContextBlock(
     .slice(0, 500);
 
   const searchStarted = performance.now();
-  const searchResult = await searchMemoriesForUser(params.userId, searchQuery, {
+  const searchResult = await searchMemoriesForUser(memory.ownerId, searchQuery, {
     limit: RABBIT_HOLE_MEMORY_SEARCH_LIMIT,
   });
 
   memorySearchMs = performance.now() - searchStarted;
+  await assertRabbitHoleMemoryCurrent(memory);
 
   if (searchResult.error || !searchResult.data) {
     const timings: RabbitHoleMemoryContextTimings = {
@@ -134,11 +157,14 @@ export async function buildRabbitHoleMemoryContextBlock(
   const llmStarted = performance.now();
 
   const { text } = await generateText({
-    ...createLlmBudgetHooks({
-      ownerId: params.userId,
-      modelId: budgetModelId(RABBIT_HOLE_MEMORY_CONTEXT_MODEL),
-      operation: "rabbit_hole_memory_context",
-    }),
+    ...guardedRabbitHoleHooks(
+      createLlmBudgetHooks({
+        ownerId: memory.ownerId,
+        modelId: budgetModelId(RABBIT_HOLE_MEMORY_CONTEXT_MODEL),
+        operation: "rabbit_hole_memory_context",
+      }),
+      memory
+    ),
     model: RABBIT_HOLE_MEMORY_CONTEXT_MODEL,
     instructions: SYNTHESIS_SYSTEM,
     prompt: synthesisPrompt,
@@ -147,6 +173,7 @@ export async function buildRabbitHoleMemoryContextBlock(
   });
 
   llmSynthesisMs = performance.now() - llmStarted;
+  await assertRabbitHoleMemoryCurrent(memory);
 
   const timings: RabbitHoleMemoryContextTimings = {
     memorySearchMs,

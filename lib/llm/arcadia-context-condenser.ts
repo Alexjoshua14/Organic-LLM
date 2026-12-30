@@ -7,6 +7,9 @@ import { convertToModelMessages, generateText, type UIMessage } from "ai";
 
 import { getThreadOwnerContext } from "@/data/supabase/chat";
 import { appendCompactGuidanceToInstructions } from "@/lib/chat/arcadia-manual-compaction";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import { eligibleDerivative, eligibleSummaryMessages } from "@/lib/memory/lifecycle/derivatives";
 import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
 import { decryptFromStorage } from "@/lib/crypto/message-encryption";
 import { convertToolCallsToTextForSummarizer } from "@/lib/llm/summarizer-message-format";
@@ -47,6 +50,7 @@ function decryptThreadSummary(summaryText: string, ownerId: string, chatId: stri
 
 export type CondenseArcadiaContextParams = {
   claim: ArcadiaCompactionLease;
+  memoryGeneration?: number;
   modelId: string;
   messagesToCondense: UIMessage[];
   /**
@@ -80,19 +84,35 @@ export async function condenseArcadiaContext(
   }
 
   const ownerId = threadOwnerContext.data.ownerId;
+  const fence = await memoryPermit(ownerId);
+
+  if (
+    !fence ||
+    (params.memoryGeneration !== undefined && params.memoryGeneration !== fence.generation)
+  )
+    return { data: null, error: "Memory is off or changed. Refresh before compacting." };
   let existingSummary: string;
 
   try {
-    existingSummary = decryptThreadSummary(claim.encryptedSummary, ownerId, chatId);
+    existingSummary =
+      (await eligibleDerivative(
+        ownerId,
+        `summary:${chatId}`,
+        decryptThreadSummary(claim.encryptedSummary, ownerId, chatId)
+      )) ?? "";
   } catch {
     return { data: null, error: "Cannot read the previous summary" };
   }
 
-  if (claim.lastSummarizedMessageId && !existingSummary.trim()) {
+  if (!fence.generation && claim.lastSummarizedMessageId && !existingSummary.trim()) {
     return { data: null, error: "Previous summary is missing" };
   }
 
-  const messagesForSummary = convertToolCallsToTextForSummarizer(messagesToCondense);
+  const eligible = await eligibleSummaryMessages(chatId, messagesToCondense, fence);
+
+  if (!eligible.length)
+    return { data: null, error: "No eligible messages since the last memory change." };
+  const messagesForSummary = convertToolCallsToTextForSummarizer(eligible);
   const modelMessages = await convertToModelMessages(messagesForSummary);
 
   const basePrompt = existingSummary?.trim().length
@@ -107,7 +127,11 @@ export async function condenseArcadiaContext(
   try {
     const result = await generateText({
       model: modelId,
-      ...createLlmBudgetHooks({ ownerId, modelId, operation: "arcadia-context-condense" }),
+      ...guardMemoryDispatch(
+        ownerId,
+        fence,
+        createLlmBudgetHooks({ ownerId, modelId, operation: "arcadia-context-condense" })
+      ),
       instructions: systemPrompt,
       temperature: 0.2,
       messages: modelMessages,
@@ -138,6 +162,7 @@ export async function condenseArcadiaContext(
   const summaryTokens = (await estimateTokenCount(summaryText)) ?? 600;
   const outcome = await saveArcadiaSummary({
     claim,
+    fence,
     ownerId,
     summaryText,
     summaryTokens,

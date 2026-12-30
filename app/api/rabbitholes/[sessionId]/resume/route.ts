@@ -101,7 +101,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ session
       return NextResponse.json({ error: "Session changed during retry" }, { status: 409 });
     }
 
-    after(() => runGenerationAndPersist(sessionId, node.id));
+    // A resumed checkpoint carries no record of the original turn's consent.
+    const ownerId = sbUserIdResult.data;
+
+    after(() => runGenerationAndPersist(sessionId, node.id, { ownerId, memoryGeneration: null }));
 
     return NextResponse.json({ sessionId, nodeId: node.id }, { status: 202 });
   } catch (error) {

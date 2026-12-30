@@ -72,7 +72,13 @@ export function createAutoModelHandler(deps: AutoModelDeps) {
     }
 
     try {
-      let enableLiveLlm = Boolean(parsed.data.useLiveLlm && deps.hasGatewayKey());
+      // Memory ingest is routed locally, including while the user is still composing.
+      let enableLiveLlm = Boolean(
+        parsed.data.experience !== "delphi" &&
+          parsed.data.experience !== "remy" &&
+          parsed.data.useLiveLlm &&
+          deps.hasGatewayKey()
+      );
 
       if (enableLiveLlm) {
         enableLiveLlm = await deps.planBudgetAllows(authGate.data!);

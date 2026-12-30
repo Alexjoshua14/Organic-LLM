@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { mockMemoryFence } from "../helpers/memory-fence";
 import { MockSupabaseClient, createTestMessages } from "../helpers/mock-supabase";
 
 mock.module("server-only", () => ({}));
@@ -19,11 +20,14 @@ function thread(id: string, title: string | null, ownerId = OWNER) {
 
 describe("getThreadScreen", () => {
   let client: MockSupabaseClient;
+  let fence: ReturnType<typeof mockMemoryFence>;
+  afterEach(() => fence.restore());
   let getThreadScreen: typeof import("@/data/supabase/chat").getThreadScreen;
 
   beforeEach(async () => {
     process.env.ORGANIC_LLM_ROOT_SECRET = "test-root-secret";
     process.env.ORGANIC_LLM_ACTIVE_KEY_ID = "k1";
+    fence = mockMemoryFence();
     client = new MockSupabaseClient();
     client.insertThreads([thread("chat-1", "Espresso grinders"), thread("chat-2", null)]);
     client.insertMessages(createTestMessages("chat-1", 10));
@@ -49,6 +53,13 @@ describe("getThreadScreen", () => {
       "chat-1-msg-10",
     ]);
     expect(result.data!.summary).toBe("Comparing burr grinders.");
+  });
+
+  test("Memory-off keeps the owner's chat visible and omits the derived summary", async () => {
+    fence.permit.mockResolvedValue(null);
+    const result = await getThreadScreen("chat-1", { expectedOwnerId: OWNER, messageLimit: 3 });
+    expect(result.data?.summary).toBeNull();
+    expect(result.data?.messages).toHaveLength(3);
   });
 
   test("one thread-row read, then messages and summary — three queries in all", async () => {

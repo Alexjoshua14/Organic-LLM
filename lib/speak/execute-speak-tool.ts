@@ -32,7 +32,12 @@ import {
   formatSpeakToolTraceLog,
   type SpeakToolSurface,
 } from "@/lib/speak/tool-trace";
-import { ARCADIA_MEMORY_MIN_SCORE, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
+import {
+  ARCADIA_MEMORY_MIN_SCORE,
+  selectMemoriesForPrompt,
+  formatMemoryEvidence,
+} from "@/lib/memory/memory-relevance";
+import { memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { searchMemoriesWithL1Cache } from "@/lib/memory/memory-search-cache";
 import { assertSpeakBudgetOrClose, getSpeakRealtimeSession } from "@/lib/rate-limit/speak-realtime";
 
@@ -151,13 +156,17 @@ async function executeSpeakRealtimeToolUnlogged(
 
   const toolName = nameParsed.data;
 
+  const memoryEnabled =
+    session.memoryEnabled === true &&
+    session.memoryGeneration !== undefined &&
+    (await memoryStillCurrent(args.userId, { generation: session.memoryGeneration }));
   const allowed = isToolAllowedForSession(toolName, {
     modalities: session.modalities,
-    memoryEnabled: session.memoryEnabled === true,
+    memoryEnabled,
     stage: session.stage,
   });
 
-  if (!allowed) {
+  if (!allowed || (toolName === "summarize_thread" && !memoryEnabled)) {
     return {
       ok: false,
       error: "Tool not enabled for this session",
@@ -291,6 +300,7 @@ async function executeSpeakRealtimeToolUnlogged(
 
   return runSpeakTool({
     name: toolName,
+    memoryGeneration: memoryEnabled ? session.memoryGeneration : undefined,
     rawArgs,
     modalities: session.modalities,
     threadId: session.threadId,
@@ -301,6 +311,7 @@ async function executeSpeakRealtimeToolUnlogged(
 async function runSpeakTool(args: {
   name: Exclude<SpeakToolName, "stage_turn" | "read_stage">;
   rawArgs: unknown;
+  memoryGeneration?: number;
   modalities: SpeakModalities;
   threadId: string | null;
   userId: string;
@@ -421,12 +432,16 @@ async function runSpeakTool(args: {
       const query = parsed.data.query.trim();
       const run = await searchMemoriesWithL1Cache(args.userId, query, SPEAK_MEMORY_TOOL_OVERFETCH);
 
-      if (run.result.error) {
-        logger.warn("search_memories", `memory search failed: ${run.result.error}`);
+      if (
+        run.result.error ||
+        args.memoryGeneration === undefined ||
+        !(await memoryStillCurrent(args.userId, { generation: args.memoryGeneration }))
+      ) {
+        logger.warn("search_memories", "Memory search unavailable");
 
         return {
           ok: false,
-          error: run.result.error,
+          error: run.result.error ?? "Memory unavailable",
           modelResult: {
             ok: false,
             memories: [],
@@ -440,7 +455,7 @@ async function runSpeakTool(args: {
       const memories = selectMemoriesForPrompt(run.result.data?.results ?? [], {
         maxIncluded: SPEAK_MEMORY_TOOL_LIMIT,
         minScore: ARCADIA_MEMORY_MIN_SCORE,
-      }).map((m) => m.memory);
+      }).map(formatMemoryEvidence);
 
       logger.log("search_memories", "memory_search_ok", {
         queryLength: query.length,
@@ -483,7 +498,7 @@ async function runSpeakTool(args: {
       }
 
       scheduleNanobot(args.threadId, "summarize_thread", async (threadId) => {
-        await updateChatSummary(threadId);
+        await updateChatSummary(threadId, args.memoryGeneration);
       });
 
       return {

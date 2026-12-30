@@ -2,8 +2,9 @@ import { MEMORY_INGEST_RESUME_WINDOW_MS } from "@/lib/chat/memory-ingest";
 
 /** A memory Delphi just committed, surfaced for the transient "Filed … / Undo" receipt. */
 export type FiledMemory = {
-  /** Mem0 id for Undo; null when the store did not return one (Undo is then unavailable). */
-  id: string | null;
+  /** Undo is scoped to the version verified at commit time. */
+  id: string;
+  revision: number;
   text: string;
   topic?: string;
   /** Client receive time — also used to key/reset the chip per filing. */
@@ -22,13 +23,27 @@ export function parseMemoryCommitted(data: unknown): FiledMemory | null {
   if (part.type !== "data-memoryCommitted" || !part.data || typeof part.data !== "object") {
     return null;
   }
-  const payload = part.data as { id?: unknown; text?: unknown; topic?: unknown };
+  const payload = part.data as {
+    id?: unknown;
+    revision?: unknown;
+    text?: unknown;
+    topic?: unknown;
+  };
   const text = typeof payload.text === "string" ? payload.text.trim() : "";
 
-  if (!text) return null;
+  if (
+    !text ||
+    typeof payload.id !== "string" ||
+    !payload.id.trim() ||
+    typeof payload.revision !== "number" ||
+    !Number.isSafeInteger(payload.revision) ||
+    payload.revision <= 0
+  )
+    return null;
 
   return {
-    id: typeof payload.id === "string" && payload.id.length > 0 ? payload.id : null,
+    id: payload.id,
+    revision: payload.revision,
     text,
     topic:
       typeof payload.topic === "string" && payload.topic.trim() ? payload.topic.trim() : undefined,
@@ -85,10 +100,6 @@ export function formatFiledAt(ts: number): string {
   });
 }
 
-function filedDedupeKey(m: FiledMemory): string {
-  return m.id ?? String(m.ts);
-}
-
 /** Keep filings within the resume window. */
 export function filterSessionFiledByWindow(
   items: FiledMemory[],
@@ -100,57 +111,31 @@ export function filterSessionFiledByWindow(
   return items.filter((m) => m.ts >= cutoff);
 }
 
-/** Prepend a filing, replacing any prior entry with the same id or ts. */
+/** Ignore late replays and retire receipts outside the session window. */
 export function appendSessionFiled(prev: FiledMemory[], next: FiledMemory): FiledMemory[] {
-  const key = filedDedupeKey(next);
+  const current = filterSessionFiledByWindow(prev, next.ts);
 
-  return [next, ...prev.filter((m) => filedDedupeKey(m) !== key)];
+  if (current.some((item) => item.id === next.id && item.revision >= next.revision)) return current;
+
+  return [next, ...current.filter((item) => item.id !== next.id)];
 }
 
-/** Remove a filing by Mem0 id. */
-export function removeSessionFiled(prev: FiledMemory[], id: string): FiledMemory[] {
-  return prev.filter((m) => m.id !== id);
+/** A late acknowledgement must never hide a newer receipt with the same ID. */
+export function removeSessionFiled(
+  prev: FiledMemory[],
+  id: string,
+  revision: number
+): FiledMemory[] {
+  return prev.filter((item) => item.id !== id || item.revision !== revision);
 }
 
-function isFiledMemory(value: unknown): value is FiledMemory {
-  if (!value || typeof value !== "object") return false;
-  const m = value as FiledMemory;
-
-  return (
-    typeof m.text === "string" &&
-    typeof m.ts === "number" &&
-    (m.id === null || typeof m.id === "string")
-  );
-}
-
-/** Hydrate session filings from sessionStorage (empty on SSR or parse failure). */
-export function loadSessionFiled(chatId: string): FiledMemory[] {
-  if (typeof window === "undefined") return [];
-
+/** Old versions wrote the full text here. Never rehydrate a possibly revoked receipt. */
+export function discardLegacyReceipts(chatId: string) {
   try {
-    const raw = window.sessionStorage.getItem(sessionFiledStorageKey(chatId));
-
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-
-    if (!Array.isArray(parsed)) return [];
-
-    return filterSessionFiledByWindow(parsed.filter(isFiledMemory));
+    window.sessionStorage.removeItem(sessionFiledStorageKey(chatId));
   } catch {
-    return [];
+    // Restricted browser storage is already unavailable to this view.
   }
 }
 
-/** Persist session filings, pruning entries outside the resume window. */
-export function saveSessionFiled(chatId: string, items: FiledMemory[]): void {
-  if (typeof window === "undefined") return;
-
-  try {
-    window.sessionStorage.setItem(
-      sessionFiledStorageKey(chatId),
-      JSON.stringify(filterSessionFiledByWindow(items))
-    );
-  } catch {
-    // ignore quota / private-mode errors
-  }
-}
+export type UndoFiling = (id: string, revision: number) => Promise<boolean>;

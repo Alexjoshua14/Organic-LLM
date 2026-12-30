@@ -9,7 +9,8 @@ import {
   stageKnowledgeContext,
 } from "@/lib/stage/knowledge";
 import { applyStageOperations, validateStageLayouts } from "@/lib/stage/layout";
-import { buildStageRead, stagePiecePreview } from "@/lib/stage/voice-read";
+import { stageVoiceContext } from "@/lib/stage/voice";
+import { buildStageRead, stageAmbientContext, stagePiecePreview } from "@/lib/stage/voice-read";
 import {
   emptyStageState,
   STAGE_MAX_COLLECTION_ITEMS,
@@ -143,7 +144,7 @@ describe("stage recall", () => {
     const context = stageKnowledgeContext(placeStageRecall(state, "q", []));
 
     expect(context.collections[0].recent[0].text).toHaveLength(160);
-    expect(context.recall?.query).toBe("q");
+    expect(context).not.toHaveProperty("recall");
   });
 
   test("captures keep a strict-output compatible provider schema", () => {
@@ -151,7 +152,7 @@ describe("stage recall", () => {
   });
 });
 
-test("voice can read collections and Recall", async () => {
+test("voice and ambient model context can read collections without replaying Recall", async () => {
   const filed = fileStageCaptures(emptyStageState(), [capture("Stage is the thinking surface")]);
   const state = placeStageRecall(filed.state, "second brain", [
     { text: "Wants one place to think", at: AT },
@@ -163,7 +164,21 @@ test("voice can read collections and Recall", async () => {
 
   expect(result.pieces).toMatchObject([
     { kind: "collection", items: [{ text: "Stage is the thinking surface" }] },
-    { kind: "recall", query: "second brain", memories: ["Wants one place to think"] },
   ]);
   expect(stagePiecePreview(state.widgets[0], 80)).toBe("Stage is the thinking surface");
+  expect(stagePiecePreview(state.widgets[1], 80)).toBeNull();
+  expect(result.notFound).toContain("Recall");
+
+  const stale = { ...state, summary: "stale derived summary" };
+
+  for (const input of [
+    JSON.stringify(result),
+    JSON.stringify(stageKnowledgeContext(stale)),
+    stageVoiceContext(stale),
+    stageAmbientContext(stale, undefined, 3000),
+  ]) {
+    expect(input).not.toContain("Wants one place to think");
+    expect(input).not.toContain("second brain");
+    expect(input).not.toContain("stale derived summary");
+  }
 });

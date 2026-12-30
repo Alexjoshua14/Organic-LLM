@@ -1,7 +1,10 @@
 import "server-only";
 
+import type { JevApprovalCard, JevApprovalDecision } from "./approval-schema";
+
 import { generateText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
 
+import { isSavedMemoryTool, jevPromptState, usedSavedMemory } from "./memory-boundary";
 import { createJevAppTools } from "./app-tools";
 import { createStageErgonReadTools } from "./ergon-read";
 import { maxOutputTokensForBudget } from "./budget";
@@ -15,8 +18,6 @@ import {
 import { createStageTurnTools } from "@/lib/stage/agent";
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { redis } from "@/lib/redis/redis";
-
-import type { JevApprovalCard, JevApprovalDecision } from "./approval-schema";
 
 const APPROVAL_TTL_SECONDS = 15 * 60;
 
@@ -55,6 +56,7 @@ export async function saveJevApproval(ownerId: string, approval: PendingJevAppro
     JSON.stringify(approval),
     cryptoContext(ownerId, approval.id)
   );
+
   await redis
     .multi()
     .set(entry, encrypted, { ex: APPROVAL_TTL_SECONDS })
@@ -64,7 +66,10 @@ export async function saveJevApproval(ownerId: string, approval: PendingJevAppro
     .exec();
 }
 
-export async function listJevApprovals(ownerId: string, requestId?: string): Promise<JevApprovalCard[]> {
+export async function listJevApprovals(
+  ownerId: string,
+  requestId?: string
+): Promise<JevApprovalCard[]> {
   const { index } = keys(ownerId, "");
   const ids = await redis.zrange<string[]>(index, Date.now(), "+inf", { byScore: true });
 
@@ -114,14 +119,21 @@ export async function resolveJevApproval(args: {
 }) {
   const { ownerId, clerkUserId, decision } = args;
   // Build allowed tools before claiming so a transient connector lookup can be retried.
+  const current = await readJevStage(ownerId);
   const available: ToolSet = {
-    ...createStageTurnTools(ownerId, { memory: true, webSearch: true }),
+    ...createStageTurnTools(ownerId, { memory: false, webSearch: true }),
     ...(await createStageErgonReadTools(ownerId)),
-    ...(await createJevAppTools(ownerId, (await readJevStage(ownerId)).stage)),
+    ...(await createJevAppTools(ownerId, jevPromptState(current.stage, current.insights))),
   };
   const pending = await claimApproval(ownerId, decision.id);
 
   if (!pending) return null;
+  // An approval issued before the privacy boundary changed cannot re-enable a lookup.
+  if (
+    isSavedMemoryTool(pending.toolName) ||
+    current.insights.some((item) => item.turnId === pending.requestId && usedSavedMemory(item))
+  )
+    return null;
   const selected = available[pending.toolName];
   const fallback = decision.approved
     ? "The approved action could not be confirmed. Check the target before retrying."
@@ -178,6 +190,7 @@ export async function resolveJevApproval(args: {
         abortSignal: AbortSignal.timeout(60_000),
         providerOptions: { gateway: { zeroDataRetention: true } },
       });
+
       reply = result.text.trim() || fallback;
     } catch {
       // The submitted decision was claimed. An external write may already have happened.

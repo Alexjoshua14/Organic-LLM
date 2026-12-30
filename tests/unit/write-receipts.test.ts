@@ -319,7 +319,7 @@ describe("memory writes", () => {
     return { writes, result: run(tools.commit_memory, { text }) };
   };
 
-  const stored = { results: [{ id: "m1", memory: "x" }] };
+  const stored = { results: [{ id: "m1", memory: "x", metadata: { revision: 1 } }] };
   const added = (receipt?: unknown) =>
     mockAdd.mockResolvedValue({ data: stored, error: null, ...(receipt ? { receipt } : {}) });
 

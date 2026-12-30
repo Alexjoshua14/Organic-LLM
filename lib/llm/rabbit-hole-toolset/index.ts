@@ -12,6 +12,7 @@ export type { RabbitHoleToolCategory } from "./instructions";
 
 export type CreateRabbitHoleToolsetOptions = {
   sbUserId: string;
+  memoryGeneration?: number | null;
   /** Which categories to hand this caller. Defaults to both. */
   categories?: readonly RabbitHoleToolCategory[];
   /** Rabbit hole drawer only; see `createRabbitHoleCreateTools`. */
@@ -28,6 +29,7 @@ export type CreateRabbitHoleToolsetOptions = {
  */
 export function createRabbitHoleToolset({
   sbUserId,
+  memoryGeneration,
   categories = ["read", "create"],
   writer,
   currentSessionId,
@@ -45,6 +47,7 @@ export function createRabbitHoleToolset({
       tools,
       createRabbitHoleCreateTools({
         sbUserId,
+        memoryGeneration,
         deps,
         writer,
         currentSessionId,

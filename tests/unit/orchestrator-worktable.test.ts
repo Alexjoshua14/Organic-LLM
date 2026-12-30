@@ -37,7 +37,7 @@ const ORCH = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const CODER_THREAD = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const CRITIC_THREAD = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const NOW = "2026-10-09T12:00:00.000Z";
-const CALL = { toolCallId: "tc", messages: [] };
+const CALL = { toolCallId: "tc", messages: [], context: undefined };
 
 function userMessage(id: string, text: string): UIMessage {
   return { id, role: "user", parts: [{ type: "text", text }] };
@@ -53,7 +53,7 @@ function memoryStore(initial: Partial<Worktable> = {}) {
       saves += 1;
       state = { worktable: structuredClone(worktable), revision: `r${saves}` };
 
-      return { status: "saved" as const, revision: state.revision };
+      return { status: "saved" as const, revision: state.revision! };
     }),
   } satisfies WorktableStore;
 
@@ -71,6 +71,8 @@ function memoryStore(initial: Partial<Worktable> = {}) {
 /** One orchestrator thread with in-memory children and messages. */
 function harness(
   options: {
+    memoryAccess?: OrchestratorToolDeps["memoryAccess"];
+    memoryEnabled?: boolean;
     autonomous?: boolean;
     autonomousRemaining?: number;
     worktable?: "memory" | "none";
@@ -85,6 +87,7 @@ function harness(
   const children: SubagentThreadRow[] = [];
   const memory = memoryStore(options.initialWorktable);
   const deps = {
+    memoryAccess: options.memoryAccess,
     listChildren: mock(async () => children.map((c) => ({ ...c }))),
     loadMessages: mock(async (threadId: string, limit: number) =>
       (threads.get(threadId) ?? []).slice(-limit)
@@ -117,7 +120,7 @@ function harness(
     setStatus: mock(async (threadId: string, status: string) => {
       for (const child of children) if (child.threadId === threadId) child.status = status;
     }),
-    enqueueWorker: mock(async () => {}),
+    enqueueWorker: mock(async (_job: Parameters<OrchestratorToolDeps["enqueueWorker"]>[0]) => {}),
   } satisfies OrchestratorToolDeps;
   const writer = { write: mock(() => {}) };
   const toolInput = {
@@ -126,6 +129,7 @@ function harness(
     worktable: options.worktable === "none" ? null : createWorktableSession(memory.store),
     modelId: "test-model",
     zeroDataRetention: true,
+    memoryEnabled: options.memoryEnabled,
     autonomous: options.autonomous ?? false,
     autonomousRemaining: options.autonomousRemaining ?? null,
     currentUserMessage: { id: "u2", text: "Have someone review it before we ship." },
@@ -222,7 +226,7 @@ describe("dispatch_subagent", () => {
       brief: "Implement a streaming CSV exporter for the reports page.",
       items: [
         { kind: "user_message", text: "it must  stream — files can be 2 GB" },
-        { kind: "memory", text: "The user prefers small PRs." },
+        { kind: "note", text: "Keep the pull request small." },
       ],
     });
 
@@ -240,7 +244,7 @@ describe("dispatch_subagent", () => {
     );
     expect(text).toContain("[The user's words]");
     expect(text).toContain('"content":"it must  stream — files can be 2 GB"');
-    expect(text).toContain('"content":"The user prefers small PRs."');
+    expect(text).toContain('"content":"Keep the pull request small."');
     expect(subagentGoalBrief(assignment)).toBe(
       "Implement a streaming CSV exporter for the reports page."
     );
@@ -258,6 +262,78 @@ describe("dispatch_subagent", () => {
     expect(queued.zeroDataRetention).toBe(true);
     expect(result.modelId).toBe(queued.modelId);
     expect(writer.write).toHaveBeenCalledTimes(1);
+  });
+
+  test("refuses unversioned inline memory in a bundle or assignment, even when memory is on", async () => {
+    for (const memoryEnabled of [true, false]) {
+      const { run, deps } = harness({
+        memoryEnabled,
+        memoryAccess: { generation: 0, current: async () => true, read: async () => new Map() },
+      });
+      const items = [{ kind: "memory", text: "copied old text" }];
+
+      expect(
+        (await run("dispatch_subagent", { agent: "coder", brief: "Inspect the design.", items }))
+          .success
+      ).toBe(false);
+      expect(
+        (await run("worktable", { action: "create", name: "Old context", items })).success
+      ).toBe(false);
+      expect(deps.appendMessages).not.toHaveBeenCalled();
+    }
+  });
+
+  test("legacy bundle text stays out of view and queued storage, and a permitted dispatch loads the current source", async () => {
+    const old = {
+      kind: "memory" as const,
+      sourceRef: "memory:m-1",
+      label: "Old sensitive label",
+      text: "Old value",
+      agentId: null,
+      sourceMessageId: null,
+    };
+    const creation = createBundle(
+      emptyWorktable(),
+      {
+        name: "Context",
+        items: [
+          old,
+          { ...old, sourceRef: undefined },
+          { ...old, kind: "note", sourceRef: "MEMORY:lost" },
+        ],
+      },
+      NOW
+    );
+
+    if (!creation.ok) throw new Error(creation.error);
+    for (const memoryEnabled of [true, false]) {
+      const read = mock(async () => new Map([["m-1", "Fresh value"]]));
+      const { run, deps, threads } = harness({
+        initialWorktable: creation.worktable,
+        memoryEnabled,
+        memoryAccess: { generation: 4, current: async () => true, read },
+      });
+      const view = await run("worktable", { action: "view", bundle: "Context" });
+
+      expect(JSON.stringify(view)).not.toMatch(/Old value|Old sensitive label/);
+      expect(JSON.stringify(view).includes("memory:m-1")).toBe(memoryEnabled);
+      const result = await run("dispatch_subagent", {
+        agent: "coder",
+        brief: "Inspect the design.",
+        bundles: ["Context"],
+      });
+
+      expect(result.success).toBe(true);
+      expect(JSON.stringify(deps.inspectWorkerInput.mock.calls)).not.toContain("Old value");
+      expect(JSON.stringify(deps.inspectWorkerInput.mock.calls).includes("Fresh value")).toBe(
+        memoryEnabled
+      );
+      expect(read).toHaveBeenCalledTimes(memoryEnabled ? 1 : 0);
+      const assignment = lastMessage(threads, CODER_THREAD);
+
+      expect(JSON.stringify(assignment)).not.toMatch(/Old value|Fresh value|Old sensitive label/);
+      expect(readSubagentContext(assignment)?.items.length).toBe(memoryEnabled ? 1 : 0);
+    }
   });
 
   test("a quote the user never said is refused rather than passed off as theirs", async () => {
@@ -611,7 +687,7 @@ describe("dispatch_subagent", () => {
       modelId: models.anthropic.sonnet.id,
       modelTier: "standard",
     });
-    expect(deps.enqueueWorker.mock.calls[0][0].modelId).toBe(result.modelId);
+    expect(result.modelId).toBe(deps.enqueueWorker.mock.calls[0][0].modelId);
     expect(lastMessage(threads, CODER_THREAD).metadata).toMatchObject({
       modelId: result.modelId,
       modelReason,

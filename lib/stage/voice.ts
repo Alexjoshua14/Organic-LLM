@@ -1,10 +1,13 @@
 import type { StageState } from "./schema";
 import type { StagePresentation } from "./view-schema";
 
+import { withoutStageRecall } from "./knowledge";
 import { stageSpaceContext } from "./views";
 
 /** Bounded context shared by mint and ambient screen updates. Content is quoted data. */
 export function stageVoiceContext(state: StageState, presentation?: StagePresentation): string {
+  state = withoutStageRecall(state);
+
   return JSON.stringify({
     revision: state.revision,
     space: stageSpaceContext(state, presentation),

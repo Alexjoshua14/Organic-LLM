@@ -2,13 +2,15 @@
 
 import type { SearchResult } from "mem0ai/oss";
 import type { MemoryLensProps, SortOption } from "@/types/memory-lens";
+import type { MemoryCollection, OnMemoryResult } from "./memory-management";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MemoryLensContent } from "./MemoryLensContent";
-import { clearMemoryLensOverviewClientCache } from "./MemoryLensPageOverview";
+import { MemoryWorkspace } from "./memory-workspace";
+import { subscribeMemoryChange } from "./memory-change";
 
-import { getCurrentUserMemories, getCurrentUserMemoriesBySearch } from "@/lib/memory/operations";
+import { getCurrentUserMemories, getCurrentUserMemoriesBySearch } from "@/lib/memory/actions";
 import { sortMemories } from "@/lib/memory/sort-memories";
 import { MEMORY_LENS_PAGE_SIZE_OPTIONS } from "@/types/memory-lens";
 
@@ -18,7 +20,21 @@ const SEARCH_LIMIT = 100;
 export type { SortOption } from "@/types/memory-lens";
 export type { MemoryLensProps };
 
-export function MemoryLens({
+export function MemoryLens(props: MemoryLensProps) {
+  // A preset query in the showcase never loads the full management collection or its history.
+  if (props.searchQuery !== undefined) return <ActiveMemories {...props} />;
+
+  return (
+    <MemoryWorkspace>
+      {(collection, refresh, onResult) => (
+        <ActiveMemories {...props} workspace={{ collection, refresh, onResult }} />
+      )}
+    </MemoryWorkspace>
+  );
+}
+
+function ActiveMemories({
+  workspace,
   variant = "inline",
   className,
   searchQuery,
@@ -26,7 +42,9 @@ export function MemoryLens({
   hideHeading = false,
   paginate = false,
   showPageOverview = false,
-}: MemoryLensProps) {
+}: MemoryLensProps & {
+  workspace?: { collection: MemoryCollection; refresh: () => void; onResult: OnMemoryResult };
+}) {
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,7 +54,18 @@ export function MemoryLens({
   const [pageIndex, setPageIndex] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const requestVersion = useRef(0);
-  const deletedIds = useRef(new Set<string>());
+  const collection = workspace?.collection;
+  const records = useMemo(
+    () =>
+      collection
+        ? new Map(
+            collection.items
+              .filter((item) => item.status === "active")
+              .map((item) => [item.id, item])
+          )
+        : null,
+    [collection]
+  );
 
   const effectiveQuery = searchQuery !== undefined ? searchQuery : debouncedSearch.trim() || null;
   const hasSearch = effectiveQuery !== null && effectiveQuery.length > 0;
@@ -47,6 +76,18 @@ export function MemoryLens({
     setLoading(true);
     setError(null);
     try {
+      if (records && (!hasSearch || !collection?.enabled)) {
+        const query = effectiveQuery?.toLocaleLowerCase() ?? "";
+
+        setResult({
+          results: [...records.values()]
+            .filter((record) => record.text.toLocaleLowerCase().includes(query))
+            .map((record) => ({ id: record.id, memory: record.text, createdAt: record.createdAt })),
+        });
+
+        return;
+      }
+
       const res = hasSearch
         ? await getCurrentUserMemoriesBySearch(
             effectiveQuery!,
@@ -62,14 +103,22 @@ export function MemoryLens({
         setError(res.error);
         setResult(null);
       } else {
-        if (showPageOverview) {
-          clearMemoryLensOverviewClientCache();
-        }
+        // A stale semantic hit must never replace a correction or reveal an archived entry.
+        // Use only current text and require matching revisions from the index.
+
         setResult(
           res.data
             ? {
                 ...res.data,
-                results: res.data.results.filter((memory) => !deletedIds.current.has(memory.id)),
+                results: records
+                  ? res.data.results.flatMap((hit) => {
+                      const record = records.get(hit.id);
+
+                      if (!record || record.revision !== (hit.metadata?.revision ?? 0)) return [];
+
+                      return [{ ...hit, memory: record.text, createdAt: record.createdAt }];
+                    })
+                  : res.data.results,
               }
             : null
         );
@@ -81,7 +130,7 @@ export function MemoryLens({
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
-  }, [hasSearch, effectiveQuery, searchQuery, searchLimit, showPageOverview]);
+  }, [hasSearch, effectiveQuery, searchQuery, searchLimit, collection, records]);
 
   useEffect(() => {
     if (searchQuery !== undefined) return;
@@ -105,25 +154,14 @@ export function MemoryLens({
     setPageIndex(0);
   }, [effectiveQuery, sortBy]);
 
-  const handleDeleted = useCallback(
-    (id: string) => {
-      // An in-flight refresh may still include a memory whose deletion just succeeded.
-      deletedIds.current.add(id);
-      if (showPageOverview) {
-        clearMemoryLensOverviewClientCache();
-      }
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              results: prev.results?.filter((m) => m.id !== id) ?? [],
-              relations: prev.relations ?? [],
-            }
-          : null
-      );
-    },
-    [showPageOverview]
-  );
+  useEffect(() => {
+    if (collection) return;
+
+    return subscribeMemoryChange(() => {
+      setResult(null);
+      void load();
+    });
+  }, [collection, load]);
 
   const memories = result?.results ?? [];
   const sortedMemories = useMemo(() => sortMemories(memories, sortBy), [memories, sortBy]);
@@ -171,7 +209,16 @@ export function MemoryLens({
       displayMemories={displayMemories}
       effectiveQuery={effectiveQuery}
       error={error}
-      handleDeleted={handleDeleted}
+      management={
+        workspace && records
+          ? {
+              enabled: workspace.collection.enabled,
+              generation: workspace.collection.generation,
+              onResult: workspace.onResult,
+              records,
+            }
+          : undefined
+      }
       hasSearch={hasSearch}
       hideHeading={hideHeading}
       isEmpty={isEmpty}
@@ -183,12 +230,12 @@ export function MemoryLens({
       searchLimitDisplay={searchLimitDisplay}
       setSearchInput={setSearchInput}
       setSortBy={setSortBy}
-      showPageOverview={showPageOverview}
+      showPageOverview={showPageOverview && Boolean(collection?.enabled)}
       showSearchBar={showSearchBar}
       sortBy={sortBy}
       totalSortedCount={sortedMemories.length}
       variant={variant}
-      onRefresh={load}
+      onRefresh={workspace?.refresh ?? load}
     />
   );
 }
