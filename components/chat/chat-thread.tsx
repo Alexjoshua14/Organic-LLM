@@ -250,6 +250,7 @@ export const ChatThread: FC<ChatThreadProps> = ({
                         index === lastAssistantIndex && (status === "ready" || status === "error")
                       }
                       chatId={chatId}
+                      isLastMessage={index === lastMessageIndex}
                       hideInlineDispatches={hideInlineDispatches}
                       isLatestArcadiaHelp={
                         isArcadiaHelpMessage(message) ? isLatestArcadiaHelp : undefined

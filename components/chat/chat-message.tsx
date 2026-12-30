@@ -39,6 +39,7 @@ import {
   planRestaurantCardRendering,
   tokensForRestaurantGrouping,
 } from "@/components/chat/gen-ui/blocks/restaurant-card/group-restaurant-cards";
+import { ErgonDocumentToolResult } from "@/components/chat/ergon-documents/ErgonDocumentToolResult";
 import { KanbanInFlight } from "@/components/chat/kanban/KanbanInFlight";
 import { KanbanToolResult } from "@/components/chat/kanban/KanbanToolResult";
 import { MiseLoadingShell } from "@/components/chat/mise/MiseLoadingShell";
@@ -60,6 +61,7 @@ import {
 import { RENDER_GEN_UI_TOOL_NAME } from "@/lib/llm/gen-ui-tool";
 import { KANBAN_BOARD_TOOL_NAME } from "@/lib/llm/kanban-tool";
 import { MISE_PLAN_TOOL_NAME } from "@/lib/llm/mise-tool";
+import { ERGON_DOCUMENT_TOOL_NAME } from "@/lib/schemas/ergon-documents";
 import { MANAGE_TASKS_TOOL_NAME } from "@/lib/schemas/ergon-tasks";
 import { SHOW_COMPOSER_LESSON_TOOL_NAME } from "@/lib/schemas/composer-lessons";
 import { ComposerLessonCard } from "@/components/onboarding/lessons/composer-lesson-card";
@@ -108,6 +110,7 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
     isLatestArcadiaHelp,
     showModelBadge,
     embedded = false,
+    isLastMessage,
     showActions = true,
   } = props;
 
@@ -120,6 +123,7 @@ export const ChatMessage = memo<ChatMessageProps>(function ChatMessage(props) {
           canRecover={props.canRecover}
           chatId={chatId}
           embedded={embedded}
+          isLastMessage={isLastMessage}
           hideInlineDispatches={props.hideInlineDispatches}
           isLatestArcadiaHelp={isLatestArcadiaHelp}
           isStreaming={props.isStreaming}
@@ -159,6 +163,7 @@ const AIMessage: FC<ChatMessageProps> = ({
   showModelBadge,
   hideInlineDispatches,
   embedded = false,
+  isLastMessage,
   showActions = true,
 }) => {
   const [pinnedToolIds, setPinnedToolIds] = useState<Record<string, boolean>>({});
@@ -320,6 +325,44 @@ const AIMessage: FC<ChatMessageProps> = ({
             if (part.state === "output-available") {
               return (
                 <ErgonTaskResult key={`${message.id}-${i}-ergon-tasks`} output={part.output} />
+              );
+            }
+
+            return null;
+          }
+
+          if (toolName === ERGON_DOCUMENT_TOOL_NAME) {
+            if (part.state === "input-streaming" || part.state === "input-available") {
+              return (
+                <div
+                  key={`${message.id}-${i}-ergon-doc-stream`}
+                  className="not-prose rounded-lg border border-border/40 bg-background-tertiary/20 px-3 py-2"
+                >
+                  <ChatThinking text={toolInvocationInFlightLabel(toolName)} />
+                </div>
+              );
+            }
+            if (part.state === "output-available" || part.state === "output-error") {
+              if (part.state === "output-error") {
+                return (
+                  <ErgonDocumentToolResult
+                    key={`${message.id}-${i}-ergon-doc-error`}
+                    isActive={isLastMessage === true}
+                    output={{
+                      kind: "ergon-document",
+                      action: "error",
+                      error: part.errorText,
+                    }}
+                  />
+                );
+              }
+
+              return (
+                <ErgonDocumentToolResult
+                  key={`${message.id}-${i}-ergon-doc-result`}
+                  isActive={isLastMessage === true}
+                  output={part.output}
+                />
               );
             }
 
@@ -843,6 +886,7 @@ function shouldShowTailAiAction(
 }
 
 const KNOWN_TOOL_IN_FLIGHT_LABELS: Record<string, string> = {
+  ergon_document: "Writing document…",
   render_gen_ui: "Structuring response…",
   research_capabilities: "Checking research access…",
   research_search: "Finding research sources…",

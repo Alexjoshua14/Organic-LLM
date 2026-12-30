@@ -28,6 +28,7 @@ import { Conversation, ConversationScrollButton } from "../third-party/ai-elemen
 
 import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
+import { ErgonDocumentOpenProvider } from "./ergon-documents/ErgonDocumentOpenProvider";
 import { CoreInput } from "./core-input";
 import { threadLayout } from "./thread-layout";
 import { CoreInputShell } from "./core-input/core-input-shell";
@@ -1115,7 +1116,7 @@ export const Chat: React.FC<ChatProps> = ({
     await stop();
   }, [id, stop]);
 
-  return (
+  const chatContent = (
     <DiagramNodeLinksProvider linksRef={diagramNodeLinksRef}>
       <DiagramTakeoverProvider>
         <div
@@ -1455,5 +1456,11 @@ export const Chat: React.FC<ChatProps> = ({
         </div>
       </DiagramTakeoverProvider>
     </DiagramNodeLinksProvider>
+  );
+
+  return (
+    <ErgonDocumentOpenProvider chatId={id} setMessages={setMessages} status={status}>
+      {chatContent}
+    </ErgonDocumentOpenProvider>
   );
 };
