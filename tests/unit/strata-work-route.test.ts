@@ -59,7 +59,14 @@ function setup() {
     const options = hooks(job);
     await options.onStepEnd({ usage: { inputTokens: 100, outputTokens: 10 } as never });
     if (job.role === "scout") return { quotes: [], limitation: "" };
-    return { response: "A preview", recipe: null, study: null, evidence: [], unresolved: [] };
+    return {
+      response: "A preview",
+      note: null,
+      recipe: null,
+      study: null,
+      evidence: [],
+      unresolved: [],
+    };
   });
   restores.push(permission, writable, owner, read, budget, record, run);
   return { permission, writable, owner, read, budget, record, run, calls };

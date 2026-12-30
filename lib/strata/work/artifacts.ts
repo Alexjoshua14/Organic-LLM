@@ -21,6 +21,7 @@ export function paintPair(hue = Math.random() * 360) {
 }
 
 export function blankArtifact(kind: Artifact["kind"]): Artifact {
+  if (kind === "note") return { kind, note: { title: "", body: "" } };
   if (kind === "recipe") {
     return { kind, recipe: { title: "", ingredients: [{ name: "" }], steps: [""] } };
   }

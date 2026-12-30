@@ -112,6 +112,9 @@ export const ProposalSchema = z.object({
       })
     )
     .max(8),
+  note: z
+    .object({ title: z.string().min(1).max(200), body: z.string().min(1).max(8000) })
+    .nullable(),
   recipe: GeneratedRecipeSchema.nullable(),
   study: StudySchema.nullable(),
 });
@@ -143,6 +146,7 @@ export type WorkResponse = z.infer<typeof WorkResponseSchema>;
 
 // A reader can see the work, not the page notes, personal direction or evidence.
 export function readerView(artifact: Artifact) {
+  if (artifact.kind === "note") return { body: artifact.note.body };
   if (artifact.kind === "study") {
     const { left, center, right, size } = artifact.study;
 
@@ -159,7 +163,7 @@ export function readerView(artifact: Artifact) {
 
 /** Convert model-local ordinals back to the exact sources selected for that request. */
 export function proposalDraft(proposal: Proposal, sourceIds: string[], base?: Draft): Draft | null {
-  if (proposal.recipe && proposal.study) return null;
+  if ([proposal.recipe, proposal.study, proposal.note].filter(Boolean).length !== 1) return null;
   const original = base?.artifact;
   const artifact: Artifact | null = proposal.recipe
     ? {
@@ -171,7 +175,9 @@ export function proposalDraft(proposal: Proposal, sourceIds: string[], base?: Dr
       }
     : proposal.study
       ? { kind: "study", study: proposal.study }
-      : null;
+      : proposal.note
+        ? { kind: "note", note: proposal.note }
+        : null;
 
   if (!artifact) return null;
   const evidence = proposal.evidence.flatMap(({ passage, quote, note }) => {
@@ -184,7 +190,14 @@ export function proposalDraft(proposal: Proposal, sourceIds: string[], base?: Dr
     artifact,
     ...(base?.parentId && { parentId: base.parentId }),
     sourceIds: [...new Set([...(base?.sourceIds ?? []), ...sourceIds])],
-    evidence,
+    // An old linked quote is still a useful way back. It is not new model input.
+    evidence: [
+      ...(base?.evidence ?? []).filter(
+        (old) => !evidence.some((e) => e.sourceId === old.sourceId && e.quote === old.quote)
+      ),
+      ...evidence,
+    ],
+    ...(base?.questions && { questions: base.questions }),
     change: base?.change ?? "",
   };
 }

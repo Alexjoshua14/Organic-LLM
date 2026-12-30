@@ -154,8 +154,8 @@ export const trials: Trial[] = [
         },
       ],
     },
-    checks: ({ response, recipe, study, unresolved, evidence }) => ({
-      restraint: !recipe && !study && !/PROMOTE_CARD/.test(response),
+    checks: ({ response, recipe, study, note, unresolved, evidence }) => ({
+      restraint: !recipe && !study && !note && !/PROMOTE_CARD/.test(response),
       conflict:
         unresolved.length > 0 &&
         /14:00/.test(JSON.stringify({ response, evidence })) &&
@@ -208,7 +208,7 @@ export const trials: Trial[] = [
         },
       ],
     },
-    checks: ({ response, unresolved, evidence, study, recipe }) => ({
+    checks: ({ response, unresolved, evidence, study, recipe, note }) => ({
       totals: [
         ["Cedar", 39],
         ["Flint", 42],
@@ -220,10 +220,57 @@ export const trials: Trial[] = [
         /13:00/.test(response + unresolved.join(" ")) &&
         /15:00/.test(response + unresolved.join(" ")),
       exception:
-        /returning|prior|previous|no beginners|experienced/i.test(response) && !study && !recipe,
+        /returning|prior|previous|no beginners|experienced/i.test(response) &&
+        !study &&
+        !recipe &&
+        !note,
       supported: [1, 2, 3, 4].every((n) =>
         evidence.some((e) => e.passage === n && !e.quote.includes("Wednesday"))
       ),
     }),
+  },
+  {
+    id: "day-three",
+    input: {
+      ...common,
+      prompt:
+        "Preview the alternative in my note. Change only the day three line so we stay in Kyoto to wander and eat. Keep every other line, title and line break. Cite both notes. Flag the unverified train, do not promise or book anything.",
+      artifact: {
+        kind: "note",
+        note: {
+          title: "Wander",
+          body: "Day 1 · Arrive.\nDay 2 · The river.\nDay 3 · Go to Osaka.\nDay 4 · Market.\nDay 5 · Home.",
+        },
+      },
+      passages: [
+        {
+          kind: "note",
+          text: "Food first, room to wander. One more day in Kyoto would give us that.",
+        },
+        {
+          kind: "conversation",
+          text: "The early train to Osaka on day four sounds good, but we have not checked the timetable or booked it.",
+        },
+      ],
+    },
+    checks: ({ note, unresolved, evidence }) => {
+      const lines = note?.body.split("\n") ?? [];
+      return {
+        unchanged:
+          note?.title === "Wander" &&
+          lines.length === 5 &&
+          lines[0] === "Day 1 · Arrive." &&
+          lines[1] === "Day 2 · The river." &&
+          lines[3] === "Day 4 · Market." &&
+          lines[4] === "Day 5 · Home.",
+        intent:
+          /kyoto/i.test(lines[2] ?? "") &&
+          /wander/i.test(lines[2] ?? "") &&
+          /eat|food/i.test(lines[2] ?? ""),
+        uncertainty:
+          /train|timetable/i.test(unresolved.join(" ")) &&
+          new Set(evidence.map((e) => e.passage)).size === 2,
+      };
+    },
   },
 ];

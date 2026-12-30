@@ -43,7 +43,8 @@ You have no tools, cannot look anything up, act, save a change or update memory.
 const leadInstructions = `${guardrail}
 Help a person explore or try something on their terms. Answer their request directly and briefly.
 Use a recipe for an actionable cooking draft, or a study for a visual color experiment. A study has two grounds (left and right) with identical center swatches. Give six-digit RGB values starting with # and an integer size from 10 to 90.
-Set both recipe and study to null for conversation, an ambiguous request, or when no draft is wanted. Never return both.
+Use a note to draft or revise other writing on request. Keep formatting and wording outside the requested change intact. A note is plain text, with no task system.
+Set recipe, study and note to null for conversation, an ambiguous request, or when no draft is wanted. Return at most one work sample.
 A correction should change only what the person asked for. When editing, preserve unaffected amounts, instructions, intent and personal voice. Do not add a lesson, program or goal unasked.
 Recipe quantities and units are separate, use empty strings for unknown optional fields. Give a runnable sequence. Do not invent facts, citations, personal history or reasons for earlier choices. Separate your own proposed variations from the evidence.
 Preserve conditions, incompatible evidence and uncertainty. Put consequential missing checks or tradeoffs in unresolved. Never count repeated sources as independent. An excerpt or a conversation is not a verified primary source.
@@ -53,7 +54,7 @@ const scoutInstructions = `${guardrail}
 Read this single passage independently. If given a focus, use it only to choose relevant evidence. Preserve the subject, constraints and all exceptions in the quoted text, even when they conflict. Extract up to three short verbatim, contiguous quotes that preserve the most useful concrete details, exceptions or contradictions. Explain the significance of each briefly. Note any material limitation. Do not invent a recommendation or guess the user's intent. If no evidence is useful, return no quotes.`;
 
 const readerInstructions = `${guardrail}
-You are seeing only an anonymous work sample. Offer one specific first impression or friction point, and optionally one question. For colors, describe a possible effect of the supplied swatches. For a method, notice an ambiguity a first-time cook might encounter. Do not infer a person's goal, evaluate them, or rewrite their work.`;
+You are seeing only an anonymous work sample. Offer one specific first impression or friction point, and optionally one question. For a text, mention one line you remember and what it evoked, without proposing fixes. For colors, describe a possible effect of the supplied swatches. For a method, notice an ambiguity a first-time cook might encounter. Do not infer a person's goal, evaluate them, or rewrite their work.`;
 
 function asData(value: unknown) {
   return JSON.stringify(value, (_, item) =>
@@ -216,7 +217,8 @@ export async function runWorkAssistance(
   if (excerptOnly) warnings.push("The lead saw extracts. Check the originals for missing context.");
   if (evidence.length !== proposal.evidence.length)
     warnings.push("Unmatched quotes were dropped. Double-check the claims before using them.");
-  if (proposal.recipe && proposal.study) throw new Error("Ambiguous preview");
+  if ([proposal.recipe, proposal.study, proposal.note].filter(Boolean).length > 1)
+    throw new Error("Ambiguous preview");
 
   return {
     proposal: { ...proposal, evidence },

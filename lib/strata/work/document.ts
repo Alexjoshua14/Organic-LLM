@@ -29,7 +29,10 @@ export const StudySchema = z.object({
   notes: z.string(),
 });
 
+export const WorkNoteSchema = z.object({ title: z.string(), body: z.string() });
+
 export const ArtifactSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("note"), note: WorkNoteSchema }),
   z.object({ kind: z.literal("recipe"), recipe: RecipeDraftSchema }),
   z.object({ kind: z.literal("study"), study: StudySchema }),
 ]);
@@ -68,11 +71,17 @@ const DraftSchema = z.object({
   sourceIds: z.array(pointer),
   evidence: z.array(EvidenceSchema),
   change: z.string(),
+  questions: z.array(z.string()).optional(),
 });
 
 export type Draft = z.infer<typeof DraftSchema>;
 
 export function incompleteReason(artifact: Artifact): string | undefined {
+  if (artifact.kind === "note") {
+    if (!artifact.note.title.trim()) return "Name this note.";
+
+    return artifact.note.body.trim() ? undefined : "Add something to this note.";
+  }
   if (artifact.kind === "study")
     return artifact.study.title.trim() ? undefined : "Name this study.";
   const { title, ingredients, steps } = artifact.recipe;
@@ -141,7 +150,7 @@ export const WorkDocumentSchema = z
 
       if (!artifact || (session.endedAt === undefined && index !== doc.sessions.length - 1))
         return false;
-      if (artifact.kind !== "recipe") return !session.timers.length && !session.checked.length;
+      if (artifact.kind !== "recipe") return false;
       const { ingredients, steps } = artifact.recipe;
 
       return (
@@ -171,14 +180,23 @@ export function makeDraft(artifact: Artifact, sourceIds: string[] = []): Draft {
 }
 
 export function titleOf(artifact: Artifact) {
+  if (artifact.kind === "note") return artifact.note.title;
+
   return artifact.kind === "recipe" ? artifact.recipe.title : artifact.study.title;
 }
 
 /** Forking an old version keeps its lineage. Editing never rewrites a saved version. */
 export function forkVersion(version: WorkVersion): Draft {
-  const { artifact, sourceIds, evidence } = version;
+  const { artifact, sourceIds, evidence, questions } = version;
 
-  return { artifact, sourceIds, evidence, change: "", parentId: version.id };
+  return {
+    artifact,
+    sourceIds,
+    evidence,
+    ...(questions && { questions }),
+    change: "",
+    parentId: version.id,
+  };
 }
 
 export function discardDraft(doc: WorkDocument): WorkDocument {
@@ -193,6 +211,9 @@ export function keepDraft(doc: WorkDocument, now = Date.now()): WorkDocument {
   if (!doc.draft || incompleteReason(doc.draft.artifact)) return doc;
   const version = { ...doc.draft, keptAt: now, id: clientRandomUUID() };
 
+  if (version.questions)
+    version.questions = version.questions.filter((question) => question.trim());
+
   return { ...discardDraft(doc), versions: [...doc.versions, version] };
 }
 
@@ -203,7 +224,11 @@ export function activeSession(doc: WorkDocument) {
 }
 
 export function startSession(doc: WorkDocument, versionId: string, now = Date.now()): WorkDocument {
-  if (activeSession(doc) || !doc.versions.some((version) => version.id === versionId)) return doc;
+  if (
+    activeSession(doc) ||
+    !doc.versions.some((version) => version.id === versionId && version.artifact.kind === "recipe")
+  )
+    return doc;
   const session: WorkSession = {
     id: clientRandomUUID(),
     versionId,

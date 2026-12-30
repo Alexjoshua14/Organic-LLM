@@ -218,8 +218,7 @@ export function MaterialPicker({
             disabled={long}
             onChange={(artifact) => patch({ artifact, freshReader: false })}
           >
-            {titleOf(artifact) || "Current draft"} · full{" "}
-            {artifact.kind === "recipe" ? "recipe" : "study"}
+            {titleOf(artifact) || "Current draft"} · full {artifact.kind}
           </Check>
           {long && (
             <p className={muted}>
@@ -323,7 +322,9 @@ export function MaterialPicker({
           Invite a separate first impression from {SCOUT_MODEL.name} ·{" "}
           {artifact.kind === "recipe"
             ? "ingredients without notes, steps and servings only"
-            : "colors and size only"}
+            : artifact.kind === "note"
+              ? "note text without title"
+              : "colors and size only"}
         </Check>
       )}
       <p className={muted}>

@@ -6,10 +6,19 @@ import type { Draft, Study, WorkDocument, WorkVersion } from "@/lib/strata/work/
 
 import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUpRight, ChefHat, MessageCircle, History, Palette, Pencil, Plus } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChefHat,
+  MessageCircle,
+  FileText,
+  History,
+  Palette,
+  Pencil,
+  Plus,
+} from "lucide-react";
 
 import { Action, actions, heading, muted, Note, panel } from "./controls";
-import { ArtifactEditor, ArtifactPreview } from "./ArtifactEditor";
+import { ArtifactEditor, ArtifactPreview, Questions } from "./ArtifactEditor";
 import { Cooking } from "./Cooking";
 import { StudyCanvas } from "./StudyCanvas";
 import { Sources } from "./Sources";
@@ -89,13 +98,27 @@ function Timeline({ doc, onView }: { doc: WorkDocument; onView: (id: string) => 
   );
 }
 
-function Start({ onRecipe, onPlay }: { onRecipe: () => void; onPlay: () => void }) {
+function Start({
+  onRecipe,
+  onPlay,
+  onNote,
+}: {
+  onRecipe: () => void;
+  onPlay: () => void;
+  onNote: () => void;
+}) {
   return (
     <section className="space-y-stack-lg">
       <h2 className={heading}>What would you like to try?</h2>
       <div className="grid items-stretch gap-stack-md @xl:grid-cols-2">
         {(
           [
+            [
+              FileText,
+              "Write a note",
+              "Keep a thought, draft a story or try an alternative. You can always go back.",
+              onNote,
+            ],
             [
               ChefHat,
               "Start a recipe",
@@ -384,9 +407,11 @@ export function WorkTab({
                         </div>
                       )}
                       <ArtifactPreview artifact={selected.artifact} />
+                      <Questions draft={selected} />
                     </>
                   ) : (
                     <Start
+                      onNote={() => begin(makeDraft(blankArtifact("note")))}
                       onRecipe={() => begin(makeDraft(blankArtifact("recipe")))}
                       onPlay={() => playWith()}
                     />

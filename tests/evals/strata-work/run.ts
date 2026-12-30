@@ -45,7 +45,7 @@ for (const [index, trial] of selected.entries()) {
       const result = await runWorkAssistance(
         request,
         async (call, report) => {
-          if (++calls > 20 || spent >= 0.2) throw Error("Test limit reached");
+          if (++calls > 24 || spent >= 0.2) throw Error("Test limit reached");
           return run(call, (value) => {
             spent += value.costUsd ?? 0.2;
             report(value);

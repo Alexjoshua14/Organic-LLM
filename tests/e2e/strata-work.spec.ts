@@ -181,6 +181,7 @@ test("CoreInput shares only approved text, rejects a late preview, and waits for
       response: "Try the reversed pair.",
       unresolved: ["Which side feels warmer?"],
       evidence: [{ passage: 1, quote: "Keep the center unchanged.", note: "Keep that constant." }],
+      note: null,
       recipe: null,
       study: {
         title: "After rain",
@@ -296,6 +297,7 @@ test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through Core
       json: {
         proposal: {
           response: second ? "Compare with half the seasoning." : "Try a small ginger broth.",
+          note: null,
           recipe: {
             title: "Ginger broth",
             servings: "2",
@@ -344,11 +346,12 @@ test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through Core
   const composer = page.getByRole("textbox", { name: "Message Organic" });
   await composer.fill("Turn the tasting idea into a broth recipe.");
   await click(page, "Send message");
-  await expect(page.getByText("Which stock did you prefer?")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Which stock did you prefer?" }).check();
   expect(sent[0]?.passages).toEqual([{ kind: "draft", text: "Try two stocks side by side." }]);
   expect(sent[0]?.direction).toBeUndefined();
   await click(page, "Use as draft");
   await fill(page, "Recipe name", "Saturday broth");
+  await expect(page.getByLabel("Open question 1")).toHaveValue("Which stock did you prefer?");
   await click(page, "Keep version 1");
   await click(page, "Cook this version");
   await click(page, "Start timer");
@@ -375,8 +378,9 @@ test("take a Rabbit Hole into a recipe, resume mid-cook, correct it through Core
     observation: "Too salty for me.",
   });
   expect(JSON.stringify(sent[1])).not.toContain("Try two stocks");
+  await click(page, "Restore Title");
   await click(page, "Edit preview");
-  await fill(page, "Recipe name", "Sunday broth");
+  await expect(page.getByLabel("Recipe name")).toHaveValue("Saturday broth");
   await click(page, "Use as draft");
   await expect(page.getByLabel("Quantity 2")).toHaveValue("10");
   await click(page, "Keep version 2");
@@ -455,4 +459,77 @@ test("the open page assistant adds a source through the active editor without lo
   await page.getByText("Chat excerpt", { exact: false }).first().click();
   await expect(page.getByText("Turn the darker side toward the window.")).toBeVisible();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+});
+
+test("compare a different day three and keep only a chosen change and one unresolved question", async ({
+  page,
+}) => {
+  await open(page, false, "#/synced");
+  const first =
+    "Day 1 · Arrive.\nDay 2 · The river.\nDay 3 · Osaka.\nDay 4 · Market.\nDay 5 · Home.";
+  const variant = first.replace("Osaka.", "Stay in Kyoto to wander and eat.");
+  const asked: WorkRequest[] = [];
+  await page.route("**/api/prototypes/strata/work", async (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        proposal: {
+          response: "The middle day can stay open.",
+          recipe: null,
+          study: null,
+          note: { title: "The trip", body: variant.replace("Home.", "Fly home early.") },
+          unresolved: ["Check train time", "Choose a restaurant"],
+          evidence: [],
+        },
+        reader: { reaction: "The river stands out.", question: "" },
+        readings: [],
+        warnings: [],
+        elapsedMs: 30,
+        calls: [
+          {
+            role: "lead",
+            model: "synthetic",
+            inputTokens: 120,
+            outputTokens: 12,
+            costUsd: null,
+            basis: "unavailable",
+            ok: true,
+            elapsedMs: 20,
+          },
+        ],
+      },
+    });
+  });
+  await page.getByRole("button", { name: /Write a note/ }).click();
+  await fill(page, "Note title", "The trip");
+  await fill(page, "Text", first);
+  await click(page, "Keep version 1");
+  await click(page, "Ask Organic");
+  await page.getByRole("checkbox", { name: /The trip/ }).check();
+  await page.getByRole("checkbox", { name: /first impression/ }).check();
+  await page
+    .getByRole("textbox", { name: "Message Organic" })
+    .fill("Keep day three open for food in Kyoto instead.");
+  await click(page, "Send message");
+  await expect(page.getByText("The river stands out.")).toBeVisible();
+  await expect(button(page, "Restore Line 3")).toBeVisible();
+  await click(page, "Restore Line 5");
+  await page.getByRole("checkbox", { name: "Check train time" }).check();
+  await snap(page, "choice");
+  await click(page, "Use as draft");
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue(variant);
+  await expect(page.getByLabel("Open question 1")).toHaveValue("Check train time");
+  await expect(page.getByLabel("Open question 2")).toHaveCount(0);
+  await click(page, "Keep version 2");
+  await expect(page.getByText("Check train time", { exact: true })).toBeVisible();
+  await expect(page.getByText("Choose a restaurant", { exact: true })).toHaveCount(0);
+  await click(page, "History");
+  await page.getByRole("button", { name: /Version 1 · The trip/ }).click();
+  await expect(page.getByText(/Day 3 · Osaka/)).toBeVisible();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({
+    artifact: { kind: "note", note: { body: first } },
+    passages: [],
+    freshReader: true,
+  });
 });

@@ -11,6 +11,7 @@ import { ArrowLeft, ChevronDown, Pencil, Square } from "lucide-react";
 
 import { MaterialPicker, collectDisclosure, shareNothing } from "./MaterialPicker";
 import { Action, actions, disclosure, heading, muted, panel } from "./controls";
+import { Changes } from "./Changes";
 import { ArtifactFields, ArtifactPreview } from "./ArtifactEditor";
 
 import { CoreInput } from "@/components/chat/core-input";
@@ -28,6 +29,7 @@ type Preview = {
   output: WorkResponse;
   candidate: Draft | null;
   titles: string[];
+  sourceIds: string[];
   request: string;
   totalMs: number;
 };
@@ -121,11 +123,36 @@ function Review({
       {proposal.unresolved.length > 0 && (
         <div className={panel}>
           <h3 className="font-medium">Still open</h3>
-          {proposal.unresolved.map((item, i) => (
-            <p key={i} className={muted}>
-              {item}
-            </p>
-          ))}
+          {candidate && (
+            <p className={muted}>Check any questions you want to keep with the draft.</p>
+          )}
+          {proposal.unresolved.map((item, i) =>
+            candidate ? (
+              <label
+                key={i}
+                className="flex min-h-11 items-center gap-inline-md text-sm wrap-anywhere"
+              >
+                <input
+                  className="organic-focus size-5 shrink-0 accent-foreground"
+                  type="checkbox"
+                  checked={candidate.questions?.includes(item) ?? false}
+                  onChange={(e) =>
+                    onChange({
+                      ...candidate,
+                      questions: e.target.checked
+                        ? [...(candidate.questions ?? []), item]
+                        : (candidate.questions ?? []).filter((q) => q !== item),
+                    })
+                  }
+                />
+                <span>{item}</span>
+              </label>
+            ) : (
+              <p key={i} className={muted}>
+                {item}
+              </p>
+            )
+          )}
         </div>
       )}
       {reader && (
@@ -151,6 +178,9 @@ function Review({
       ))}
       {candidate && (
         <>
+          {previous && (
+            <Changes previous={previous.artifact} draft={candidate} onChange={onChange} />
+          )}
           {previous && (
             <details className={panel}>
               <summary className={disclosure}>
@@ -184,6 +214,23 @@ function Review({
         {candidate && (
           <Action variant="default" disabled={!!problem} onClick={() => onApply(candidate)}>
             {replacing ? "Replace draft" : "Use as draft"}
+          </Action>
+        )}
+        {!candidate && (
+          <Action
+            onClick={() => {
+              const note = proposalDraft(
+                { ...proposal, note: { title: "", body: proposal.response } },
+                preview.sourceIds
+              );
+
+              if (note) {
+                onChange(note);
+                setEditing(true);
+              }
+            }}
+          >
+            Turn into a note
           </Action>
         )}
         <Action onClick={onSteer}>{candidate ? "Steer this preview" : "Ask again"}</Action>
@@ -295,6 +342,7 @@ export function WorkAssistant({
           share.artifact ? base : undefined
         ),
         titles: selected.map((s) => s.title),
+        sourceIds: selected.map((s) => s.id),
         totalMs: performance.now() - started,
         request: prompt,
       });
@@ -320,7 +368,7 @@ export function WorkAssistant({
       {preview ? (
         <Review
           preview={preview}
-          previous={share.artifact ? base : undefined}
+          previous={share.artifact || replacing ? base : undefined}
           replacing={replacing}
           onChange={(candidate) => setPreview({ ...preview, candidate })}
           onApply={onApply}

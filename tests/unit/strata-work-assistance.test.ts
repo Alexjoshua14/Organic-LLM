@@ -39,6 +39,7 @@ const input: WorkRequest = {
 
 const proposal: Proposal = {
   response: "Compare two sips.",
+  note: null,
   recipe: null,
   study: null,
   evidence: [
