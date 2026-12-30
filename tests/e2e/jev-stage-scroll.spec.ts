@@ -56,7 +56,9 @@ for (const { width, height, sidebar } of [
     }
     // The empty compact draft can start stacked while fonts load. Wait for its single
     // row before measuring the grid, so normal reflow is not mistaken for scrolling.
-    if (sidebar || width < 1024) {
+    // At 844px the composer rests on its compact breakpoint. Measured with its border, as
+    // `useCoreInputLayout` does, it keeps the full layout.
+    if (sidebar || width < 844) {
       await expect(page.locator(".stage-core-input .core-input-compact-row")).toHaveAttribute(
         "data-expanded",
         "false"
