@@ -1,0 +1,5 @@
+{
+  "title": "Try three composer experiments in the sandbox",
+  "detail": "Sandbox → Experiments has new pages that check whether a message is ready to send, whether to steer or queue it, and when you have finished speaking.",
+  "path": "app/sandbox/experiments/page.tsx"
+}
