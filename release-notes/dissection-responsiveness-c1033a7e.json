@@ -1,0 +1,5 @@
+{
+  "title": "Dissection opens and closes faster in long threads",
+  "detail": "The card no longer stalls or drifts off-screen when your browser is busy, and sending a message after using it no longer jumps back to an older reply.",
+  "path": "components/chat/dissection/message-dissection-layer.tsx"
+}

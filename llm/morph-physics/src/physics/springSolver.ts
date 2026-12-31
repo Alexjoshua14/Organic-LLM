@@ -1,12 +1,20 @@
-/**
- * Damped spring integration (semi-implicit Euler). `deltaTime` is **milliseconds**;
- * internally converted to seconds for force integration.
- */
 import type { PhysicsState, SpringConfig, SpringResult } from "../schemas/springSolverSchemas";
 import type { Vector4 } from "../schemas/physicsSchemas";
 
 import { morphPhysicsWarn } from "../debug";
 
+/**
+ * Longest single integration step. Semi-implicit Euler gains energy when a step is long for the
+ * spring's damping, so a run of slow frames (above ~64ms for the regular preset) would fling the
+ * value away from its target. An ordinary 60Hz frame still takes one step.
+ */
+const MAX_STEP_MS = 17;
+
+/**
+ * Damped spring integration (semi-implicit Euler). `deltaTime` is **milliseconds**;
+ * internally converted to seconds for force integration. Long frames are split into equal steps
+ * of at most {@link MAX_STEP_MS}.
+ */
 export function solveSpring(
   current: number,
   target: number,
@@ -45,16 +53,19 @@ export function solveSpring(
     };
   }
 
-  const dt = deltaTime / 1000;
+  const steps = Math.ceil(deltaTime / MAX_STEP_MS);
+  const dt = deltaTime / steps / 1000;
 
-  const displacement = current - target;
-  const springForce = -config.stiffness * displacement;
-  const dampingForce = -config.damping * velocity;
+  let newPosition = current;
+  let newVelocity = velocity;
 
-  const acceleration = (springForce + dampingForce) / config.mass;
+  for (let step = 0; step < steps; step += 1) {
+    const springForce = -config.stiffness * (newPosition - target);
+    const dampingForce = -config.damping * newVelocity;
 
-  const newVelocity = velocity + acceleration * dt;
-  const newPosition = current + newVelocity * dt;
+    newVelocity += ((springForce + dampingForce) / config.mass) * dt;
+    newPosition += newVelocity * dt;
+  }
 
   if (!Number.isFinite(newPosition) || !Number.isFinite(newVelocity)) {
     morphPhysicsWarn("solveSpring: Output became invalid", {

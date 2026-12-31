@@ -14,7 +14,7 @@ export default defineConfig({
     headless: true,
     viewport: { width: 390, height: 844 },
     hasTouch: true,
-    // Places the card without the spring, which can diverge on a slow software renderer.
+    // Places the card without the spring; the "with motion" tests turn it back on.
     contextOptions: { reducedMotion: "reduce" },
   },
   projects: [

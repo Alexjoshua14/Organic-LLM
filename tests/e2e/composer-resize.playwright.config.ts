@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: ".",
   testMatch: [
     "composer-resize.spec.ts",
+    "composer-in-thread.spec.ts",
     "jev-stage-scroll.spec.ts",
     "release-notes.spec.ts",
     "sidebar-motion.spec.ts",

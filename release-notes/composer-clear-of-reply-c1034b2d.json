@@ -1,0 +1,5 @@
+{
+  "title": "A growing message no longer covers the last reply",
+  "detail": "As you type a longer message, the conversation moves up with it, so the buttons under the last reply stay in reach.",
+  "path": "components/third-party/ai-elements/conversation.tsx"
+}
