@@ -12,7 +12,7 @@ import { after } from "next/server";
 
 import { contextManifest, contextSegment } from "./context-manifest";
 import { finishModelCall, startCallClock, summarizeCalls } from "./trace";
-import { buildJevTraceView, jevTraceTiming, traceForInsight } from "./trace-view";
+import { buildJevTraceView, insightOwnsDesign, jevTraceTiming, traceForInsight } from "./trace-view";
 import { rankJevDesignerBlocks } from "./designer-block-rank";
 import { acquireJevStageLease, mutateJevStage, releaseJevStageLease } from "./store";
 import { bindTicketBoards } from "./ticket-snapshots";
@@ -189,7 +189,7 @@ export async function runJevStageDesign(
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(DESIGN_MODEL_DEADLINE_MS)]);
     const blockTypes = await runtime.rank(job.brief);
 
-    capture = captureDesignerAttempts(start.insights.find((insight) => insight.turnId === jobId));
+    capture = captureDesignerAttempts(start.insights.find((insight) => insightOwnsDesign(insight, jobId)));
     const { observe, apply } = capture;
     let base = start.stage;
     let feedback: string | undefined;
@@ -249,7 +249,7 @@ export async function runJevStageDesign(
               return apply({
                 ...current,
                 insights: current.insights.map((entry) =>
-                  entry.turnId === jobId ? bindTicketBoards(entry, changed) : entry
+                  insightOwnsDesign(entry, jobId) ? bindTicketBoards(entry, changed) : entry
                 ),
                 stage: {
                   ...stage,

@@ -528,9 +528,11 @@ export function useJevStage(): StageController & {
               const action = ACTION_LABEL[event.selected.kind];
 
               setTurnStatus(
-                event.fellBack
-                  ? `Falling back to ${action}`
-                  : `Jev chose ${action} · ${event.selected.confidence.toFixed(2)}`
+                event.requests && event.requests.length > 1
+                  ? `Jev routed ${event.requests.length} requests`
+                  : event.fellBack
+                    ? `Falling back to ${action}`
+                    : `Jev chose ${action} · ${event.selected.confidence.toFixed(2)}`
               );
             } else if (event.type === "trace") {
               const trace = event.event;
@@ -538,6 +540,11 @@ export function useJevStage(): StageController & {
               liveBatch.pushTrace(trace);
 
               switch (trace.kind) {
+                case "split":
+                  if (trace.requests.length > 1) {
+                    setTurnStatus(`Found ${trace.requests.length} requests`);
+                  }
+                  break;
                 case "jev.start":
                   setTurnStatus("Jev is choosing a route");
                   break;

@@ -1,5 +1,6 @@
 import { windowTrace } from "./ticket-snapshots";
 import { capText } from "./context-manifest";
+import type { JevStageSplit } from "./split";
 import {
   JevStageActionKindSchema,
   type JevStageActionKind,
@@ -224,6 +225,25 @@ export type JevHopSignal =
   | { kind: "context"; model: string; manifest: JevStageContextManifest }
   | { kind: "tool"; tool: JevStageToolTrace }
   | { kind: "step"; step: JevStageHopStep };
+
+/** The split as a trace event. Request text is summarized; the insight keeps the full words. */
+export function jevSplitEvent(
+  t: number,
+  split: JevStageSplit
+): Extract<JevStageTraceEvent, { kind: "split" }> {
+  return {
+    kind: "split",
+    t,
+    ms: Math.round(split.ms),
+    source: split.source,
+    requests: split.requests.map(({ id, text }) => ({ id, text: summarizeTraceValue(text) })),
+    reason: split.reason,
+    model: split.model,
+    inputTokens: split.usage.inputTokens,
+    outputTokens: split.usage.outputTokens,
+    costUsd: split.costUsd,
+  };
+}
 
 /** The slice of `routeJevStage`'s result the decision event reads. */
 export type JevRoutedLike = {

@@ -5,6 +5,7 @@ import {
   type JevStageCandidate,
   type JevStageRoute,
 } from "./schema";
+import type { StageRequest } from "./split";
 
 import {
   jevDecide,
@@ -259,4 +260,46 @@ export async function routeJevStage(args: {
     costUsd: result.costUsd,
     request,
   };
+}
+
+/** One request's own decision. A missing answer falls back for this request only. */
+export type RoutedStageRequest = {
+  request: StageRequest;
+  route: JevStageRoute;
+  selected: JevStageCandidate;
+  ranked: JevStageCandidate[];
+  fellBack: boolean;
+  fallbackReason: string | null;
+  source: "jev" | "fallback";
+  choice: JevStageActionKind | null;
+  correctionTarget?: string;
+};
+
+/**
+ * Routes every request from one message in a single Jev call. Questions are named by position
+ * (`r0_action`, `r0_view`, `r0_correction`) and answers are read back by name, never by order.
+ *
+ * To write (COA-1078). The contract is `tests/unit/jev-stage-router-requests.test.ts`.
+ */
+export async function routeJevStageRequests(_args: {
+  /** In message order. Args for each action come from that request's own text. */
+  requests: StageRequest[];
+  /** The full original message, so Jev sees each request in context. */
+  message: string;
+  summary: string;
+  knowledgeHint: string;
+  stage?: StageState;
+  generate?: JevGenerate;
+  activeWorkers?: { turnId: string; goal: string }[];
+}): Promise<{
+  /** Same length and order as `requests`. */
+  routed: RoutedStageRequest[];
+  routerMs: number;
+  source: "jev" | "fallback";
+  /** Usage for the one call, not per request. */
+  usage: JevUsage;
+  costUsd: number;
+  request: { state: Record<string, string>; questions: JevQuestions };
+}> {
+  throw new Error("routeJevStageRequests is not written yet");
 }

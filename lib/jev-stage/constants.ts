@@ -14,6 +14,21 @@ export const JEV_STAGE_MAX_OUTPUT_TOKENS_HARD = 8_000;
 
 export const JEV_STAGE_ROUTER_TIMEOUT_MS = 2_500;
 
+/**
+ * Splits a typed message into several requests before routing. Off until the eval supports it;
+ * `runJevStageTurn` takes `splitRequests` so tests can turn it on.
+ */
+export const JEV_STAGE_SPLIT_ENABLED = false;
+
+/** Provisional splitter model. `scripts/eval-jev-stage-router.ts --model=` compares others. */
+export const JEV_STAGE_SPLIT_MODEL = "openai/gpt-6-luna";
+
+/** A slower split falls back to the whole message. Provisional until the eval measures p95. */
+export const JEV_STAGE_SPLIT_TIMEOUT_MS = 2_500;
+
+/** Most requests one message can become. More than this falls back to the whole message. */
+export const JEV_STAGE_MAX_REQUESTS = 6;
+
 /** Keep a bounded insight history in the prototype snapshot. */
 export const JEV_STAGE_MAX_TURN_INSIGHTS = 40;
 

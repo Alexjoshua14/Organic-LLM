@@ -42,6 +42,7 @@ export type JevTraceHopView = {
 
 export type JevTraceView = {
   started: boolean;
+  split: Ev<"split"> | null;
   decision: Ev<"jev.end"> | null;
   action: Ev<"action"> | null;
   hops: JevTraceHopView[];
@@ -54,6 +55,7 @@ export type JevTraceView = {
 export function emptyJevTraceView(): JevTraceView {
   return {
     started: false,
+    split: null,
     decision: null,
     action: null,
     hops: [],
@@ -77,6 +79,8 @@ export function foldJevTrace(view: JevTraceView, event: JevStageTraceEvent): Jev
   const next = { ...view, started: true, lastT: Math.max(view.lastT, event.t) };
 
   switch (event.kind) {
+    case "split":
+      return { ...next, split: event };
     case "jev.start":
       return next;
     case "jev.end":
@@ -186,6 +190,17 @@ export function jevTraceTiming(view: JevTraceView) {
     stageBuildMs: designer ? Math.max(0, view.done.t - replyMs) : null,
     estimated,
   };
+}
+
+/**
+ * True when a design job belongs to this turn. A single request's job reuses the turn id; a split
+ * turn gives each job its own id and lists them on `designIds`.
+ */
+export function insightOwnsDesign(
+  insight: Pick<JevStageTurnInsight, "turnId" | "designIds">,
+  jobId: string
+): boolean {
+  return insight.turnId === jobId || !!insight.designIds?.includes(jobId);
 }
 
 /**
@@ -338,7 +353,7 @@ export function hopTools(hop: JevTraceHopView): JevStageToolTrace[] {
 
 export type JevTraceRow = {
   id: string;
-  kind: "jev" | "hop" | "step" | "tool" | "fallback";
+  kind: "split" | "jev" | "hop" | "step" | "tool" | "fallback";
   depth: 0 | 1 | 2;
   title: string;
   detail: string;
@@ -356,7 +371,21 @@ export function jevTraceTimeline(view: JevTraceView): {
   const rows: JevTraceRow[] = [];
   let steps = 0;
   let tools = 0;
-  const { decision } = view;
+  const { decision, split } = view;
+
+  if (split) {
+    rows.push({
+      id: "split",
+      kind: "split",
+      depth: 0,
+      title:
+        split.requests.length > 1 ? `Split into ${split.requests.length} requests` : "One request",
+      detail: split.reason ?? split.requests.map((request) => request.text).join(" · "),
+      ms: split.ms,
+      costUsd: split.costUsd,
+      status: split.source === "fallback" ? "failed" : "done",
+    });
+  }
 
   if (decision || view.started) {
     steps += 1;
@@ -381,10 +410,10 @@ export function jevTraceTimeline(view: JevTraceView): {
     ...view.fallbacks.map((fallback) => ({ t: fallback.t, fallback })),
   ].sort((a, b) => a.t - b.t);
 
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
     if (entry.fallback) {
       rows.push({
-        id: `fallback:${entry.fallback.t}:${entry.fallback.from}`,
+        id: `fallback:${index}:${entry.fallback.t}:${entry.fallback.from}`,
         kind: "fallback",
         depth: 0,
         title: `Fallback ${entry.fallback.from} → ${entry.fallback.to}`,
@@ -454,7 +483,7 @@ function toolRow(id: string, tool: JevStageToolTrace): JevTraceRow {
 export function formatJevInsightDebugLog(args: {
   insight?: Pick<
     JevStageTurnInsight,
-    "turnId" | "at" | "userMessage" | "selected" | "fellBack" | "fallbackReason" | "outcome" | "outcomeDetail" | "calls" | "totals" | "eval"
+    "turnId" | "at" | "userMessage" | "selected" | "fellBack" | "fallbackReason" | "outcome" | "outcomeDetail" | "calls" | "totals" | "eval" | "requests"
   > | null;
   live?: {
     text: string;
@@ -525,6 +554,15 @@ export function formatJevInsightDebugLog(args: {
 
     lines.push(`${indent}- ${row.title}${meta ? ` (${meta})` : ""}`);
     if (row.detail) lines.push(`${indent}  ${row.detail}`);
+  }
+  if (insight?.requests?.length) {
+    lines.push("", "## Requests");
+    insight.requests.forEach((request, index) => {
+      lines.push(
+        `${index + 1}. ${request.selected.kind} (${request.selected.confidence.toFixed(2)}) · ${request.status}${request.detail ? ` — ${request.detail}` : ""}`,
+        `   ${request.text}`
+      );
+    });
   }
   if (insight?.calls.length) {
     lines.push("", "## Model calls");

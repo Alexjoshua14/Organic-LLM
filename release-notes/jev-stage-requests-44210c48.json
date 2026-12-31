@@ -1,0 +1,5 @@
+{
+  "title": "Groundwork for several requests in one Jev Stage message",
+  "detail": "Internal preparation for the Jev Stage prototype to handle more than one request per message. It’s switched off, so nothing changes yet.",
+  "path": "lib/jev-stage/split.ts"
+}

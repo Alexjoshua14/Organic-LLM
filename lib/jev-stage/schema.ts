@@ -38,6 +38,27 @@ export const JevStageRouteSchema = z.object({
 
 export type JevStageRoute = z.infer<typeof JevStageRouteSchema>;
 
+/** One request from a split message, with the action Jev chose for it. */
+export const JevStageRequestRouteSchema = z.object({
+  /** A fresh UUID per request; design jobs and view commands reuse it. Never the turn id. */
+  id: z.string().uuid(),
+  /** The user's own words, copied from the message. */
+  text: z.string().min(1).max(8000),
+  selected: JevStageCandidateSchema,
+  fellBack: z.boolean(),
+  fallbackReason: z.string().max(300).nullable().default(null),
+});
+
+export type JevStageRequestRoute = z.infer<typeof JevStageRequestRouteSchema>;
+
+/** The same request once it has run. One failure never hides another request's result. */
+export const JevStageRequestResultSchema = JevStageRequestRouteSchema.extend({
+  status: z.enum(["ok", "limit_error", "error"]),
+  detail: z.string().max(500).nullable().default(null),
+});
+
+export type JevStageRequestResult = z.infer<typeof JevStageRequestResultSchema>;
+
 export const JevStageModelCallTraceSchema = z.object({
   id: z.string().min(1),
   operation: z.string().min(1),
@@ -145,6 +166,20 @@ export type JevStageActionVia = z.infer<typeof JevStageActionViaSchema>;
  * stored on the turn insight, so past turns replay the same view. `t` is ms since turn start.
  */
 export const JevStageTraceEventSchema = z.discriminatedUnion("kind", [
+  z.object({
+    /** How the message was divided before routing. Absent when splitting is off. */
+    kind: z.literal("split"),
+    t: z.number().nonnegative(),
+    ms: z.number().nonnegative(),
+    source: z.enum(["skipped", "split", "fallback"]),
+    requests: z.array(z.object({ id: z.string().uuid(), text: z.string() })).min(1),
+    /** Why the whole message was kept; null for a real split. */
+    reason: z.string().nullable(),
+    model: z.string().nullable(),
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    costUsd: z.number().nonnegative(),
+  }),
   z.object({ kind: z.literal("jev.start"), t: z.number().nonnegative() }),
   z.object({
     kind: z.literal("jev.end"),
@@ -254,6 +289,10 @@ export const JevStageTurnInsightSchema = z.object({
   routerMs: z.number().nonnegative(),
   correction: JevStageCorrectionSchema.optional(),
   specialistIds: z.array(z.string().uuid()).optional(),
+  /** Design jobs this turn queued under their own ids. Single-request turns reuse `turnId`. */
+  designIds: z.array(z.string().uuid()).optional(),
+  /** Set only when the message was split; older turns and single requests have none. */
+  requests: z.array(JevStageRequestResultSchema).optional(),
   outcome: z.enum(["ok", "limit_error", "error"]),
   outcomeDetail: z.string().max(500).nullable().default(null),
   calls: z.array(JevStageModelCallTraceSchema).default([]),
@@ -353,6 +392,8 @@ export const JevStageStreamEventSchema = z.discriminatedUnion("type", [
     fellBack: z.boolean(),
     fallbackReason: z.string().nullable(),
     routerMs: z.number(),
+    /** Every routed request when the message was split, in the order they will run. */
+    requests: z.array(JevStageRequestRouteSchema).optional(),
   }),
   z.object({
     type: z.literal("trace"),

@@ -386,6 +386,11 @@ export async function streamJevRespond(args: {
   signal?: AbortSignal;
   steering?: JevSteering;
   userRequest?: string;
+  /**
+   * Share one policy across every Respond call in a turn, so the automatic-write and read-spend
+   * limits stay per message. Defaults to a new policy for this call.
+   */
+  approvalPolicy?: ReturnType<typeof createJevApprovalPolicy>;
   priorToolContext?: string;
   /** Compact digests from a prior lookup direct — answer from this; avoid re-fetching. */
   phraseHint?: string | null;
@@ -466,7 +471,8 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
     onSummary: args.onSummary,
     onDesignBrief: args.onDesignBrief,
   }), ...appTools };
-  const approvalPolicy = createJevApprovalPolicy(model, args.userRequest ?? args.message);
+  const approvalPolicy =
+    args.approvalPolicy ?? createJevApprovalPolicy(model, args.userRequest ?? args.message);
   const pendingReasons = new Map<string, { reason: string; estimatedUsd: number | null }>();
 
   // Stable instructions, tool schemas and settled history form the reusable prefix. Put

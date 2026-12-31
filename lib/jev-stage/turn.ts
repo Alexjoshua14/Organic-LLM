@@ -201,6 +201,8 @@ export async function runJevStageTurn(args: {
    * turn keeps the unclipped answer on its insight for the voice to narrate.
    */
   voiceTurn?: boolean;
+  /** Overrides `JEV_STAGE_SPLIT_ENABLED`. Voice turns never split. Not read yet (COA-1078). */
+  splitRequests?: boolean;
   emit: (event: JevStageStreamEvent) => void;
   /** Observe each completed step without blocking or changing turn execution. */
   onStepBoundary?: (boundary: JevStageStepBoundary) => void | Promise<void>;

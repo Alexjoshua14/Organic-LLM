@@ -48,6 +48,7 @@ import {
   formatJevInsightDebugLog,
   formatTraceMs,
   formatTraceUsd,
+  insightOwnsDesign,
   jevTracePath,
   jevTraceTimeline,
   jevTraceTiming,
@@ -238,6 +239,22 @@ export function JevStageInsightPanel({
   );
   const { rows } = jevTraceTimeline(trace);
   const calls = insight?.calls ?? [
+    ...(trace.split?.model
+      ? [
+          {
+            id: "split",
+            operation: "jev-stage.split",
+            model: trace.split.model,
+            inputTokens: trace.split.inputTokens,
+            outputTokens: trace.split.outputTokens,
+            cachedInputTokens: 0,
+            costUsd: trace.split.costUsd,
+            latencyMs: trace.split.ms,
+            timeToFirstTokenMs: null,
+            tokensPerSecond: null,
+          },
+        ]
+      : []),
     ...(trace.decision
       ? [
           {
@@ -311,7 +328,7 @@ export function JevStageInsightPanel({
             value="pipeline"
             className="organic-focus min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain py-2"
           >
-            {design && insight?.turnId === design.turnId && (
+            {design && insight && insightOwnsDesign(insight, design.turnId) && (
               <p role="status" className="text-2xs font-medium">
                 <RippleText rippleKey={`${design.turnId}:design:${design.status}`} text={design.status} />
               </p>
@@ -349,6 +366,29 @@ export function JevStageInsightPanel({
                 </p>
                 <ConfidenceBars trace={trace} />
               </div>
+            )}
+            {!!insight?.requests?.length && (
+              <ol aria-label="Requests" className="space-y-1 text-2xs">
+                {insight.requests.map((request) => (
+                  <li key={request.id}>
+                    <p className="line-clamp-2 wrap-anywhere">{request.text}</p>
+                    <p
+                      className={cn(
+                        "wrap-anywhere text-muted-foreground",
+                        request.status !== "ok" && "text-destructive"
+                      )}
+                    >
+                      {request.selected.kind} · {request.selected.confidence.toFixed(2)} ·{" "}
+                      {request.status === "ok"
+                        ? "done"
+                        : request.status === "limit_error"
+                          ? "hit a limit"
+                          : "failed"}
+                      {request.detail && ` · ${request.detail}`}
+                    </p>
+                  </li>
+                ))}
+              </ol>
             )}
             {insight?.correction && (
               <RippleText
