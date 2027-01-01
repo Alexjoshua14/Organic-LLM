@@ -1,6 +1,7 @@
 "use client";
 
 import type { StageOperation, StageWidget as Widget } from "@/lib/stage/schema";
+import type { StageView } from "@/lib/stage/view-schema";
 
 import dynamic from "next/dynamic";
 import { Component, memo, type ReactNode } from "react";
@@ -15,6 +16,8 @@ import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
 import { RecipeCard } from "@/components/chat/gen-ui/blocks/RecipeCard";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import { stageCellStyle } from "@/lib/stage/frame";
+import { isStrataWidget } from "@/lib/stage/schema";
+import { cn } from "@/lib/utils";
 
 const Diagram = dynamic(
   () => import("@/components/blog/mermaid-diagram").then((m) => m.MermaidDiagram),
@@ -44,9 +47,13 @@ const PieceContent = memo(
   function PieceContent({
     widget,
     onChange,
+    strataFocused,
+    onStrataView,
   }: {
     widget: Widget;
     onChange?: (operations: StageOperation[]) => Promise<boolean>;
+    strataFocused: boolean;
+    onStrataView?: (view: StageView) => void;
   }) {
     return (
       <PieceBoundary>
@@ -66,7 +73,23 @@ const PieceContent = memo(
         )}
         {widget.kind === "recipe" && <RecipeCard block={widget.recipe} />}
         {widget.kind === "web" && <StageWeb url={widget.url} title={widget.title} />}
-        {widget.kind === "block" && <GenUIRenderer data={widget.block} messageId={widget.id} />}
+        {widget.kind === "block" && (
+          <GenUIRenderer
+            data={widget.block}
+            messageId={widget.id}
+            strataHost={
+              isStrataWidget(widget) && onStrataView
+                ? {
+                    kind: "stage",
+                    widgetId: widget.id,
+                    title: widget.title,
+                    focused: strataFocused,
+                    select: onStrataView,
+                  }
+                : undefined
+            }
+          />
+        )}
         {widget.kind === "chat" && <StageChat threadId={widget.threadId} widgetId={widget.id} />}
         {widget.kind === "collection" && <StageCollection widget={widget} onChange={onChange} />}
         {widget.kind === "recall" && <StageRecall widget={widget} />}
@@ -76,7 +99,9 @@ const PieceContent = memo(
   (a, b) =>
     JSON.stringify({ ...a.widget, rect: undefined, layouts: undefined }) ===
       JSON.stringify({ ...b.widget, rect: undefined, layouts: undefined }) &&
-    a.onChange === b.onChange
+    a.onChange === b.onChange &&
+    a.strataFocused === b.strataFocused &&
+    a.onStrataView === b.onStrataView
 );
 
 export const StageWidget = memo(function StageWidget({
@@ -87,6 +112,8 @@ export const StageWidget = memo(function StageWidget({
   stored,
   onChange,
   className,
+  strataFocused = false,
+  onStrataView,
 }: {
   widget: Widget;
   selected: boolean;
@@ -97,6 +124,8 @@ export const StageWidget = memo(function StageWidget({
   onChange?: (operations: StageOperation[]) => Promise<boolean>;
   /** Extra classes for the piece, such as a lab's Lumen surface. */
   className?: string;
+  strataFocused?: boolean;
+  onStrataView?: (view: StageView) => void;
 }) {
   const reduced = useReducedMotion();
 
@@ -105,7 +134,11 @@ export const StageWidget = memo(function StageWidget({
       hidden={hidden}
       inert={hidden}
       aria-label={widget.title}
-      className={className ? `stage-piece ${className}` : "stage-piece"}
+      className={cn(
+        "stage-piece",
+        className,
+        isStrataWidget(widget) && strataFocused && "max-md:h-full"
+      )}
       data-kind={widget.kind}
       data-selected={selected}
       data-widget-id={widget.id}
@@ -149,7 +182,12 @@ export const StageWidget = memo(function StageWidget({
         <h2 className="stage-piece-title">{widget.title}</h2>
       )}
       <div className="stage-piece-content">
-        <PieceContent widget={stored ?? widget} onChange={onChange} />
+        <PieceContent
+          widget={stored ?? widget}
+          onChange={onChange}
+          strataFocused={strataFocused}
+          onStrataView={onStrataView}
+        />
       </div>
     </motion.article>
   );

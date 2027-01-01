@@ -1,6 +1,7 @@
 "use client";
 
 import type { StageOperation, StageRect, StageWidget as Widget } from "@/lib/stage/schema";
+import type { StageView } from "@/lib/stage/view-schema";
 
 import { useEffect, useState } from "react";
 
@@ -14,6 +15,8 @@ export function StagePieces({
   onArrange,
   onChange,
   pieceClassName,
+  focusedPieceId,
+  onStrataView,
 }: {
   widgets: Widget[];
   visible: { widget: Widget; rect: StageRect }[];
@@ -21,6 +24,8 @@ export function StagePieces({
   onArrange: (id: string) => void;
   onChange?: (operations: StageOperation[]) => Promise<boolean>;
   pieceClassName?: string;
+  focusedPieceId?: string | null;
+  onStrataView?: (view: StageView) => void;
 }) {
   const [visited, setVisited] = useState<string[]>([]);
 
@@ -51,6 +56,8 @@ export function StagePieces({
           onSelect={onArrange}
           onChange={onChange}
           className={pieceClassName}
+          strataFocused={!!placement && focusedPieceId === widget.id}
+          onStrataView={onStrataView}
         />
       );
     });

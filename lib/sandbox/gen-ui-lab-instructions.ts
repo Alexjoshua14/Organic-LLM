@@ -175,6 +175,23 @@ function tipPartsFor(type: GenUIBlockType): InstructionParts {
   const tip = extractGenUiToolInstruction(type);
 
   if (tip) return splitInstruction(tip.slice(tip.indexOf(":") + 1));
+  if (type === "strata-section") {
+    return {
+      use: "Read just one saved section on Jev Stage while other parts of the page can change.",
+      notFor: "Editing the document or inventing a reference in `render_gen_ui`.",
+      example: "Show only the refined draft of my garden survey.",
+      how: "Use `read_strata_page` with `showOnStage` set to `section` and the requested section key. Omit `showOnStage` for background reads.",
+    };
+  }
+  if (type === "strata-page") {
+    return {
+      use: "A Strata tool has confirmed a page creation, change or request to edit one document.",
+      notFor:
+        "Generating page references with `render_gen_ui` or placing private notes in a shared chat.",
+      example: "Create a Strata page for the garden survey.",
+      how: "Use the Strata tools and confirm the save briefly. Stage opens the saved page. The gallery uses a temporary example.",
+    };
+  }
   if (type === "research-report") {
     return {
       use: "A research run has saved sources and findings to publish.",

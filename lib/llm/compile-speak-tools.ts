@@ -2,7 +2,7 @@ import type { SpeakModalities } from "@/lib/schemas/speak-modalities";
 
 import { z } from "zod";
 
-import { GenUIBlockSchema } from "@/lib/schemas/gen-ui";
+import { ModelGenUIBlockSchema } from "@/lib/schemas/gen-ui";
 import { httpUrl } from "@/lib/schemas/gen-ui/shared";
 import { StageReadArgsSchema } from "@/lib/stage/voice-read";
 import { SpeakErgonReadSchema } from "@/lib/schemas/speak-ergon";
@@ -52,7 +52,7 @@ const ShowWebPreviewSchema = z.object({
  * What the Realtime model is told. The full block union is ~26k characters of JSON Schema per
  * session, so the parameters carry the envelope (`type` from the offered list, `version: 1`) and
  * the tool description carries one generated field signature per type. Both come from the
- * validators, so they cannot drift; `GenUIBlockSchema` still validates on execute.
+ * validators, so they cannot drift; `ModelGenUIBlockSchema` still validates on execute.
  */
 const RenderGenUiRealtimeSchema = z.object({
   block: z
@@ -62,7 +62,7 @@ const RenderGenUiRealtimeSchema = z.object({
 });
 
 const RenderGenUiSchema = z.object({
-  block: GenUIBlockSchema,
+  block: ModelGenUIBlockSchema,
   instanceId: z.string().uuid().optional(),
 });
 

@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { GenUiInstructionPanel } from "./GenUiInstructionPanel";
 
 import { instructionDocForArchetype } from "@/lib/sandbox/gen-ui-lab-instructions";
+import { isStrataBlockType } from "@/lib/schemas/gen-ui/strata-page";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/third-party/ui/tabs";
 import { cn } from "@/lib/utils";
 
@@ -39,9 +40,14 @@ export function GenUiArchetypeViewTabs({
   const size = sizeControl?.value ?? localSize;
   const changeSize = sizeControl?.onChange ?? setLocalSize;
   const doc = useMemo(() => instructionDocForArchetype(archetype), [archetype]);
+  const documentPreview = isStrataBlockType(archetype) && tab === "component";
 
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(value as ViewTab)} className="w-full">
+    <Tabs
+      value={tab}
+      onValueChange={(value) => setTab(value as ViewTab)}
+      className={cn("w-full", documentPreview && "flex flex-1 flex-col")}
+    >
       <TabsList
         aria-label={`${archetype} view`}
         className="mb-stack-md h-auto min-h-11 w-full justify-start gap-inline-xs bg-muted/40 p-1"
@@ -68,7 +74,10 @@ export function GenUiArchetypeViewTabs({
 
       <TabsContent
         value="component"
-        className="mt-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+        className={cn(
+          "mt-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+          documentPreview && "flex flex-1 flex-col"
+        )}
       >
         {condensedPreview || sizeControl ? (
           <label className="mb-stack-sm flex flex-wrap items-center justify-between gap-inline-sm text-sm text-muted-foreground">
@@ -85,7 +94,10 @@ export function GenUiArchetypeViewTabs({
             </select>
           </label>
         ) : null}
-        <section aria-label="Component preview" className="min-w-0">
+        <section
+          aria-label="Component preview"
+          className={cn("min-w-0", documentPreview && "relative min-h-96 flex-1")}
+        >
           {size === "condensed" && condensedPreview ? condensedPreview : children}
         </section>
       </TabsContent>

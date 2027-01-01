@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { StrataContour } from "./StrataContour";
 import { StrataReader } from "./strata-shell/StrataReader";
+import { useStrataEmbed } from "./strata-shell/strata-embed";
 
 import { PageContentFrame, PageNavBack } from "@/components/layout/page-content-frame";
 import { Button } from "@/components/third-party/ui/button";
@@ -23,11 +24,17 @@ export function StrataReadOnlyPage({
   initialData: StrataPageWithSections;
   dbAvailable: boolean;
 }) {
-  const [view, setView] = useState<(typeof views)[number]>(views[0]);
+  const embed = useStrataEmbed();
+  const [view, setView] = useState<(typeof views)[number]>(
+    embed?.view === "refined" ? views[1] : embed?.view === "synthesis" ? views[2] : views[0]
+  );
 
   return (
-    <PageContentFrame className="flex min-h-0 flex-1 flex-col gap-stack-md">
-      <PageNavBack href="/sandbox/prototypes/strata">← Strata</PageNavBack>
+    <PageContentFrame
+      clearNavChrome={!embed}
+      className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto"
+    >
+      {!embed && <PageNavBack href="/sandbox/prototypes/strata">← Strata</PageNavBack>}
       {dbAvailable ? (
         <>
           <div className="flex items-start justify-between gap-inline-md">
@@ -50,13 +57,14 @@ export function StrataReadOnlyPage({
                   aria-pressed={view.key === item.key}
                   onClick={() => setView(item)}
                 >
-                  {item.label}
+                  {embed && item.key === "refined_text" ? "Refined" : item.label}
                 </Button>
               ))}
             </nav>
           </div>
           <StrataReader
-            label={view.label}
+            label={embed && view.key === "refined_text" ? "Refined" : view.label}
+            hideLabel={!!embed}
             markdown={initialData.sections[view.key].content}
             empty="There is no saved text in this view."
           />

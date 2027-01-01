@@ -13,6 +13,7 @@ import { StrataSourceInput, type StrataSourceInputMode } from "./StrataSourceInp
 import { StrataTextSourcesList } from "./StrataTextSourcesList";
 import { StrataNotepad } from "./StrataNotepad";
 import { StrataWebSourceText } from "./StrataWebSourceText";
+import { useStrataEmbed } from "./strata-embed";
 
 import {
   STRATA_TEXT_SOURCES_MAX,
@@ -111,6 +112,7 @@ export function StrataSourceTab({
   const [mode, setMode] = useState(() => (isEmptyStrataSource(active) ? resumeMode() : "note"));
   const blocks = useMemo(() => blocksForSource(active, collection), [active, collection]);
   const split = sourceDocLayout === "split";
+  const embed = useStrataEmbed();
 
   const store = useCallback(
     (result: { collection: SourceCollection; raw: Sections["raw_text"] }) => {
@@ -374,7 +376,8 @@ export function StrataSourceTab({
       )}
       {sourceDocLayout !== "raw" && (
         <StrataReader
-          label="Refined draft"
+          label={embed ? "Refined" : "Refined draft"}
+          hideLabel={!!embed && !split}
           markdown={sections.refined_text.content}
           onAddSources={split ? undefined : onAddSources}
           empty={

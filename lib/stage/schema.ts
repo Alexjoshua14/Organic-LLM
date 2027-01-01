@@ -5,6 +5,7 @@ import { StagePresentationSchema, StageViewCommandSchema } from "./view-schema";
 
 import { ContinuitySelectionSchema, ContinuitySourceSchema } from "@/lib/continuity/schema";
 import { ChatEffortLevelSchema } from "@/lib/schemas/chat-effort";
+import { isStrataBlockType, type StrataBlock } from "@/lib/schemas/gen-ui/strata-page";
 import { GenUIBlockSchema } from "@/lib/schemas/gen-ui";
 import { RecipeCardBlockSchema } from "@/lib/schemas/gen-ui/recipe-card";
 
@@ -97,6 +98,14 @@ export const StageWidgetSchema = z.discriminatedUnion("kind", [
 ]);
 export type StageWidget = z.infer<typeof StageWidgetSchema>;
 export type StageRect = z.infer<typeof StageRectSchema>;
+
+type BlockWidget = Extract<StageWidget, { kind: "block" }>;
+
+export function isStrataWidget(
+  widget: StageWidget
+): widget is BlockWidget & { block: StrataBlock } {
+  return widget.kind === "block" && isStrataBlockType(widget.block.type);
+}
 
 export const StageMessageSchema = z
   .object({

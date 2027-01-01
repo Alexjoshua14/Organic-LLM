@@ -2,7 +2,7 @@
  * Bundles a browser test fixture that imports app components. Next-only modules the browser
  * fixture can't run are stubbed: `next/font/*` returns an empty font (class and variable names),
  * `next/navigation` a no-op router, `@clerk/nextjs` a signed-out user with no provider, and
- * every export of a `"use server"` module an async no-op.
+ * every export of a `"use server"` module an async no-op unless provided by the fixture.
  * Component CSS imports are dropped from the script; the spec serves the compiled app CSS itself
  * (tests/fixtures/build-app-css.ts), as Next would. Pass a third path to get the list of dropped
  * sheets (a JSON array), so a page can load every stylesheet its components import.
@@ -52,7 +52,7 @@ const result = await Bun.build({
     },
     {
       // Next turns a "use server" module into calls to the server; here each export resolves
-      // to nothing, so a component that imports a server action still bundles.
+      // to nothing unless the harness supplies a synthetic implementation.
       name: "server-action-stubs",
       setup(build) {
         build.onLoad({ filter: /\.tsx?$/ }, async (args) => {
@@ -66,7 +66,7 @@ const result = await Bun.build({
 
           return {
             contents: names
-              .map((name) => `export const ${name} = async () => undefined;`)
+              .map((name) => `export const ${name} = async (...args) => globalThis.__fixtureActions?.${name}?.(...args);`)
               .join("\n"),
             loader: "js",
           };

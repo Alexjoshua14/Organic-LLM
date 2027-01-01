@@ -11,6 +11,7 @@ import {
   type StrataMainTab,
 } from "./strata-shell-model";
 import { useStrataDocument } from "./useStrataDocument";
+import { useStrataEmbed } from "./strata-embed";
 
 import {
   StrataGenerateResponseSchema,
@@ -38,14 +39,45 @@ export function useStrataShellController(
   initialData: StrataPageWithSections,
   initialLocalOnly: boolean
 ) {
-  const { documentData, queue, edit, setSections, localOnly, applyLocalOnlyMode, status, flush } =
-    useStrataDocument(initialData, initialLocalOnly);
+  const embed = useStrataEmbed();
+  const {
+    documentData,
+    queue,
+    edit,
+    setSections,
+    localOnly,
+    applyLocalOnlyMode,
+    status,
+    flush,
+    download,
+  } = useStrataDocument(initialData, initialLocalOnly);
   const { page, sections } = documentData;
   const [actionStatus, setActionStatus] = useState<ActionStatus>(IDLE);
-  const [activeTab, setActiveTab] = useState<StrataMainTab>(() =>
-    initialData.sections.elaborated.content.trim() ? "synthesis" : "source"
+  const [activeTab, setActiveTab] = useState<StrataMainTab>(() => {
+    if (!embed) return initialData.sections.elaborated.content.trim() ? "synthesis" : "source";
+
+    return embed.view === "settings" || embed.view === "synthesis" ? embed.view : "source";
+  });
+  const [sourceDocLayout, setSourceDocLayout] = useState<SourceDocLayout>(
+    embed?.view === "compare" ? "split" : embed?.view === "refined" ? "refined" : "raw"
   );
-  const [sourceDocLayout, setSourceDocLayout] = useState<SourceDocLayout>("raw");
+  // Honor an explicit request to edit a particular section without remounting
+  // a live editor or discarding the current save queue.
+  const displayRequestId = embed?.kind === "stage" ? embed.displayRequestId : undefined;
+  const previousRequest = useRef(displayRequestId);
+  const requestedView = embed?.view;
+
+  useEffect(() => {
+    if (!displayRequestId || displayRequestId === previousRequest.current) return;
+    previousRequest.current = displayRequestId;
+    setActiveTab(
+      requestedView === "settings" || requestedView === "synthesis" ? requestedView : "source"
+    );
+    setSourceDocLayout(
+      requestedView === "compare" ? "split" : requestedView === "refined" ? "refined" : "raw"
+    );
+  }, [displayRequestId, requestedView]);
+
   const [isGenerating, setIsGenerating] = useState(false);
   const running = useRef<AbortController | null>(null);
   const reducedMotion = useReducedMotion();
@@ -111,6 +143,7 @@ export function useStrataShellController(
   };
 
   const runGenerate = async (overwriteElaborated = false) => {
+    if (embed?.kind === "sample") return;
     const submitted = queue.current.sections;
     const currentState = generationState(submitted, initialData.sections);
 
@@ -201,6 +234,8 @@ export function useStrataShellController(
     localOnly,
     applyLocalOnlyMode,
     status,
+    queue,
+    download,
     flush,
     rename,
     reducedMotion,

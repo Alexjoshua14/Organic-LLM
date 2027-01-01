@@ -27,6 +27,8 @@ import {
   FIXTURE_RIPPLE_PREVIEW,
   FIXTURE_SHOPPING_LIST,
   FIXTURE_STATE_DIAGRAM,
+  FIXTURE_STRATA_PAGE,
+  FIXTURE_STRATA_SECTION,
 } from "@/lib/schemas/gen-ui/fixtures";
 
 export type GenUiShowcasePreset = {
@@ -60,6 +62,8 @@ export const GEN_UI_LAB_SHOWCASE_TYPES = [
   "hyp-graph",
   "audit-line",
   "preview-blob",
+  "strata-page",
+  "strata-section",
 ] as const satisfies ReadonlyArray<GenUIBlockType>;
 
 export type GenUiShowcaseType = (typeof GEN_UI_LAB_SHOWCASE_TYPES)[number];
@@ -69,6 +73,58 @@ export function isGenUiShowcaseType(type: string): type is GenUiShowcaseType {
 }
 
 const SHOWCASES: Record<GenUiShowcaseType, readonly GenUiShowcasePreset[]> = {
+  "strata-section": [
+    {
+      id: "refined",
+      name: "Refined",
+      intent: "Read the draft while work on other sections continues.",
+      block: FIXTURE_STRATA_SECTION,
+    },
+    {
+      id: "synthesis",
+      name: "Synthesis",
+      intent: "Show just the conclusion and next steps.",
+      block: { ...FIXTURE_STRATA_SECTION, section: "elaborated" },
+    },
+    {
+      id: "sources",
+      name: "Sources",
+      intent: "Read the original notes without opening the editor.",
+      block: { ...FIXTURE_STRATA_SECTION, section: "raw_text" },
+    },
+  ],
+  "strata-page": [
+    {
+      id: "sources",
+      name: "Sources",
+      intent: "Try editing a field note. Sample edits last only while this example is open.",
+      block: FIXTURE_STRATA_PAGE,
+    },
+    {
+      id: "refined",
+      name: "Refined",
+      intent: "Read a cleaned-up draft that keeps the observations intact.",
+      block: { ...FIXTURE_STRATA_PAGE, view: "refined" },
+    },
+    {
+      id: "compare",
+      name: "Compare",
+      intent: "Check the draft against the original notes.",
+      block: { ...FIXTURE_STRATA_PAGE, view: "compare" },
+    },
+    {
+      id: "synthesis",
+      name: "Synthesis",
+      intent: "Read a short account of the visit and the next experiment.",
+      block: { ...FIXTURE_STRATA_PAGE, view: "synthesis" },
+    },
+    {
+      id: "settings",
+      name: "Settings",
+      intent: "Set the structure and voice for this sample page.",
+      block: { ...FIXTURE_STRATA_PAGE, view: "settings" },
+    },
+  ],
   "answer-card": [
     {
       id: "full",

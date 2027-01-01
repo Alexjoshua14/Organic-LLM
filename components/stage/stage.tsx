@@ -375,6 +375,11 @@ export function StageView({
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest("[data-strata-editor]"))
+      )
+        return;
       if (event.key === "Escape") {
         setPanel(null);
         setSelectedId(null);
@@ -433,6 +438,8 @@ export function StageView({
       selectedId={selectedId}
       onArrange={arrangePiece}
       onChange={mutate}
+      focusedPieceId={pieceId}
+      onStrataView={jevStage ? selectView : undefined}
       pieceClassName={pieceClassName}
     />
   );

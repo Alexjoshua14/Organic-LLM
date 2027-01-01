@@ -7,6 +7,7 @@ import {
   STAGE_CONTENT_RECT,
   type StageState,
   STAGE_MAX_WIDGETS,
+  isStrataWidget,
   StageWidgetSchema,
   type StageOperation,
   type StageRect,
@@ -98,6 +99,12 @@ export function applyStageOperations(
       (widget) => widget.id === (operation.type === "upsert" ? operation.widget.id : operation.id)
     );
 
+    if (
+      operation.type === "upsert" &&
+      (isStrataWidget(operation.widget) || (index >= 0 && isStrataWidget(next[index])))
+    ) {
+      throw new StageLayoutError("Only a verified Strata tool can set a page reference");
+    }
     if (operation.type === "remove") {
       if (index < 0) throw new StageLayoutError("Widget does not exist");
       next.splice(index, 1);

@@ -1,6 +1,11 @@
 import type { DesignPlan } from "./agent";
-import { STAGE_CONTENT_RECT, type StageRect, type StageState, type StageWidget } from "./schema";
-
+import {
+  isStrataWidget,
+  STAGE_CONTENT_RECT,
+  type StageRect,
+  type StageState,
+  type StageWidget,
+} from "./schema";
 import {
   findStagePlacement,
   packedStageRect,
@@ -120,7 +125,13 @@ export function makeRoomForPieces(
   for (let index = 0; kept.length + incoming > STAGE_MAX_PIECES && index < kept.length; ) {
     const widget = kept[index];
 
-    if (touched.has(widget.id) || widget.kind === "collection" || widget.kind === "recall") index++;
+    if (
+      touched.has(widget.id) ||
+      widget.kind === "collection" ||
+      widget.kind === "recall" ||
+      isStrataWidget(widget)
+    )
+      index++;
     else kept.splice(index, 1);
   }
 
@@ -146,7 +157,10 @@ export function mergeStageDesignPlan(
   const kept = plan.fresh
     ? current.widgets.filter(
         (widget) =>
-          touched.has(widget.id) || widget.kind === "collection" || widget.kind === "recall"
+          touched.has(widget.id) ||
+          widget.kind === "collection" ||
+          widget.kind === "recall" ||
+          isStrataWidget(widget)
       )
     : current.widgets;
   const widgets = makeRoomForPieces(kept, created - removed, touched);
@@ -155,6 +169,13 @@ export function mergeStageDesignPlan(
   let retile = widgets.length < current.widgets.length;
 
   for (const [index, operation] of plan.operations.entries()) {
+    // A designer can arrange an editor, but cannot discard a live draft or replace its reference.
+    if (
+      operation.operation !== "move" &&
+      operation.targetId &&
+      widgets.some((widget) => widget.id === operation.targetId && isStrataWidget(widget))
+    )
+      continue;
     if (operation.operation === "remove") {
       const target = unchangedTarget(widgets, base, operation.targetId);
 

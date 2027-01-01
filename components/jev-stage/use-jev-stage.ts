@@ -112,6 +112,7 @@ export function useJevStage(): StageController & {
   tickets: ReadonlyMap<string, StageTicket>;
   ticketRoot: React.RefObject<HTMLDivElement | null>;
   setVisibleContent: (visible: string) => void;
+  visibleContent: string;
   historyState: JevStageBundle["stage"];
   asOf: ReadonlyMap<string, number>;
   syncFailure?: number;
@@ -832,6 +833,7 @@ export function useJevStage(): StageController & {
       state: stageWithTrackingNotices,
       ticketRoot,
       setVisibleContent,
+      visibleContent: visible,
       historyState: bundle.stage,
       asOf: sources.asOf,
       syncFailure: failedSince,
@@ -872,6 +874,7 @@ export function useJevStage(): StageController & {
     [
       bundle.stage,
       stageWithTrackingNotices,
+      visible,
       ticketRoot,
       sources.asOf,
       failedSince,
