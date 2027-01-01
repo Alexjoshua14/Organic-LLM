@@ -16,14 +16,14 @@ test("dots keep their original radius unless a weight is given", () => {
   );
 });
 
-test("dotWeight scales the radius and the glass bead with it, in both renderers", () => {
+test("both renderers scale the ink and leave the single glass layer to OrganicAgent", () => {
   const v0 = renderToString(<AgentDotGrid dotWeight={1.4} />);
   const physics = renderToString(<PhysicsAgentDotGrid dotWeight={1.4} onFailure={() => {}} />);
 
   for (const html of [v0, physics]) {
     expect(new Set(radii(html))).toEqual(new Set(["2.8"]));
-    expect(html).toContain('width="5.6"');
-    expect(html).toContain('x="-2.8"');
+    expect(radii(html)).toHaveLength(18);
+    expect(html).not.toContain("foreignObject");
   }
 });
 

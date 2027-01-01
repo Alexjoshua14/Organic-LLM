@@ -88,6 +88,44 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
   });
 }
 
+test("the Working dots stay visible in light mode at card and Stage sizes", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await openPage(page, false, "");
+  await page.getByRole("button", { name: "working" }).click();
+  const mark = page.getByRole("img", { name: "Garden identity mark" });
+
+  for (const size of [64, 252]) {
+    await page.locator("[data-holder]").evaluate((holder, width) => {
+      holder.style.width = holder.style.height = width + "px";
+    }, size);
+    // Chromium could wash out every dot even when the computed blur was correct.
+    // Compare the interior to the same tile's edge, excluding the border and corners.
+    const png = await mark.screenshot({ scale: "css" });
+    const contrast = await page.evaluate(
+      async (src) => {
+        const image = new Image();
+
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const ctx = canvas.getContext("2d")!;
+
+        ctx.drawImage(image, 0, 0);
+        const mid = Math.floor(image.width / 2);
+        const row = ctx.getImageData(0, mid, image.width, 1).data;
+
+        return row[4 * Math.round(image.width * 0.05)]! - row[4 * mid]!;
+      },
+      "data:image/png;base64," + png.toString("base64")
+    );
+
+    expect(contrast, `Center contrast at ${size}px`).toBeGreaterThan(12);
+  }
+});
+
 test("the center size clamps independently of the mark material", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openPage(page, false, "");

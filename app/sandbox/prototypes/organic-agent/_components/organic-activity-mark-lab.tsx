@@ -197,8 +197,7 @@ export function OrganicActivityMarkLab() {
               Organic Agent
             </h1>
             <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-              ActivityMark in every state. The same dots, seed, and glass, with room to study the
-              motion.
+              Compare the five states of OrganicAgent. Change the size to see how the blur scales.
             </p>
           </header>
 
@@ -348,9 +347,7 @@ export function OrganicActivityMarkLab() {
               <label className="min-w-0 text-[11px] text-muted-foreground">
                 <span className="flex items-center justify-between gap-2">
                   Backdrop blur
-                  <span className="tabular-nums text-foreground">
-                    {blurPercent}%
-                  </span>
+                  <span className="tabular-nums text-foreground">{blurPercent}%</span>
                 </span>
                 <input
                   className="mt-1 h-8 w-full cursor-pointer accent-accent sm:h-6"

@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { AGENT_DOTS, createDotAnimation, dotOpacity, dotRestScale } from "./agent-dot-grid-motion";
 
-import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
 type AgentDotGridProps = {
@@ -153,15 +152,6 @@ export function AgentDotGrid({
             }}
           >
             <circle fill="currentColor" r={2 * dotWeight} />
-            {/* SVG circles cannot paint the HTML glass primitive's background/backdrop. */}
-            <foreignObject
-              height={4 * dotWeight}
-              width={4 * dotWeight}
-              x={-2 * dotWeight}
-              y={-2 * dotWeight}
-            >
-              <div className={cn(glass(), "size-full rounded-full")} />
-            </foreignObject>
           </g>
         </g>
       ))}

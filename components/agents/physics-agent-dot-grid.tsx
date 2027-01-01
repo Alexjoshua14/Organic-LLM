@@ -12,7 +12,6 @@ import { AGENT_DOTS, dotOpacity, dotRestScale } from "./agent-dot-grid-motion";
 import { DotMorphPhysics } from "./dot-morph-physics";
 import { dotPhysicsScheduler } from "./dot-physics-scheduler";
 
-import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
 function PhysicsDot({
@@ -74,14 +73,6 @@ function PhysicsDot({
         }}
       >
         <circle fill="currentColor" r={2 * dotWeight} />
-        <foreignObject
-          height={4 * dotWeight}
-          width={4 * dotWeight}
-          x={-2 * dotWeight}
-          y={-2 * dotWeight}
-        >
-          <div className={cn(glass(), "size-full rounded-full")} />
-        </foreignObject>
       </g>
     </g>
   );

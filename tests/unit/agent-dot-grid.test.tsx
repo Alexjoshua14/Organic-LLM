@@ -96,7 +96,7 @@ test("the SVG has the requested 1/3/5/5/3/1 grid and stable server markup", () =
   const html = renderToString(<AgentDotGrid state="working" />);
   expect(html).toBe(renderToString(<AgentDotGrid state="idle" />));
   expect(html.match(/<circle /g)?.length).toBe(18);
-  expect(html.match(/organic-glass-smoke/g)?.length).toBe(18);
+  expect(html).not.toContain("organic-glass-smoke");
 });
 
 test("idle/working variance and every emitted size-opacity pair honor the common bounds", () => {
@@ -295,6 +295,7 @@ test("the glass cover and SVG fill one local stack; stored identity images remai
   expect(background.contains(noise)).toBe(true);
   expect(background.style.filter).toStartWith("blur(7.8125cqw)");
   const cover = mark.lastElementChild as HTMLElement;
+  expect(mark.querySelectorAll(".organic-glass-smoke")).toHaveLength(1);
   expect(cover.classList.contains("organic-glass-smoke")).toBe(true);
   expect(cover.classList.contains("inset-0")).toBe(true);
   expect(cover.style.zIndex).toBe("2");

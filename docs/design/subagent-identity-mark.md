@@ -110,9 +110,11 @@ the original reference values. Both targets and spring positions use the same bo
 instances rather than preserving hook state from an older effect dependency list.
 Normal runtime state changes preserve velocity and mounted cover identity.
 
-Dots have a native SVG circle and an embedded HTML `glass()` surface using
-`foreignObject`: HTML background/backdrop utilities do not paint SVG circles.
-Both scale together. At scale 1, opacity is .75. The same size variance drives opacity
+Both renderers draw native SVG circles under a single glass cover. Embedding
+another glass surface in each circle washed out the light Working state in Chromium
+as the mark grew. WebKit showed the underlying ink. The browser tests check the
+rendered contrast at card and Stage sizes as well as the computed filter.
+At scale 1, opacity is .75. The same size variance drives opacity
 piecewise toward .4 at scale .65 and .95 at scale 1.35, clamped at those limits.
 Keyframes pass through scale 1 when changing sides of that curve, keeping opacity
 linked correctly between targets as well as at the targets themselves.
