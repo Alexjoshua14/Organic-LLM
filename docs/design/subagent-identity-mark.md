@@ -60,13 +60,13 @@ cover in the same render. There is no separate glass state or state-change timer
 The top cover stays mounted at z-2 across state and renderer changes; its material
 comes from `components/agents/activity-mark-glass.ts`.
 
-| State | Material opacity | Blur at 64px | Share of width | Brightness | Tint |
-|-------|------------------|--------------|----------------|------------|------|
-| idle | 50% | 4.25px | 6.64% | 115% | Theme neutral |
-| working | 28% | 5px | 7.81% | 175% | Theme neutral with 8% Organic accent |
-| waiting | 67% | 4.25px | 6.64% | 170% | Theme neutral |
-| blocked | 10% | 5.5px | 8.59% | 200% | Theme neutral with 8% warm amber |
-| complete | 25% | 5.5px | 8.59% | 155% | Theme neutral |
+| State    | Material opacity | Blur at 64px | Share of width | Brightness | Tint                                 |
+| -------- | ---------------- | ------------ | -------------- | ---------- | ------------------------------------ |
+| idle     | 50%              | 4.25px       | 6.64%          | 115%       | Theme neutral                        |
+| working  | 28%              | 5px          | 7.81%          | 175%       | Theme neutral with 8% Organic accent |
+| waiting  | 67%              | 4.25px       | 6.64%          | 170%       | Theme neutral                        |
+| blocked  | 10%              | 5.5px        | 8.59%          | 200%       | Theme neutral with 8% warm amber     |
+| complete | 25%              | 5.5px        | 8.59%          | 155%       | Theme neutral                        |
 
 Opacity controls the material fill. Brightness affects the dots and grain below the cover.
 The cover writes the owned group's `filter` directly from each spring pose (blur
@@ -110,6 +110,12 @@ the original reference values. Both targets and spring positions use the same bo
 instances rather than preserving hook state from an older effect dependency list.
 Normal runtime state changes preserve velocity and mounted cover identity.
 
+The shared `AgentDotSurface` includes a transparent rectangle that spans the SVG
+viewBox. This keeps the drawing bounds at the tile edges as the outer circles move.
+When the bounds end inside the glow, [a partial WebKit repaint](https://bugs.webkit.org/show_bug.cgi?id=322424)
+can leave a straight seam through the blur. The rectangle adds no ink, stroke,
+animated property or frame callback. The rounded glass is the only rim.
+
 Both renderers draw native SVG circles under a single glass cover. Embedding
 another glass surface in each circle washed out the light Working state in Chromium
 as the mark grew. WebKit showed the underlying ink. The browser tests check the
@@ -142,12 +148,12 @@ server/client agreement. The explicit lab seeds still support controlled compari
 
 `OrganicAgent` passes its `state` to the dot grid.
 
-| Verb | Behavior | Approved timing and amplitude |
-|------|----------|-------------------------------|
-| `idle` | Independent smooth random size jitter | ±5–15%; 12–20s per eight-target cycle |
-| `working` | Faster, larger independent jitter | ±20–35%; 4.8–7.2s per eight-target cycle |
-| `waiting` | Shared slow breathing | ±10%; 5s cycle |
-| `blocked` | Alternating dot groups pulse with pauses | ±18%; 3.6s cycle |
+| Verb       | Behavior                                        | Approved timing and amplitude                    |
+| ---------- | ----------------------------------------------- | ------------------------------------------------ |
+| `idle`     | Independent smooth random size jitter           | ±5–15%; 12–20s per eight-target cycle            |
+| `working`  | Faster, larger independent jitter               | ±20–35%; 4.8–7.2s per eight-target cycle         |
+| `waiting`  | Shared slow breathing                           | ±10%; 5s cycle                                   |
+| `blocked`  | Alternating dot groups pulse with pauses        | ±18%; 3.6s cycle                                 |
 | `complete` | Center-out pulse, then individual resting sizes | +28%; 400ms, 20ms stagger per grid-cell distance |
 
 The first four verbs repeat. Randomized verbs resample every cycle. All keyframe

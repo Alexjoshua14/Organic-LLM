@@ -1,5 +1,5 @@
 {
   "title": "Organic keeps its look as it resizes",
-  "detail": "The blur on Organic and its specialists now follows the size of each mark. Jev Stage uses the same appearance as the full card in Subagent Lab, even while the layout changes.",
+  "detail": "Jev Stage uses the same appearance as the full card in Subagent Lab. The glow scales with each mark and extends across the whole tile as the dots move.",
   "path": "components/agents/organic-agent.tsx"
 }
