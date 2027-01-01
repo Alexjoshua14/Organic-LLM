@@ -18,7 +18,7 @@ import {
   type HttpChatTransportInitOptions,
   lastAssistantMessageIsCompleteWithToolCalls,
 } from "ai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit } from "lucide-react";
 import { AnimatePresence, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
@@ -73,6 +73,7 @@ import { threadTuningTokens } from "@/lib/thread-tuning/client-store";
 import { threadTuningMotionVars } from "@/lib/thread-tuning/motion";
 import { prefetchDissectionTitle } from "@/hooks/use-dissection-title";
 import { DISSECTION_CHAT_FADE_MS } from "@/lib/dissection/motion";
+import { INHERIT_COMPOSER_HEIGHT, publishComposerHeight } from "@/lib/dom/composer-clearance";
 import { createLogger } from "@/lib/logger";
 import { usePerfChatReady } from "@/hooks/use-perf-chat-ready";
 import { useChatVoiceSurface } from "@/hooks/use-chat-voice-surface";
@@ -123,6 +124,8 @@ import {
 import { useArcadiaMultitaskOptional } from "@/app/sandbox/arcadia/_components/multitask-context";
 import { onboardingActions } from "@/lib/onboarding/onboarding-actions";
 
+import "./composer-clearance.css";
+
 /** Optional overlays — loaded when opened so the first chat paint stays lean. */
 const ArcadiaChatSettingsDialog = dynamic(() =>
   import("./arcadia-chat-settings-dialog").then((m) => m.ArcadiaChatSettingsDialog)
@@ -133,9 +136,9 @@ const SideTicket = dynamic(() => import("./btw/side-ticket").then((m) => m.SideT
 const ThreadTuningPanel = dynamic(() =>
   import("./thread-tuning/thread-tuning-panel").then((m) => m.ThreadTuningPanel)
 );
-const MessageDissectionLayer = dynamic(() =>
-  import("./dissection/message-dissection-layer").then((m) => m.MessageDissectionLayer)
-);
+const loadMessageDissectionLayer = () =>
+  import("./dissection/message-dissection-layer").then((m) => m.MessageDissectionLayer);
+const MessageDissectionLayer = dynamic(loadMessageDissectionLayer);
 const PersonaStarters = dynamic(() =>
   import("@/components/personas/persona-starters").then((m) => m.PersonaStarters)
 );
@@ -270,7 +273,7 @@ export const Chat: React.FC<ChatProps> = ({
     if (!dock || !chat) return;
 
     const updateClearance = () => {
-      chat.style.setProperty("--arcadia-composer-height", `${dock.offsetHeight}px`);
+      publishComposerHeight(chat, dock.offsetHeight);
     };
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateClearance);
@@ -281,7 +284,7 @@ export const Chat: React.FC<ChatProps> = ({
 
     return () => {
       observer?.disconnect();
-      chat.style.removeProperty("--arcadia-composer-height");
+      publishComposerHeight(chat, null);
     };
   }, []);
   const reduceMotion = useReducedMotion();
@@ -930,7 +933,7 @@ export const Chat: React.FC<ChatProps> = ({
   const noopStop = useCallback(async () => {}, []);
 
   // Message dissection: a reply morphs into a card that takes the thread's space. The
-  // conversation stays mounted underneath (invisible, inert), so its scroll position survives.
+  // conversation stays mounted underneath (invisible, unreachable), so its scroll position survives.
   const conversationStageRef = useRef<HTMLDivElement | null>(null);
 
   usePerfChatReady({
@@ -961,6 +964,8 @@ export const Chat: React.FC<ChatProps> = ({
     const scroller = conversationScroller();
     const top = dissectScrollTopRef.current;
 
+    // Used once: a send also closes, and a kept position would pull the thread back to this reply.
+    dissectScrollTopRef.current = null;
     if (scroller && top != null && Math.abs(scroller.scrollTop - top) > 1) {
       scroller.scrollTop = top;
     }
@@ -969,14 +974,16 @@ export const Chat: React.FC<ChatProps> = ({
     );
   }, []);
   const finishCloseDissection = useCallback(() => setDissection(null), []);
+  // Every reply reads this, so it must not change when the card opens or closes.
   const dissectionControls = useMemo(
     () => ({
-      activeMessageId: dissection?.messageId ?? null,
       open: openDissection,
-      prefetch: (message: Pick<UIMessage, "id" | "parts">) =>
-        void prefetchDissectionTitle(id, message),
+      prefetch: (message: Pick<UIMessage, "id" | "parts">) => {
+        void loadMessageDissectionLayer().catch(() => undefined);
+        void prefetchDissectionTitle(id, message);
+      },
     }),
-    [dissection?.messageId, openDissection, id]
+    [openDissection, id]
   );
   const dissectionOpen = dissection?.phase === "open";
 
@@ -985,6 +992,7 @@ export const Chat: React.FC<ChatProps> = ({
     if (status === "submitted") requestCloseDissection();
   }, [status, requestCloseDissection]);
   useEffect(() => {
+    dissectScrollTopRef.current = null;
     setDissection(null);
   }, [id]);
 
@@ -1139,7 +1147,7 @@ export const Chat: React.FC<ChatProps> = ({
             <div
               ref={conversationStageRef}
               className={[
-                "relative min-h-0 w-full flex-1 flex-col",
+                "composer-clearance relative min-h-0 w-full flex-1 flex-col",
                 conversationHidden ? "hidden" : "flex",
               ].join(" ")}
               style={
@@ -1151,21 +1159,22 @@ export const Chat: React.FC<ChatProps> = ({
             >
               <Conversation
                 aria-hidden={conversationHidden || dissectionOpen || undefined}
-                inert={conversationHidden || dissectionOpen || undefined}
+                // An attribute, not a class: Chromium restyles the thread when its class changes.
+                data-dissection-thread={dissectionOpen ? "hidden" : "shown"}
+                // Not for the card: `inert` restyles every node in the thread on open and close.
+                inert={conversationHidden || undefined}
                 className={[
                   "flex-1",
                   "min-h-0",
                   "w-full",
                   overlayComposer
-                    ? "absolute inset-x-0 top-0 -bottom-[var(--arcadia-composer-height,0px)] [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
+                    ? "composer-clearance absolute inset-x-0 top-0 -bottom-[var(--arcadia-composer-height,0px)] [&_.conversation-scroll]:[scrollbar-gutter:auto]! [&_.conversation-scroll]:scroll-pb-(--arcadia-composer-height) [&_.conversation-scroll]:scroll-pt-[var(--arcadia-header-height,0px)]"
                     : "relative",
                   conversationHidden ? "hidden" : "flex",
                   "flex-col",
                   "items-center",
                   "overflow-x-hidden",
                   "overscroll-x-none",
-                  "dissection-fade",
-                  dissectionOpen ? "dissection-under" : "",
                 ].join(" ")}
               >
                 {experience === "arcadia" && id && !confineInMultitaskDashboard ? (
@@ -1192,7 +1201,7 @@ export const Chat: React.FC<ChatProps> = ({
                       contentClassName={
                         overlayComposer
                           ? [
-                              "pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
+                              "composer-clearance pb-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-sm))]",
                               // The multiagent header floats over the transcript on a phone: clear it,
                               // so the first message starts below it and later ones scroll under it.
                               // Never less than the thread's own top padding (pt-16) beside the chrome.
@@ -1234,23 +1243,51 @@ export const Chat: React.FC<ChatProps> = ({
                 <ConversationScrollButton
                   className={
                     overlayComposer
-                      ? "bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
+                      ? "composer-clearance bottom-[calc(var(--arcadia-composer-height,0px)+var(--spacing-inset-lg))]"
                       : "bottom-14"
                   }
+                  style={overlayComposer ? INHERIT_COMPOSER_HEIGHT : undefined}
                 />
               </Conversation>
-              {dissection ? (
-                <MessageDissectionLayer
-                  messageId={dissection.messageId}
-                  messages={transcript}
-                  overlayComposer={overlayComposer}
-                  phase={dissection.phase}
-                  stageRef={conversationStageRef}
-                  threadId={id}
-                  onClosed={finishCloseDissection}
-                  onRequestClose={requestCloseDissection}
-                />
-              ) : null}
+              {/*
+               * Always mounted, so the card never arrives or leaves as the thread's sibling: WebKit
+               * restyles every earlier sibling (here, the whole thread) when a last child changes.
+               */}
+              <div className="composer-clearance contents" data-dissection-host>
+                {dissectionOpen ? (
+                  // Takes the thread's pointer input while it is hidden, below the composer dock.
+                  <div
+                    aria-hidden
+                    className={[
+                      "absolute inset-x-0 top-0",
+                      overlayComposer
+                        ? "composer-clearance -bottom-(--arcadia-composer-height)"
+                        : "bottom-0",
+                    ].join(" ")}
+                    data-dissection-shield
+                    style={overlayComposer ? INHERIT_COMPOSER_HEIGHT : undefined}
+                  />
+                ) : null}
+                {/*
+                 * The card's code loads on first use. Without a boundary here the page's own takes
+                 * over: the thread flashes to its loading skeleton, and the card is revealed before
+                 * the stage it measures, so it is never placed.
+                 */}
+                <Suspense fallback={null}>
+                  {dissection ? (
+                    <MessageDissectionLayer
+                      messageId={dissection.messageId}
+                      messages={transcript}
+                      overlayComposer={overlayComposer}
+                      phase={dissection.phase}
+                      stageRef={conversationStageRef}
+                      threadId={id}
+                      onClosed={finishCloseDissection}
+                      onRequestClose={requestCloseDissection}
+                    />
+                  ) : null}
+                </Suspense>
+              </div>
             </div>
           </MessageDissectionProvider>
           <div

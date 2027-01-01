@@ -3,6 +3,20 @@ import type { UIMessage } from "ai";
 const PARAGRAPH =
   "Sunlight bends as it enters a raindrop, reflects off the back, and bends again on the way out. Each color leaves at its own angle, so each drop sends one color to your eye.";
 
+/** A long working thread: prose, lists, a table and code in every reply. */
+export const LONG_REPLY = [
+  "## How sunlight and raindrops create a rainbow",
+  ...Array.from({ length: 5 }, () => PARAGRAPH),
+  "### What each drop does",
+  ...Array.from(
+    { length: 8 },
+    (_, i) => `${i + 1}. **Step ${i + 1}** bends \`light\` by a small, *fixed* angle.`
+  ),
+  "\n| Color | Angle | Band |\n|---|---|---|\n| Red | 42 | Outer |\n| Green | 41 | Middle |\n| Violet | 40 | Inner |",
+  "```ts\nexport function angle(color: string) {\n  const angles: Record<string, number> = { red: 42, violet: 40 };\n\n  return angles[color] ?? 41;\n}\n```",
+  PARAGRAPH,
+].join("\n\n");
+
 /** The budget part a reply is saved with, so every section of the card has content to scroll. */
 const contextBudget = {
   modelId: "anthropic/claude-sonnet-5.6",
@@ -40,7 +54,7 @@ const contextBudget = {
 };
 
 /** Generate complete turns before the measured path. The database and browser use the same data. */
-export function arcadiaMessages(turns: number, paste = false): UIMessage[] {
+export function arcadiaMessages(turns: number, paste = false, long = false): UIMessage[] {
   function question(turn: number) {
     const title = `How does a rainbow form? Part ${turn + 1}`;
 
@@ -59,6 +73,8 @@ export function arcadiaMessages(turns: number, paste = false): UIMessage[] {
   }
 
   function answer(turn: number) {
+    if (long) return LONG_REPLY;
+
     const heading = "## How sunlight and raindrops create a rainbow";
 
     // Keep a rich reply beside the paste so this case exercises the full Markdown renderer.

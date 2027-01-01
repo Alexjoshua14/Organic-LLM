@@ -15,6 +15,7 @@ import {
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 import { followNearEnd } from "@/lib/dom/follow-near-end";
+import { keepEndInView } from "@/lib/dom/keep-end-in-view";
 import { rememberScrollTop } from "@/lib/dom/remember-scroll-top";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/third-party/ui/button";
@@ -155,6 +156,13 @@ export const ConversationContent = ({
   useLayoutEffect(() => {
     resizeRef.current = resize;
   }, [resize]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+
+    return scroller && content ? keepEndInView(scroller, content, state) : undefined;
+  }, [contentRef, scrollRef, state]);
 
   // The follower lets go on the smallest upward movement; this brings a nearby reader back.
   useLayoutEffect(() => {

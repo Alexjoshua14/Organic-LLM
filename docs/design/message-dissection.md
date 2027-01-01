@@ -21,9 +21,21 @@ into a card showing what went into it. The card covers:
 
 - The card takes the thread's column: the same `max-w-232` width and gutters as the
   conversation, measured from a hidden reference box rather than hard-coded.
-- The conversation stays mounted underneath with `opacity: 0`, `inert`, `aria-hidden`, no
-  selection and no pointer events, so its scroll position survives. The card sits above it in
-  its own layer.
+- The conversation stays mounted underneath, invisible and `aria-hidden`, so its scroll position
+  survives. The card sits above it in its own layer. A shield takes its pointer input, and focus
+  landing in it moves on to the card (or, going back, to the control before the thread).
+- **Hiding it must not restyle it.** A long thread is thousands of nodes, and restyling all of them
+  blocked both opening and closing (COA-1033). Three things do that, so avoid them on the thread:
+  - an inherited change: `inert`, `user-select`, `pointer-events`, and in WebKit `opacity: 0`
+    (hence `0.001`, with a clip once the fade ends)
+  - a class change on the thread, in Chromium: the typography plugin's `[class~="not-prose"] *`
+    makes any ancestor's class matter. State is `data-dissection-thread` instead.
+  - a new last sibling, in WebKit: Tailwind's `space-y-*` uses `:not(:last-child)`, which restyles
+    every earlier sibling. The card mounts inside an always-present `data-dissection-host`.
+- **The card has its own loading boundary.** Its code loads on first use. Without the boundary, the
+  first open suspended the whole page: the thread flashed to its loading skeleton and the card
+  stayed unplaced in the stage's corner.
+- The trade: Find and Select All can still reach the hidden thread's text, which `inert` prevented.
 - Shell chrome (sidebar trigger, control cluster, composer) does not move. The column uses
   `triggerInsetY` from `lib/layout/nav-chrome.ts` for the phone safe area and keeps the full
   `md:pt-16` band on desktop so a narrow card clears both corners and Arcadia's Multiagent button.
@@ -31,26 +43,27 @@ into a card showing what went into it. The card covers:
   higher puts its close button under the sidebar trigger. `tests/e2e/dissection.spec.ts` hit-tests
   the whole target from 320 to 1280 px and with a notch, in Chromium and WebKit.
 - Closing restores the scroll position recorded when the card opened, before the card springs
-  back, so it lands on its reply. Sending a message also closes it. On touch, a downward swipe
+  back, so it lands on its reply. The position is used once, so a later send stays at the end. Sending a message also closes it. On touch, a downward swipe
   on the header also dismisses (`DISSECTION_DISMISS_SWIPE_DISTANCE`).
 
 ## Motion
 
 - **Card geometry.** The card's position and size use the shared spring
   (`regular_spring_config` in `@organic-llm/morph-physics`), the same spring as the chat ↔ rabbit
-  hole morph. It opens from the reply's own box and returns to it on close.
+  hole morph. It opens from the reply's own box and returns to it on close. The solver splits long
+  frames into short steps, so slow frames can't throw the card off-screen (COA-994).
 - **Reduced motion.** The card appears and leaves in place.
 - **Section timing.** Sections arrive after the shell has mostly grown, one beat apart.
 
-| Constant (`lib/dissection/motion.ts`) | Value | Approved range | Why |
-|---|---|---|---|
-| `DISSECTION_CONTENT_DELAY_S` | 0.12s | 0.08–0.16s | Sections wait for the shell to grow |
-| `DISSECTION_SECTION_STAGGER_S` | 0.05s | 0.03–0.07s | Read as a set, not a list |
-| `DISSECTION_SECTION_ENTER_S` | 0.22s | 0.18–0.28s | Settle, don't slide |
-| `DISSECTION_CHAT_FADE_MS` | 200ms | 160–240ms | The thread hands over under the card |
-| `DISSECTION_CLOSE_MS` | 320ms | 260–380ms | Spring back onto the reply, then unmount |
-| `DISSECTION_TITLE_SWAP_S` | 0.18s | 0.12–0.22s | Heuristic → written title, a quiet crossfade |
-| `DISSECTION_DISMISS_SWIPE_DISTANCE` | 56 | 48–64 | Header swipe that dismisses without fighting scroll |
+| Constant (`lib/dissection/motion.ts`) | Value | Approved range | Why                                                 |
+| ------------------------------------- | ----- | -------------- | --------------------------------------------------- |
+| `DISSECTION_CONTENT_DELAY_S`          | 0.12s | 0.08–0.16s     | Sections wait for the shell to grow                 |
+| `DISSECTION_SECTION_STAGGER_S`        | 0.05s | 0.03–0.07s     | Read as a set, not a list                           |
+| `DISSECTION_SECTION_ENTER_S`          | 0.22s | 0.18–0.28s     | Settle, don't slide                                 |
+| `DISSECTION_CHAT_FADE_MS`             | 200ms | 160–240ms      | The thread hands over under the card                |
+| `DISSECTION_CLOSE_MS`                 | 320ms | 260–380ms      | Spring back onto the reply, then unmount            |
+| `DISSECTION_TITLE_SWAP_S`             | 0.18s | 0.12–0.22s     | Heuristic → written title, a quiet crossfade        |
+| `DISSECTION_DISMISS_SWIPE_DISTANCE`   | 56    | 48–64          | Header swipe that dismisses without fighting scroll |
 
 ## Title in under 125 ms
 

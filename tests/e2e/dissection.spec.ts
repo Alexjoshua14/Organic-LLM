@@ -215,6 +215,212 @@ test("a real touch drag scrolls the body and dismisses from the header", async (
   await expect(card(page)).toHaveCount(0);
 });
 
+/** Opens a reply's card without Playwright scrolling the page to its button first. */
+async function dissect(page: Page, id: string) {
+  await page.evaluate((messageId) => {
+    document
+      .querySelector<HTMLElement>(
+        `[data-dissect-origin="${messageId}"] [data-dissect-action] button`
+      )!
+      .click();
+  }, id);
+  await expect(closeButton(page)).toBeVisible();
+}
+
+test("opening and closing leaves every message's styles alone (COA-1033)", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 664 });
+  await openPage(page, false, "surface=arcadia&turns=20");
+  // What restyled the whole thread before: its class or `inert`, or a new last sibling beside it.
+  await page.evaluate(() => {
+    const threadRoot = document.querySelector<HTMLElement>("[data-dissection-thread]")!;
+    const seen: string[] = [];
+
+    Object.assign(window, { threadChanges: seen });
+    const record = (list: MutationRecord[]) =>
+      list.forEach((change) => seen.push(change.attributeName ?? change.type));
+
+    new MutationObserver(record).observe(threadRoot, {
+      attributes: true,
+      attributeFilter: ["class", "inert"],
+    });
+    new MutationObserver(record).observe(threadRoot.parentElement!, { childList: true });
+  });
+  await dissect(page, "reply-18");
+  await page.keyboard.press("Escape");
+  await expect(card(page)).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window as never as { threadChanges: [] }).threadChanges)
+  ).toEqual([]);
+
+  // And the cost itself, against restyling the thread on the same machine.
+  const cost = await page.evaluate(async () => {
+    const threadRoot = document.querySelector<HTMLElement>("[data-dissection-thread]")!;
+    const host = document.querySelector("[data-dissection-host]")!;
+    const message = document.querySelector("[data-dissect-origin]")!;
+    const time = async (change: () => void) => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const start = performance.now();
+
+      change();
+      message.getBoundingClientRect();
+
+      return performance.now() - start;
+    };
+    const whole = await time(() => (threadRoot.inert = true));
+
+    await time(() => (threadRoot.inert = false));
+    const open = await time(() => {
+      threadRoot.dataset.dissectionThread = "hidden";
+      host.append(document.createElement("p"));
+    });
+
+    return { open, whole };
+  });
+
+  expect(cost.open).toBeLessThan(cost.whole / 3);
+});
+
+test.describe("with a keyboard and mouse", () => {
+  // On a touch device Enter adds a line instead of sending.
+  test.use({ hasTouch: false });
+
+  test("a send after closing a card stays at the end of the thread (COA-1034)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 664 });
+    await openPage(page, false, "surface=aion&turns=10&stream=1");
+    await page.locator('[data-dissect-origin="reply-2"]').scrollIntoViewIfNeeded();
+    await dissect(page, "reply-2");
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toHaveCount(0);
+    await thread(page).evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await page.waitForTimeout(500);
+    // Painted position, frame by frame: the scroller's own `scrollTop` answers with the position
+    // last asked for (lib/dom/remember-scroll-top.ts).
+    await page.evaluate(() => {
+      const reply = document.querySelector('[data-dissect-origin="reply-2"]')!;
+      const end = reply.getBoundingClientRect().top;
+      const jump = { px: 0 };
+      const sample = () => {
+        jump.px = Math.max(jump.px, reply.getBoundingClientRect().top - end);
+        requestAnimationFrame(sample);
+      };
+
+      Object.assign(window, { jump });
+      requestAnimationFrame(sample);
+    });
+    await page.locator("[data-arcadia-chat-root] [contenteditable='true']").last().focus();
+    await page.keyboard.type("hello");
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-dissect-origin="reply-live"]')).toBeVisible();
+
+    expect(
+      await page.evaluate(() => (window as never as { jump: { px: number } }).jump.px)
+    ).toBeLessThan(100);
+  });
+});
+
+test("the hidden thread takes no pointer input and no focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDissection(page, "surface=arcadia");
+  const inThread = () =>
+    page.evaluate(() => Boolean(document.activeElement?.closest("[data-dissection-thread]")));
+  const hits = await thread(page).evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    let count = 0;
+
+    for (let x = box.left + 2; x < box.right; x += 40) {
+      for (let y = box.top + 2; y < box.bottom; y += 40) {
+        if (node.contains(document.elementFromPoint(x, y))) count += 1;
+      }
+    }
+
+    return count;
+  });
+
+  expect(hits).toBe(0);
+  await expect(closeButton(page)).toBeFocused();
+  // Back from the card goes to the control before the thread; forward again returns to the card.
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>("[data-dissection-thread] button")!.focus()
+  );
+  expect(await inThread()).toBe(false);
+  await expect(closeButton(page)).not.toBeFocused();
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>("[data-dissection-thread] button")!.focus()
+  );
+  await expect(closeButton(page)).toBeFocused();
+});
+
+/** How far the card is from the column it should fill, on its worst side. */
+function offColumn(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector("[data-message-dissection]")!.getBoundingClientRect();
+    const column = document
+      .querySelector("[data-dissection-layer] > [aria-hidden] > div")!
+      .getBoundingClientRect();
+
+    return Math.round(
+      Math.max(
+        Math.abs(box.top - column.top),
+        Math.abs(box.left - column.left),
+        Math.abs(box.width - column.width),
+        Math.abs(box.height - column.height)
+      )
+    );
+  });
+}
+
+test.describe("with motion", () => {
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  for (const surface of ["chat", "arcadia"]) {
+    test(`${surface}: the first open fills the column and never shows the page's skeleton`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openPage(page, false, `surface=${surface}&loading=1`);
+      await expect(page.locator('[data-dissect-origin="reply-3"]')).toBeVisible();
+      await page.evaluate(() => {
+        const seen = { skeleton: false };
+
+        Object.assign(window, { seen });
+        new MutationObserver(() => {
+          if (document.querySelector("[data-page-loading]")) seen.skeleton = true;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await dissect(page, "reply-3");
+      await expect.poll(() => offColumn(page), { timeout: 15_000 }).toBeLessThanOrEqual(1);
+      expect(
+        await page.evaluate(
+          () => (window as never as { seen: { skeleton: boolean } }).seen.skeleton
+        )
+      ).toBe(false);
+    });
+  }
+
+  test("the card settles on its column even when frames are slow (COA-994)", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 664 });
+    await openPage(page, false, "surface=arcadia");
+    // Hold every frame past the ~64ms at which one integration step per frame diverged.
+    await page.evaluate(() => {
+      const block = () => {
+        const until = performance.now() + 90;
+
+        while (performance.now() < until);
+        requestAnimationFrame(block);
+      };
+
+      requestAnimationFrame(block);
+    });
+    await dissect(page, "reply-3");
+
+    await expect.poll(() => offColumn(page), { timeout: 15_000 }).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(500);
+    expect(await offColumn(page)).toBeLessThanOrEqual(1);
+  });
+});
+
 for (const [width, surface] of [
   [478, "chat"],
   [478, "arcadia"],

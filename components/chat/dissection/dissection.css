@@ -4,19 +4,27 @@
   background: rgb(var(--cl-lumen));
 }
 
-/* The conversation stays mounted under the card: invisible, inert and unselectable. */
-.dissection-under {
-  opacity: 0;
-  user-select: none;
-  pointer-events: none;
-}
-
-.dissection-fade {
+/*
+ * The conversation stays mounted under the card, invisible. Use only properties its descendants
+ * don't inherit: `inert`, `user-select` and `pointer-events` restyle every node of a long thread,
+ * and so does an opacity of exactly 0 in WebKit. The clip stops it painting once it has faded.
+ * The shield and focus guard keep it out of reach. Measurements: docs/design/message-dissection.md.
+ */
+[data-dissection-thread] {
   transition: opacity var(--dissection-chat-fade-ms) ease-out;
 }
 
+[data-dissection-thread="hidden"] {
+  clip-path: inset(100%);
+  opacity: 0.001;
+  transition:
+    opacity var(--dissection-chat-fade-ms) ease-out,
+    clip-path 0s linear var(--dissection-chat-fade-ms);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dissection-fade {
+  [data-dissection-thread],
+  [data-dissection-thread="hidden"] {
     transition: none;
   }
 }
