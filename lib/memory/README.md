@@ -43,4 +43,5 @@ Run `bun run test:unit` and `bun run test:integration` using the standard preloa
 | Real controls with fictional responses | `tests/integration/memory-lens.test.ts` and `tests/integration/delphi-memory-receipts.test.ts` |
 | Review proposals and offline evaluation | `tests/unit/memory-dream-review.test.ts` and `tests/unit/memory-evaluation-*.test.ts` |
 | Admin page, run store, artifacts, export and read-only chat | `tests/integration/admin-memory-evals.test.ts` and `tests/unit/admin-memory-evals.test.tsx` |
+| Serialized Gateway provider and retention restrictions with intercepted network calls | `tests/integration/memory-evaluation-gateway.test.ts` |
 | Feedback and independent retention | `tests/unit/memory-feedback*.test.ts*` and `scripts/test-memory-feedback-db.sh` |
