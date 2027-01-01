@@ -48,11 +48,15 @@ const PieceContent = memo(
     widget,
     onChange,
     strataFocused,
+    strataVisible,
+    onArrange,
     onStrataView,
   }: {
     widget: Widget;
     onChange?: (operations: StageOperation[]) => Promise<boolean>;
     strataFocused: boolean;
+    strataVisible: boolean;
+    onArrange: (id: string) => void;
     onStrataView?: (view: StageView) => void;
   }) {
     return (
@@ -84,6 +88,8 @@ const PieceContent = memo(
                     widgetId: widget.id,
                     title: widget.title,
                     focused: strataFocused,
+                    visible: strataVisible,
+                    arrange: () => onArrange(widget.id),
                     select: onStrataView,
                   }
                 : undefined
@@ -101,6 +107,8 @@ const PieceContent = memo(
       JSON.stringify({ ...b.widget, rect: undefined, layouts: undefined }) &&
     a.onChange === b.onChange &&
     a.strataFocused === b.strataFocused &&
+    a.strataVisible === b.strataVisible &&
+    a.onArrange === b.onArrange &&
     a.onStrataView === b.onStrataView
 );
 
@@ -137,7 +145,10 @@ export const StageWidget = memo(function StageWidget({
       className={cn(
         "stage-piece",
         className,
-        isStrataWidget(widget) && strataFocused && "max-md:h-full"
+        isStrataWidget(widget) &&
+          (strataFocused
+            ? "max-md:h-full"
+            : "max-md:has-[[data-strata-reader]]:h-[calc(50%_-_var(--spacing)*2)] max-md:has-[[data-strata-reader]]:min-h-40")
       )}
       data-kind={widget.kind}
       data-selected={selected}
@@ -186,6 +197,8 @@ export const StageWidget = memo(function StageWidget({
           widget={stored ?? widget}
           onChange={onChange}
           strataFocused={strataFocused}
+          strataVisible={!hidden && isStrataWidget(widget)}
+          onArrange={onSelect}
           onStrataView={onStrataView}
         />
       </div>

@@ -2,6 +2,8 @@ import { buildStrataPageDefaults } from "@/lib/schemas/strata";
 import { newSource } from "@/lib/strata/editor-sources";
 import { buildCorpusFromTextSources, setTextSourcesInContentJson } from "@/lib/strata/text-sources";
 
+export const SAMPLE_STRATA_NOTE_ID = "6c721a9b-c196-45b6-afbd-ec9d546a4e20";
+
 /** A new in-memory notebook for each example. Never resolve a gallery reference against storage. */
 export function sampleStrataPage() {
   const page = buildStrataPageDefaults("local-gallery", "Garden field notes");
@@ -23,6 +25,7 @@ export function sampleStrataPage() {
     ),
   ];
 
+  sources[1]!.id = SAMPLE_STRATA_NOTE_ID;
   page.sections.raw_text.content = buildCorpusFromTextSources(sources);
   page.sections.raw_text.contentJson = setTextSourcesInContentJson(null, sources);
   page.sections.refined_text.content =

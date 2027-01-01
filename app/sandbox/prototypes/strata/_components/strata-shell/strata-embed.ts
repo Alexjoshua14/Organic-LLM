@@ -5,6 +5,8 @@ import type { StrataPageWithSections, StrataSectionKey } from "@/lib/schemas/str
 
 import { createContext, useContext } from "react";
 
+import { glass } from "@/components/design-system/primitives";
+
 export type StrataEmbed =
   | { kind: "sample"; view: StrataStartView }
   | {
@@ -12,7 +14,8 @@ export type StrataEmbed =
       view: StrataStartView;
       displayRequestId?: string;
       active: boolean;
-      readSection?: (section: StrataSectionKey) => void;
+      sourceId?: string;
+      readSection?: (section: StrataSectionKey, sourceId?: string) => void;
       retry: () => void;
       onTitleChange?: (title: string) => void;
       previousSynced?: StrataPageWithSections;
@@ -23,3 +26,10 @@ export type StrataEmbed =
 
 export const StrataEmbedContext = createContext<StrataEmbed | null>(null);
 export const useStrataEmbed = () => useContext(StrataEmbedContext);
+
+/** The section piece shares the editor's glass without mounting its document context. */
+export function useStrataGlass(sectionPiece = false) {
+  const embed = useStrataEmbed();
+
+  return embed || sectionPiece ? glass() : glass({ opaque: true });
+}

@@ -120,6 +120,7 @@ function LivePage({
             active: focused,
             view,
             displayRequestId: block.displayRequestId,
+            sourceId: host.sourceId,
             readSection: host.readSection,
             previousSynced: opened.previousSynced,
             reviewDevice: opened.reviewDevice,

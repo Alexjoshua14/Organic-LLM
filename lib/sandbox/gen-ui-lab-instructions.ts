@@ -177,10 +177,10 @@ function tipPartsFor(type: GenUIBlockType): InstructionParts {
   if (tip) return splitInstruction(tip.slice(tip.indexOf(":") + 1));
   if (type === "strata-section") {
     return {
-      use: "Read just one saved section on Jev Stage while other parts of the page can change.",
+      use: "Read one saved section or notepad on Jev Stage while other parts of the page can change.",
       notFor: "Editing the document or inventing a reference in `render_gen_ui`.",
-      example: "Show only the refined draft of my garden survey.",
-      how: "Use `read_strata_page` with `showOnStage` set to `section` and the requested section key. Omit `showOnStage` for background reads.",
+      example: "Show just the note about Friday’s experiment.",
+      how: "Use `read_strata_page` with `showOnStage` set to `section` and a section key. Use `elaborated` for Synthesis. For one note, find its ID with `listSources`, then pass `raw_text` and `sourceId`. Request each page in the same turn to read them together. Omit `showOnStage` for background reads.",
     };
   }
   if (type === "strata-page") {

@@ -19,11 +19,16 @@ export const StrataPageBlockSchema = z.strictObject({
   view: z.enum(["sources", "refined", "compare", "synthesis", "settings"]),
 });
 
-export const StrataSectionBlockSchema = z.strictObject({
-  ...reference,
-  type: z.literal("strata-section"),
-  section: StrataSectionKeySchema,
-});
+export const StrataSectionBlockSchema = z
+  .strictObject({
+    ...reference,
+    type: z.literal("strata-section"),
+    section: StrataSectionKeySchema,
+    sourceId: z.uuid().optional(),
+  })
+  .refine(({ sourceId, section }) => !sourceId || section === "raw_text", {
+    message: "A notepad belongs to Sources.",
+  });
 
 export type StrataPageBlock = z.infer<typeof StrataPageBlockSchema>;
 export type StrataSectionBlock = z.infer<typeof StrataSectionBlockSchema>;

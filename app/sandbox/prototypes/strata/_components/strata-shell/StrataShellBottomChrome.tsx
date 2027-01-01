@@ -15,9 +15,8 @@ import {
   TextAlignStart,
 } from "lucide-react";
 
-import { useStrataEmbed } from "./strata-embed";
+import { useStrataEmbed, useStrataGlass } from "./strata-embed";
 
-import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
   DropdownMenu,
@@ -49,6 +48,7 @@ export function StrataShellBottomChrome({
   onStop: () => void;
 }) {
   const embed = useStrataEmbed();
+  const surface = useStrataGlass();
   // Short pieces need the same height before and after the first keystroke.
   const action = cn("min-h-11 rounded-full", embed && "@max-lg:size-11 @max-lg:shrink-0");
   const actionLabel = embed ? "sr-only @lg:not-sr-only" : undefined;
@@ -72,7 +72,7 @@ export function StrataShellBottomChrome({
     >
       <nav
         className={cn(
-          glass({ opaque: true }),
+          surface,
           "flex max-w-full items-center gap-inline-sm rounded-full p-1",
           embed && "@max-xs:gap-0 @max-xs:p-0.5"
         )}

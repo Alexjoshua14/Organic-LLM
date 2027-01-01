@@ -29,12 +29,7 @@ import {
   JEV_STAGE_RESPOND_OUTPUT_BUDGET_USD,
 } from "./constants";
 import { strataResultPreview } from "./strata-result";
-import {
-  currentStrataReceipts,
-  placeStrataPiece,
-  strataCapacityNote,
-  type StrataReceipt,
-} from "./strata-piece";
+import { currentStrataReceipts, placeStrataPieces, type StrataReceipt } from "./strata-piece";
 import { cacheByProvider, finishModelCall, markFirstToken, replyAfterLastCorrection, startCallClock } from "./trace";
 import {
   contextManifest,
@@ -343,17 +338,12 @@ export function applyJevRespondEffects(args: {
     state = { ...state, nextModel: modelForTier(effects.nextTier) };
     changed = true;
   }
-  for (const receipt of effects.strataReceipts ?? []) {
-    const next = placeStrataPiece(state, receipt, settings?.presentation);
+  if (effects.strataReceipts?.length) {
+    const placed = placeStrataPieces(state, effects.strataReceipts, settings?.presentation);
 
-    if (next) {
-      changed ||= next !== state;
-      state = next;
-    } else {
-      const note = strataCapacityNote(receipt);
-
-      if (!notes.includes(note)) notes.push(note);
-    }
+    changed ||= placed.state !== state;
+    state = placed.state;
+    notes.push(...placed.notes);
   }
 
   return {

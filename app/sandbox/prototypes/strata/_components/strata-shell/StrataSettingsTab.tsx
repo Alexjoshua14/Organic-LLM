@@ -11,11 +11,10 @@ import { SectionCard } from "../SectionCard";
 
 import { StrataSourceComposerOptions } from "./StrataSourceComposerOptions";
 import { getSectionLabels } from "./strata-shell-model";
-import { useStrataEmbed } from "./strata-embed";
+import { useStrataEmbed, useStrataGlass } from "./strata-embed";
 
 import { Textarea } from "@/components/third-party/ui/textarea";
 import { Switch } from "@/components/design-system/switch";
-import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
 
 export function StrataSettingsTab({
@@ -37,13 +36,14 @@ export function StrataSettingsTab({
   const storage = useId();
   const device = useId();
   const sample = useStrataEmbed()?.kind === "sample";
+  const surface = useStrataGlass();
 
   return (
     <div className="min-h-0 space-y-stack-lg overflow-y-auto overscroll-y-contain pb-inset-lg">
       {!sample && (
         <div
           className={cn(
-            glass({ opaque: true }),
+            surface,
             "flex items-start gap-inline-md rounded-2xl p-inset-lg sm:p-inset-xl"
           )}
         >

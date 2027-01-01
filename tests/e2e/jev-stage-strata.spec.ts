@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { buildComponentPage } from "../fixtures/component-browser";
 
@@ -23,6 +23,11 @@ const stats = (page: Page) =>
   );
 const publish = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("fixture-save")));
+
+async function expectStageGlass(surface: Locator) {
+  await expect(surface).toHaveClass(/\borganic-glass-smoke\b/);
+  await expect(surface).toHaveClass(/\bbg-background\/30\b/);
+}
 
 async function showBoard(page: Page) {
   const tools = button(page, "Stage tools");
@@ -50,6 +55,7 @@ for (const [width, height] of [
     await openPage(page, width === 320, "");
     await expect(note(page)).toBeVisible();
     const root = page.locator("[data-strata-editor]");
+    await expectStageGlass(root.locator('[aria-label="Source editor"]').first());
     await expect(root.getByRole("button", { name: "All pieces" })).toHaveCount(0);
     await expect(root.getByRole("link", { name: /Strata/ })).toHaveCount(0);
     const nav = root.getByRole("navigation", { name: "Page views" });
@@ -138,6 +144,7 @@ test("typing, select all, save and return to the board keep the correct editor",
   await expect(field).toBeHidden();
   await page.keyboard.press("Control+Alt+b");
   expect((await stats(page)).assistants).toBe(0);
+  await expectStageGlass(button(page, "Open Strata page, Garden field notes"));
   await button(page, "Open Strata page, Garden field notes").click();
   await expect(field).toHaveValue(draft);
   await button(page, "Settings").click();
@@ -273,6 +280,7 @@ test("Refined stays open and keeps its scroll position while other sections chan
   const reader = page.getByRole("region", { name: "Refined", exact: true });
   const article = reader.locator("article");
 
+  await expectStageGlass(reader);
   await expect(article).toContainText("Field observations");
   await expect(reader.getByRole("heading", { name: "Garden field notes" })).toBeVisible();
   await expect(reader.getByText(/^Refined( draft)?$/)).toHaveCount(0);
@@ -304,6 +312,264 @@ test("Refined stays open and keeps its scroll position while other sections chan
   await button(page, "Synthesis").click();
   await expect(page.getByText("Saturday’s visit")).toBeVisible();
   expect((await stats(page)).editors).toBe(1);
+});
+
+for (const [state, width, blur, opacity] of [
+  ["idle", 800, 4.25, 50],
+  ["working", 1440, 5, 28],
+] as const) {
+  test(`Jev uses the full Lab card's ${state} settings at every mark size`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openPage(page, true, state === "working" ? "section&working" : "section");
+    const marks = page.locator(".stage-agent-mark, .stage-subagent-mark");
+    await expect(marks).toHaveCount(state === "working" ? 2 : 1);
+    for (const mark of await marks.all()) {
+      await expect(mark).toHaveAttribute("data-activity-state", state);
+      await expect(mark.locator("[data-activity-layer=underlay]")).toHaveCount(0);
+      await expect(mark.locator("svg circle")).toHaveCount(18);
+      const actual = await mark.evaluate((element) => {
+        const backdrop = element.querySelector("[data-activity-layer=backdrop]")!;
+        const glass = element.querySelector("[data-activity-layer=glass]")!;
+        const filter = getComputedStyle(backdrop).filter;
+        const alpha = getComputedStyle(glass).getPropertyValue("--activity-glass-opacity");
+
+        return {
+          blur:
+            Number.parseFloat(filter.slice("blur(".length)) /
+            backdrop.getBoundingClientRect().width,
+          opacity: Number.parseFloat(alpha),
+        };
+      });
+
+      expect(actual.blur).toBeCloseTo(blur / 64, 4);
+      expect(actual.opacity).toBeCloseTo(opacity);
+    }
+  });
+}
+
+test("narrow reader headers keep both titles and actions on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await openPage(page, true, "section&pair");
+  const headers = page.locator("[data-strata-reader-actions]");
+  await expect(headers).toHaveCount(2);
+  await expect(headers.locator("h2")).toHaveText(["Garden field notes", "Orchard journal"]);
+  await headers.first().hover();
+  await expect(page.locator(".stage-piece-actions:visible")).toHaveCount(0);
+  const measurements = await headers.evaluateAll((elements) =>
+    elements.map((el) => {
+      const title = el.querySelector("h2")!;
+      const [expand, menu] = [...el.querySelectorAll("button")].map((button) =>
+        button.getBoundingClientRect()
+      );
+      const card = el.closest("section")!.getBoundingClientRect();
+      const text = title.getBoundingClientRect();
+      return {
+        fits: title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight,
+        height: text.height,
+        line: parseFloat(getComputedStyle(title).lineHeight),
+        centered: Math.abs((text.top + text.bottom - menu!.top - menu!.bottom) / 2),
+        right: card.right - menu!.right,
+        distance: menu!.x - expand!.x,
+        separate: text.right <= expand!.x && expand!.right <= menu!.x && menu!.right <= card.right,
+      };
+    })
+  );
+  for (const item of measurements) {
+    expect(item.fits && item.separate).toBe(true);
+    expect(item.height).toBeCloseTo(item.line);
+    expect(item.centered).toBeLessThan(1);
+    expect(item.right).toBeLessThan(item.line);
+    expect(item.distance).toBeGreaterThanOrEqual(44);
+  }
+  expect(measurements[0]!.right).toBeCloseTo(measurements[1]!.right);
+  expect(measurements[0]!.distance).toEqual(measurements[1]!.distance);
+  const trigger = headers.first().getByRole("button", { name: "Section actions" });
+  await trigger.press("Enter");
+  for (const name of ["Open editor", "Arrange", "Copy Markdown", "Download Markdown"]) {
+    await expect(page.getByRole("menuitem", { name })).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  const title = headers.first().getByRole("heading");
+  const initial = await trigger.boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-rename")));
+  await expect(title).toHaveAttribute("title", /watering the west beds$/);
+  expect(
+    await title.evaluate(
+      (el) => el.scrollWidth > el.clientWidth && el.scrollHeight <= el.clientHeight
+    )
+  ).toBe(true);
+  expect(await trigger.boundingBox()).toEqual(initial);
+});
+
+test("two readers keep independent scroll, size and focus through a save and a narrow window", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 900 });
+  await openPage(page, false, "section&pair&long");
+  const readers = page.locator("[data-strata-reader]:visible");
+  const left = readers.first();
+  const right = readers.nth(1);
+  await expect(left).toContainText("Field observations");
+  await expect(right).toContainText("Pollinator count");
+  await expect(page.locator("[data-strata-editor]")).toHaveCount(0);
+  await expect(page.getByText(/^Refined( draft)?$/)).toHaveCount(0);
+  const geometry = () =>
+    readers.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { x, y, width, height, right, bottom } = node.getBoundingClientRect();
+        const composer = document.querySelector(".stage-core-input")!.getBoundingClientRect();
+        return {
+          x,
+          y,
+          width,
+          height,
+          right,
+          bottom,
+          fits:
+            node.scrollWidth === node.clientWidth &&
+            right <= window.innerWidth &&
+            bottom <= composer.top,
+        };
+      })
+    );
+  const [a, b] = await geometry();
+  expect(a!.fits && b!.fits).toBe(true);
+  expect(a!.right).toBeLessThan(b!.x);
+  expect(a!.y).toBeCloseTo(b!.y);
+  const scrollTop = (index: number) =>
+    readers
+      .nth(index)
+      .locator("article")
+      .evaluate((el) => el.parentElement!.scrollTop);
+  await left.locator("article").evaluate((el) => {
+    el.parentElement!.scrollTop = 245;
+  });
+  await expect.poll(() => scrollTop(0)).toBe(245);
+  expect(await scrollTop(1)).toBe(0);
+  await left.getByRole("button", { name: "Section actions" }).click();
+  await page.getByRole("menuitem", { name: "Arrange", exact: true }).click();
+  const inspector = page.getByRole("dialog", { name: "Arrange Garden field notes" });
+  await expect(inspector.getByLabel("Title")).toHaveCount(0);
+  await inspector.getByLabel("Width").fill("9");
+  await inspector.getByLabel("Height").fill("15");
+  await button(page, "Place it").click();
+  await expect(inspector).toBeHidden();
+  const [smaller, untouched] = await geometry();
+  expect(smaller!.width).toBeLessThan(a!.width);
+  expect(smaller!.height).toBeLessThan(a!.height);
+  expect(untouched).toEqual(b!);
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-refine")));
+  await expect(left).toContainText("The seedlings have recovered.");
+  expect(await geometry()).toEqual([smaller!, untouched!]);
+  expect(await scrollTop(0)).toBe(245);
+  await button(page, "Open Strata page, Orchard journal").click();
+  await expect(readers).toHaveCount(1);
+  await expect(readers).toContainText("Pollinator count");
+  await showBoard(page);
+  await expect(readers).toHaveCount(2);
+  expect(await scrollTop(0)).toBe(245);
+  expect(await stats(page)).toMatchObject({ loads: 3, editors: 0, saves: 0 });
+  for (const width of [800, 610, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 600 : 824 });
+    await expect
+      .poll(async () => {
+        const [first, second] = await geometry();
+        return (
+          first!.fits &&
+          second!.fits &&
+          (width >= 768 ? first!.right < second!.x : first!.bottom < second!.y)
+        );
+      })
+      .toBe(true);
+    await expect(right.getByRole("button", { name: /Open Strata page/ })).toBeInViewport();
+  }
+  await page.setViewportSize({ width: 1512, height: 900 });
+  await right.getByRole("button", { name: "Section actions" }).click();
+  await page.getByRole("menuitem", { name: "Open editor" }).click();
+  await expect(button(page, "Refined")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-strata-editor]")).toContainText("Pollinator count");
+  expect(await stats(page)).toMatchObject({ editors: 1, saves: 0 });
+});
+
+test("the editor follows a resized piece on a wide screen and keeps its active note", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 900 });
+  await openPage(page, false, "empty");
+  const content = "Leaves appeared on the east side.";
+  await note(page).fill(content);
+  const editor = page.locator("[data-strata-editor]");
+  const start = await editor.boundingBox();
+  const arrange = button(page, "Arrange Garden field notes");
+  await arrange.click();
+  const inspector = page.getByRole("dialog", { name: "Arrange Garden field notes" });
+  await inspector.getByLabel("Width").fill("8");
+  await inspector.getByLabel("Height").fill("15");
+  await button(page, "Place it").click();
+  await expect(inspector).toBeHidden();
+  await expect(note(page)).toHaveValue(content);
+  const resized = await editor.boundingBox();
+  expect(resized!.width).toBeLessThan(start!.width / 2);
+  expect(resized!.height).toBeLessThan(start!.height);
+  await expect
+    .poll(() =>
+      editor.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        return [
+          ...el.querySelectorAll('[aria-label="Page views"] button, button[title="Update"]'),
+        ].every((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.width > 0 &&
+            rect.x >= bounds.x &&
+            rect.right <= bounds.right &&
+            rect.bottom <= bounds.bottom &&
+            button.contains(
+              document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+            )
+          );
+        });
+      })
+    )
+    .toBe(true);
+  await button(page, "Settings").click();
+  await expect(page.getByLabel("Structure and style")).toBeVisible();
+  await button(page, "Sources").click();
+  await expect(note(page)).toHaveValue(content);
+  await showBoard(page);
+  await button(page, "Open Strata page, Garden field notes").click();
+  await expect(note(page)).toHaveValue(content);
+  expect((await editor.boundingBox())!.width).toBeCloseTo(resized!.width);
+  expect((await stats(page)).editors).toBe(1);
+});
+
+test("Synthesis and a single notepad open without surrounding sections", async ({ page }) => {
+  await page.setViewportSize({ width: 610, height: 824 });
+  await openPage(page, false, "section&synthesis");
+  const reader = page.locator("[data-strata-reader]");
+  await expect(reader).toContainText("Two beds, two watering schedules");
+  await expect(reader).not.toContainText("Field observations");
+  expect(await stats(page)).toMatchObject({ reads: ["elaborated"], editors: 0 });
+  await openPage(page, true, "section&notepad");
+  await expect(reader).toContainText("Friday’s experiment");
+  await expect(reader).toContainText("Try a thin layer of mulch");
+  await expect(page.getByText("West bed at noon")).toHaveCount(0);
+  await expect(page.getByText("Open question")).toHaveCount(0);
+  expect(await stats(page)).toMatchObject({ reads: ["raw_text"], editors: 0 });
+  await button(page, "Open editor").click();
+  await expect(note(page)).toHaveValue(/Try a thin layer of mulch/);
+  await note(page).fill("Updated the second note.");
+  await button(page, "Read one section").click();
+  await page.getByRole("menuitem", { name: "This notepad" }).click();
+  await expect(reader).toContainText("Updated the second note.");
+  await expect(reader).not.toContainText("West bed at noon");
+  await expect(reader).not.toContainText("Open question");
+  expect(await stats(page)).toMatchObject({
+    editors: 1,
+    saves: 1,
+    lastSave: expect.stringContaining("West bed at noon"),
+  });
 });
 
 test("a repeated request switches the same piece, including on a phone", async ({ page }) => {
@@ -371,6 +637,21 @@ test("a single document can switch to one saved section and back without losing 
   await expect(page.getByText("Saturday’s visit")).toBeVisible();
 });
 
+test("a phone gallery jump reaches the section without stopping on the intervening editor", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, true, "gallery");
+  const navigation = page.getByRole("navigation", { name: "Gallery sections" });
+  const section = navigation.getByRole("button", { name: "Strata section", exact: true });
+
+  await section.click();
+  await expect(page.locator("[data-strata-reader] article")).toBeInViewport();
+  await expect(section).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("[data-strata-editor]")).toHaveCount(0);
+  expect(await stats(page)).toMatchObject({ loads: 0, saves: 0, assistants: 0 });
+});
+
 test("the gallery edits a temporary sample, including in condensed mode", async ({ page }) => {
   await openPage(page, false, "gallery");
   const list = page.getByRole("navigation", { name: "Gen UI archetypes" });
@@ -393,7 +674,19 @@ test("the gallery edits a temporary sample, including in condensed mode", async 
   await expect(page.getByText("Two beds, two watering schedules")).toBeVisible();
   await expect(button(page, "Listen")).toHaveCount(0);
   await list.getByRole("button", { name: /^Strata section/ }).click();
-  await expect(page.locator("[data-strata-reader]")).toContainText("Field observations");
+  const reader = page.locator("[data-strata-reader]");
+  const next = page
+    .locator('[data-archetype="strata-section"]')
+    .getByRole("button", { name: "Next state" });
+  await expect(reader).toContainText("Field observations");
+  await next.click();
+  await expect(reader).toContainText("Two beds, two watering schedules");
+  await next.click();
+  await expect(reader).toContainText("West bed at noon");
+  await next.click();
+  await expect(reader).toContainText("Friday’s experiment");
+  await expect(reader).not.toContainText("West bed at noon");
+  await expect(reader).not.toContainText("Open question");
   await expect(page.locator("[data-strata-editor]")).toHaveCount(0);
   await expect(button(page, "Open editor")).toHaveCount(0);
   await expect(button(page, "Generate with AI")).toBeDisabled();

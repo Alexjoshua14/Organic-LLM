@@ -439,6 +439,10 @@
 .stage-piece[hidden] {
   display: none;
 }
+/* The reader puts Arrange inside its own menu. Keep the fallback for loading and errors. */
+.stage-piece:has([data-strata-reader-actions]) > .stage-piece-actions {
+  display: none;
+}
 /* Arrival: a piece fades up when it mounts or comes out of hiding (a designer result, a tab or
    scene change). Same entrance timing as the grid; opacity and transform only. */
 @keyframes stage-piece-in {

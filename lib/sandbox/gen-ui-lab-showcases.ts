@@ -7,6 +7,8 @@
 import type { GenUIBlock } from "@/lib/schemas/gen-ui";
 import type { GenUIBlockType } from "@/lib/schemas/gen-ui/shared";
 
+import { SAMPLE_STRATA_NOTE_ID } from "./gen-ui-strata-sample";
+
 import {
   FIXTURE_ANSWER_CARD,
   FIXTURE_AUDIO_SNIPPET,
@@ -91,6 +93,12 @@ const SHOWCASES: Record<GenUiShowcaseType, readonly GenUiShowcasePreset[]> = {
       name: "Sources",
       intent: "Read the original notes without opening the editor.",
       block: { ...FIXTURE_STRATA_SECTION, section: "raw_text" },
+    },
+    {
+      id: "notepad",
+      name: "One notepad",
+      intent: "Read a single saved note without opening the surrounding sources.",
+      block: { ...FIXTURE_STRATA_SECTION, section: "raw_text", sourceId: SAMPLE_STRATA_NOTE_ID },
     },
   ],
   "strata-page": [

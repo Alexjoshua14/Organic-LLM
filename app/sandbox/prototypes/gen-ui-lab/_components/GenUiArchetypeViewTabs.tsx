@@ -74,10 +74,7 @@ export function GenUiArchetypeViewTabs({
 
       <TabsContent
         value="component"
-        className={cn(
-          "mt-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
-          documentPreview && "flex flex-1 flex-col"
-        )}
+        className={cn("organic-focus mt-0", documentPreview && "flex flex-1 flex-col")}
       >
         {condensedPreview || sizeControl ? (
           <label className="mb-stack-sm flex flex-wrap items-center justify-between gap-inline-sm text-sm text-muted-foreground">
@@ -102,10 +99,7 @@ export function GenUiArchetypeViewTabs({
         </section>
       </TabsContent>
 
-      <TabsContent
-        value="instructions"
-        className="mt-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-      >
+      <TabsContent value="instructions" className="organic-focus mt-0">
         {doc ? (
           <GenUiInstructionPanel doc={doc} />
         ) : (

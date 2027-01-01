@@ -2,6 +2,7 @@ import type { StrataBlock, StrataStartView } from "@/lib/schemas/gen-ui/strata-p
 import type { StrataSectionKey } from "@/lib/schemas/strata";
 import type { StagePresentation } from "@/lib/stage/view-schema";
 
+import { STAGE_OVERVIEW } from "@/lib/stage/placements";
 import {
   findStagePlacement,
   initializeStageViewLayouts,
@@ -20,7 +21,10 @@ export type StrataReceipt = {
   pageId: string;
   revision: number;
   title: string;
-} & ({ show: "section"; section: StrataSectionKey } | { show?: "editor"; view: StrataStartView });
+} & (
+  | { show: "section"; section: StrataSectionKey; sourceId?: string }
+  | { show?: "editor"; view: StrataStartView }
+);
 
 // Only a local tool can issue a receipt. Preparation reads, failed saves and
 // requests superseded by a correction must never open a document.
@@ -66,7 +70,7 @@ export function placeStrataPiece(
   const block: StrataBlock = keepReading
     ? { ...existing.block, revision }
     : receipt.show === "section"
-      ? { ...ref, type: "strata-section", section: receipt.section }
+      ? { ...ref, type: "strata-section", section: receipt.section, sourceId: receipt.sourceId }
       : { ...ref, type: "strata-page", view: receipt.view };
   const reserved = stageReservedRects(state);
   const free =
@@ -109,4 +113,53 @@ export function strataCapacityNote(receipt: StrataReceipt) {
   const message = "Remove a piece to make room on Stage.";
 
   return receipt.show ? message : "The page was saved. " + message;
+}
+
+/** Multiple explicit section requests share the board. Ordinary reads and writes never opt in. */
+export function placeStrataPieces(
+  initial: StageState,
+  receipts: readonly StrataReceipt[],
+  presentation: StagePresentation | undefined = initial.presentation
+) {
+  let state = initial;
+  const opened = new Set<string>();
+  const notes = new Set<string>();
+
+  for (const receipt of receipts) {
+    const next = placeStrataPiece(state, receipt, presentation);
+
+    if (!next) {
+      notes.add(strataCapacityNote(receipt));
+      continue;
+    }
+    state = next;
+    if (receipt.show === "section") opened.add(receipt.pageId);
+    if (receipt.show === "editor") opened.delete(receipt.pageId);
+  }
+  const readers = state.widgets.filter(
+    (widget) => isStrataWidget(widget) && opened.has(widget.block.pageId)
+  );
+
+  if (readers.length > 1 && readers.some((reader) => reader.id === state.viewCommand?.target.id)) {
+    // An existing note can otherwise leave the pair in diagonal cells. Preserve the
+    // overview when already side by side and always leave individual layouts intact.
+    const ordered = [...readers, ...state.widgets.filter((widget) => !readers.includes(widget))];
+    const together = readers[0]!.rect.y === readers[1]!.rect.y;
+
+    state = {
+      ...state,
+      widgets: together
+        ? ordered
+        : ordered.map((widget, index) => ({
+            ...widget,
+            rect: packedStageRect(index, ordered.length),
+          })),
+      ...(presentation
+        ? { presentation: { ...presentation, view: STAGE_OVERVIEW, page: 0, reading: false } }
+        : {}),
+      viewCommand: { id: crypto.randomUUID(), target: STAGE_OVERVIEW },
+    };
+  }
+
+  return { state, notes: [...notes] };
 }

@@ -91,7 +91,7 @@ export const GEN_UI_LAB_ARCHETYPE_HINTS: Record<GenUIBlockType, string> = {
   "preview-blob": "low-cost https graphic preview before a full render",
   "strata-page":
     "native Strata notebook with sources, draft, comparison, synthesis and settings. Select the sample only",
-  "strata-section": "read a single saved section of a Strata page. Select the sample only",
+  "strata-section": "read one saved section or notepad from a Strata page. Select the sample only",
 };
 
 function labArchetypeList(): string {

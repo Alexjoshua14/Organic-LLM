@@ -11,10 +11,15 @@ import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
 import { Sidebar, SidebarTrigger } from "@/components/third-party/ui/sidebar";
 import { emptyJevStageBundle } from "@/lib/jev-stage/schema";
 import { JEV_STAGE_CHANGED_EVENT } from "@/lib/jev-stage/approval-schema";
-import { placeStrataPiece } from "@/lib/jev-stage/strata-piece";
+import {
+  placeStrataPiece,
+  placeStrataPieces,
+  type StrataReceipt,
+} from "@/lib/jev-stage/strata-piece";
 import { FIXTURE_STRATA_PAGE } from "@/lib/schemas/gen-ui/fixtures";
 import { buildDefaultBlockMap } from "@/lib/sandbox/gen-ui-lab";
-import { sampleStrataPage } from "@/lib/sandbox/gen-ui-strata-sample";
+import { sampleStrataPage, SAMPLE_STRATA_NOTE_ID } from "@/lib/sandbox/gen-ui-strata-sample";
+import { findStrataSource } from "@/lib/strata/text-sources";
 import { buildStrataPageDefaults } from "@/lib/schemas/strata";
 
 const params = new URLSearchParams(location.search);
@@ -26,6 +31,10 @@ const data = params.has("empty")
 let revision = 1;
 
 data.page = { ...data.page, id: pageId, revision, owner_id: crypto.randomUUID() };
+const second = buildStrataPageDefaults(crypto.randomUUID(), "Orchard journal");
+second.page = { ...second.page, revision, owner_id: data.page.owner_id };
+second.sections.refined_text.content =
+  "## Pollinator count\n\nThe first apple blossoms opened this week. We counted more bees in the morning than in the afternoon.\n\n## Next visit\n\nCount visits on the east and west rows for ten minutes each. Record wind speed and temperature.";
 bundle.stage.messages = [
   {
     id: crypto.randomUUID(),
@@ -55,15 +64,47 @@ if (params.has("section")) {
           `### Visit ${i + 1}\n\nLook for signs of new growth. Check moisture before watering.`
       ).join("\n\n");
   }
-  bundle.stage = placeStrataPiece(bundle.stage, {
-    pageId,
-    title: data.page.title,
-    revision,
-    show: "section",
-    section: "refined_text",
-  })!;
+  const requests: StrataReceipt[] = [
+    {
+      pageId,
+      title: data.page.title,
+      revision,
+      show: "section",
+      section: params.has("notepad")
+        ? "raw_text"
+        : params.has("synthesis")
+          ? "elaborated"
+          : "refined_text",
+      sourceId: params.has("notepad") ? SAMPLE_STRATA_NOTE_ID : undefined,
+    },
+  ];
+  if (params.has("pair")) {
+    requests.push({
+      pageId: second.page.id,
+      title: second.page.title,
+      revision,
+      show: "section",
+      section: "refined_text",
+    });
+  }
+  bundle.stage = placeStrataPieces(bundle.stage, requests).state;
   bundle.stage.revision++;
 } else if (!params.has("before")) publish("sources");
+
+if (params.has("working")) {
+  bundle.stage.subagents = [
+    {
+      id: crypto.randomUUID(),
+      name: "Lyra",
+      goal: "Review the garden notes",
+      status: "working",
+      startedAt: new Date().toISOString(),
+      result: null,
+      memory: false,
+      webSearch: false,
+    },
+  ];
+}
 const stats = {
   loads: 0,
   reads: [] as StrataSectionKey[],
@@ -76,30 +117,35 @@ const stats = {
 Object.assign(window, {
   fixtureStats: stats,
   __fixtureActions: {
-    openStageStrataPage(id: string, section?: StrataSectionKey) {
+    openStageStrataPage(id: string, section?: StrataSectionKey, sourceId?: string) {
       stats.loads++;
+      const current = id === bundle.stage.widgets[1]?.id ? second : data;
       if (params.has("offline") && stats.loads === 2) throw new Error("Disconnected");
       if (
         params.has("missing") ||
         (params.has("revoked") && stats.loads > 1) ||
         (params.has("retry") && stats.loads === 1) ||
-        id !== bundle.stage.widgets[0]?.id
+        !bundle.stage.widgets.some((widget) => widget.id === id)
       )
         return null;
 
       if (section) {
         stats.reads.push(section);
+        const selected = current.sections[section];
+        const source = sourceId ? findStrataSource(selected.contentJson, sourceId) : undefined;
+        if (sourceId && !source) return null;
         return {
-          pageId,
-          title: data.page.title,
+          pageId: current.page.id,
+          title: current.page.title,
           section,
-          revision,
-          content: data.sections[section].content,
+          revision: current.page.revision,
+          ...(source && { sourceId, sourceTitle: source.title }),
+          content: source?.body ?? selected.content,
           readOnly: params.has("preview"),
         };
       }
       stats.editors++;
-      return { initialData: structuredClone(data), readOnly: params.has("preview") };
+      return { initialData: structuredClone(current), readOnly: params.has("preview") };
     },
     saveStrataChangesAction(changes: StrataChanges) {
       stats.saves++;
@@ -147,6 +193,12 @@ for (const show of ["section", "editor"] as const) {
 window.addEventListener("fixture-refine", () => {
   data.page.revision = ++revision;
   data.sections.refined_text.content += "\n\n## Sunday update\n\nThe seedlings have recovered.";
+  publish("sources");
+  window.dispatchEvent(new Event(JEV_STAGE_CHANGED_EVENT));
+});
+window.addEventListener("fixture-rename", () => {
+  data.page.revision = ++revision;
+  data.page.title = "Garden field notes from a season of planting and watering the west beds";
   publish("sources");
   window.dispatchEvent(new Event(JEV_STAGE_CHANGED_EVENT));
 });

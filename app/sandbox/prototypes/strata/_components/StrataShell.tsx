@@ -18,6 +18,7 @@ import { useStrataEmbed } from "./strata-shell/strata-embed";
 
 import { Button } from "@/components/third-party/ui/button";
 import { needsCondensedDraft } from "@/lib/schemas/strata";
+import { parseTextSourcesFromContentJson } from "@/lib/strata/text-sources";
 import { PageContentFrame } from "@/components/layout/page-content-frame";
 import { cn } from "@/lib/utils";
 
@@ -57,7 +58,15 @@ export function StrataShell({
   const onTitleChange = embed?.kind === "stage" ? embed.onTitleChange : undefined;
   const [renaming, setRenaming] = useState(false);
   const [downloaded, setDownloaded] = useState<StrataPageWithSections>();
-  const [selectedSource, selectSource] = useState<string>();
+  const requestedSource = embed?.kind === "stage" ? embed.sourceId : undefined;
+  const [selectedSource, selectSource] = useState(requestedSource);
+  const visibleSources =
+    embed?.kind === "stage" && shell.activeTab === "source" && shell.sourceDocLayout !== "refined"
+      ? parseTextSourcesFromContentJson(shell.sections.raw_text.contentJson)
+      : [];
+  const activeSource = selectedSource
+    ? visibleSources.find((source) => source.id === selectedSource)
+    : visibleSources[0];
   // Set until Sources has opened an empty source.
   const [adding, setAdding] = useState(false);
   // Outlives the import fields, which unmount in every other view.
@@ -73,6 +82,10 @@ export function StrataShell({
     setAdding(true);
   }, [setActiveTab, setSourceDocLayout]);
   const finishAdding = useCallback(() => setAdding(false), []);
+
+  useEffect(() => {
+    if (requestedSource) selectSource(requestedSource);
+  }, [requestedSource]);
 
   useEffect(() => {
     onTitleChange?.(shell.page.title);
@@ -116,6 +129,7 @@ export function StrataShell({
     >
       <StrataShellHeader
         title={shell.page.title}
+        sourceId={activeSource?.id}
         pageId={shell.page.id}
         localOnly={shell.localOnly}
         status={shell.status}

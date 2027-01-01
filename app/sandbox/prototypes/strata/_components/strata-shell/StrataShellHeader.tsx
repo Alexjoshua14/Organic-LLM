@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 export function StrataShellHeader({
   title,
+  sourceId,
   pageId,
   status,
   localOnly,
@@ -35,6 +36,7 @@ export function StrataShellHeader({
   onRenaming,
 }: {
   title: string;
+  sourceId?: string;
   pageId: string;
   status: { download?: () => void; state: SourceSaveState; message: string };
   localOnly: boolean;
@@ -98,6 +100,16 @@ export function StrataShellHeader({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="rounded-xl p-inset-sm">
+            {sourceId && (
+              <DropdownMenuItem
+                className="min-h-11"
+                onSelect={async () => {
+                  if (await onSave()) embed.readSection?.("raw_text", sourceId);
+                }}
+              >
+                This notepad
+              </DropdownMenuItem>
+            )}
             {STRATA_SECTION_ORDER.map((section) => (
               <DropdownMenuItem
                 key={section}

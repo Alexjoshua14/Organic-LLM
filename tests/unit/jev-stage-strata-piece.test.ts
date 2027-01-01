@@ -132,6 +132,65 @@ test("the same piece can show one section and update it without taking the reade
   ).toMatchObject({ id: piece.id, block: { type: "strata-page", view: "sources" } });
 });
 
+test("two explicit readers share the board and resizing never changes a private reference", () => {
+  const first = {
+    pageId: save.pageId,
+    title: save.title,
+    revision: 1,
+    show: "section" as const,
+    section: "refined_text" as const,
+  };
+  const second = { ...first, pageId: crypto.randomUUID(), title: "Orchard" };
+  const display = (requests: StrataReceipt[]) =>
+    applyJevRespondEffects({
+      state: emptyStageState(),
+      requestId: crypto.randomUUID(),
+      effects: { ...emptyJevRespondEffects(), strataReceipts: requests },
+      settings: {
+        presentation: {
+          view: { kind: "organic", id: null },
+          width: 1400,
+          height: 880,
+          composerHeight: 90,
+        },
+      },
+    }).state;
+  const overview = { kind: "overview" as const, id: null };
+  const pair = display([first, second, { ...save, revision: 2 }]);
+  expect(pair.viewCommand?.target).toEqual(overview);
+  expect(pair.presentation?.view).toEqual(overview);
+  expect(StageStateSchema.safeParse(pair).success).toBe(true);
+  expect(pair.widgets).toHaveLength(2);
+  const [left, right] = pair.widgets;
+  expect(left!.rect.x + left!.rect.w).toBeLessThan(right!.rect.x);
+  expect(left!.rect.y).toEqual(right!.rect.y);
+  expect(left).toMatchObject({
+    block: { pageId: first.pageId, revision: 2, type: "strata-section" },
+  });
+  const smaller = { ...left!.rect, w: left!.rect.w - 2, h: left!.rect.h - 3 };
+  const move = { type: "move" as const, id: left!.id, rect: smaller, view: overview };
+  const resized = applyStageOperations(pair.widgets, [move]);
+  expect(resized[0]).toEqual({ ...left!, rect: smaller });
+  expect(resized[1]).toEqual(right!);
+  expect(() => applyStageOperations(pair.widgets, [{ ...move, rect: right!.rect }])).toThrow();
+  const refreshed = placeStrataPiece({ ...pair, widgets: resized }, { ...save, revision: 3 })!;
+  expect(refreshed.widgets[0]?.rect).toEqual(smaller);
+  expect(refreshed.viewCommand).toBe(pair.viewCommand);
+  expect(display([first, first]).viewCommand?.target.kind).toBe("piece");
+  const prior = display([{ ...save, pageId: crypto.randomUUID(), title: "Prior" }]);
+  const combined = applyJevRespondEffects({
+    state: prior,
+    requestId: crypto.randomUUID(),
+    effects: { ...emptyJevRespondEffects(), strataReceipts: [first, second] },
+  }).state;
+  expect(combined.widgets[0]!.rect.y).toEqual(combined.widgets[1]!.rect.y);
+  expect(combined.widgets[2]).toMatchObject({ id: prior.widgets[0]!.id, title: "Prior" });
+  validateStageLayouts(combined.widgets);
+  expect(display([first, second, { ...save, show: "editor" }]).viewCommand?.target.kind).toBe(
+    "piece"
+  );
+});
+
 test("source edits need review and section references cannot be minted through gen UI tools", () => {
   const policy = createJevApprovalPolicy("openai/gpt-5-mini", "Add a note to Strata.");
 
@@ -150,7 +209,14 @@ test("source edits need review and section references cannot be minted through g
     "refined",
     "synthesis",
     "sources",
+    "notepad",
   ]);
+  const sourceId = crypto.randomUUID();
+  expect(safeParseGenUIBlock({ ...section, sourceId }).ok).toBe(false);
+  expect(safeParseGenUIBlock({ ...section, section: "raw_text", sourceId }).ok).toBe(true);
+  expect(safeParseGenUIBlock({ ...section, section: "raw_text", sourceId: "unknown" }).ok).toBe(
+    false
+  );
 });
 
 test("a full board keeps all pieces and reports the saved page", () => {

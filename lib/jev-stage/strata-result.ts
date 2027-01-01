@@ -10,7 +10,7 @@ const document = page.extend({
 });
 const labels = new Map([
   ["raw_text", "Sources"],
-  ["refined_text", "Refined draft"],
+  ["refined_text", "Refined"],
   ["elaborated", "Synthesis"],
 ]);
 

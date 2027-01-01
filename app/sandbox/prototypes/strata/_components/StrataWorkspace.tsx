@@ -13,7 +13,7 @@ import {
 } from "react";
 import { PanelRight, X } from "lucide-react";
 
-import { useStrataEmbed } from "./strata-shell/strata-embed";
+import { useStrataEmbed, useStrataGlass } from "./strata-shell/strata-embed";
 
 import {
   Dialog,
@@ -22,7 +22,6 @@ import {
   DialogTitle,
 } from "@/components/third-party/ui/dialog";
 import { Button } from "@/components/third-party/ui/button";
-import { glass } from "@/components/design-system/primitives";
 import {
   STRATA_ASSISTANT_SIDE_BY_SIDE_MIN_WIDTH_PX,
   strataUsesSideBySideAssistant,
@@ -105,6 +104,7 @@ export function StrataWorkspace({
   const [requested, setOpen] = useState(false);
   const embed = useStrataEmbed();
   const embedded = !!embed;
+  const surface = useStrataGlass();
   const active = embed?.kind !== "stage" || embed.active;
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -190,7 +190,7 @@ export function StrataWorkspace({
           <aside
             id={assistantId}
             aria-label="Strata assistant"
-            className={cn(glass({ opaque: true }), strataWorkspaceChrome.aside)}
+            className={cn(surface, strataWorkspaceChrome.aside)}
           >
             <div className={cn(strataWorkspaceChrome.asideHeader, embedded && "pr-11")}>
               <span className="truncate text-sm font-medium">{agentPanelTitle ?? "Assistant"}</span>

@@ -229,6 +229,70 @@ test("preparation reads stay silent and showing one section sends only that sect
   expect(receipts.size).toBe(2);
 });
 
+test("one saved notepad resolves by ID and never falls back to a sibling or the whole corpus", async () => {
+  const receipts = new Map<string, StrataReceipt>();
+  const read = (await createJevAppTools(ownerId, bundle.stage, receipts)).read_strata_page!
+    .execute!;
+  const other = newSource("user_text", "Same title", "A sibling note.");
+  const selected = newSource("user_text", "Same title", "Only this text.");
+  const raw = document.sections.raw_text;
+  raw.content = buildCorpusFromTextSources([other, selected]);
+  raw.contentJson = { textSources: [other, selected] };
+  const args = { pageId, section: "raw_text", sourceId: selected.id } as const;
+  const show = { ...args, showOnStage: "section" };
+  const index = await read({ pageId, listSources: true }, toolOptions("index"));
+  expect(index).toMatchObject({ sections: [], sources: [{ id: other.id }, { id: selected.id }] });
+  expect(JSON.stringify(index)).not.toContain("text.");
+  const preparation = await read(args, toolOptions("prepare"));
+  expect(preparation).toMatchObject({ sections: [{ key: "raw_text", content: selected.body }] });
+  expect(JSON.stringify(preparation)).not.toContain(other.id);
+  expect(receipts.size).toBe(0);
+  for (const change of [
+    { sourceId: crypto.randomUUID() },
+    { sourceId: "" },
+    { section: "elaborated" },
+    { listSources: true },
+    { showOnStage: "editor" },
+  ]) {
+    expect(await read({ ...show, ...change }, toolOptions("bad"))).toMatchObject({ ok: false });
+  }
+  const display = await read(show, toolOptions("note"));
+  expect(JSON.stringify(display)).not.toContain(selected.body);
+  expect(receipts.size).toBe(1);
+  bundle.stage = placeStrataPiece(bundle.stage, receipts.get("note")!)!;
+  const piece = bundle.stage.widgets[0]!;
+  expect(piece).toMatchObject({ block: { type: "strata-section", ...args } });
+  expect(JSON.stringify(piece)).not.toContain(selected.body);
+  const load = spyOn(workspace, "loadStrataDocument").mockResolvedValue({
+    initialData: document,
+    dbAvailable: true,
+  });
+  restores.push(
+    load,
+    spyOn(lab, "requireLabAccess").mockResolvedValue({ clerkUserId, sbUserId: ownerId }),
+    spyOn(preview, "isStrataPreviewReadOnly").mockReturnValue(false)
+  );
+  expect(await openStageStrataPage(piece.id, "elaborated", selected.id)).toBeNull();
+  expect(await openStageStrataPage(piece.id, "raw_text", "")).toBeNull();
+  expect(load).not.toHaveBeenCalled();
+  const readNote = () => openStageStrataPage(piece.id, "raw_text", selected.id);
+  expect(await readNote()).toEqual({
+    ...args,
+    title,
+    revision: 0,
+    sourceTitle: selected.title,
+    content: selected.body,
+    readOnly: false,
+  });
+  raw.contentJson = { textSources: [selected, other, selected] };
+  expect(await readNote()).toBeNull();
+  expect(await read(show, toolOptions("duplicate"))).toMatchObject({ ok: false });
+  raw.contentJson = { textSources: [other] };
+  expect(await readNote()).toBeNull();
+  expect(await read(show, toolOptions("gone"))).toMatchObject({ ok: false });
+  expect(receipts.size).toBe(1);
+});
+
 test("source saves preserve sibling notes, blocks and preferences and refuse destructive changes", async () => {
   const save = spyOn(pages, "upsertStrataSection").mockResolvedValue(1);
   const readOnly = spyOn(preview, "isStrataPreviewReadOnly").mockReturnValue(false);
