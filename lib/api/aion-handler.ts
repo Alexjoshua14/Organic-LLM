@@ -25,7 +25,7 @@ import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
 import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { MemoryConflict } from "@/lib/memory/lifecycle/state";
-import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
+import { turnDeclinesMemory, withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { getStrataPageById } from "@/data/supabase/strata";
@@ -135,7 +135,10 @@ export function createAionHandler(deps: AionDeps) {
       return new Response("User not found in supabase", { status: 404 });
     }
     const sbUserId = sbUserIdResult.data;
-    const permit = await (deps.permit ?? memoryPermit)(sbUserId, parseResult.data.memory === true);
+    const permit = await (deps.permit ?? memoryPermit)(
+      sbUserId,
+      parseResult.data.memory === true && !turnDeclinesMemory(message)
+    );
     const memoryEnabled = !!permit;
     const planGate = await deps.requirePlanBudget?.({ clerkUserId: clerkUser.userId, sbUserId });
 

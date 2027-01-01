@@ -197,6 +197,25 @@ describe("Private evaluation surfaces", () => {
     for (const query of queries.slice(1)) expect(query).toContainEqual(["eq", "id", id]);
   });
 
+  test("losing admin access during a read suppresses history, metadata, artifacts and exports", async () => {
+    results.push({ data: [saved] });
+    for (const load of [
+      () => list(read()),
+      () => detail(read(), context),
+      () => artifact(read(), at("0")),
+      () => download(read(), context),
+    ]) {
+      if (!results.length) readSaved();
+      gate.mockResolvedValueOnce(admin).mockResolvedValueOnce(null);
+      const response = await load();
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("Content-Disposition")).toBeNull();
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(await response.text()).not.toContain(id);
+    }
+  });
+
   test("past dataset revisions remain readable from their own serialized evidence", async () => {
     const prior = JSON.parse(JSON.stringify(saved));
     prior.artifact.metadata.fixtureVersion = "previous-built-in-suite";

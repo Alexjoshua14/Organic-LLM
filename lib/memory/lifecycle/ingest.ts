@@ -3,15 +3,16 @@ import "server-only";
 import type { UIMessage } from "ai";
 import type { MemoryFence, MemoryRecord, MemorySource } from "./state";
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { generateText, Output } from "ai";
 import { z } from "zod";
 
 import { readMemoryFence } from "./authority";
 import { guardMemoryDispatch } from "./dispatch";
-import { requireCurrentMemory } from "./state";
+import { MemoryConflict, requireCurrentMemory } from "./state";
 import { lifecycle } from "./service";
+import { declinesMemory } from "./transcript";
 import { toMemoryItem } from "./index-store";
 
 import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
@@ -38,7 +39,9 @@ export function userEvidence(messages: UIMessage[]) {
       .join("\n")
       .trim();
 
-    return text && text.length <= 12000 ? [{ messageId: message.id, text }] : [];
+    return text && text.length <= 12000 && !declinesMemory(text)
+      ? [{ messageId: message.id, text }]
+      : [];
   });
 }
 
@@ -73,7 +76,7 @@ async function propose(owner: string, fence: MemoryFence, text: string) {
 // Source identity, not a user's words, survives in the idempotency key. The same event cannot
 // recreate a removed row, including after Memory is turned off and back on.
 export function sourceId(owner: string, source: MemorySource, slot: number) {
-  if (!source.messageId && !source.callId) return randomUUID();
+  if (!source.messageId?.trim() && !source.callId?.trim()) throw new MemoryConflict();
   const data = JSON.stringify([
     owner,
     source.channel,
@@ -132,6 +135,7 @@ function supportedLabel(value: string | null, quote: string) {
 }
 
 export function selectCandidates(text: string, candidates: Candidate[]) {
+  if (declinesMemory(text)) return [];
   const seen = new Set<string>();
 
   return candidates
@@ -173,22 +177,27 @@ export type EvidenceInput = {
 export async function ingestEvidence(
   owner: string,
   inputs: EvidenceInput[],
-  expectedGeneration?: number,
+  expectedGeneration: number | undefined,
   deps = { fence: readMemoryFence, propose, create: lifecycle().create }
 ) {
+  // A pre-deployment or delayed job must never adopt the current consent on retry.
+  if (expectedGeneration === undefined) throw new MemoryConflict();
   const fence = await deps.fence(owner);
 
-  requireCurrentMemory(fence, { generation: expectedGeneration ?? fence.generation });
+  requireCurrentMemory(fence, { generation: expectedGeneration });
   const output = [];
 
   for (const input of inputs) {
     const { text, source, metadata } = input;
 
     if (!text.trim() || text.length > 12000) continue;
-    const candidates =
-      input.verbatim || source.kind === "explicit"
-        ? [{ text }]
-        : selectCandidates(text, await deps.propose(owner, fence, text));
+    if (!source.messageId?.trim() && !source.callId?.trim()) throw new MemoryConflict();
+    const verbatim = input.verbatim || source.kind === "explicit";
+
+    if (!verbatim && declinesMemory(text)) continue;
+    const candidates = verbatim
+      ? [{ text }]
+      : selectCandidates(text, await deps.propose(owner, fence, text));
 
     for (const candidate of candidates) {
       // Stable if a retry selects a different subset or returns it in a different order.

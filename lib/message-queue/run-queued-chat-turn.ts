@@ -36,6 +36,7 @@ import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspect
 import { runLLMChatStream } from "@/lib/api/run-llm-chat-stream";
 import { saveChat } from "@/lib/chat/chat-store";
 import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import { declinesMemory } from "@/lib/memory/lifecycle/transcript";
 import { resolveMemoryEnabledForExperience } from "@/lib/chat/chat-experience";
 import { getLastUserMessageText } from "@/lib/arcadia/help-response";
 import { loadUserConnectorsForTurn } from "@/lib/connectors/durable-ergon-status";
@@ -81,7 +82,7 @@ export async function runQueuedChatTurn(args: {
   const experience = payload.experience;
   const permit = await memoryPermit(
     sbUserId,
-    resolveMemoryEnabledForExperience(experience, payload.memory)
+    resolveMemoryEnabledForExperience(experience, payload.memory) && !declinesMemory(item.body)
   );
   const memoryEnabled = !!permit && permit.generation === item.payload?.memoryGeneration;
 

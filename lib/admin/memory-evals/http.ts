@@ -47,7 +47,11 @@ async function withAdmin(request: Request, handler: (store: MemoryEvalStore) => 
     )
       return json({ error: "JSON body required." }, 415);
 
-    return await handler(store);
+    const result = await handler(store);
+
+    // Artifacts, exports and even pending-run status can outlive the membership
+    // check that admitted this request. Check the same identity before release.
+    return (await stillAdmin(store.actor)) ? result : denied();
   } catch (error) {
     if (error instanceof RequestTooLargeError) return json({ error: "Request too large." }, 413);
     if (error instanceof SyntaxError) return invalid();
@@ -120,7 +124,7 @@ export function startEvaluation(request: Request) {
       });
       const saved = await store.finish(record.id, mode, run);
 
-      return (await stillAdmin(store.actor)) ? json(saved, 201) : denied();
+      return json(saved, 201);
     } catch {
       // A lost response after a successful write cannot downgrade a terminal row.
       await store.finish(record.id, mode, null).catch(() => null);
@@ -197,7 +201,7 @@ export function askEvaluation(request: Request, context: RunParams) {
       if (!(await stillAdmin(actor))) return denied();
       const reply = await answerEvaluationQuestion({ run, actor, input, signal: request.signal });
 
-      return (await stillAdmin(actor)) ? json({ id: run.id, reply }) : denied();
+      return json({ id: run.id, reply });
     } catch {
       return json({ error: "Organic could not answer from this run. Try again later." }, 503);
     }

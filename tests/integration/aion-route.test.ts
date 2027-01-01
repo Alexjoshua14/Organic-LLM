@@ -276,6 +276,29 @@ describe("POST /api/ai/aion (integration)", () => {
     expect(mockUpdateChatSummary).not.toHaveBeenCalled();
   });
 
+  test("a request not to save this turn overrides an enabled memory toggle", async () => {
+    const userMsg = createTestUIMessage({
+      role: "user",
+      parts: [
+        { type: "text", text: "I prefer jasmine tea." },
+        { type: "text", text: "Don't save this." },
+      ],
+    });
+    streamTextMock = createMockStreamText({
+      onFinishMessages: [userMsg, createTestUIMessage({ role: "assistant" })],
+    });
+
+    const res = await makeHandler()(
+      createJsonRequest(createTestChatRequest({ memory: true, message: userMsg }))
+    );
+    await res.text();
+
+    expect(res.status).toBe(200);
+    expect(mockGetContext.mock.calls[0]).toMatchObject([{ memoryEnabled: false }]);
+    expect(streamTextMock.calls[0]?.tools).not.toHaveProperty("show_memories");
+    expect(mockAddLatestMessagesToMemory).not.toHaveBeenCalled();
+  });
+
   test("when memory is disabled, onFinish does not call addLatestMessagesToMemory", async () => {
     const userMsg = createTestUIMessage({ role: "user" });
     const assistantMsg = createTestUIMessage({ role: "assistant" });

@@ -1,5 +1,32 @@
 import type { UIMessage } from "ai";
 
+// Only narrows permission. Text never authorizes deletion, a settings change or a write.
+// Check the whole turn before extraction so a second sentence cannot drop a refusal.
+export function declinesMemory(text: string) {
+  const normalized = text.normalize("NFKC").replace(/[’‘]/gu, "'").replace(/\s+/gu, " ");
+
+  return (
+    /\b(?:don'?t|do not|never) (?:ever )?(?:save|file|memorize|store|record|retain|remember|keep (?:this|that|it)|use (?:my |saved )?memor(?:y|ies))\b/iu.test(
+      normalized
+    ) ||
+    /\b(?:stop (?:saving|remembering|recording|storing)|turn (?:off (?:saved )?memory|(?:saved )?memory off))\b/iu.test(
+      normalized
+    ) ||
+    /(?:^|[.!?,:] )(?:(?:can|could|would) you )?(?:please )?(?:forget|erase|archive|delete)\b/iu.test(
+      normalized.trim()
+    )
+  );
+}
+
+export function turnDeclinesMemory(message: UIMessage) {
+  return (
+    message.role === "user" &&
+    declinesMemory(
+      message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ")
+    )
+  );
+}
+
 const memoryTools = new Set([
   "context_lookup",
   "read_context_item",

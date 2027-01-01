@@ -79,7 +79,7 @@ async function generateArticleOnly(
   ownerId: string,
   memory: RabbitHoleMemoryAccess | null
 ): Promise<RabbitHoleAIResponse> {
-  const { data } = await generateRabbitHoleObject<RabbitHoleNode>({
+  const { data } = await generateRabbitHoleObject({
     logContext: "generateRabbitHoleNode",
     startMessage: `Starting AI generation for rabbit hole node`,
     durationMessageBuilder: (durationMs) => `AI response completed in ${durationMs.toFixed(2)} ms`,

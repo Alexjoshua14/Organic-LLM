@@ -10,7 +10,7 @@ import { releaseAfterStream } from "@/lib/chat/release-after-stream";
 import { acquireChatStreamLease } from "@/lib/chat/stream-admission";
 import { saveChat } from "@/lib/chat/chat-store";
 import { memoryPermit } from "@/lib/memory/lifecycle/authority";
-import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
+import { turnDeclinesMemory, withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { getThreadArcadiaStarterKey, getThreadHasTitle } from "@/data/supabase/chat";
 import { createLogger } from "@/lib/logger";
@@ -192,7 +192,7 @@ export async function POST(req: Request) {
     const messageForLlm = augmentUserMessageWithDiagramLinks(message, diagramNodeLinks);
     const permit = await memoryPermit(
       sbUserId,
-      resolveMemoryEnabledForExperience(experience, requestedMemory)
+      resolveMemoryEnabledForExperience(experience, requestedMemory) && !turnDeclinesMemory(message)
     );
     const memoryEnabled = !!permit;
 

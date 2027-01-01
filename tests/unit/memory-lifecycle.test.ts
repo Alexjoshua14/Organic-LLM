@@ -415,6 +415,50 @@ describe("Fictional evidence admission", () => {
     ).toHaveProperty("size", 4);
   });
 
+  test("a refusal applies to the whole message before an extractor can split off the fact", () => {
+    const fact = "I like coffee.";
+    for (const refusal of [
+      "Please forget that.",
+      "Don’t save this.",
+      "Do not ever record this.",
+      "Could you erase that information?",
+      "Stop remembering this.",
+      "Turn off saved memory.",
+    ]) {
+      const text = fact + " " + refusal;
+      expect(
+        userEvidence([
+          {
+            id: "u",
+            role: "user",
+            parts: [
+              { type: "text", text: fact },
+              { type: "text", text: refusal },
+            ],
+          },
+        ])
+      ).toEqual([]);
+      expect(
+        selectCandidates(text, [
+          {
+            quote: fact,
+            kind: "preference",
+            subject: null,
+            attribute: null,
+            scope: null,
+            validFrom: null,
+            validUntil: null,
+          },
+        ])
+      ).toEqual([]);
+    }
+    expect(
+      userEvidence([
+        { id: "u", role: "user", parts: [{ type: "text", text: "I sometimes forget my keys." }] },
+      ])
+    ).toHaveLength(1);
+  });
+
   test("invented excerpts and invented dates are rejected, speculative ideas stay separate", () => {
     const row = {
       quote: "Consider switching to tea.",
@@ -495,6 +539,28 @@ describe("Fictional evidence admission", () => {
     ).rejects.toThrow(MemoryConflict);
     expect(calls).toHaveLength(count);
     expect((await service.find(owner, id))?.item.status).toBe("erased");
+  });
+
+  test("unstamped or unidentifiable jobs and opted-out evidence never reach extraction", async () => {
+    const { repo, service, calls, control } = fixture();
+    const deps = {
+      fence: repo.fence,
+      create: service.create,
+      propose: async () => {
+        throw new Error("unexpected model");
+      },
+    };
+    const input = { text: "I prefer noodles.", source: item().source };
+
+    control.generation = 2;
+    await expect(ingestEvidence(owner, [input], undefined, deps)).rejects.toThrow(MemoryConflict);
+    const anonymous = { ...input, source: { ...input.source, messageId: " " } };
+
+    await expect(ingestEvidence(owner, [anonymous], 2, deps)).rejects.toThrow(MemoryConflict);
+    const optOut = { ...input, text: input.text + " Don't save this." };
+
+    expect((await ingestEvidence(owner, [optOut], 2, deps)).results).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   test("a refusal to ingest survives an off/on race while a proposal is running", async () => {

@@ -79,7 +79,7 @@ async function rabbitHoleBudgetHooks(modelForBudget: LanguageModel, ownerId?: st
  * @param params Parameters controlling logging, prompt, and temperature.
  * @returns Result payload containing the parsed object.
  */
-export async function generateRabbitHoleObject<_T>({
+export async function generateRabbitHoleObject({
   logContext,
   startMessage,
   durationMessageBuilder,
