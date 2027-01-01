@@ -34,6 +34,33 @@ export async function getMemoryById(memoryId: string, userId: string) {
   return row && isCurrentlyApplicable(row.item) ? { ...toMemoryItem(row.item), userId } : null;
 }
 
+/**
+ * Undo is an owner management action, including when recall is disabled.
+ * Return only identity, revision and import binding. Never expose the claim
+ * or use arbitrary legacy metadata as authority to retract an import.
+ */
+export async function getArchiveTarget(memoryId: string, userId: string) {
+  const fence = await readMemoryFence(userId);
+  const row = await lifecycle().find(userId, memoryId);
+
+  await checkMemorySnapshot(userId, fence, true);
+  if (!row || row.item.id !== memoryId || row.item.status !== "active") return null;
+  const { id, revision, source } = row.item;
+
+  return {
+    id,
+    userId,
+    revision,
+    dmzEntryId:
+      source.kind !== "legacy" &&
+      source.channel === "dmz_intake" &&
+      source.speaker === "other" &&
+      source.messageId === row.item.metadata?.dmzEntryId
+        ? source.messageId
+        : undefined,
+  };
+}
+
 /** Only a candidate source. Never propagate caller-supplied owner, filter or agent overrides. */
 export async function searchMemories(
   query: string,

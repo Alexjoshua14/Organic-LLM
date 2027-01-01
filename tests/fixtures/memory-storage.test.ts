@@ -51,6 +51,21 @@ const lookups: string[] = [];
 const commits = mock((args: Record<string, unknown>) => {
   expect(args.p_owner).toBe(owner);
   expect(args.p_generation).toBe(fence.generation);
+  if (args.p_action === "archive" && row) {
+    expect(args.p_id).toBe(row.memory_id);
+    expect(args.p_revision).toBe(row.revision);
+    expect(args.p_point).toBe(row.point_id);
+    fence = { ...fence, generation: fence.generation + 1, sequence: fence.sequence + 1 };
+    row = {
+      ...row,
+      revision: row.revision + 1,
+      status: "archived",
+      ciphertext: String(args.p_ciphertext),
+      changed_at: fence.sequence,
+      updated_at: new Date().toISOString(),
+    };
+    return { owner_id: owner, ...fence };
+  }
   expect(args.p_action).toBe("create");
   expect(args.p_revision).toBe(0);
   fence = { ...fence, sequence: fence.sequence + 1 };
@@ -122,6 +137,9 @@ mock.module("@/lib/supabase/supabase-admin", () => ({
 const { createDelphiMemoryTools } = await import("@/lib/llm/delphi-memory-tools");
 const { unpackMemory } = await import("@/lib/memory/lifecycle/authority");
 const { encryptForStorage } = await import("@/lib/crypto/message-encryption");
+const { addMemoryForUser, archiveMemoryForUser } = await import("@/lib/memory/operations");
+const { getArchiveTarget, getMemoryById } = await import("@/lib/memory/store");
+const { MemoryOff } = await import("@/lib/memory/lifecycle/state");
 const { searchMemoriesWithL1Cache } = await import("@/lib/memory/memory-search-cache");
 
 async function commit() {
@@ -191,6 +209,53 @@ describe("Delphi write and encrypted receipt", () => {
       },
     ]);
   });
+  test.each(["delphi", "dmz_intake"])(
+    "a %s receipt can be archived while recall stays off",
+    async (channel) => {
+      const dmz = channel === "dmz_intake";
+      if (dmz) {
+        await addMemoryForUser(owner, {
+          messages: [{ role: "user", content: text }],
+          metadata: { source: channel, dmzEntryId: "fictional-entry" },
+          generation: 1,
+          infer: false,
+        });
+      } else {
+        await commit();
+      }
+      const id = row!.memory_id;
+
+      fence = { enabled: false, generation: 2, sequence: 3 };
+      await expect(getMemoryById(id, owner)).rejects.toThrow(MemoryOff);
+      expect(await getArchiveTarget(id, owner)).toEqual({
+        id,
+        userId: owner,
+        revision: 1,
+        dmzEntryId: dmz ? "fictional-entry" : undefined,
+      });
+      expect((await archiveMemoryForUser(owner, id, 1, "wrong-entry")).data).toBeNull();
+      expect((await archiveMemoryForUser(owner, id, 0)).data).toBeNull();
+      expect(commits).toHaveBeenCalledTimes(1);
+      const undo = await archiveMemoryForUser(owner, id, 1, dmz ? "fictional-entry" : undefined);
+
+      expect(undo).toEqual({ data: true, error: null });
+      expect(fence.enabled).toBe(false);
+      await expect(getMemoryById(id, owner)).rejects.toThrow(MemoryOff);
+      expect(unpackMemory(owner, row).item).toMatchObject({
+        status: "archived",
+        revision: 2,
+        text: redacted,
+        history: [{ revision: 1, action: "archive", text: redacted }],
+      });
+      fence = { enabled: true, generation: 4, sequence: 5 };
+      expect(await getMemoryById(id, owner)).toBeNull();
+      expect(await getArchiveTarget(id, owner)).toBeNull();
+      expect(commits).toHaveBeenCalledTimes(2);
+      expect(mockPoint).toHaveBeenCalledTimes(1);
+      expect(embed).toHaveBeenCalledTimes(1);
+    }
+  );
+
   test.each([
     "foreign",
     "missing",

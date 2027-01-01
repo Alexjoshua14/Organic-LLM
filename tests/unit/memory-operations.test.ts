@@ -47,6 +47,7 @@ const mockAddMemory = mock(
   })
 );
 
+const mockGetArchiveTarget = mock(async (_id: string): Promise<unknown> => null);
 const mockGetMemoryById = mock(async (_id: string): Promise<unknown> => null);
 
 mock.module("@clerk/nextjs/server", () => ({ auth: mockAuth }));
@@ -68,6 +69,7 @@ mock.module("@/lib/memory/store", () => ({
   addLatestMessagesToMemory: mockAddLatestMessagesToMemory,
   addMemory: mockAddMemory,
   getMemoryById: mockGetMemoryById,
+  getArchiveTarget: mockGetArchiveTarget,
 }));
 
 describe("Memory operations (secure client–store)", () => {
@@ -84,9 +86,10 @@ describe("Memory operations (secure client–store)", () => {
     mockCheckMemoryAddLimit.mockClear();
     mockSearchMemories.mockClear();
     mockGetAllMemories.mockClear();
-    mockGetMemoryById
+    mockGetMemoryById.mockReset();
+    mockGetArchiveTarget
       .mockReset()
-      .mockResolvedValue({ id: "mem_1", userId: "sb_test_user", metadata: { revision: 3 } });
+      .mockResolvedValue({ id: "mem_1", userId: "sb_test_user", revision: 3 });
     mockDeleteMemory.mockClear();
     mockDeleteMemory.mockResolvedValue(true);
     mockSearchMemories.mockResolvedValue({ results: [], relations: [] });
@@ -154,7 +157,7 @@ describe("Memory operations (secure client–store)", () => {
   });
 
   test("cross-user archive is denied even when the vector service returns another owner", async () => {
-    mockGetMemoryById.mockResolvedValueOnce({ id: "mem_other_user", userId: "other" });
+    mockGetArchiveTarget.mockResolvedValueOnce({ id: "mem_other_user", userId: "other" });
 
     const result = await operations.deleteMemoryForCurrentUser("mem_other_user");
 
@@ -169,20 +172,20 @@ describe("Memory operations (secure client–store)", () => {
   });
 
   test("an import can only undo its own original revision", async () => {
-    const metadata = { source: "dmz_intake", dmzEntryId: "import", revision: 1 };
+    const target = { id: "mem_1", userId: "owner", dmzEntryId: "import", revision: 1 };
     for (const fields of [
-      { ...metadata, revision: 2 },
-      { ...metadata, source: "correction" },
-      { ...metadata, dmzEntryId: "other" },
-      {},
+      { revision: 2 },
+      { dmzEntryId: undefined },
+      { dmzEntryId: "other" },
+      { revision: undefined },
     ]) {
-      mockGetMemoryById.mockResolvedValueOnce({ id: "mem_1", userId: "owner", metadata: fields });
+      mockGetArchiveTarget.mockResolvedValueOnce({ ...target, ...fields });
       expect(
         (await operations.archiveMemoryForUser("owner", "mem_1", 1, "import")).error
       ).toContain("changed");
     }
     expect(mockDeleteMemory).not.toHaveBeenCalled();
-    mockGetMemoryById.mockResolvedValueOnce({ id: "mem_1", userId: "owner", metadata });
+    mockGetArchiveTarget.mockResolvedValueOnce(target);
     expect((await operations.archiveMemoryForUser("owner", "mem_1", 1, "import")).data).toBe(true);
     expect(mockDeleteMemory).toHaveBeenCalledWith("mem_1", "owner", 1);
   });
@@ -339,7 +342,8 @@ describe("Memory operations (secure client–store)", () => {
     });
     expect(mockCheckMemoryDeleteLimit).toHaveBeenCalledWith("sb_test_user");
     expect(mockGetAllMemories).not.toHaveBeenCalled();
-    expect(mockGetMemoryById).toHaveBeenCalledWith("mem_1", "sb_test_user");
+    expect(mockGetArchiveTarget).toHaveBeenCalledWith("mem_1", "sb_test_user");
+    expect(mockGetMemoryById).not.toHaveBeenCalled();
     expect(mockDeleteMemory).toHaveBeenCalledWith("mem_1", "sb_test_user", 3);
   });
 

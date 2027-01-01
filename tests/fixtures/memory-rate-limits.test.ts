@@ -50,6 +50,7 @@ mock.module("@/lib/memory/store", () => ({
   addLatestMessagesToMemory: mock(async () => ({ results: [] })),
   addMemory: mock(async () => ({ results: [] })),
   getMemoryById: mock(async () => null),
+  getArchiveTarget: mock(async () => null),
 }));
 
 const { getCurrentUserMemoriesBySearch, deleteMemoryForCurrentUser } = await import(

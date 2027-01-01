@@ -21,6 +21,7 @@ import {
   searchMemories as storeSearchMemories,
   getAllMemories as storeGetAllMemories,
   getMemoryById as storeGetMemoryById,
+  getArchiveTarget as storeGetArchiveTarget,
   archiveMemory as storeArchiveMemory,
   archiveAllMemories as storeArchiveAllMemories,
   addLatestMessagesToMemory as storeAddLatestMessagesToMemory,
@@ -473,17 +474,18 @@ export async function archiveMemoryForUser(
     const id = typeof memoryId === "string" ? memoryId.trim() : "";
 
     if (!id || id.length > 256) return { data: null, error: "Invalid memory ID" };
-    const row = await storeGetMemoryById(id, owner);
+    const row = await storeGetArchiveTarget(id, owner);
 
     if (!row || row.id !== id || row.userId !== owner)
       return { data: null, error: "Memory not found" };
 
-    const revision = Number(row.metadata?.revision ?? 0);
+    const { revision } = row;
 
     if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
       (expectedRevision !== undefined && expectedRevision !== revision) ||
-      (dmzEntryId !== undefined &&
-        (row.metadata?.source !== "dmz_intake" || row.metadata?.dmzEntryId !== dmzEntryId))
+      (dmzEntryId !== undefined && (!dmzEntryId || row.dmzEntryId !== dmzEntryId))
     )
       return { data: null, error: "Memory changed. Refresh and try again." };
 
