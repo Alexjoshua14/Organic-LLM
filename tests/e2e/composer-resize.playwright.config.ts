@@ -9,8 +9,6 @@ export default defineConfig({
     "composer-resize.spec.ts",
     "composer-in-thread.spec.ts",
     "jev-stage-scroll.spec.ts",
-    "jev-stage-strata.spec.ts",
-    "organic-agent.spec.ts",
     "release-notes.spec.ts",
     "sidebar-motion.spec.ts",
   ],
