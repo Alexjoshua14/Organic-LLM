@@ -91,12 +91,12 @@ export async function evaluateFictionalSuite(
     durationMs: performance.now() - start,
     metadata: {
       dataset: "fictional",
-      fixtureVersion: "memory-histories-v1",
+      fixtureVersion: "memory-histories-v2",
       fixtureHash: createHash("sha256").update(JSON.stringify(histories)).digest("hex"),
-      policyVersion: "memory-review-v1",
+      policyVersion: "memory-review-v2",
       screeningModel: simulated ? LOCAL_SCREEN : JEV_GATEWAY_MODEL_ID,
       librarianModel: simulated ? LOCAL_LIBRARIAN : LIBRARIAN_MODEL,
-      answerMethod: "Extractive top match plus linked evidence in a fictional shadow context",
+      answerMethod: "Lexical match, production correction priority and linked fictional evidence",
       simulated,
       notes: [
         simulated

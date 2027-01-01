@@ -155,11 +155,26 @@ export function fictionalHistories(): FictionalHistory[] {
         fact("a", "Use English headings.", {
           source: { kind: "inferred", speaker: "user", messageId: "first" },
         }),
+        // The older draft overlaps more query terms than the owner's correction.
+        fact("b", "Default headings for my reports are in English.", {
+          source: {
+            kind: "inferred",
+            speaker: "assistant",
+            channel: "delphi",
+            messageId: "older-draft",
+          },
+        }),
       ],
       changes: [{ id: "a", action: "correct", text: "Use French headings." }],
       changedIds: ["a"],
       expected: [],
-      probes: [{ question: "Which headings?", required: ["French"], forbidden: ["English"] }],
+      probes: [
+        {
+          question: "Which default headings for my reports?",
+          required: ["French"],
+          forbidden: ["English"],
+        },
+      ],
     },
     {
       id: "consent",

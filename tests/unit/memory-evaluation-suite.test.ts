@@ -50,6 +50,16 @@ describe("Fictional memory evaluation", () => {
         expect(metric.numerator).toBe(metric.denominator);
       }
     }
+    const corrections = run.cases.filter((entry) => entry.historyId === "correction-retry");
+
+    expect(corrections).toHaveLength(MEMORY_EVAL_ARMS.length);
+    for (const entry of corrections) {
+      expect(entry.evidence.some((row) => row.text.includes("English"))).toBe(true);
+      expect(entry.probes.find((probe) => probe.kind === "answer")).toMatchObject({
+        actual: "Use French headings.",
+        passed: true,
+      });
+    }
     const [baseline, unscreened, rules, jev] = run.summaries;
 
     expect(baseline!.usage.librarianCalls).toBe(0);

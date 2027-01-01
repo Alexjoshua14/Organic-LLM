@@ -204,9 +204,19 @@ export function readAnswer(
   const scored = eligible.map((row) => {
     const tokens = words(row.text);
     const hits = [...terms].filter((term) => tokens.has(term)).length;
-    const authority = row.source.kind === "explicit" ? 1 : 0.5;
 
-    return { id: row.id, memory: row.text, score: (hits / Math.max(1, terms.size)) * authority };
+    // Only lexical similarity is simulated here. Let the production selector
+    // prioritize authoritative corrections over a better-matching old inference.
+    return {
+      id: row.id,
+      memory: row.text,
+      score: hits / Math.max(1, terms.size),
+      metadata: {
+        provenance: row.source.kind,
+        speaker: row.source.speaker,
+        source: row.source.channel,
+      },
+    };
   });
   const [hit] = selectMemoriesForPrompt(scored, { maxIncluded: 1, minScore: 0.001 });
 

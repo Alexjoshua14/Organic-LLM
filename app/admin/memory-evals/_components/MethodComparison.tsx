@@ -17,11 +17,11 @@ import { methodName, modeName } from "./eval-client";
 import { ChoicePicker } from "@/components/design-system/choice-picker";
 
 const metrics: [keyof MemoryEvalMetrics, string][] = [
-  ["answerQuality", "Correct answers"],
+  ["answerQuality", "Answer evidence"],
   ["candidateRecall", "Candidate recall"],
   ["discoveryRecall", "Discovery recall"],
   ["screeningRecall", "Screening recall"],
-  ["falseMerges", "False merges"],
+  ["falseMerges", "False merge proposals"],
   ["informationLoss", "Information lost"],
   ["correctionConsistency", "Corrections honored"],
   ["forgettingConsistency", "Forgetting honored"],
@@ -68,7 +68,8 @@ export function MethodComparison({ run, other }: { run: EvalDetail; other?: Eval
         <div className="max-w-xl space-y-stack-xs">
           <h3 className="text-base font-medium">Method comparison</h3>
           <p className="text-sm text-muted-foreground">
-            An em dash means no opportunities were measured. Costs and latency cover all histories.
+            Answer checks score the evidence selected for a response. No proposals are applied. A
+            dash means unmeasured. Costs and latency cover all histories.
           </p>
         </div>
         <ChoicePicker
