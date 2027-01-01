@@ -202,18 +202,18 @@ test("the cover spring paints the composed background and never adds a second ba
   );
   const view = render(content());
   show();
-  expect(background.current!.style.filter).toBe("blur(4.25px) brightness(1.15) saturate(1.12)");
+  expect(background.current!.style.filter).toBe("blur(6.640625cqw) brightness(1.15) saturate(1.12)");
   view.rerender(content(target));
   fixture.frame(16);
   const cover = view.container.querySelector<HTMLElement>('[data-activity-layer="glass"]')!;
   const blur = Number.parseFloat(cover.style.getPropertyValue("--activity-glass-blur"));
   expect(blur).toBeGreaterThan(4.25);
   expect(blur).toBeLessThan(5);
-  expect(background.current!.style.filter).toStartWith(`blur(${blur}px)`);
+  expect(background.current!.style.filter).toStartWith(`blur(${(blur * 100) / 64}cqw)`);
   expect(cover.style.getPropertyValue("backdrop-filter")).toBe("none");
   expect(background.current!.contains(view.getByTestId("noise"))).toBe(true);
   for (let frame = 0; frame < 200 && fixture.frames.size; frame++) fixture.frame(16);
-  expect(background.current!.style.filter).toBe("blur(5px) brightness(1.75) saturate(1.12)");
+  expect(background.current!.style.filter).toBe("blur(7.8125cqw) brightness(1.75) saturate(1.12)");
   expect(fixture.frames.size).toBe(0);
 });
 

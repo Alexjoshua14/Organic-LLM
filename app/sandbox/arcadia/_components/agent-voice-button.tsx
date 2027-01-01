@@ -4,7 +4,7 @@ import type { AgentDotState } from "@/components/agents/agent-dot-grid";
 import type { ArcadiaSubagentStatus } from "@/lib/arcadia/multitask/types";
 import type { KeyboardEvent } from "react";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { cn } from "@/lib/utils";
 
 /** What one agent's voice line is doing, as its mark shows it. */
@@ -122,7 +122,8 @@ export function AgentVoiceButton({
       }}
       onKeyDown={onKeyDown}
     >
-      <OrganicAgentMark
+      <OrganicAgent
+        material="hero"
         className="size-14 rounded-xl"
         dotClassName={agentDots[agentId]}
         seed={seed}

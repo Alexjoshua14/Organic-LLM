@@ -9,8 +9,7 @@ import {
   dotOpacity,
   dotRestScale,
 } from "@/components/agents/agent-dot-grid-motion";
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { createSubagentActivitySeed } from "@/lib/arcadia/multitask/activity-seed";
 import { createDemoSubagents } from "@/lib/arcadia/multitask/demo-roster";
 import { render } from "../helpers/render";
@@ -235,15 +234,15 @@ test("soft starting noise is stable, varies by identity, and gently favors the c
   );
   const mean = (values: number[]) => values.reduce((sum, size) => sum + size, 0) / values.length;
   expect(mean(nearCenter) - mean(atEdge)).toBeGreaterThan(0.1);
-  const view = render(<OrganicActivityMark label="Processing" seed="Lyra" state="idle" />);
+  const view = render(<OrganicAgent label="Processing" seed="Lyra" state="idle" />);
   const dots = view.container.querySelectorAll("g > g");
   for (const [index, dot] of Array.from(dots).entries()) {
     expect((dot as SVGGElement).style.transform).toBe(`scale(${sizes[index]})`);
     expect(Number((dot as SVGGElement).style.opacity)).toBeCloseTo(dotOpacity(sizes[index]!));
     expect(calls[index]!.frames.at(-1)?.transform).toBe(`scale(${sizes[index]})`);
   }
-  const html = renderToString(<OrganicActivityMark seed="Lyra" />);
-  expect(html).toBe(renderToString(<OrganicActivityMark seed="Lyra" />));
+  const html = renderToString(<OrganicAgent seed="Lyra" />);
+  expect(html).toBe(renderToString(<OrganicAgent seed="Lyra" />));
 });
 
 test("same-name subagents render distinct starting frames and retain them across card updates", () => {
@@ -253,8 +252,8 @@ test("same-name subagents render distinct starting frames and retain them across
   const otherSeed = createSubagentActivitySeed({ ...agent, id: "another-agent" });
   const marks = (state: "idle" | "working") => (
     <>
-      <SubagentIdentityMark name={agent.name} seed={seed} state={state} />
-      <SubagentIdentityMark name={agent.name} seed={otherSeed} state={state} />
+      <OrganicAgent name={agent.name} seed={seed} state={state} />
+      <OrganicAgent name={agent.name} seed={otherSeed} state={state} />
     </>
   );
   const view = render(marks("idle"));
@@ -280,7 +279,7 @@ test("same-name subagents render distinct starting frames and retain them across
 });
 
 test("the glass cover and SVG fill one local stack; stored identity images remain available", () => {
-  const view = render(<SubagentIdentityMark name="Lyra" state="working" />);
+  const view = render(<OrganicAgent name="Lyra" state="working" />);
   const mark = view.getByRole("img", { name: "Lyra identity mark" });
   expect(mark.classList.contains("isolate")).toBe(true);
   const background = mark.firstElementChild as HTMLElement;
@@ -294,12 +293,12 @@ test("the glass cover and SVG fill one local stack; stored identity images remai
   expect(noise.style.zIndex).toBe("1");
   expect(background.contains(base)).toBe(true);
   expect(background.contains(noise)).toBe(true);
-  expect(background.style.filter).toStartWith("blur(5px)");
+  expect(background.style.filter).toStartWith("blur(7.8125cqw)");
   const cover = mark.lastElementChild as HTMLElement;
   expect(cover.classList.contains("organic-glass-smoke")).toBe(true);
   expect(cover.classList.contains("inset-0")).toBe(true);
   expect(cover.style.zIndex).toBe("2");
-  view.rerender(<SubagentIdentityMark imageUrl="/identity.png" name="Lyra" />);
+  view.rerender(<OrganicAgent imageUrl="/identity.png" name="Lyra" />);
   expect(mark.querySelector("img")?.getAttribute("src")).toBe("/identity.png");
   expect(mark.querySelector("svg")).toBeNull();
   expect(mark.lastElementChild).toBe(cover);
@@ -309,7 +308,7 @@ test("the glass cover and SVG fill one local stack; stored identity images remai
 test("one owner state synchronizes dots and glass while per-state material overrides stay bounded", () => {
   // Unsupported physics keeps material changes immediate while the native dot grid still runs.
   Object.defineProperty(window, "requestAnimationFrame", { configurable: true, value: undefined });
-  const view = render(<OrganicActivityMark label="Agent" renderer="v0" state="working" />);
+  const view = render(<OrganicAgent label="Agent" renderer="v0" state="working" />);
   const mark = view.getByRole("img", { name: "Agent" });
   const base = mark.querySelector<HTMLElement>('[data-activity-layer="base"]')!;
   const noise = mark.querySelector<HTMLElement>('[data-activity-layer="noise"]')!;
@@ -321,7 +320,7 @@ test("one owner state synchronizes dots and glass while per-state material overr
   );
   const before = calls.length;
   view.rerender(
-    <OrganicActivityMark
+    <OrganicAgent
       label="Agent"
       renderer="v0"
       state="waiting"
@@ -343,7 +342,7 @@ test("one owner state synchronizes dots and glass while per-state material overr
   expect(cover.style.getPropertyValue("--activity-glass-blur")).toBe("5px");
   expect(cover.style.getPropertyValue("--activity-glass-tint")).toBe("var(--accent)");
   view.rerender(
-    <OrganicActivityMark
+    <OrganicAgent
       label="Agent"
       renderer="v0"
       state="waiting"
@@ -355,7 +354,7 @@ test("one owner state synchronizes dots and glass while per-state material overr
   expect(cover.style.getPropertyValue("--activity-glass-opacity")).toBe("100%");
   expect(cover.style.getPropertyValue("--activity-glass-blur")).toBe("14px");
   view.rerender(
-    <OrganicActivityMark
+    <OrganicAgent
       label="Agent"
       renderer="v0"
       state="waiting"

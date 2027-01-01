@@ -29,7 +29,7 @@ export type StageFrameOptions = {
 export const STAGE_HEADER_HEIGHT = 40;
 
 /**
- * Pixels the home mark needs at Speak's center size: `OrganicAgentMark hero` is
+ * Pixels the home mark needs at Speak's center size: `OrganicAgent size="hero"` is
  * clamp(7rem, 24dvh, 13rem), plus its status line. Stage's height plus its own padding stands
  * in for the viewport, so this reserves a little more than the mark draws, never less.
  */

@@ -22,7 +22,7 @@ import {
   SPEAK_STATUS_EXIT_MS,
 } from "./speak-stage-timing";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import { VoiceElapsed } from "@/components/voice/voice-elapsed";
 import { SPEAK_PRIMARY_ACTION_LABEL } from "@/lib/speak/speak-stage-view";
@@ -157,8 +157,9 @@ export function SpeakStage(props: SpeakStageProps) {
 
           <div className="my-auto flex shrink-0 flex-col items-center gap-stack-lg sm:gap-stack-2xl">
             {presence ?? (
-              <OrganicAgentMark
-                hero
+              <OrganicAgent
+                material="hero"
+                size="hero"
                 label="Organic voice companion"
                 seed="organic-speak"
                 state={

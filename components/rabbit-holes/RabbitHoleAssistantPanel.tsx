@@ -15,7 +15,7 @@ import type { SimpleResult } from "@/types";
 import { useRef } from "react";
 import { AudioLines, PhoneOff, X } from "lucide-react";
 
-import { OrganicActivityMark } from "@/components/chat/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import { RabbitHoleDrawerChat } from "@/components/rabbit-holes/mobile/RabbitHoleDrawerChat";
 import { RabbitHolePromptBar } from "@/components/rabbit-holes/RabbitHolePromptBar";
@@ -118,7 +118,7 @@ export function RabbitHoleAssistantPanel({
         )}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <OrganicActivityMark
+          <OrganicAgent
             className="size-6 shrink-0 rounded-md"
             intensity={effectiveIntensity?.intensity ?? (isWorking ? 0.62 : undefined)}
             intensityTier={effectiveIntensity?.tier}

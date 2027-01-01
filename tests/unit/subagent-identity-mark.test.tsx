@@ -6,30 +6,31 @@ import {
   activityGlassForState,
   getActivityMarkGlassProfile,
 } from "@/components/chat/activity-mark-glass";
-import { OrganicActivityMark } from "@/components/chat/organic-activity-mark";
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { render } from "../helpers/render";
 
 afterEach(cleanup);
 
-describe("SubagentIdentityMark & OrganicActivityMark intensity modulation", () => {
-  test("preserves exact baseline markup and glass styles when intensity is omitted", () => {
-    const htmlA = renderToString(<OrganicActivityMark renderer="v0" seed="Lyra" state="working" />);
-    const htmlB = renderToString(<OrganicActivityMark renderer="v0" seed="Lyra" state="working" />);
+describe("OrganicAgent intensity modulation", () => {
+  test("ignores invalid intensity and keeps the baseline glass", () => {
+    const htmlA = renderToString(<OrganicAgent renderer="v0" seed="Lyra" state="working" />);
+    const htmlB = renderToString(
+      <OrganicAgent renderer="v0" seed="Lyra" state="working" intensity={Number.NaN} />
+    );
 
     expect(htmlA).toBe(htmlB);
     expect(htmlA).not.toContain("data-intensity=");
 
-    const view = render(<SubagentIdentityMark name="Lyra" state="working" />);
+    const view = render(<OrganicAgent name="Lyra" state="working" />);
     const mark = view.getByRole("img", { name: "Lyra identity mark" });
     const backdrop = mark.querySelector<HTMLElement>('[data-activity-layer="backdrop"]')!;
 
-    expect(backdrop.style.filter).toBe("blur(5px) brightness(1.75) saturate(1.12)");
+    expect(backdrop.style.filter).toBe("blur(7.8125cqw) brightness(1.75) saturate(1.12)");
   });
 
   test("modulates backdrop glass filter and exposes data-intensity attributes when intensity is provided", () => {
     const view = render(
-      <OrganicActivityMark
+      <OrganicAgent
         intensity={0.85}
         label="Intense agent mark"
         renderer="v0"
@@ -46,7 +47,7 @@ describe("SubagentIdentityMark & OrganicActivityMark intensity modulation", () =
     const backdrop = mark.querySelector<HTMLElement>('[data-activity-layer="backdrop"]')!;
 
     expect(backdrop.style.filter).toBe(
-      `blur(${profile.blur}px) brightness(${profile.brightness}) saturate(${profile.saturation})`
+      `blur(${(profile.blur * 100) / 64}cqw) brightness(${profile.brightness}) saturate(${profile.saturation})`
     );
     expect(profile.brightness).toBeGreaterThan(activityGlassForState("working").brightness);
   });
@@ -64,7 +65,7 @@ describe("SubagentIdentityMark & OrganicActivityMark intensity modulation", () =
 
     try {
       const view = render(
-        <OrganicActivityMark
+        <OrganicAgent
           intensity={0.75}
           label="Reduced motion mark"
           renderer="auto"

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 
 import { GlassBackdrop } from "@/components/design-system/glass-backdrop";
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { ACTIVITY_GLASS_TINTS } from "@/components/agents/activity-mark-glass";
 import { OrganicActivityMarkLab } from "@/app/sandbox/prototypes/organic-agent/_components/organic-activity-mark-lab";
 import { SidebarProvider } from "@/components/third-party/ui/sidebar";
@@ -35,7 +35,7 @@ beforeEach(() => {
     globalThis.__realUserSettings
   );
   restoreTts = mockModulePreservingReal("@/lib/context/tts-context", tts, {
-    TTSDockBar: () => null,
+    TTSDockBar: () => <></>,
   });
   localStorage.removeItem(USER_SETTINGS_STORAGE_KEY);
   supported = true;
@@ -170,7 +170,7 @@ test("unsupported capabilities leave the owned source intact", () => {
 });
 
 test("activity refraction preserves mounted dots, seeded poses, glass material and z-order", () => {
-  const view = render(<OrganicActivityMark renderer="v0" seed="same-agent" state="working" />);
+  const view = render(<OrganicAgent renderer="v0" seed="same-agent" state="working" />);
   const dots = view.container.querySelector("[data-dot-renderer]");
   const poses = [...view.container.querySelectorAll("circle")].map((dot) => dot.outerHTML);
   const source = view.container.querySelector<HTMLElement>('[data-activity-layer="base"]')!;
@@ -178,7 +178,7 @@ test("activity refraction preserves mounted dots, seeded poses, glass material a
   const material = cover.style.cssText;
   for (const glassDistortion of [true, false, true]) {
     view.rerender(
-      <OrganicActivityMark
+      <OrganicAgent
         glassDistortion={glassDistortion}
         renderer="v0"
         seed="same-agent"
@@ -198,7 +198,7 @@ test("activity refraction preserves mounted dots, seeded poses, glass material a
 });
 
 test("glass tuning blurs both owned layers once, bounds oversized input and includes identity images", () => {
-  const view = render(<OrganicActivityMark renderer="v0" state="idle" />);
+  const view = render(<OrganicAgent renderer="v0" state="idle" />);
   const background = view.container.querySelector<HTMLElement>('[data-activity-layer="backdrop"]')!;
   const cover = view.container.querySelector<HTMLElement>('[data-activity-layer="glass"]')!;
   const dots = view.container.querySelector("[data-dot-renderer]");
@@ -206,24 +206,24 @@ test("glass tuning blurs both owned layers once, bounds oversized input and incl
   expect(background.contains(dots)).toBe(true);
   expect(background.contains(noise)).toBe(true);
   expect(background.contains(cover)).toBe(false);
-  expect(background.style.filter).toBe("blur(4.25px) brightness(1.15) saturate(1.12)");
+  expect(background.style.filter).toBe("blur(6.640625cqw) brightness(1.15) saturate(1.12)");
   expect(cover.style.getPropertyValue("--activity-glass-opacity")).toBe("50%");
   for (const blur of [-5, 0, 14, 200]) {
     view.rerender(
-      <OrganicActivityMark renderer="v0" state="working" glassByState={{ working: { blur } }} />
+      <OrganicAgent renderer="v0" state="working" glassByState={{ working: { blur } }} />
     );
     expect(background.style.filter).toBe(
-      `blur(${Math.max(0, Math.min(blur, 14))}px) brightness(1.75) saturate(1.12)`
+      `blur(${(100 * Math.max(0, Math.min(blur, 14))) / 64}cqw) brightness(1.75) saturate(1.12)`
     );
     expect(cover.style.getPropertyValue("backdrop-filter")).toBe("none");
     expect(view.container.querySelector("[data-dot-renderer]")).toBe(dots);
     expect(view.container.querySelector('[data-activity-layer="noise"]')).toBe(noise);
   }
-  view.rerender(<OrganicActivityMark imageUrl="/identity.png" state="waiting" />);
+  view.rerender(<OrganicAgent imageUrl="/identity.png" state="waiting" />);
   expect(background.contains(view.container.querySelector("img"))).toBe(true);
-  expect(background.style.filter).toBe("blur(4.25px) brightness(1.7) saturate(1.12)");
+  expect(background.style.filter).toBe("blur(6.640625cqw) brightness(1.7) saturate(1.12)");
   // JSDOM does not retain the prefixed property; check its server delivery instead.
-  expect(renderToString(<OrganicActivityMark renderer="v0" />)).toContain(
+  expect(renderToString(<OrganicAgent renderer="v0" />)).toContain(
     "-webkit-backdrop-filter:none"
   );
 });
@@ -255,19 +255,19 @@ test("refraction tuning bounds invalid inputs and updates the same source/filter
 });
 
 test("agent defaults keep the approved state materials and enable refraction with preference fallbacks", async () => {
-  const view = render(<OrganicActivityMark renderer="v0" />);
+  const view = render(<OrganicAgent renderer="v0" />);
   const source = view.container.querySelector<HTMLElement>('[data-activity-layer="base"]')!;
   const background = view.container.querySelector<HTMLElement>('[data-activity-layer="backdrop"]')!;
   const cover = view.container.querySelector<HTMLElement>('[data-activity-layer="glass"]')!;
   expect(source.dataset.glassDistortion).toBe("on");
   for (const state of ["idle", "waiting", "blocked", "complete", "working"] as const) {
-    view.rerender(<OrganicActivityMark renderer="v0" state={state} />);
+    view.rerender(<OrganicAgent renderer="v0" state={state} />);
     const expected = {
-      idle: { filter: "blur(4.25px) brightness(1.15) saturate(1.12)", opacity: 50 },
-      waiting: { filter: "blur(4.25px) brightness(1.7) saturate(1.12)", opacity: 67 },
-      blocked: { filter: "blur(5.5px) brightness(2) saturate(1.12)", opacity: 10 },
-      complete: { filter: "blur(5.5px) brightness(1.55) saturate(1.12)", opacity: 25 },
-      working: { filter: "blur(5px) brightness(1.75) saturate(1.12)", opacity: 28 },
+      idle: { filter: "blur(6.640625cqw) brightness(1.15) saturate(1.12)", opacity: 50 },
+      waiting: { filter: "blur(6.640625cqw) brightness(1.7) saturate(1.12)", opacity: 67 },
+      blocked: { filter: "blur(8.59375cqw) brightness(2) saturate(1.12)", opacity: 10 },
+      complete: { filter: "blur(8.59375cqw) brightness(1.55) saturate(1.12)", opacity: 25 },
+      working: { filter: "blur(7.8125cqw) brightness(1.75) saturate(1.12)", opacity: 28 },
     }[state];
     expect(background.style.filter).toBe(expected.filter);
     expect(Number.parseFloat(cover.style.getPropertyValue("--activity-glass-opacity"))).toBeCloseTo(
@@ -328,6 +328,7 @@ test("manual controls reach every filter and copy complete, valid JSX for the se
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Copy style" })));
   expect(writeText).toHaveBeenCalledTimes(1);
   const snippet = writeText.mock.calls[0]![0];
+  expect(snippet).toStartWith("<OrganicAgent\n");
   expect(snippet).toContain('state="waiting"');
   expect(snippet).toContain('"opacity": 0.45');
   expect(snippet).toContain('"blur": 4.75');
@@ -393,13 +394,14 @@ test("the lab toggle covers all states and renderers, resets diagnostics and ret
   const toggle = view.getByRole("switch", { name: "Distortion" });
   expect((toggle as HTMLInputElement).checked).toBe(true);
   const blur = view.getByRole("slider", { name: /Backdrop blur/ }) as HTMLInputElement;
+  expect(blur.getAttribute("aria-valuetext")).toBe("7.81% of mark width");
   expect(blur.min).toBe("0");
   expect(blur.max).toBe("14");
   await act(async () => fireEvent.change(blur, { target: { value: "14" } }));
   const working = view.container.querySelector<HTMLElement>(
     '[data-activity-layer="backdrop"][data-activity-state="working"]'
   )!;
-  expect(working.style.filter).toStartWith("blur(14px)");
+  expect(working.style.filter).toStartWith("blur(21.875cqw)");
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Compare" })));
   const dots = [...view.container.querySelectorAll("[data-dot-renderer]")];
   const diagnostics = view.getByRole("region", { name: "Live activity performance" });

@@ -431,6 +431,7 @@ export function StageView({
 
   const hasMobilePieces = stackPiecesOnMobile && frame.pieces.length > 0;
   const showHero = frame.hero && !composerNotice;
+  const agentMaterial = jevStage ? "default" : "hero";
   const pieces = (
     <StagePieces
       widgets={state?.widgets ?? []}
@@ -599,6 +600,7 @@ export function StageView({
       <section aria-label="Your 32 by 32 stage" className="stage-surface">
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
+            material={agentMaterial}
             buttonProps={agentButtonProps}
             message={agentMessage}
             renderStatus={renderAgentStatus}
@@ -623,6 +625,7 @@ export function StageView({
             }}
           />
           <StageSubagents
+            material={agentMaterial}
             agents={state?.subagents ?? []}
             design={state?.design}
             rects={frame.children}

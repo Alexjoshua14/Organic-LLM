@@ -14,7 +14,7 @@ import { HeartbeatDemo } from "./heartbeat-demo";
 import { SourceLink } from "./source-link";
 import { SpecialistExplorer } from "./specialist-explorer";
 
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { CHAPTERS, sourceHref } from "@/lib/showcase/multiagent/content";
 
 function Chapter({
@@ -47,7 +47,7 @@ function OverviewDiagram() {
       <div className="ma-overview-top">
         <span className="ma-mono">ONE SHARED INTENT</span>
         <span className="ma-overview-mark">
-          <OrganicActivityMark size="lg" seed="showcase-overview-orchestrator" />
+          <OrganicAgent size="lg" seed="showcase-overview-orchestrator" />
         </span>
         <strong>Orchestrator</strong>
         <small>The conversation stays with you.</small>
@@ -61,7 +61,7 @@ function OverviewDiagram() {
         {["Reed", "Lyra", "Archer"].map((name, index) => (
           <div key={name}>
             <span className="ma-overview-worker-mark">
-              <OrganicActivityMark size="lg" seed={`showcase-overview-${name}`} />
+              <OrganicAgent size="lg" seed={`showcase-overview-${name}`} />
             </span>
             <strong>{name}</strong>
             <small>{["Build", "Investigate", "Design"][index]}</small>
@@ -558,9 +558,7 @@ export function MultiagentShowcase() {
             </p>
           </div>
           <div className="ma-source-row">
-            <SourceLink path="components/agents/organic-activity-mark.tsx">
-              OrganicActivityMark
-            </SourceLink>
+            <SourceLink path="components/agents/organic-agent.tsx">OrganicAgent</SourceLink>
             <SourceLink path="llm/morph-physics/README.md">morphPhysics</SourceLink>
             <SourceLink path="docs/design/subagent-identity-mark.md">
               Motion & material design notes

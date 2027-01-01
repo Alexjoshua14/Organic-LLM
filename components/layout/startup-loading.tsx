@@ -1,13 +1,11 @@
-import {
-  OrganicActivityMark,
-  type ActivityGlassByState,
-} from "@/components/agents/organic-activity-mark";
+import { OrganicAgent, type ActivityGlassByState } from "@/components/agents/organic-agent";
 import AdaptiveLiquidChrome from "@/components/background/AdaptiveLiquidChrome";
 import { LiquidChromeSsrFill } from "@/components/background/LiquidChromeSsrFill";
+import { activityBlurAtWidth } from "@/components/agents/activity-mark-glass";
 
 // The large standalone mark needs less diffusion to keep its dots legible on light chrome.
 const STARTUP_AGENT_GLASS: ActivityGlassByState = {
-  working: { blur: 3, brightness: 1, opacity: 0.22 },
+  working: { blur: activityBlurAtWidth(3, 160), brightness: 1, opacity: 0.22 },
 };
 
 /** Visible in streamed HTML; no auth, app providers, mount gate, or minimum duration. */
@@ -23,7 +21,7 @@ export function StartupLoading() {
       <LiquidChromeSsrFill />
       <AdaptiveLiquidChrome dimOnHover={false} interactive={false} />
       <div className="relative z-10 flex flex-col items-center gap-8 px-6 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
-        <OrganicActivityMark
+        <OrganicAgent
           className="size-32 rounded-3xl sm:size-40"
           glassByState={STARTUP_AGENT_GLASS}
           renderer="v0"

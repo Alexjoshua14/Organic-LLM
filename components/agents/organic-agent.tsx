@@ -11,14 +11,17 @@ import { AdaptiveAgentDotGrid } from "./adaptive-agent-dot-grid";
 import { AgentDotGrid } from "./agent-dot-grid";
 import { activityGlassForState } from "./activity-mark-glass";
 import { activityBackgroundFilter, MorphActivityGlass } from "./morph-activity-glass";
+import { ORGANIC_HERO_MARK } from "./organic-hero-mark";
 
 import { GlassBackdrop } from "@/components/design-system/glass-backdrop";
 import { resolveIntensityTierFromScore } from "@/lib/usage/processing-intensity";
 import { cn } from "@/lib/utils";
 
-export type OrganicActivityMarkProps = {
-  /** Scale blur with width, calibrated to the existing 40px mark. */
-  relativeBlur?: boolean;
+export type OrganicAgentProps = {
+  /** The lab defaults apply at every size. Speak's heavier glass is opt-in. */
+  material?: "default" | "hero";
+  /** Supplies the default identity label and seed for a named agent. */
+  name?: string;
   /**
    * Multiplies each dot's radius before the background is blurred. 1 keeps the original dots;
    * larger values leave more ink in the blurred field, so a big mark reads as solid rather
@@ -36,7 +39,7 @@ export type OrganicActivityMarkProps = {
    * itself carries the colour; never tint the tile behind the mark. Defaults to the foreground.
    */
   dotClassName?: string;
-  size?: "sm" | "md" | "lg";
+  size?: keyof typeof SIZE_CLASS;
   seed?: string;
   label?: string;
   className?: string;
@@ -58,28 +61,36 @@ export type OrganicActivityMarkProps = {
   imageUrl?: string | null;
 };
 
-const SIZE_CLASS = { sm: "size-8", md: "size-10", lg: "size-14" } as const;
+const SIZE_CLASS = {
+  sm: "size-8",
+  md: "size-10",
+  lg: "size-14",
+  // Stage sizes its docked mark with unlayered CSS. Speak's center size must win at home.
+  hero: "!size-[clamp(--spacing(28),calc(100dvh*0.24),--spacing(52))] !rounded-3xl",
+} as const;
 
-/** Owns the local stack and all layer behavior; callers only supply state and dimensions. */
-export function OrganicActivityMark({
-  relativeBlur = false,
-  dotWeight = 1,
-  underlayBlur = 0,
-  state = "idle",
-  dotClassName,
-  size = "md",
-  seed,
-  label,
-  className,
-  intensity,
-  intensityTier,
-  renderer = "auto",
-  glassByState,
-  glassDistortion = true,
-  glassDistortionSettings,
-  performanceId,
-  imageUrl,
-}: OrganicActivityMarkProps) {
+/** The shared lab and app mark. Size, material and identity are independent. */
+export function OrganicAgent(props: OrganicAgentProps) {
+  const preset = props.material === "hero" ? ORGANIC_HERO_MARK : undefined;
+  const {
+    name,
+    dotWeight = preset?.dotWeight ?? 1,
+    underlayBlur = preset?.underlayBlur ?? 0,
+    state = "idle",
+    dotClassName,
+    size = "md",
+    seed = name,
+    label = name ? `${name} identity mark` : undefined,
+    className,
+    intensity,
+    intensityTier,
+    renderer = "auto",
+    glassByState,
+    glassDistortion = true,
+    glassDistortionSettings,
+    performanceId,
+    imageUrl,
+  } = props;
   const normalizedIntensity =
     intensity !== undefined && Number.isFinite(intensity)
       ? Math.max(0, Math.min(1, Number(intensity.toFixed(3))))
@@ -89,7 +100,10 @@ export function OrganicActivityMark({
     (normalizedIntensity !== undefined
       ? resolveIntensityTierFromScore(normalizedIntensity, { isWorking: state === "working" })
       : undefined);
-  const appearance = activityGlassForState(state, glassByState, normalizedIntensity);
+  const overrides = preset
+    ? { [state]: { ...preset.glassByState[state], ...glassByState?.[state] } }
+    : glassByState;
+  const appearance = activityGlassForState(state, overrides, normalizedIntensity);
   const backdropRef = useRef<HTMLDivElement>(null);
   // Keep React's baseline stable while the cover writes the live spring pose.
   const initialAppearance = useRef(appearance).current;
@@ -102,11 +116,11 @@ export function OrganicActivityMark({
       aria-hidden={label ? undefined : true}
       aria-label={label}
       className={cn(
-        SIZE_CLASS[size],
         "relative isolate shrink-0 overflow-hidden rounded-lg",
+        SIZE_CLASS[size],
         className
       )}
-      style={relativeBlur ? { containerType: "inline-size" } : undefined}
+      style={{ containerType: "inline-size" }}
       role={label ? "img" : undefined}
     >
       {underlayBlur > 0 ? (
@@ -126,7 +140,7 @@ export function OrganicActivityMark({
         className="organic-activity-backdrop pointer-events-none absolute inset-0"
         data-activity-layer="backdrop"
         data-activity-state={state}
-        style={{ zIndex: 0, filter: activityBackgroundFilter(initialAppearance, relativeBlur) }}
+        style={{ zIndex: 0, filter: activityBackgroundFilter(initialAppearance) }}
       >
         <GlassBackdrop
           className="absolute inset-0"
@@ -167,7 +181,6 @@ export function OrganicActivityMark({
         />
       </div>
       <MorphActivityGlass
-        relativeBlur={relativeBlur}
         appearance={appearance}
         backdropRef={backdropRef}
         performanceId={performanceId}

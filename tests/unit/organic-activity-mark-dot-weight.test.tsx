@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { SPEAK_AGENT_DOT_WEIGHT, SPEAK_AGENT_GLASS } from "@/app/speak/_components/speak-stage-timing";
 import { activityGlassForState, ACTIVITY_GLASS_BY_STATE } from "@/components/agents/activity-mark-glass";
 import { AgentDotGrid } from "@/components/agents/agent-dot-grid";
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { PhysicsAgentDotGrid } from "@/components/agents/physics-agent-dot-grid";
 
 const radii = (html: string) => [...html.matchAll(/<circle[^>]*\sr="([\d.]+)"/g)].map((m) => m[1]);
@@ -27,11 +27,11 @@ test("dotWeight scales the radius and the glass bead with it, in both renderers"
   }
 });
 
-test("OrganicActivityMark passes dotWeight through to the dots", () => {
-  const html = renderToString(<OrganicActivityMark dotWeight={1.4} renderer="v0" />);
+test("OrganicAgent passes dotWeight through to the dots", () => {
+  const html = renderToString(<OrganicAgent dotWeight={1.4} renderer="v0" />);
 
   expect(new Set(radii(html))).toEqual(new Set(["2.8"]));
-  expect(new Set(radii(renderToString(<OrganicActivityMark renderer="v0" />)))).toEqual(
+  expect(new Set(radii(renderToString(<OrganicAgent renderer="v0" />)))).toEqual(
     new Set(["2"])
   );
 });
@@ -54,8 +54,8 @@ test("Speak's glass overrides change only opacity and brightness, and lighten th
 });
 
 test("underlayBlur adds a frosted layer beneath the dots only when asked", () => {
-  const off = renderToString(<OrganicActivityMark renderer="v0" />);
-  const on = renderToString(<OrganicActivityMark renderer="v0" underlayBlur={12} />);
+  const off = renderToString(<OrganicAgent renderer="v0" />);
+  const on = renderToString(<OrganicAgent renderer="v0" underlayBlur={12} />);
 
   expect(off).not.toContain('data-activity-layer="underlay"');
   expect(on).toContain('data-activity-layer="underlay"');

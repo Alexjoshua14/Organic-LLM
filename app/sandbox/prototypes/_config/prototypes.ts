@@ -131,9 +131,9 @@ export const prototypes: PrototypeEntry[] = [
     slug: "organic-agent",
     title: "Organic Agent",
     description:
-      "ActivityMark's five states together, with size controls, physics/v0 comparison, and live state transitions.",
+      "Compare all five OrganicAgent states at different sizes and watch the transitions.",
     about: {
-      what: "A focused bench for the production OrganicActivityMark: independent physics dots beneath the glass layer, with the original SVG grid preserved for comparison and fallback.",
+      what: "OrganicAgent uses independent physics dots beneath glass. Compare the motion with the original SVG grid and tune blur as a share of the mark’s width.",
       authorThoughts:
         "Each dot should have independent physics for advanced microanimations, while the original grid remains available when motion preferences or device performance call for it.",
       howToUse:

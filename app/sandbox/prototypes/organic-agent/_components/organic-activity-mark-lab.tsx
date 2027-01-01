@@ -4,7 +4,7 @@ import type {
   AgentDotState,
   ActivityGlassByState,
   ActivityGlassAppearance,
-} from "@/components/agents/organic-activity-mark";
+} from "@/components/agents/organic-agent";
 import type { GlassDistortionSettings } from "@/components/design-system/glass-backdrop";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,9 +12,10 @@ import { Check, Copy } from "lucide-react";
 
 import { ActivityPerformancePanel } from "./activity-performance-panel";
 
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import {
   activityGlassForState,
+  activityBlurPercent,
   ACTIVITY_GLASS_TINTS,
   ACTIVITY_GLASS_MAX_BLUR,
 } from "@/components/agents/activity-mark-glass";
@@ -103,7 +104,7 @@ function MarkPreview({
   return (
     <div ref={ref} className="min-w-0" data-performance-preview={performanceId}>
       <div className="flex h-40 items-center justify-center">
-        <OrganicActivityMark
+        <OrganicAgent
           key={replay}
           className={SIZES[size].className}
           glassByState={glassByState}
@@ -148,8 +149,9 @@ export function OrganicActivityMarkLab() {
     [mode]
   );
   const glassAppearance = activityGlassForState(glassState, glassByState);
+  const blurPercent = Number(activityBlurPercent(glassAppearance.blur).toFixed(2));
   const indent = (value: object) => JSON.stringify(value, null, 2).replace(/\n/g, "\n  ");
-  const styleSnippet = `<OrganicActivityMark
+  const styleSnippet = `<OrganicAgent
   state=${JSON.stringify(glassState)}
   glassByState={${indent({ [glassState]: glassAppearance })}}
   glassDistortion={${glassDistortion}}
@@ -346,13 +348,16 @@ export function OrganicActivityMarkLab() {
               <label className="min-w-0 text-[11px] text-muted-foreground">
                 <span className="flex items-center justify-between gap-2">
                   Backdrop blur
-                  <span className="tabular-nums text-foreground">{glassAppearance.blur}px</span>
+                  <span className="tabular-nums text-foreground">
+                    {blurPercent}%
+                  </span>
                 </span>
                 <input
                   className="mt-1 h-8 w-full cursor-pointer accent-accent sm:h-6"
                   type="range"
                   min="0"
                   max={ACTIVITY_GLASS_MAX_BLUR}
+                  aria-valuetext={`${blurPercent}% of mark width`}
                   step="0.25"
                   value={glassAppearance.blur}
                   onChange={(event) => updateGlass({ blur: Number(event.target.value) })}
