@@ -166,6 +166,29 @@ describe("persistSpeakVoiceTurns writes", () => {
 });
 
 describe("persistSpeakVoiceTurns postProcess", () => {
+  test("voice replies cannot reintroduce an opted-out exchange during a later summary", async () => {
+    const { deps, calls } = makeDeps(baseSession);
+    const result = await persistSpeakVoiceTurns(
+      {
+        userId: "me",
+        sessionId: "sess",
+        turns: [
+          turn(1, "assistant", 1),
+          { ...turn(2, "user", 2), text: "I prefer noodles. Do not save this." },
+          turn(3, "assistant", 3),
+          turn(4, "user", 4),
+          turn(5, "assistant", 5),
+        ],
+      },
+      deps
+    );
+
+    expect(result.ok && result.persisted).toBe(5);
+    expect(calls.upserts.map(({ messages }) => messages[0])).toMatchObject(
+      [null, null, null, 4, 4].map((memoryGenerationAtSave) => ({ memoryGenerationAtSave }))
+    );
+  });
+
   test("ingests complete exchanges into memory, then refreshes title and summary", async () => {
     const { deps, calls } = makeDeps(baseSession);
     const res = await persistSpeakVoiceTurns(

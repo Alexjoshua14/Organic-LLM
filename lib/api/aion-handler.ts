@@ -25,7 +25,11 @@ import { appendTurnSystemTail } from "@/lib/system-prompt/runtime-tail";
 import { createLogger } from "@/lib/logger";
 import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { MemoryConflict } from "@/lib/memory/lifecycle/state";
-import { turnDeclinesMemory, withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
+import {
+  markMemoryAtSave,
+  turnDeclinesMemory,
+  withoutMemoryCopies,
+} from "@/lib/memory/lifecycle/transcript";
 import { showMemoriesTool } from "@/lib/llm/archetype/memory";
 import { setArchetypeStateTool, viewArchetypeTool } from "@/lib/llm/archetype";
 import { getStrataPageById } from "@/data/supabase/strata";
@@ -166,7 +170,7 @@ export function createAionHandler(deps: AionDeps) {
       if (message.role === "user") {
         await deps.saveChat({
           chatId: id,
-          messages: [message], // Just the user's message
+          messages: [markMemoryAtSave(message, permit?.generation)], // Just the user's message
         });
       }
       logger.log("POST", "User message saved optimistically");
@@ -387,7 +391,10 @@ export function createAionHandler(deps: AionDeps) {
                 };
 
                 const { result: saveResult, durationMs: saveChatMs } = await measureAsync(() =>
-                  deps.saveChat({ chatId: id, messages })
+                  deps.saveChat({
+                    chatId: id,
+                    messages: messages.map((entry) => markMemoryAtSave(entry, permit?.generation)),
+                  })
                 );
 
                 metrics.saveChatMs = saveChatMs;

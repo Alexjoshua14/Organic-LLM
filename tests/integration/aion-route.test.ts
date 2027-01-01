@@ -295,6 +295,12 @@ describe("POST /api/ai/aion (integration)", () => {
 
     expect(res.status).toBe(200);
     expect(mockGetContext.mock.calls[0]).toMatchObject([{ memoryEnabled: false }]);
+    expect(mockSaveChat.mock.calls[0]).toMatchObject([
+      { messages: [{ memoryGenerationAtSave: null }] },
+    ]);
+    expect(mockSaveChat.mock.calls.at(-1)).toMatchObject([
+      { messages: [{ memoryGenerationAtSave: null }, { memoryGenerationAtSave: null }] },
+    ]);
     expect(streamTextMock.calls[0]?.tools).not.toHaveProperty("show_memories");
     expect(mockAddLatestMessagesToMemory).not.toHaveBeenCalled();
   });

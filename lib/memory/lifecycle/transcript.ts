@@ -27,6 +27,24 @@ export function turnDeclinesMemory(message: UIMessage) {
   );
 }
 
+/**
+ * Inside the encrypted ui_message only. Always overwrite any caller-supplied
+ * value with the permission that admitted this turn, including a refusal.
+ * This cannot grant consent. A later projection still needs a current fence.
+ */
+export function markMemoryAtSave<T extends UIMessage>(message: T, generation: number | undefined) {
+  return { ...message, memoryGenerationAtSave: generation ?? null };
+}
+
+export function eligibleForProjection(message: UIMessage, generation: number) {
+  const captured = (message as UIMessage & { memoryGenerationAtSave?: unknown })
+    .memoryGenerationAtSave;
+
+  // Unmarked history predates this check. Once an owner has invalidated memory,
+  // a database timestamp alone cannot vouch for a late, older response.
+  return captured === generation || (captured === undefined && generation === 0);
+}
+
 const memoryTools = new Set([
   "context_lookup",
   "read_context_item",

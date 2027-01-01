@@ -7,7 +7,7 @@ import {
   fingerprint,
 } from "@/lib/memory/lifecycle/derivatives";
 import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
-import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
+import { markMemoryAtSave, withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import {
   formatMemoriesForPrompt,
   formatMemoryEvidence,
@@ -84,6 +84,29 @@ describe("Derived memory views", () => {
     driver.sections[0]!.items.reverse();
     expect(await eligibleDerivative(owner, "profile", driver, f)).toBeNull();
   });
+  test("late completions, opted-out turns and unstamped history cannot feed a later summary", async () => {
+    const row = (id: string): UIMessage => ({
+      id,
+      role: "assistant",
+      parts: [{ type: "text", text: id }],
+    });
+    const historical = row("historical");
+    const declined = markMemoryAtSave({ ...row("declined"), memoryGenerationAtSave: 2 }, undefined);
+    const late = markMemoryAtSave(row("late"), 0);
+    const current = markMemoryAtSave(row("current"), 2);
+    const rows = [historical, declined, late, current];
+    const after = mock(async () => new Set(rows.map(({ id }) => id)));
+
+    // First use may keep the old transcript. An explicit refusal still wins.
+    expect(await eligibleSummaryMessages("thread", rows, { ...fence, generation: 0 }, after))
+      .toEqual([historical, late]);
+    expect(after).not.toHaveBeenCalled();
+    // Even a reply delivered after re-enabling memory belongs to its original turn.
+    expect(await eligibleSummaryMessages("thread", rows, fence, after)).toEqual([current]);
+    expect(after).toHaveBeenCalledWith("thread", ["current"], fence.invalidated_at);
+    expect(declined.parts).toEqual([{ type: "text", text: "declined" }]);
+  });
+
   test("summary rebuilds cannot launder earlier activations or backdated caller messages", async () => {
     const turn = (id: string) =>
       ({
@@ -94,7 +117,9 @@ describe("Derived memory views", () => {
           { type: "text", text: id },
         ],
       }) as UIMessage;
-    const rows = [turn("previous"), turn("later")];
+    const rows = [turn("previous"), turn("later")].map((message) =>
+      markMemoryAtSave(message, fence.generation)
+    );
     const read = mock(async () => new Set(["later"]));
     expect(
       await eligibleSummaryMessages("story", rows, { ...fence, enabled: false }, read)

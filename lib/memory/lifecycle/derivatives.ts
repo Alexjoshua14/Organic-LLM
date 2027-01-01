@@ -5,6 +5,7 @@ import type { MemoryFence } from "./state";
 import { createHash } from "node:crypto";
 
 import { memoryPermit, memoryStillCurrent } from "./authority";
+import { eligibleForProjection } from "./transcript";
 
 import { withoutAssignmentMemories } from "@/lib/llm/subagents/threads/memory-context";
 
@@ -117,7 +118,9 @@ export async function eligibleSummaryMessages(
   load = messagesAfter
 ) {
   if (!fence.enabled) return [];
-  const safe = messages.map(withoutAssignmentMemories);
+  const safe = messages
+    .filter((message) => eligibleForProjection(message, fence.generation))
+    .map(withoutAssignmentMemories);
 
   if (!fence.generation) return safe;
   if (!fence.invalidated_at) return [];

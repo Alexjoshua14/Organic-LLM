@@ -10,7 +10,11 @@ import { releaseAfterStream } from "@/lib/chat/release-after-stream";
 import { acquireChatStreamLease } from "@/lib/chat/stream-admission";
 import { saveChat } from "@/lib/chat/chat-store";
 import { memoryPermit } from "@/lib/memory/lifecycle/authority";
-import { turnDeclinesMemory, withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
+import {
+  markMemoryAtSave,
+  turnDeclinesMemory,
+  withoutMemoryCopies,
+} from "@/lib/memory/lifecycle/transcript";
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { getThreadArcadiaStarterKey, getThreadHasTitle } from "@/data/supabase/chat";
 import { createLogger } from "@/lib/logger";
@@ -216,7 +220,10 @@ export async function POST(req: Request) {
 
     // Save the user message
 
-    const userMessageSave = saveChat({ chatId: id, messages: [message] })
+    const userMessageSave = saveChat({
+      chatId: id,
+      messages: [markMemoryAtSave(message, permit?.generation)],
+    })
       .then(() => {
         logger.log("POST", "User message saved optimistically");
       })

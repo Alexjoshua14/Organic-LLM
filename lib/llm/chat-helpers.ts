@@ -667,10 +667,12 @@ async function updateSummaryDraft(
     logger.error("updateChatSummary", "A message was not converted to UIMessage");
   }
 
-  // Convert tool-invocation parts to text so Gemini 3 does not require thought_signature.
-  const messagesForSummary = convertToolCallsToTextForSummarizer(
-    (uiMessages as UIMessage[]).map(withoutAssignmentMemories)
-  );
+  // Apply the same turn permission and database cutoff used on the first build.
+  // This query was newest first. Summarize in conversational order.
+  const eligible = await eligibleSummaryMessages(chatId, uiMessages.reverse(), fence);
+
+  if (!eligible.length) return { data: null, error: "No eligible messages to summarize" };
+  const messagesForSummary = convertToolCallsToTextForSummarizer(eligible);
   const modelMessages = await convertToModelMessages(messagesForSummary);
 
   const { text: updatedSummary } = await generateText({

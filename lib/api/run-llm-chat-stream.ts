@@ -27,6 +27,7 @@ import { renderedGenUiChoice } from "@/lib/llm/gen-ui-tool";
 import { serializeError } from "@/lib/llm/log-error";
 import { memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { MemoryConflict } from "@/lib/memory/lifecycle/state";
+import { markMemoryAtSave } from "@/lib/memory/lifecycle/transcript";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { buildChatReasoningProviderOptions, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
@@ -490,7 +491,9 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
           const { result: saveResult, durationMs: saveChatMs } = await measureAsync(() =>
             saveChat({
               chatId,
-              messages: messagesWithModel,
+              messages: messagesWithModel.map((entry) =>
+                markMemoryAtSave(entry, memoryEnabled ? memoryGeneration : undefined)
+              ),
               activeStreamId: null,
               useAdminForSave: true,
               ownerId: sbUserId,
