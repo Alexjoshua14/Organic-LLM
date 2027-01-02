@@ -1,0 +1,5 @@
+{
+  "title": "Ergon has its own mark",
+  "detail": "Ergon now shows its own icon in chat, connector settings and task results, in place of the generic checklist.",
+  "path": "components/ergon/ErgonMark.tsx"
+}

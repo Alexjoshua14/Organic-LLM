@@ -1,15 +1,16 @@
 "use client";
 
-import { ChefHat, LayoutGrid, MessagesSquare, NotebookPen } from "lucide-react";
+import { ChefHat, MessagesSquare, NotebookPen } from "lucide-react";
 
 import { glass } from "@/components/design-system/primitives";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { type ChatStyle, resolveChatStyleMeta } from "@/lib/chat/chat-style";
 import { useChatStyle } from "@/lib/chat/chat-style-store";
 import { cn } from "@/lib/utils";
 
 const STYLE_ICONS: Record<ChatStyle, React.ReactNode> = {
   default: <MessagesSquare aria-hidden className="size-3.5 shrink-0" />,
-  ergon: <LayoutGrid aria-hidden className="size-3.5 shrink-0" />,
+  ergon: <ErgonMark className="size-3.5 shrink-0" />,
   remy: <ChefHat aria-hidden className="size-3.5 shrink-0" />,
   scribe: <NotebookPen aria-hidden className="size-3.5 shrink-0" />,
 };

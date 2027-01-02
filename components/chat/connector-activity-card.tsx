@@ -11,7 +11,6 @@ import {
   Circle,
   CircleDot,
   CircleHelp,
-  ListTodo,
   Pencil,
   TriangleAlert,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import { AgentCardSurface } from "@/components/agents/agent-card-frame";
 import { ACTIVITY_TRACE_TRIGGER, ActiveVerb, SourceCount } from "@/components/agents/agent-row";
 import { OrganicAgent } from "@/components/agents/organic-agent";
 import { ErgonTicketPill } from "@/components/chat/ergon-ticket-pill";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { useFlipboardNumber } from "@/components/molecules/flipboard/flipboard";
 import {
   Collapsible,
@@ -33,7 +33,7 @@ import { summarizeConnectorActivity } from "@/lib/chat/connector-activity-summar
 import { cn } from "@/lib/utils";
 import "@/styles/ConnectorActivity.css";
 
-const CONNECTOR_ICONS = { ergon: ListTodo } as const;
+const CONNECTOR_ICONS = { ergon: ErgonMark } as const;
 
 const STEP_STATUS = {
   preparing: { label: "Preparing", icon: Circle, ink: "text-muted-foreground" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChefHat, LayoutGrid, MessagesSquare, NotebookPen } from "lucide-react";
+import { ChefHat, MessagesSquare, NotebookPen } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ChatStarterCard } from "./chat-starter-card";
 import { ChatStyleCard } from "./chat-style-card";
 
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 import { patchArcadiaStarterKey } from "@/lib/chat/arcadia-starter-client";
 import { CHAT_STYLES, type ChatStyle } from "@/lib/chat/chat-style";
 import {
@@ -22,7 +23,7 @@ import { cn } from "@/lib/utils";
 
 const STYLE_ICONS: Record<ChatStyle, React.ReactNode> = {
   default: <MessagesSquare className="size-4" />,
-  ergon: <LayoutGrid className="size-4" />,
+  ergon: <ErgonMark className="size-4" />,
   remy: <ChefHat className="size-4" />,
   scribe: <NotebookPen className="size-4" />,
 };
