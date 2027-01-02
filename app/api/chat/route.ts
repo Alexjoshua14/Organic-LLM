@@ -24,6 +24,8 @@ import { selectChatModel } from "@/lib/api/select-chat-model";
 import { ChatRequestSchema } from "@/lib/schemas/chat";
 import { ChatUIMessage, ChatAIActionEnum } from "@/types/ai";
 import { tryArcadiaChatHelpShortcut } from "@/lib/api/arcadia-chat-help-shortcut";
+import { tryStrataPermissionCommand } from "@/lib/api/strata-permission";
+import { strataAccess } from "@/lib/llm/strata-toolset/access";
 import { respondWithShellHelpReflex, startShellHelpReflex } from "@/lib/api/subagent-help-reflex";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
 import { requireLlmChatActor } from "@/lib/api/chat-llm-gate";
@@ -533,6 +535,24 @@ export async function POST(req: Request) {
           }),
         });
 
+        const strata = strataAccess(
+          message,
+          Boolean(shellAgent || multitask?.role === "subagent" || personaSession)
+        );
+
+        if (
+          await tryStrataPermissionCommand({
+            access: strata,
+            experience,
+            sbUserId,
+            assistantMessageId,
+            chatId: id,
+            writer,
+            validatedMessages,
+          })
+        )
+          return;
+
         if (shellAgent && shellReflex) {
           if ((await shellReflex).reflex) {
             await respondWithShellHelpReflex({
@@ -601,6 +621,7 @@ export async function POST(req: Request) {
         };
 
         const compiledTools = await compileChatTools({
+          strataAccess: strata,
           ergonConnection: ergonConnectionPromise,
           userTimeZone: timeZone,
           useSearch: shellAgent?.tools.webSearch ?? parseResult.data.webSearch ?? false,

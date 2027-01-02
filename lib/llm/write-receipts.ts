@@ -9,7 +9,7 @@ import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("lib/llm/write-receipts.ts");
 
-export type WriteStore = "memory" | "ergon" | "rabbit_hole";
+export type WriteStore = "memory" | "ergon" | "rabbit_hole" | "strata";
 
 export type WriteReceipt = {
   store: WriteStore;
