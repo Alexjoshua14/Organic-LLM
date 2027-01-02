@@ -538,7 +538,8 @@ export async function POST(req: Request) {
 
         const strata = strataAccess(
           message,
-          Boolean(shellAgent || multitask?.role === "subagent" || personaSession)
+          Boolean(shellAgent || multitask?.role === "subagent" || personaSession),
+          validatedMessages
         );
 
         if (

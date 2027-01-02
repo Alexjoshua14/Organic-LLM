@@ -3,6 +3,7 @@ import { z } from "zod";
 import { GEN_UI_VERSION } from "./shared";
 
 export const MAX_CHOICE_OPTIONS = 6;
+export const CHOICE_REPLY_PREFIX = "My selection for “";
 export const OTHER_CHOICE_LABEL = "Something else";
 
 const oneLine = (max: number) =>
@@ -79,5 +80,5 @@ export function choiceReplyText(
     labels.push(`- ${OTHER_CHOICE_LABEL}: ${otherAnswer.trim()}`);
   }
 
-  return [`My selection for “${block.question}”`, "", ...labels].join("\n");
+  return [`${CHOICE_REPLY_PREFIX}${block.question}”`, "", ...labels].join("\n");
 }

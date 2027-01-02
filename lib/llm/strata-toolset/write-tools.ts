@@ -1,21 +1,20 @@
 import type { StrataAccess } from "./access";
 import type { Addition } from "./blocks";
 import type { StrataDeps } from "./deps";
+import type { ProposedWrite } from "./write-inputs";
 import type { StrataPageWithSections, StrataSection } from "@/lib/schemas/strata";
 import type { WriteReceipt } from "@/lib/llm/write-receipts";
 
 import { isDeepStrictEqual } from "node:util";
 
 import { tool } from "ai";
-import { z } from "zod";
 
 import { mayWrite, NOT_FOUND, ownedPage, pageUrl } from "./access";
+import { AppendBlock, CreatePage, UpdateBlock, approvalLabel } from "./write-inputs";
 import {
   appendBlocks,
   BlockError,
-  BlockPatch,
   collectionFor,
-  NewBlock,
   newSourceBlock,
   patchBlock,
   resolvePrompt,
@@ -28,32 +27,20 @@ import {
   PENDING_WRITE_GUIDANCE,
   ReadBackDenied,
 } from "@/lib/llm/write-receipts";
-import { buildDefaultStrataSections, STRATA_TEXT_SOURCES_MAX } from "@/lib/schemas/strata";
+import { buildDefaultStrataSections } from "@/lib/schemas/strata";
 import {
   isStrataPreviewReadOnly,
   STRATA_PREVIEW_READ_ONLY_MESSAGE,
 } from "@/lib/strata/preview-read-only";
 
-const identity = {
-  pageId: z.uuid(),
-  revision: z
-    .number()
-    .int()
-    .nonnegative()
-    .describe("Revision from the last read or verified write."),
-};
-const idempotencyKey = z
-  .string()
-  .trim()
-  .min(1)
-  .max(128)
-  .optional()
-  .describe("Omit for one entry per title. If supplied, reuse the same key on every retry.");
-const approval = {
+const approval = (write: ProposedWrite) => ({
   ok: false,
   error: "Ask the user to approve this Strata change first.",
   approvalRequired: true,
-};
+  choiceLabel: approvalLabel(write),
+  guidance:
+    "Use render_gen_ui with a single choice. Name the target in the question and offer the exact choiceLabel and a decline option. For multiple proposals, ask in prose.",
+});
 const missing = { ok: false, error: NOT_FOUND };
 const conflict = {
   ok: false,
@@ -108,7 +95,7 @@ async function guarded<T>(ownerId: string, run: () => Promise<T>) {
 }
 
 export function createWriteTools(ownerId: string, access: StrataAccess, deps: StrataDeps) {
-  const userText = access.kind === "chat" ? access.userText : undefined;
+  const userText = access.kind === "chat" || access.kind === "choice" ? access.userText : undefined;
 
   async function checkLimit(pageId: string) {
     const limit = await deps.limit(ownerId, pageId);
@@ -164,14 +151,21 @@ export function createWriteTools(ownerId: string, access: StrataAccess, deps: St
   const create_strata_page = tool({
     description:
       "Create a synced Strata page, optionally with initial source blocks. Replaying the same creation returns the original page.",
-    inputSchema: z.strictObject({
-      title: z.string().trim().min(1).max(255),
-      blocks: z.array(NewBlock).max(STRATA_TEXT_SOURCES_MAX).optional(),
-      idempotencyKey,
-    }),
-    execute: ({ title, blocks = [], idempotencyKey }) =>
+    inputSchema: CreatePage,
+    execute: (request) =>
       guarded(ownerId, async () => {
-        if (!(await mayWrite(access, deps, ownerId))) return approval;
+        // Restore omitted blocks and the retry key. Explicit changes still fail the exact match.
+        const input =
+          access.kind === "choice" &&
+          access.proposal.name === "create_strata_page" &&
+          request.title === access.proposal.input.title
+            ? { ...access.proposal.input, ...request }
+            : request;
+        const write = { name: "create_strata_page", input } as const;
+
+        if (!(await mayWrite(access, deps, ownerId, write))) return approval(write);
+        const { title, blocks = [], idempotencyKey } = input;
+
         if (!(await deps.canCreate(ownerId)))
           return { ok: false, error: "Sign in to create Strata pages." };
         const key = "strata:create:" + stableId(ownerId, idempotencyKey ?? title.toLowerCase());
@@ -271,13 +265,15 @@ export function createWriteTools(ownerId: string, access: StrataAccess, deps: St
   const append_strata_block = tool({
     description:
       "Append one named source. Use body for a plain note, or essence, deployedUrl, buildPrompt and knownIssues for a structured entry.",
-    inputSchema: z.strictObject({ ...identity, block: NewBlock, idempotencyKey }),
-    execute: ({ pageId, revision, block, idempotencyKey }) =>
+    inputSchema: AppendBlock,
+    execute: (input) =>
       guarded(ownerId, async () => {
+        const { pageId, revision, block, idempotencyKey } = input;
+        const write = { name: "append_strata_block", input } as const;
         const doc = await ownedPage(deps, ownerId, pageId);
 
         if (!doc) return missing;
-        if (!(await mayWrite(access, deps, ownerId, pageId))) return approval;
+        if (!(await mayWrite(access, deps, ownerId, write))) return approval(write);
         const current = collectionFor(pageId, doc.sections.raw_text);
         const blockId = stableId(
           "append",
@@ -320,13 +316,15 @@ export function createWriteTools(ownerId: string, access: StrataAccess, deps: St
   const update_strata_block = tool({
     description:
       "Change only supplied fields of one Strata source. Omit unchanged fields. Empty strings clear individual parts.",
-    inputSchema: z.strictObject({ ...identity, blockId: z.uuid(), patch: BlockPatch }),
-    execute: ({ pageId, revision, blockId, patch }) =>
+    inputSchema: UpdateBlock,
+    execute: (input) =>
       guarded(ownerId, async () => {
+        const { pageId, revision, blockId, patch } = input;
+        const write = { name: "update_strata_block", input } as const;
         const doc = await ownedPage(deps, ownerId, pageId);
 
         if (!doc) return missing;
-        if (!(await mayWrite(access, deps, ownerId, pageId))) return approval;
+        if (!(await mayWrite(access, deps, ownerId, write))) return approval(write);
         if (doc.page.revision !== revision) return conflict;
         const raw = doc.sections.raw_text;
         const next = patchBlock(
