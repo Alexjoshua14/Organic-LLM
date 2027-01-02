@@ -402,7 +402,14 @@ Callers that need distinct equal titles can supply a stable `idempotencyKey` per
 The existing Redis store holds a creation fingerprint and page ID. An unresolved creation
 stays pending so a lost response cannot trigger another insert.
 
-An explicit request authorizes that edit. To allow continuing updates, the user sends
+An explicit request authorizes that edit. When a write needs approval, its result includes
+a `choiceLabel`. Offer that exact label and a decline option on a single choice card in the
+same turn. The next reply can authorize only that proposal. The server checks the card,
+selected option and reply text against the thread. For a confirmed create, retry with just
+the same title to reuse the original blocks and retry key. For edits, repeat the exact call.
+Declined, stale or ambiguous cards leave Strata read-only for that turn.
+
+To allow continuing updates, the user sends
 `/strata allow <exact title or page ID>` alone in chat. Use `/strata revoke <exact title or page ID>`
 to withdraw it. The server binds the grant to the owner and page ID. Neither a model nor
 stored content can set it. Subagent assignments default to read-only and need explicit write

@@ -29,12 +29,43 @@ export function choiceSourceKey(source: ChoiceSource): string {
   return JSON.stringify([source.messageId, source.toolCallId]);
 }
 
+type ChoiceOffer = { key: string; block: ChoiceBlock; partIndex: number };
+
+/** Both the collapsed card and server-side actions must match the same last offer. */
+function choiceOfferedBy(message: UIMessage): ChoiceOffer | undefined {
+  if (message.role !== "assistant" || !Array.isArray(message.parts)) return;
+
+  for (let index = message.parts.length - 1; index >= 0; index--) {
+    const part = message.parts[index]!;
+
+    if (!isToolUIPart(part) || part.state !== "output-available") continue;
+    if (getToolOrDynamicToolName(part) !== RENDER_GEN_UI_TOOL_NAME) continue;
+    const raw = extractGenUIBlockFromToolOutput(part.output);
+
+    if (peekGenUIBlockType(raw) !== "choice") continue;
+    const parsed = ChoiceBlockSchema.safeParse(raw);
+
+    if (parsed.success) {
+      const key = choiceSourceKey({ messageId: message.id, toolCallId: part.toolCallId });
+
+      return { key, block: parsed.data, partIndex: index };
+    }
+  }
+}
+
 /** Recover only canonical replies whose content the collapsed choice can represent. */
 function readChoiceSelection(
   message: UIMessage,
-  block: ChoiceBlock,
-  selected: readonly number[]
+  offered: ChoiceOffer
 ): ChoiceSelection | undefined {
+  const metadata = message.metadata as { genUiChoice?: unknown } | undefined;
+
+  if (message.role !== "user" || !metadata?.genUiChoice) return;
+  const reply = ChoiceReplySchema.safeParse(metadata.genUiChoice);
+
+  if (!reply.success || choiceSourceKey(reply.data) !== offered.key) return;
+  const { block } = offered;
+  const { selected } = reply.data;
   const [part] = message.parts;
 
   if (message.parts.length !== 1 || !part || !isTextUIPart(part)) return;
@@ -55,39 +86,42 @@ function readChoiceSelection(
   return { selected, otherAnswer };
 }
 
+/** Match a current submission without scanning past the previous user turn. A background
+ * assistant update keeps the choice open, but a newer offer replaces it. */
+export function readSubmittedChoice(message: UIMessage, messages: readonly UIMessage[]) {
+  if (message.role !== "user" || !message.id) return;
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const candidate = messages[index]!;
+
+    // Context can contain both an optimistic save and the incoming copy of this reply.
+    if (candidate.role === "user" && candidate.id !== message.id) return;
+    const offer = choiceOfferedBy(candidate);
+
+    if (!offer) continue;
+    const selection = readChoiceSelection(message, offer);
+
+    if (!selection) return;
+
+    return { offer, selection, messageIndex: index };
+  }
+}
+
 /** The next user message closes the active choice, with a receipt when submitted from the card. */
 export function readChoiceThread(messages: readonly UIMessage[]) {
   const replies = new Map<string, ChoiceSelection>();
   const receiptMessageIds = new Set<string>();
-  let activeChoice: { key: string; block: ChoiceBlock } | undefined;
+  let activeChoice: ChoiceOffer | undefined;
 
   for (const message of messages) {
     if (message.role === "assistant") {
-      for (const part of message.parts) {
-        if (!isToolUIPart(part) || part.state !== "output-available") continue;
-        if (getToolOrDynamicToolName(part) !== RENDER_GEN_UI_TOOL_NAME) continue;
-        const raw = extractGenUIBlockFromToolOutput(part.output);
-
-        if (peekGenUIBlockType(raw) !== "choice") continue;
-        const parsed = ChoiceBlockSchema.safeParse(raw);
-
-        if (parsed.success) {
-          const key = choiceSourceKey({ messageId: message.id, toolCallId: part.toolCallId });
-
-          activeChoice = { key, block: parsed.data };
-        }
-      }
+      activeChoice = choiceOfferedBy(message) ?? activeChoice;
     } else if (message.role === "user") {
       const offered = activeChoice;
+
       activeChoice = undefined;
-      const metadata = message.metadata as { genUiChoice?: unknown } | undefined;
-
-      if (!offered || !metadata?.genUiChoice) continue;
-
-      const reply = ChoiceReplySchema.safeParse(metadata.genUiChoice);
-
-      if (!reply.success || choiceSourceKey(reply.data) !== offered.key) continue;
-      const selection = readChoiceSelection(message, offered.block, reply.data.selected);
+      if (!offered) continue;
+      const selection = readChoiceSelection(message, offered);
 
       if (selection && !replies.has(offered.key)) {
         replies.set(offered.key, selection);

@@ -18,8 +18,19 @@ export function createStrataToolset({
 }) {
   const tools: ToolSet = { ...createReadTools(sbUserId, deps) };
 
-  if (access.kind === "chat" || (access.kind === "assignment" && access.access === "write"))
-    Object.assign(tools, createWriteTools(sbUserId, access, deps));
+  if (access.kind === "choice") {
+    const name = access.proposal.name;
 
-  return { tools, instructions: strataInstructions(tools, access.kind === "assignment") };
+    tools[name] = createWriteTools(sbUserId, access, deps)[name];
+  } else if (
+    access.kind === "chat" ||
+    (access.kind === "assignment" && access.access === "write")
+  ) {
+    Object.assign(tools, createWriteTools(sbUserId, access, deps));
+  }
+
+  return {
+    tools,
+    instructions: strataInstructions(tools, access.kind === "assignment", access.kind === "choice"),
+  };
 }

@@ -1,0 +1,5 @@
+{
+  "title": "Approve a Strata change from its chat card",
+  "detail": "Choose the proposed change in chat without typing it again. Creating a page keeps the original source blocks together, even on a retry.",
+  "path": "lib/llm/strata-toolset/access.ts"
+}

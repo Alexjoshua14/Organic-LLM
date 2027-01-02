@@ -1,25 +1,84 @@
 import type { UIMessage } from "ai";
 import type { StrataDeps } from "./deps";
 
+import { isDeepStrictEqual } from "node:util";
+
+import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import { z } from "zod";
 
+import { ProposedWrite, approvalLabel } from "./write-inputs";
+
+import { readSubmittedChoice } from "@/lib/chat/gen-ui-choice";
 import { getLastUserMessageText } from "@/lib/arcadia/help-response";
 import {
   isStrataPreviewReadOnly,
   STRATA_PREVIEW_READ_ONLY_MESSAGE,
 } from "@/lib/strata/preview-read-only";
+import { CHOICE_REPLY_PREFIX } from "@/lib/schemas/gen-ui/choice";
 import { confirmWrite } from "@/lib/llm/write-receipts";
 
 export type StrataAccess =
   | { kind: "read" }
   | { kind: "assignment"; access: "read" | "write" }
-  | { kind: "chat"; userText: string };
+  | { kind: "chat"; userText: string }
+  | { kind: "choice"; proposal: ProposedWrite; userText?: string };
 
-/** Only the original user turn can convey approval. Never inspect tool results or augmented text. */
-export function strataAccess(message: UIMessage, subagent: boolean): StrataAccess {
+const approvalRequired = z.object({ ok: z.literal(false), approvalRequired: z.literal(true) });
+
+/** A card can resume one blocked write from the same assistant turn. Neither its question,
+ * summary nor the text of an unselected option can give consent. */
+function approvedChoice(message: UIMessage, messages: readonly UIMessage[]): StrataAccess {
+  const read = { kind: "read" } as const;
+
+  const receipt = readSubmittedChoice(message, messages);
+
+  if (!receipt) return read;
+  const { offer, selection, messageIndex } = receipt;
+
+  if (selection.selected.length !== 1 || selection.otherAnswer) return read;
+  const assistant = messages[messageIndex]!;
+  const option = offer.block.options[selection.selected[0]!];
+
+  if (!option) return read;
+  let proposal: ProposedWrite | undefined;
+
+  for (const part of assistant.parts.slice(0, offer.partIndex)) {
+    if (!isToolUIPart(part) || part.state !== "output-available") continue;
+    if (!approvalRequired.safeParse(part.output).success) continue;
+    const parsed = ProposedWrite.safeParse({
+      name: getToolOrDynamicToolName(part),
+      input: part.input,
+    });
+
+    if (!parsed.success || proposal) return read;
+    proposal = parsed.data;
+  }
+  if (!proposal || option.label !== approvalLabel(proposal)) return read;
+  const source = messages[messageIndex - 1];
+
+  return {
+    kind: "choice",
+    proposal,
+    // buildPromptFromMessage belongs to the original request, never the card's question.
+    userText: source?.role === "user" ? getLastUserMessageText(source) : undefined,
+  };
+}
+
+/** Only the original user turn can convey approval. Never interpret augmented text as consent. */
+export function strataAccess(
+  message: UIMessage,
+  subagent: boolean,
+  messages: readonly UIMessage[] = []
+): StrataAccess {
   if (message.role !== "user" || subagent) return { kind: "read" };
+  const userText = getLastUserMessageText(message);
+  const metadata = message.metadata as { genUiChoice?: unknown } | undefined;
 
-  return { kind: "chat", userText: getLastUserMessageText(message) };
+  if (metadata?.genUiChoice !== undefined) return approvedChoice(message, messages);
+  // A pasted receipt (or one stripped of its metadata) cannot fall back to a standing grant.
+  if (userText.startsWith(CHOICE_REPLY_PREFIX)) return { kind: "read" };
+
+  return { kind: "chat", userText };
 }
 
 export function pageUrl(pageId: string) {
@@ -94,8 +153,9 @@ export async function mayWrite(
   access: StrataAccess,
   deps: StrataDeps,
   ownerId: string,
-  pageId?: string
+  write: ProposedWrite
 ) {
+  if (access.kind === "choice") return isDeepStrictEqual(access.proposal, write);
   if (access.kind === "assignment") return access.access === "write";
   if (access.kind !== "chat" || !access.userText.trim()) return false;
   // Keep pasted examples and marked build prompts out of the approval check. The assistant
@@ -130,7 +190,7 @@ export async function mayWrite(
     )
   )
     return true;
-  if (!pageId) return false;
+  if (write.name === "create_strata_page") return false;
   if (
     /^(?:append|update|edit|change|replace|revise|correct|set|mark|fix|log|note|include|move|rename|patch|amend)\b/i.test(
       directive
@@ -146,5 +206,5 @@ export async function mayWrite(
   )
     return false;
 
-  return deps.permission(ownerId, pageId);
+  return deps.permission(ownerId, write.input.pageId);
 }
