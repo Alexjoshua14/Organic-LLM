@@ -206,6 +206,7 @@ describe("github_pr_status", () => {
     const tools = createGithubReadTools({
       sbUserId: "user-1",
       deps: {
+        canUseDeploymentToken: async () => true,
         loadSettings: () => ({
           enabled: true,
           token,
@@ -241,7 +242,7 @@ describe("main chat GitHub access", () => {
     loadUsername: async () => "alex",
   };
 
-  test("needs configuration, an admin and a connected username together", async () => {
+  test("without a GitHub connection, the deployment path needs configuration, an admin and a username", async () => {
     expect(await githubMainChatAccess("p1", allowed)).toEqual({
       username: "alex",
       repos: ["acme/widgets"],
@@ -262,7 +263,7 @@ describe("main chat GitHub access", () => {
     expect(await githubMainChatAccess("", allowed)).toBeNull();
   });
 
-  test("an ordinary user's main chat gets no GitHub tools; Arcadia keeps all five", async () => {
+  test("an unconnected ordinary user's main chat gets no GitHub tools; Arcadia keeps all five", async () => {
     const main = await compileChatTools({ useSearch: false, useMemory: false, sbUserId: "user-1" });
     const arcadia = await compileChatTools({
       useSearch: false,

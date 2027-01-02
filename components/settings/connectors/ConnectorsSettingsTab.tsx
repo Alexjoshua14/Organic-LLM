@@ -1,26 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  ExternalLink,
-  GitBranch,
-  Globe,
-  Link2,
-  Info,
-  RefreshCw,
-  ShieldCheck,
-  Unplug,
-} from "lucide-react";
+import { CheckCircle2, ExternalLink, Globe, Link2, Info, RefreshCw, Unplug } from "lucide-react";
 
 import { DOSSIER_FIELDS, DossierFieldEditor } from "./DossierFieldEditor";
+import { GithubConnection } from "./GithubConnection";
 
-import { QuickSettingRow } from "@/components/settings/quick-setting-row";
 import { SettingsHelp } from "@/components/settings/settings-help";
 import { Switch } from "@/components/design-system/switch";
 import { caption } from "@/components/design-system/primitives";
 import {
-  CONNECTOR_SPECIALIST_ROUTES,
   defaultUserConnectorsProfile,
   normalizeGithubProfileUrl,
   normalizeGithubUsername,
@@ -41,12 +30,15 @@ export type ConnectorsSettingsTabProps = {
   initialProfile?: Partial<UserConnectorsProfile>;
   onSave?: (profile: UserConnectorsProfile) => void;
   fetchImpl?: typeof fetch;
+  /** Scopes the cached GitHub status to the signed-in account. */
+  accountId?: string | null;
 };
 
 export function ConnectorsSettingsTab({
   initialProfile,
   onSave,
   fetchImpl,
+  accountId = null,
 }: ConnectorsSettingsTabProps = {}) {
   const [formState, setFormState] = useState<UserConnectorsProfile>(() =>
     normalizeUserConnectorsProfile(initialProfile, getUserConnectors())
@@ -405,48 +397,19 @@ export function ConnectorsSettingsTab({
         </p>
       )}
 
-      {/* Sharing stays visible; routing details are optional. */}
-      <section className="rounded-xl border border-border/70 bg-muted/20 p-inset-lg">
-        <div className="flex items-center justify-between gap-inline-md">
-          <div className="flex items-center gap-inline-sm">
-            <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-foreground" />
-            <h3 className="text-sm font-medium text-foreground" id="connector-sharing-label">
-              Share relevant context with specialists
-            </h3>
-          </div>
-          <Switch
-            aria-label="Automatically share connectors with subagents"
-            aria-describedby="connector-sharing-label"
-            isSelected={formState.autoShareWithSubagents}
-            onValueChange={(enabled) => {
-              updateField("autoShareWithSubagents", enabled);
-              void handleSave({ autoShareWithSubagents: enabled });
-            }}
-          />
-        </div>
-        <SettingsHelp title="How sharing works">
-          <p>
-            {formState.autoShareWithSubagents
-              ? "Specialists receive only the profile context relevant to the current task."
-              : "Specialists will not receive automatic connector slices. You can still share context in chat."}
-          </p>
-          <div className="grid gap-inline-md sm:grid-cols-2 xl:grid-cols-4">
-            {CONNECTOR_SPECIALIST_ROUTES.map((entry) => (
-              <div
-                key={entry.agentId}
-                className="space-y-stack-xs rounded-lg border border-border/60 bg-background/80 p-inset-md"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-semibold text-foreground">{entry.agent}</span>
-                  <span className="font-mono text-[10px]">{entry.role}</span>
-                </div>
-                <p className="font-mono text-[10px]">{entry.shorthand.join(" · ")}</p>
-                <p className="text-[11px] leading-snug">{entry.description}</p>
-              </div>
-            ))}
-          </div>
-        </SettingsHelp>
-      </section>
+      <div className="flex min-h-11 items-center justify-between gap-inline-md">
+        <span className="text-sm font-medium text-foreground" id="connector-sharing-label">
+          Let Organic use your profile in specialist tasks
+        </span>
+        <Switch
+          aria-labelledby="connector-sharing-label"
+          isSelected={formState.autoShareWithSubagents}
+          onValueChange={(enabled) => {
+            updateField("autoShareWithSubagents", enabled);
+            void handleSave({ autoShareWithSubagents: enabled });
+          }}
+        />
+      </div>
 
       {/* Connected Accounts Card */}
       <section className="rounded-xl border border-border/70 bg-background p-inset-lg space-y-stack-lg">
@@ -551,110 +514,65 @@ export function ConnectorsSettingsTab({
             )}
           </div>
 
-          {/* GitHub */}
-          <div className="space-y-stack-xs">
-            <div className="[&_h3]:text-xs">
-              <QuickSettingRow
-                caption="Reed uses your public repositories to help with coding tasks. Only relevant GitHub context is shared when automatic sharing is on."
-                icon={
-                  <GitBranch
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0 text-muted-foreground"
+          {/* GitHub: agent access and the public profile share one card. */}
+          <GithubConnection
+            accountId={accountId}
+            fetchImpl={doFetch}
+            profileHandle={normalizedGithubHandle || null}
+            profile={
+              <div className="space-y-stack-xs">
+                <div className="flex flex-col gap-inline-sm sm:flex-row">
+                  <input
+                    aria-label="GitHub Profile URL or Username"
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-background px-inset-md py-inset-sm text-sm text-foreground placeholder:text-muted-foreground/60 outline-none organic-focus"
+                    id="connector-github-url"
+                    placeholder="github.com/your-handle or your-handle"
+                    type="text"
+                    value={formState.githubUrl}
+                    onChange={(e) => updateField("githubUrl", e.target.value)}
                   />
-                }
-                label="GitHub Profile URL or Username"
-              >
-                {normalizedGithubHandle && (
-                  <span className="rounded-full bg-muted px-inset-sm py-0.5 font-mono text-[11px] text-foreground">
-                    @{normalizedGithubHandle}
-                  </span>
-                )}
-              </QuickSettingRow>
-            </div>
-            <div className="flex flex-col gap-inline-sm sm:flex-row">
-              <input
-                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-inset-md py-inset-sm text-sm text-foreground placeholder:text-muted-foreground/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                aria-label="GitHub Profile URL or Username"
-                id="connector-github-url"
-                placeholder="https://github.com/coalescence-labs or coalescence-labs"
-                type="text"
-                value={formState.githubUrl}
-                onChange={(e) => updateField("githubUrl", e.target.value)}
-              />
-              <button
-                aria-label="Test / Sync GitHub Repos"
-                className="inline-flex items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-                disabled={syncingGithub}
-                type="button"
-                onClick={() => void handleSyncGithub()}
-              >
-                <RefreshCw className={`size-3.5 ${syncingGithub ? "animate-spin" : ""}`} />
-                {syncingGithub ? "Syncing GitHub..." : "Test / Sync GitHub Repos"}
-              </button>
-            </div>
-
-            {githubError && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-inset-md py-inset-sm text-xs text-destructive">
-                {githubError}
-              </div>
-            )}
-
-            {githubSnapshot && (
-              <div className="rounded-lg border border-border/60 bg-muted/20 p-inset-md space-y-stack-md">
-                <div className="flex flex-wrap items-center justify-between gap-inline-sm">
-                  <div className="text-xs font-medium text-foreground">
-                    Synced {githubSnapshot.repos.length} public{" "}
-                    {githubSnapshot.repos.length === 1 ? "repository" : "repositories"} for{" "}
-                    <span className="font-mono">@{githubSnapshot.username}</span>
-                    {githubSnapshot.profile?.name ? ` (${githubSnapshot.profile.name})` : ""}
-                  </div>
-                  <a
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline"
-                    href={githubSnapshot.profileUrl}
-                    rel="noreferrer"
-                    target="_blank"
+                  <button
+                    aria-label="Test / Sync GitHub Repos"
+                    className="inline-flex min-h-11 items-center justify-center gap-inline-sm rounded-lg border border-border bg-muted/40 px-inset-md py-inset-sm text-xs font-medium text-foreground transition-colors organic-focus organic-lumen-interactive hover:text-foreground disabled:opacity-50"
+                    disabled={syncingGithub}
+                    type="button"
+                    onClick={() => void handleSyncGithub()}
                   >
-                    View on GitHub
-                    <ExternalLink className="size-3" />
-                  </a>
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={`size-3.5 ${syncingGithub ? "animate-spin motion-reduce:animate-none" : ""}`}
+                    />
+                    {syncingGithub ? "Syncing…" : "Sync"}
+                  </button>
                 </div>
-                {githubSnapshot.profile?.bio && (
-                  <p className="text-[11px] text-muted-foreground">{githubSnapshot.profile.bio}</p>
+
+                {githubError && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {githubError}
+                  </p>
                 )}
-                {githubSnapshot.repos.length > 0 && (
-                  <ul className="grid gap-inline-sm sm:grid-cols-2">
-                    {githubSnapshot.repos.slice(0, 8).map((repo) => (
-                      <li
-                        key={repo.name}
-                        className="rounded border border-border/50 bg-background/70 px-2.5 py-1.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-inline-sm">
-                          <a
-                            className="font-mono font-medium text-foreground hover:underline truncate"
-                            href={repo.html_url}
-                            rel="noreferrer"
-                            target="_blank"
-                          >
-                            {repo.name}
-                          </a>
-                          {repo.language && (
-                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              {repo.language}
-                            </span>
-                          )}
-                        </div>
-                        {repo.description && (
-                          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
-                            {repo.description}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+
+                {githubSnapshot && (
+                  <p className="flex flex-wrap items-center gap-inline-sm text-xs text-muted-foreground">
+                    <span>
+                      {githubSnapshot.repos.length} public{" "}
+                      {githubSnapshot.repos.length === 1 ? "repo" : "repos"} from{" "}
+                      <span className="font-mono">@{githubSnapshot.username}</span>
+                    </span>
+                    <a
+                      className="inline-flex items-center gap-inline-xs rounded-lg organic-focus hover:text-foreground"
+                      href={githubSnapshot.profileUrl}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      View on GitHub
+                      <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
+                  </p>
                 )}
               </div>
-            )}
-          </div>
+            }
+          />
 
           {/* LinkedIn & Website */}
           <div className="grid gap-inline-lg sm:grid-cols-2">

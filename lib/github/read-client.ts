@@ -136,12 +136,22 @@ async function githubJson(
   try {
     response = await fetchImpl(`${GITHUB_API_ROOT}${path}`, {
       headers: githubHeaders(token),
+      cache: "no-store",
+      // Not followed: a renamed repository may not be one this reader is allowed to see.
+      redirect: "manual",
       signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "GitHub request failed";
 
     throw new GithubApiError(0, message.slice(0, 300));
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new GithubApiError(
+      response.status,
+      "This repository was renamed or moved on GitHub. Use its current name."
+    );
   }
 
   const raw = await response.text();
@@ -181,7 +191,7 @@ function numberOrZero(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function entryFromContents(value: unknown): GithubTreeEntry | null {
+export function entryFromContents(value: unknown): GithubTreeEntry | null {
   const record = asRecord(value);
 
   if (!record || typeof record.path !== "string" || typeof record.type !== "string") return null;
@@ -193,7 +203,7 @@ function entryFromContents(value: unknown): GithubTreeEntry | null {
   };
 }
 
-function commitFromApi(value: unknown): GithubCommitRecord | null {
+export function commitFromApi(value: unknown): GithubCommitRecord | null {
   const record = asRecord(value);
   const commit = asRecord(record?.commit);
   const author = asRecord(commit?.author);
@@ -213,7 +223,7 @@ function commitFromApi(value: unknown): GithubCommitRecord | null {
   };
 }
 
-function pullFromApi(value: unknown): GithubPullRecord | null {
+export function pullFromApi(value: unknown): GithubPullRecord | null {
   const record = asRecord(value);
   const user = asRecord(record?.user);
 

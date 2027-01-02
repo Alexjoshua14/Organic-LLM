@@ -175,6 +175,12 @@ jobs:
           bunx playwright test -c tests/e2e/dissection.playwright.config.ts
           --project ${{ matrix.browser }}
 
+      - name: GitHub connect (cookies, other sites, two people in one browser)
+        timeout-minutes: 4
+        run: >-
+          bunx playwright test -c tests/e2e/github-connect.playwright.config.ts
+          --project ${{ matrix.browser }}
+
       - name: Conversation scrolling
         if: matrix.browser == 'chromium'
         timeout-minutes: 4
@@ -211,3 +217,27 @@ jobs:
 
       - name: Exercise memory and performance migrations, grants and aggregates in disposable Postgres
         run: bash scripts/test-memory-feedback-db.sh
+
+  github-connections-database:
+    # Real Postgres and PostgREST under the production store, then two server processes sharing
+    # them, then each database guard removed in turn to prove the suite notices.
+    name: GitHub connections (database, two servers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Exercise the GitHub connection rules in disposable Postgres
+        run: bash scripts/test-github-connections-db.sh
+
+      - name: Remove each rule from the connection code in turn; the suite must notice
+        run: bun --no-env-file tests/db/service-mutants.ts

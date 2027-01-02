@@ -1,4 +1,4 @@
-/** Remote GitHub MCP endpoint. Arcadia does not register these tools; the probe is for the spike comparison. */
+/** Hosted GitHub endpoint. Product reads use its read-only variant. */
 export const GITHUB_REMOTE_MCP_URL = "https://api.githubcopilot.com/mcp/";
 
 export function parseMcpMessages(body: string): unknown[] {

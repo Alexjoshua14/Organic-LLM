@@ -19,6 +19,7 @@
     "test:integration": "scripts/run-tests.ts integration",
     "test:arcadia-ergon-replay": "tests/evals/arcadia-ergon/run.ts",
     "test:evidence-replay-dry": "scripts/eval-evidence-replay-dry.ts",
+    "test:github-db": "bash scripts/test-github-connections-db.sh",
     "test:e2e": "bunx playwright test",
     "test:arcadia-speed": "bun scripts/check-arcadia-speed.ts",
     "test:composer": "bunx playwright test -c tests/e2e/composer-reflow.playwright.config.ts",

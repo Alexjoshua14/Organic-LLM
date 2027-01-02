@@ -113,6 +113,21 @@ Read-only GitHub access for an allowlisted repository. The user-selected chat mo
 
 `raw` still caps the slice returned to the main model. Repository text is treated as untrusted data. The deployment token cannot read a repository that is absent from `GITHUB_READ_ALLOWLIST`.
 
+Credentials, in order (COA-506, [`lib/github/app/`](../lib/github/app/)):
+
+1. **The user's GitHub App connection.** The installation whose account owns the repository mints a token that lasts under an hour, covers that one repository and carries read-only permissions (contents, metadata, pull requests, checks, statuses). The user's own token must first be able to read the repository, so installation access never exceeds what an organization member may see. A repository not selected for a working installation (a 422 on the mint) answers at once with a Change repos hint, without a reconcile. A 401, 403 or 404 reconciles the user's installations and retries once, and only if the owner now resolves to a different installation. An owner with no link costs one installation list, so a newly approved organization is found on read, but nothing is recounted or saved unless that list contains the owner. A broken GitHub connection (reconnect needed, a grant revoked on GitHub, GitHub unavailable) never falls back to the deployment token. A suspended installation and a renamed repository are named as the reason, and don't fall back either. An installation the user disconnected in Organic, or one removed on GitHub, mints nothing and the read continues as if unconnected. If Organic's own store fails, for example before the migration is applied, the read goes on to step 3, which stays admin-gated.
+2. **A legacy fine-grained token**, only for the repositories saved with it, until the user reconnects or 14 days pass. The row is deleted when that user's connection next loads; the sweep for everyone else is in [`docs/migrations/github_app_connections.sql`](migrations/github_app_connections.sql).
+3. **The deployment allowlist** (`GITHUB_READ_TOKEN` / `GITHUB_READ_ALLOWLIST`), admins only when a token is set.
+
+How the connection behaves when things overlap ([service](../lib/github/app/service.ts), [database functions](migrations/github_app_connections.sql)):
+
+- **A disconnect is final.** Every save names the state it started from and is refused if that changed, on any server. A check, read, refresh or sign-in already running can't bring back what the user disconnected.
+- **A disconnected account stays disconnected** through Reconnect, Add organization, Change repos, webhooks and a reinstall. Only its own Reconnect, or installing that account again from Organic, links it, and not if the user has disconnected an account since that click.
+- **Connect, reconnect and disconnect are same-origin POSTs.** A link from another site changes nothing.
+- **Two Organic users can share a GitHub account.** GitHub's grant covers both, so it is ended only when the last one leaves. A sign-in for that account waits for a running revoke and is saved only if its token still works.
+- **"Revoked" means GitHub said so** (a 204). Otherwise the card says it isn't confirmed and links to GitHub's authorized apps.
+- **Webhooks are hints.** They can be late or out of order, so a "revoked" notice is checked against the stored sign-in and "installed" only starts a reconcile. "Removed" and "suspended" apply at once.
+
 Results carry `fetchedAt`, and pull requests carry `headSha`, so a claim can cite what it was read from.
 
 #### `github_pr_status`
@@ -122,7 +137,7 @@ Checks (check runs and commit statuses), reviews and mergeability for one pull r
 #### Who gets the GitHub tools
 
 - **Arcadia** (including its orchestrator and queued turns): as before, any Arcadia turn.
-- **Main chat**: only when the deployment has GitHub read configured, **and** the user is an admin, **and** they saved a GitHub username under Settings → Connectors. The token is the deployment's and can reach private repositories, so the self-declared username is an opt-in, not the permission boundary.
+- **Main chat**: any user who connected GitHub under Settings → Connectors and has at least one linked installation. The check reads only the database. Without a connection, the deployment path still needs GitHub read configured, an admin, and a saved GitHub username: that token is shared and can reach private repositories, so the self-declared username is an opt-in, not the permission boundary.
 - **Subagent workers**: never.
 
 - Implementation: [`createGithubReadTools`](../lib/llm/github-tools.ts) · gate: [`lib/github/access.ts`](../lib/github/access.ts) · decision: [`20261002-arcadia-github-read`](./architecture/decisions/20261002-arcadia-github-read.md)

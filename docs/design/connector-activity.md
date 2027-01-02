@@ -31,7 +31,8 @@ is still preparing. Completed, failed and unconfirmed receipts use static text a
 
 | Motion | Value | Range |
 |---|---|---|
-| Live verb or status settle | 160ms, ease-out | 100–200ms for short functional feedback |
+| Live verb or status settle | 160ms, ease-out | 100–200ms for short functional feedback, following [motion and text timing](./motion-and-text-timing.md) |
+| Outgoing status in a crossfade | 120ms, ease-in | Faster than the settle, so the old state clears first |
 | Count | 480ms, three status beats, linear | One count per new result, as on subagent cards |
 | Text shimmer | 5s, shared `ShinyText` loop | [Motion and text timing](./motion-and-text-timing.md) |
 | Running icon | Shared pulse utility | Active calls only |
