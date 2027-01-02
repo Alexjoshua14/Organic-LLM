@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import type { SubagentGoalMessageMetadata } from "../threads/messages";
 
 import { isErgonAgentReadTool } from "@/lib/llm/ergon-read-tools";
+import { STRATA_READ_TOOLS } from "@/lib/llm/strata-toolset/instructions";
 
 export type SubagentAccess = "read" | "write";
 
@@ -23,6 +24,7 @@ export function readOnlyInstructions(toolNames: ReadonlyArray<string>): string {
  * evidence ledger.
  */
 const WORKER_READ_TOOLS = new Set([
+  ...STRATA_READ_TOOLS,
   "read_context_item",
   "web_search",
   "search_memories",

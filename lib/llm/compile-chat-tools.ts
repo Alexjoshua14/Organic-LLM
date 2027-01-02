@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import type { ChatStyle } from "@/lib/chat/chat-style";
+import type { StrataAccess } from "@/lib/llm/strata-toolset/access";
 import type { PrepareMultitaskTurnResult } from "@/lib/llm/subagents/orchestrator/prepare-multitask-turn";
 import type { WorktableSession } from "@/lib/llm/subagents/worktable/session";
 import type { RabbitHoleNodeLike } from "@/lib/llm/subagents/worktable/shorthand";
@@ -66,6 +67,7 @@ import { EVIDENCE_CLAIMS_INSTRUCTIONS } from "@/lib/system-prompt/evidence-claim
 import { GITHUB_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/github";
 import { RESTAURANT_TOOL_INSTRUCTIONS } from "@/lib/system-prompt/restaurant";
 import { createStrataHubAssistantTools } from "@/lib/llm/strata-assistant-tools";
+import { createStrataToolset } from "@/lib/llm/strata-toolset";
 import { createStrataKnowledgeGraphTools } from "@/lib/llm/strata-knowledge-graph-tools";
 import {
   createUpdateIntrospectionViewTool,
@@ -123,6 +125,8 @@ export type CompileChatToolsParams = {
    */
   contextMessageIds?: readonly string[];
   sbUserId: string;
+  /** Server-selected, using the original user message or saved assignment. */
+  strataAccess?: StrataAccess;
   writer?: WebSearchStreamWriter;
   /** Rabbit hole drawer assistant tools. */
   rabbitHoleSessionId?: string;
@@ -161,6 +165,7 @@ async function compileBaseChatTools({
   initialMessageCount,
   contextMessageIds,
   sbUserId,
+  strataAccess,
   writer,
   rabbitHoleSessionId,
   rabbitHoleActiveNodeId,
@@ -323,6 +328,14 @@ async function compileBaseChatTools({
   if (experience === undefined || experience === "arcadia") {
     tools[SHOW_COMPOSER_LESSON_TOOL_NAME] = createShowComposerLessonTool();
     toolInstructions += `${COMPOSER_LESSON_TOOL_INSTRUCTIONS}\n`;
+    // Preflight computes an accurate schema budget but cannot authorize a write.
+    const strata = createStrataToolset({
+      sbUserId,
+      access: strataAccess ?? { kind: "chat", userText: "" },
+    });
+
+    Object.assign(tools, strata.tools);
+    toolInstructions += `${strata.instructions}\n`;
   }
 
   // One read of the user's Ergon connection serves every Ergon gate below. Callers that already
