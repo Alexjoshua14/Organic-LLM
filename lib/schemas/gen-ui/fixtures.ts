@@ -1282,6 +1282,22 @@ export const FIXTURE_PREVIEW_BLOB: GenUIBlock = {
   footnote: "Expand the preview, then commit a full render when ready.",
 };
 
+export const FIXTURE_STRATA_PAGE = {
+  type: "strata-page",
+  version: 1,
+  pageId: "19a78073-1890-4e6c-a735-973efc6a8ee3",
+  revision: 1,
+  view: "sources",
+} as const satisfies GenUIBlock;
+
+export const FIXTURE_STRATA_SECTION = {
+  type: "strata-section",
+  version: 1,
+  pageId: FIXTURE_STRATA_PAGE.pageId,
+  revision: 1,
+  section: "refined_text",
+} as const satisfies GenUIBlock;
+
 export const FIXTURE_CHOICE: ChoiceBlock = {
   type: "choice",
   version: 1,
@@ -1332,5 +1348,7 @@ export const ALL_VALID_FIXTURES: GenUIBlock[] = [
   FIXTURE_HYP_GRAPH,
   FIXTURE_AUDIT_LINE,
   FIXTURE_PREVIEW_BLOB,
+  FIXTURE_STRATA_PAGE,
+  FIXTURE_STRATA_SECTION,
   FIXTURE_CHOICE,
 ];

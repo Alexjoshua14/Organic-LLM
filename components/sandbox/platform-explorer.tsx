@@ -33,7 +33,7 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import { SandboxShell } from "@/components/sandbox/SandboxShell";
 import { pageTopBarInsets, triggerRowAlignY } from "@/lib/layout/nav-chrome";
@@ -250,7 +250,8 @@ function Identity({ row }: { row: ListRow }) {
           "relative grid size-11 rotate-12 place-items-center rounded-xl bg-card/70 @lg/detail:size-20 @lg/detail:rounded-2xl @2xl/detail:size-28 @2xl/detail:rounded-3xl"
         )}
       >
-        <OrganicAgentMark
+        <OrganicAgent
+          material="hero"
           className="absolute inset-0 size-full rounded-xl opacity-30 @lg/detail:rounded-2xl @2xl/detail:rounded-3xl"
           seed={row.id}
           state="idle"

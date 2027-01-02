@@ -6,6 +6,9 @@ import type { SourceSaveState } from "./strata-shell-model";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { saveStrataChangesAction } from "../../actions";
+import { useOptionalStrataAgentPanel } from "../StrataWorkspace";
+
+import { useStrataEmbed } from "./strata-embed";
 
 import { saveLocalStrataPage, setLocalOnlyMode } from "@/lib/strata/local-store";
 import { acceptStrataRevision } from "@/lib/strata/revision";
@@ -18,19 +21,33 @@ const SYNC_DELAY_MS = 2_000;
 type Document = StrataPageWithSections;
 type SaveStatus = { download?: () => void; state: SourceSaveState; message: string };
 
+function downloadDraft(draft: Document) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" })
+  );
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "strata-unsynced-draft.json";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function useStrataDocument(initial: Document, initialLocalOnly: boolean) {
+  const sample = useStrataEmbed()?.kind === "sample";
+  const inScope = useOptionalStrataAgentPanel()?.inScope;
   const [queue] = useState(() => {
     const saves: ReturnType<typeof createStrataSaveQueue> = createStrataSaveQueue(
       initial,
       initialLocalOnly,
       {
-        device: saveLocalStrataPage,
+        device: sample ? async () => {} : saveLocalStrataPage,
         observe: (revision) => acceptStrataRevision(initial.page, revision),
         cloud: async (changes) => {
+          if (sample || saves.localOnly) throw new Error("Sync paused");
           const body = await encodeStrataChanges(changes);
 
           if (saves.localOnly) throw new Error("Sync paused");
-
           return saveStrataChangesAction(body);
         },
       }
@@ -75,17 +92,7 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
         setStatus({
           state: "error",
           message,
-          download: () => {
-            const url = URL.createObjectURL(
-              new Blob([JSON.stringify(saving, null, 2)], { type: "application/json" })
-            );
-            const link = document.createElement("a");
-
-            link.href = url;
-            link.download = "strata-unsynced-draft.json";
-            link.click();
-            URL.revokeObjectURL(url);
-          },
+          download: () => downloadDraft(saving),
         });
 
       return false;
@@ -143,6 +150,7 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
 
   const applyLocalOnlyMode = useCallback(
     (enabled: boolean) => {
+      if (sample) return;
       try {
         setLocalOnlyMode(queue.current.page.id, enabled);
       } catch {
@@ -157,7 +165,7 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
       setLocalOnly(enabled);
       void flush();
     },
-    [flush, queue]
+    [flush, queue, sample]
   );
 
   useEffect(() => {
@@ -165,13 +173,14 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
       if (document.visibilityState === "hidden") void flush();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (inScope && !inScope(event.target))) return;
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
         void flush();
       }
     };
     const onLeave = (event: BeforeUnloadEvent) => {
-      if (!queue.cloudPending && !(queue.localOnly && queue.devicePending)) return;
+      if (sample || (!queue.cloudPending && !(queue.localOnly && queue.devicePending))) return;
       event.preventDefault();
       event.returnValue = true;
     };
@@ -186,7 +195,17 @@ export function useStrataDocument(initial: Document, initialLocalOnly: boolean) 
       window.removeEventListener("beforeunload", onLeave);
       void flush();
     };
-  }, [flush, queue]);
+  }, [flush, queue, inScope, sample]);
 
-  return { documentData, queue, edit, setSections, localOnly, applyLocalOnlyMode, status, flush };
+  return {
+    documentData,
+    queue,
+    edit,
+    setSections,
+    localOnly,
+    applyLocalOnlyMode,
+    status,
+    flush,
+    download: () => downloadDraft(queue.current),
+  };
 }

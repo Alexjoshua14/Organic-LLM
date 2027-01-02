@@ -1,7 +1,7 @@
 "use client";
 
 import type { StageController } from "@/components/stage/stage";
-import type { StageState, StageOperation, StageTurnSettings } from "@/lib/stage/schema";
+import type { StageState, StageOperation, StageTurnSettings, StageRect } from "@/lib/stage/schema";
 import type {
   JevStageActionKind,
   JevStageBundle,
@@ -20,6 +20,8 @@ import { visibleTicketSources } from "@/lib/jev-stage/live-tickets";
 import { JEV_STAGE_CHANGED_EVENT, JEV_STAGE_REPLY_EVENT, type JevApprovalCard } from "@/lib/jev-stage/approval-schema";
 import { stageRequest, StageRequestError } from "@/components/stage/use-stage";
 import { applyStageOperations, stageReservedRects } from "@/lib/stage/layout";
+import { isStrataWidget } from "@/lib/stage/schema";
+import { stageWidgetRect } from "@/lib/stage/placements";
 import {
   JEV_STAGE_CLIENT_TIMEOUT_MS,
   JEV_STAGE_DESIGN_POLL_MS,
@@ -112,6 +114,7 @@ export function useJevStage(): StageController & {
   tickets: ReadonlyMap<string, StageTicket>;
   ticketRoot: React.RefObject<HTMLDivElement | null>;
   setVisibleContent: (visible: string) => void;
+  visibleContent: string;
   historyState: JevStageBundle["stage"];
   asOf: ReadonlyMap<string, number>;
   syncFailure?: number;
@@ -194,6 +197,17 @@ export function useJevStage(): StageController & {
   const latestRequest = useRef<string | null>(null);
   const resetRevision = useRef(-1);
   const localLayoutRevision = useRef<number | null>(null);
+  // Jev placements live in this tab. Preserve a reader's size across content-only saves,
+  // yielding to any newer server arrangement or a piece that now occupies the space.
+  const placements = useRef(
+    new Map<
+      string,
+      {
+        from: StageRect;
+        move: Extract<StageOperation, { type: "move" }>;
+      }
+    >()
+  );
   const accept = useCallback((next: JevStageBundle, localLayout = false) => {
     if (!mounted.current || next.stage.revision < current.current.stage.revision) return;
 
@@ -203,6 +217,29 @@ export function useJevStage(): StageController & {
       next = { ...next, stage: current.current.stage };
     } else {
       localLayoutRevision.current = null;
+      for (const [key, { from, move }] of placements.current) {
+        const piece = next.stage.widgets.find((widget) => widget.id === move.id);
+
+        if (piece && isStrataWidget(piece) && move.view) {
+          const rect = stageWidgetRect(piece, move.view);
+
+          if (rect.x === from.x && rect.y === from.y && rect.w === from.w && rect.h === from.h) {
+            try {
+              const widgets = applyStageOperations(
+                next.stage.widgets,
+                [move],
+                stageReservedRects(next.stage)
+              );
+
+              next = { ...next, stage: { ...next.stage, widgets } };
+              continue;
+            } catch {
+              // A new neighbour or reservation can invalidate a previously legal move.
+            }
+          }
+        }
+        placements.current.delete(key);
+      }
     }
 
     current.current = next;
@@ -680,6 +717,16 @@ export function useJevStage(): StageController & {
         };
         const next = { ...current.current, stage: nextStage };
 
+        for (const move of operations) {
+          if (move.type !== "move" || !move.view) continue;
+          const piece = previous.widgets.find((widget) => widget.id === move.id);
+
+          if (!piece || !isStrataWidget(piece)) continue;
+          const key = move.id + ":" + move.view.kind;
+          const from = placements.current.get(key)?.from ?? stageWidgetRect(piece, move.view);
+
+          placements.current.set(key, { from, move });
+        }
         accept(next, true);
 
         return true;
@@ -832,6 +879,7 @@ export function useJevStage(): StageController & {
       state: stageWithTrackingNotices,
       ticketRoot,
       setVisibleContent,
+      visibleContent: visible,
       historyState: bundle.stage,
       asOf: sources.asOf,
       syncFailure: failedSince,
@@ -872,6 +920,7 @@ export function useJevStage(): StageController & {
     [
       bundle.stage,
       stageWithTrackingNotices,
+      visible,
       ticketRoot,
       sources.asOf,
       failedSince,

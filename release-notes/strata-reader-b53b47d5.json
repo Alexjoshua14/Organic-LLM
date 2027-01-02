@@ -1,0 +1,5 @@
+{
+  "title": "Read a single Strata section on Stage",
+  "detail": "Ask Jev to show a single notepad, Refined or Synthesis. Read two pages side by side, resize either piece and keep your place while other sections change.",
+  "path": "components/chat/gen-ui/blocks/StrataSectionReader.tsx"
+}

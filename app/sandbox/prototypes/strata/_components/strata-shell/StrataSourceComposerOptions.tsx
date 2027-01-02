@@ -6,6 +6,8 @@ import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { useStrataGlass } from "./strata-embed";
+
 import { glass } from "@/components/design-system/primitives";
 import {
   ContextMenu,
@@ -123,6 +125,7 @@ export function StrataSourceComposerOptions({
 }: {
   assistantSession: StrataPageAssistantSession;
 }) {
+  const surface = useStrataGlass();
   const personas = listStrataAssistantPersonas();
   const activePersona = getStrataAssistantPersona(assistantSession.personaId);
   const [inspectorPersonaId, setInspectorPersonaId] = useState<StrataAssistantPersonaId | null>(
@@ -173,12 +176,7 @@ export function StrataSourceComposerOptions({
   };
 
   return (
-    <section
-      className={cn(
-        glass({ opaque: true }),
-        "space-y-stack-lg rounded-2xl p-inset-lg sm:p-inset-xl"
-      )}
-    >
+    <section className={cn(surface, "space-y-stack-lg rounded-2xl p-inset-lg sm:p-inset-xl")}>
       <div className="flex flex-wrap items-center justify-between gap-inline-sm">
         <h2 className="text-lg font-medium tracking-tight">Page assistant</h2>
         <div className="flex items-center gap-inline-sm">

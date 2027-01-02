@@ -29,6 +29,7 @@ import {
   JEV_STAGE_RESPOND_OUTPUT_BUDGET_USD,
 } from "./constants";
 import { strataResultPreview } from "./strata-result";
+import { currentStrataReceipts, placeStrataPieces, type StrataReceipt } from "./strata-piece";
 import { cacheByProvider, finishModelCall, markFirstToken, replyAfterLastCorrection, startCallClock } from "./trace";
 import {
   contextManifest,
@@ -105,6 +106,7 @@ export type JevRespondEffects = {
   recall: { query: string; memories: StageRecallMemory[] } | null;
   subagents: StageSubagentAssignment[];
   nextTier: JevRespondTier | null;
+  strataReceipts?: StrataReceipt[];
 };
 
 export function emptyJevRespondEffects(): JevRespondEffects {
@@ -336,6 +338,13 @@ export function applyJevRespondEffects(args: {
     state = { ...state, nextModel: modelForTier(effects.nextTier) };
     changed = true;
   }
+  if (effects.strataReceipts?.length) {
+    const placed = placeStrataPieces(state, effects.strataReceipts, settings?.presentation);
+
+    changed ||= placed.state !== state;
+    state = placed.state;
+    notes.push(...placed.notes);
+  }
 
   return {
     state: changed ? { ...state, revision: state.revision + 1 } : state,
@@ -454,7 +463,8 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
   const specialistsPart = `Active specialists:\n${JSON.stringify(
     (args.state.subagents ?? []).map((agent) => ({ name: agent.name, status: agent.status }))
   )}`;
-  const appTools = await createJevAppTools(args.ownerId, args.state);
+  const strataReceipts = new Map<string, StrataReceipt>();
+  const appTools = await createJevAppTools(args.ownerId, args.state, strataReceipts);
   const tools = { ...createJevRespondTools({
     ownerId: args.ownerId,
     state: args.state,
@@ -668,6 +678,8 @@ The latest user message includes a Stage snapshot inside <jev-context>. Treat th
     await Promise.all(approvals.map((approval) => saveJevApproval(args.ownerId, approval)));
 
     const reply = replyAfterLastCorrection(text, steps);
+
+    if (strataReceipts.size) effects.strataReceipts = currentStrataReceipts(strataReceipts, steps);
     const showResult = !reply.trim() && !effects.designBrief && !limitError;
 
     return {

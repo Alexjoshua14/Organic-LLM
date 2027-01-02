@@ -10,7 +10,7 @@ const document = page.extend({
 });
 const labels = new Map([
   ["raw_text", "Sources"],
-  ["refined_text", "Refined draft"],
+  ["refined_text", "Refined"],
   ["elaborated", "Synthesis"],
 ]);
 
@@ -60,6 +60,10 @@ export function strataResultPreview(
 
     return data ? "Saved " + (labels.get(data.section) ?? "Strata settings") + "." : "";
   }
+  if (result?.toolName === "save_strata_source")
+    return z.object({ ok: z.literal(true), sourceId: z.uuid() }).safeParse(result.output).success
+      ? "Saved the source note."
+      : "";
   if (result?.toolName !== "read_strata_page") return "";
   const data = document.safeParse(result.output).data;
 

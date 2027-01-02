@@ -64,6 +64,22 @@ After Jev routes, execution is a bounded step loop (`JEV_STAGE_TURN_MAX_STEPS`):
 | `components/jev-stage/` | Hook + insight panel |
 | `docs/migrations/jev_stage_turn_eval.sql` | Lean Supabase eval table |
 
+## Strata on the board
+
+Jev can open one document in the native Strata editor or show a saved section on its own.
+Readers use the document title, or the note title for a single notepad. The editor keeps its
+own tabs. **Tools → Pieces** returns to the board. The Strata library stays in the sidebar.
+The editor and readers use the shared `glass()` surface on Stage and in Gen UI examples.
+A long title truncates beside a fixed group of controls. The full title remains accessible.
+
+Two requested pages can share the board. Each reader scrolls independently. Use the expand
+button to focus one. Choose **Section actions → Arrange** to change its width and height
+in the current tab. On small screens the readers stack above CoreInput. Background updates
+preserve a reader’s position.
+
+See the [private document reference decision](../stage/decisions/20270101-jev-strata-pieces.md)
+for the access checks and the difference between preparation and display.
+
 ## Generated piece hierarchy
 
 - Start with the answer or action. Use short sentence-case section headings and separate

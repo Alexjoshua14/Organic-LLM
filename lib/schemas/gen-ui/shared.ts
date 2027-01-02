@@ -25,6 +25,8 @@ export const GEN_UI_BLOCK_TYPES = [
   "hyp-graph",
   "audit-line",
   "preview-blob",
+  "strata-page",
+  "strata-section",
   "choice",
 ] as const;
 

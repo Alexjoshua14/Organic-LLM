@@ -188,6 +188,7 @@ const APPROVAL_TITLES: Record<string, string> = {
   prep_plan: "Change weekly meal plan",
   mise_plan: "Change Remy event plan",
   replace_strata_section: "Replace Strata section",
+  save_strata_source: "Save Strata source note",
 };
 
 export function jevApprovalTitle(toolName: string) {

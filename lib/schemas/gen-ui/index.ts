@@ -106,6 +106,11 @@ import {
   type CompositionBlock,
 } from "./composition";
 import { ChoiceBlockSchema, choiceBlockToMarkdown, choiceBlockToMarkdownLoose } from "./choice";
+import {
+  StrataPageBlockSchema,
+  StrataSectionBlockSchema,
+  STRATA_PAGE_FALLBACK,
+} from "./strata-page";
 import { GEN_UI_BLOCK_TYPES, type GenUIBlockType } from "./shared";
 
 export { GEN_UI_VERSION, GEN_UI_BLOCK_TYPES, type GenUIBlockType } from "./shared";
@@ -129,6 +134,7 @@ export * from "./ripple-preview";
 export * from "./hyp-graph";
 export * from "./audit-line";
 export * from "./preview-blob";
+export * from "./strata-page";
 export * from "./choice";
 
 export const DisplayGenUIBlockSchema = z.discriminatedUnion("type", [
@@ -155,9 +161,16 @@ export const DisplayGenUIBlockSchema = z.discriminatedUnion("type", [
   PreviewBlobBlockSchema,
 ]);
 
-export const GenUIBlockSchema = z.discriminatedUnion("type", [
+export const ModelGenUIBlockSchema = z.discriminatedUnion("type", [
   ...DisplayGenUIBlockSchema.options,
   ChoiceBlockSchema,
+]);
+
+// Private references come from the host after a verified read or write. Keep them out of model tools.
+export const GenUIBlockSchema = z.discriminatedUnion("type", [
+  ...ModelGenUIBlockSchema.options,
+  StrataPageBlockSchema,
+  StrataSectionBlockSchema,
 ]);
 
 export type GenUIBlock = z.infer<typeof GenUIBlockSchema>;
@@ -228,6 +241,8 @@ const LENIENT_SCHEMAS = {
   "hyp-graph": HypGraphBlockSchema,
   "audit-line": AuditLineBlockSchema,
   "preview-blob": PreviewBlobBlockSchema,
+  "strata-page": StrataPageBlockSchema,
+  "strata-section": StrataSectionBlockSchema,
   choice: ChoiceBlockSchema,
 } as const;
 
@@ -340,6 +355,9 @@ export function genUIBlockToMarkdown(block: GenUIChatBlock): string {
       return auditLineToMarkdown(block);
     case "preview-blob":
       return previewBlobToMarkdown(block);
+    case "strata-page":
+    case "strata-section":
+      return STRATA_PAGE_FALLBACK;
     case "choice":
       return choiceBlockToMarkdown(block);
   }
@@ -398,6 +416,9 @@ export function genUIBlockToMarkdownLoose(raw: unknown): string {
       return auditLineToMarkdownLoose(o);
     case "preview-blob":
       return previewBlobToMarkdownLoose(o);
+    case "strata-page":
+    case "strata-section":
+      return STRATA_PAGE_FALLBACK;
     case "choice":
       return choiceBlockToMarkdownLoose(o);
     default:

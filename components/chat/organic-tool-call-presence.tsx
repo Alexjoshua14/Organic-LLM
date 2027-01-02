@@ -7,7 +7,7 @@ import { ToolResultInlineRow, ToolResultPinButton } from "./tool-result-inline";
 import { RabbitHoleToolPresence, isRabbitHoleToolName } from "./rabbit-hole-tool-presence";
 
 import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
-import { OrganicActivityMark } from "@/components/chat/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import { parseAssembledCall } from "@/lib/llm/subagents/orchestrator/assembled-call";
 import { MermaidDiagram } from "@/components/blog/mermaid-diagram";
@@ -407,7 +407,7 @@ export const OrganicToolCallPresence = memo(function OrganicToolCallPresence({
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5 px-2.5 py-1.5">
-        <OrganicActivityMark
+        <OrganicAgent
           className="size-6 shrink-0 rounded-md"
           intensity={isInFlight ? identity.intensity : Math.max(0.32, identity.intensity * 0.65)}
           label={`${identity.category}: ${primaryLabel}`}

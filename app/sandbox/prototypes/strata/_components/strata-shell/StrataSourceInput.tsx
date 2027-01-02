@@ -12,7 +12,8 @@ import { NotebookPen, ClipboardPaste, ExternalLink, FileUp, Link2, Search } from
 import { StrataSourceIngestPanels } from "./StrataSourceIngestBar";
 import { strataSourceIcons } from "./StrataTextSourceCard";
 
-import { glass } from "@/components/design-system/primitives";
+import { useStrataGlass } from "./strata-embed";
+
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
 import { getStrataTextSourceTypeLabel, isEmptyStrataSource } from "@/lib/strata/text-sources";
 import { cn } from "@/lib/utils";
@@ -176,12 +177,13 @@ export function StrataSourceInput({
   onPaste: (text: string) => void;
 }) {
   const empty = isEmptyStrataSource(source);
+  const surface = useStrataGlass();
 
   return (
     <section
       aria-label="Source editor"
       className={cn(
-        glass({ opaque: true }),
+        surface,
         "@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-stack-sm overflow-y-auto overscroll-y-contain rounded-3xl p-inset-sm @lg:p-inset-md"
       )}
     >

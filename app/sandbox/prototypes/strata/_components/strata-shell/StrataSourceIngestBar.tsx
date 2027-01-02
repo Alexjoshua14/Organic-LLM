@@ -5,7 +5,7 @@ import type { SearchHit } from "@/lib/strata/client-imports";
 import type { RefObject } from "react";
 import type { StrataImportDraft, StrataIngestMode } from "./strata-shell-model";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ClipboardPaste, FileUp, Plus, Search } from "lucide-react";
 
 import { StrataLinkPreview } from "./StrataLinkPreview";
@@ -71,6 +71,7 @@ export function StrataSourceIngestPanels({
   onAppendNodes: (nodes: StrataTextSourceNode[]) => void;
   onPaste: (text: string) => void;
 }) {
+  const inputId = useId();
   const [value, setValueState] = useState(() =>
     importDraft.current?.mode === mode ? importDraft.current.value : ""
   );
@@ -258,12 +259,12 @@ export function StrataSourceIngestPanels({
             }}
             className="flex flex-col gap-stack-sm"
           >
-            <label className="text-lg font-medium" htmlFor="strata-import">
+            <label className="text-lg font-medium" htmlFor={inputId}>
               {isUrl ? "Import a web page" : "Search the web"}
             </label>
             <div className="flex flex-wrap items-center gap-inline-sm">
               <Input
-                id="strata-import"
+                id={inputId}
                 type={isUrl ? "url" : "search"}
                 required
                 maxLength={isUrl ? 2048 : 500}

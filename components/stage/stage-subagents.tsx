@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent, type OrganicAgentProps } from "@/components/agents/organic-agent";
 import { stageAgentReservations } from "@/lib/stage/layout";
 import {
   STAGE_CHILD_RECTS,
@@ -22,12 +22,14 @@ type Cancel = (id: string) => Promise<void>;
 
 function Child({
   agent,
+  material,
   slot,
   onCancel,
   onSelect,
   rect,
 }: {
   agent: StageSubagent;
+  material?: OrganicAgentProps["material"];
   slot: number;
   onCancel: Cancel;
   onSelect?: (id: string) => void;
@@ -67,8 +69,9 @@ function Child({
         aria-label={`View ${agent.name}’s work`}
         onClick={() => onSelect?.(agent.id)}
       >
-        <OrganicAgentMark
+        <OrganicAgent
           className="stage-subagent-mark"
+          material={material}
           seed={agent.id}
           state={!present ? "complete" : agent.status === "working" ? "working" : "waiting"}
         />
@@ -93,12 +96,14 @@ function Child({
 
 export function StageSubagents({
   agents,
+  material,
   design,
   onCancel,
   onSelect,
   rects = STAGE_CHILD_RECTS,
 }: {
   agents: StageSubagent[];
+  material?: OrganicAgentProps["material"];
   design?: StageState["design"];
   onCancel: Cancel;
   onSelect?: (id: string) => void;
@@ -153,6 +158,7 @@ export function StageSubagents({
               <Child
                 key={agent.id}
                 agent={agent}
+                material={material}
                 slot={slot}
                 rect={rects[slot]}
                 onCancel={onCancel}

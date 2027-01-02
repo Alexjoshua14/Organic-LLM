@@ -15,6 +15,7 @@ import { HypGraph } from "./blocks/HypGraph";
 import { Measure } from "./blocks/Measure";
 import { PlanTimeline } from "./blocks/PlanTimeline";
 import { PreviewBlob } from "./blocks/PreviewBlob";
+import { StrataPage, type StrataHost } from "./blocks/StrataPage";
 import { ProfileMap } from "./blocks/ProfileMap";
 import { ProgressTrack } from "./blocks/ProgressTrack";
 import { PromptField } from "./blocks/PromptField";
@@ -48,6 +49,8 @@ import {
   HypGraphBlockSchema,
   AuditLineBlockSchema,
   PreviewBlobBlockSchema,
+  StrataPageBlockSchema,
+  StrataSectionBlockSchema,
   codeDiffTitle,
   ChoiceBlockSchema,
 } from "@/lib/schemas/gen-ui";
@@ -56,6 +59,7 @@ export type GenUIBlockComponentProps = {
   block: GenUIBlock;
   partial?: boolean;
   choice?: ChoiceInteraction;
+  strataHost?: StrataHost;
 };
 
 export type GenUIRegistryEntry = {
@@ -82,6 +86,8 @@ export type GenUIRegistryEntry = {
     | typeof HypGraphBlockSchema
     | typeof AuditLineBlockSchema
     | typeof PreviewBlobBlockSchema
+    | typeof StrataPageBlockSchema
+    | typeof StrataSectionBlockSchema
     | typeof ChoiceBlockSchema;
   Component: ComponentType<GenUIBlockComponentProps>;
   toMarkdown: (block: GenUIBlock) => string;
@@ -221,10 +227,26 @@ export const GEN_UI_REGISTRY: Record<GenUIBlockType, GenUIRegistryEntry> = {
     Component: PreviewBlob as ComponentType<GenUIBlockComponentProps>,
     toMarkdown: genUIBlockToMarkdown,
   },
+  "strata-section": {
+    label: "Strata section",
+    schema: StrataSectionBlockSchema,
+    Component: StrataPage as ComponentType<GenUIBlockComponentProps>,
+    toMarkdown: genUIBlockToMarkdown,
+  },
+  "strata-page": {
+    label: "Strata page",
+    schema: StrataPageBlockSchema,
+    Component: StrataPage as ComponentType<GenUIBlockComponentProps>,
+    toMarkdown: genUIBlockToMarkdown,
+  },
 };
 
 export function getGenUIBlockTitle(block: GenUIBlock): string {
   switch (block.type) {
+    case "strata-section":
+      return "Strata section";
+    case "strata-page":
+      return "Strata";
     case "answer-card":
     case "research-report":
     case "measure":

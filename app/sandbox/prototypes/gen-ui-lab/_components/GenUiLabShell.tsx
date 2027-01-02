@@ -47,6 +47,7 @@ import { PageNavBack } from "@/components/layout/page-content-frame";
 import { glass } from "@/components/design-system/primitives";
 import { ChatModel, DEFAULT_CHAT_MODEL } from "@/lib/schemas/chat";
 import { GEN_UI_BLOCK_TYPES, type GenUIBlockType } from "@/lib/schemas/gen-ui/shared";
+import { isStrataBlockType } from "@/lib/schemas/gen-ui/strata-page";
 import { buildDefaultBlockMap, type GenUiLabApiResponse } from "@/lib/sandbox/gen-ui-lab";
 import { isGenUiShowcaseType } from "@/lib/sandbox/gen-ui-lab-showcases";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,7 @@ function isBlockType(archetype: GenUiLabArchetype): archetype is GenUIBlockType 
 
 export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
   const [blocks, setBlocks] = useState(initialBlocks);
+  const [sampleReset, setSampleReset] = useState(0);
   const [selectedType, setSelectedType] = useState<GenUiLabArchetype>("restaurant-card");
   // A rendering state (partial, invalid, streaming) takes the stage from the gallery until an
   // archetype is picked.
@@ -101,7 +103,7 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
   const codeDemoRef = useRef(codeDemo);
 
   codeDemoRef.current = codeDemo;
-  const canGenerate = isBlockType(selectedType);
+  const canGenerate = isBlockType(selectedType) && !isStrataBlockType(selectedType);
   const [status, setStatus] = useState<ChatStatus>("ready");
   const [aionMessage, setAionMessage] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -255,6 +257,7 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
 
   const handleResetFixtures = useCallback(() => {
     setBlocks(buildDefaultBlockMap());
+    setSampleReset((count) => count + 1);
     setAionMessage("Reset to fixture data.");
     setError(null);
     setStatus("ready");
@@ -262,7 +265,7 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
 
   const handleGenerateSelected = useCallback(async () => {
     // Diagrams come from the chat's `make_mermaid_diagram` tool, which the lab API cannot call.
-    if (!isBlockType(selectedType)) return;
+    if (!canGenerate) return;
 
     const label = GEN_UI_REGISTRY[selectedType].label;
 
@@ -270,7 +273,7 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
       `Generate fresh, realistic ${label.toLowerCase()} content for the ${selectedType} archetype.`,
       "generate"
     );
-  }, [runAion, selectedType]);
+  }, [canGenerate, runAion, selectedType]);
 
   const isProcessing = status === "submitted" || status === "streaming";
 
@@ -367,7 +370,9 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
                 title={
                   canGenerate
                     ? undefined
-                    : "Diagrams come from the chat diagram tool; the lab only generates Gen UI blocks"
+                    : isStrataBlockType(selectedType)
+                      ? "These examples use a temporary page. Jev opens saved pages on Stage."
+                      : "Diagrams come from the chat diagram tool; the lab only generates Gen UI blocks"
                 }
                 onClick={() => void handleGenerateSelected()}
               >
@@ -453,6 +458,7 @@ export function GenUiLabShell({ initialBlocks, pages }: GenUiLabShellProps) {
                       key={type}
                       type={type}
                       liveBlock={blocks[type]}
+                      sampleReset={isStrataBlockType(type) ? sampleReset : undefined}
                       active={active}
                       registerRef={registerSection(type)}
                     />

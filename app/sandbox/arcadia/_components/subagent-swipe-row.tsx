@@ -10,7 +10,7 @@ import { AudioLines, ChevronDown, Radio } from "lucide-react";
 import { useId, useState } from "react";
 
 import { glass } from "@/components/design-system/primitives";
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import {
   MULTITASK_CONDENSED_CARD_GAP_PX,
   MULTITASK_CONDENSED_CARD_WIDTH_PX,
@@ -63,7 +63,7 @@ function SubagentCompactCard({
   const body = (
     <>
       <div className="flex items-center gap-2 pr-7">
-        <SubagentIdentityMark
+        <OrganicAgent
           className="size-14 shrink-0 rounded-lg"
           imageUrl={agent.identityImageUrl}
           name={agent.name}

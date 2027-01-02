@@ -50,7 +50,7 @@ live, including cross-tab settings changes. CSS parsing support is an eligibilit
 check, not a pixel-rendering test. DOM tests verify delivery, preferences, and
 lifecycle; they do not measure native Safari/Chrome rendering or GPU cost.
 
-`OrganicActivityMark` exposes `glassDistortion?: boolean`, on by default for agents,
+`OrganicAgent` exposes `glassDistortion?: boolean`, on by default for agents,
 and `glassDistortionSettings?: Partial<GlassDistortionSettings>`.
 The **Distortion** switch in `/sandbox/prototypes/organic-agent` applies across all
 states, renderers, and the transition preview without remounting the dot instances.

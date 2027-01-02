@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { isStrataBlockType } from "@/lib/schemas/gen-ui/strata-page";
 import { cn } from "@/lib/utils";
 
 type GenUiGallerySectionProps = {
@@ -38,12 +39,21 @@ export function GenUiGallerySection({
       )}
     >
       {header ? (
-        <div className="mx-auto w-full max-w-2xl shrink-0 px-inset-sm pt-inset-lg">{header}</div>
+        <div
+          className={cn(
+            "mx-auto w-full shrink-0 px-inset-sm pt-inset-lg",
+            archetype === "strata-page" ? "max-w-7xl" : "max-w-2xl"
+          )}
+        >
+          {header}
+        </div>
       ) : null}
       <div className="flex w-full flex-1 items-start justify-center sm:items-center">
         <div
           className={cn(
             "mx-auto w-full max-w-2xl motion-safe:transition-[transform,padding,opacity] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]",
+            isStrataBlockType(archetype) && "flex min-w-0 flex-col self-stretch",
+            archetype === "strata-page" && "max-w-7xl",
             active
               ? "scale-100 px-inset-sm py-inset-lg opacity-100"
               : "scale-[0.94] px-inset-xl py-10 opacity-70 sm:px-10"
