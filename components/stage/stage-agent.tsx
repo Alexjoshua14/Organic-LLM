@@ -1,10 +1,10 @@
 "use client";
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
-import type { AgentDotState } from "@/components/agents/agent-dot-grid-motion";
+import type { AgentDotState, OrganicAgentProps } from "@/components/agents/organic-agent";
 import type { StageRect } from "@/lib/stage/schema";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { STAGE_AGENT_RECT } from "@/lib/stage/schema";
 import { stageCellStyle } from "@/lib/stage/frame";
 
@@ -14,6 +14,7 @@ export function StageAgent({
   onFocus,
   rect = STAGE_AGENT_RECT,
   hero,
+  material,
   message,
   renderStatus,
   buttonProps,
@@ -24,6 +25,7 @@ export function StageAgent({
   rect?: StageRect;
   /** Speak's center size; otherwise Stage's CSS sizes the mark. */
   hero?: boolean;
+  material?: OrganicAgentProps["material"];
   message?: ReactNode;
   renderStatus?: (status: string) => ReactNode;
   /** Extra attributes for Organic's button, such as a lab's Lumen activity. */
@@ -38,9 +40,10 @@ export function StageAgent({
         type="button"
         onClick={onFocus}
       >
-        <OrganicAgentMark
+        <OrganicAgent
           className="stage-agent-mark"
-          hero={hero}
+          material={material}
+          size={hero ? "hero" : undefined}
           seed="organic-speak"
           state={state}
         />

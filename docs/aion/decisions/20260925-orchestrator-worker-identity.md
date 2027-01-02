@@ -5,7 +5,7 @@
 **Affects:** `lib/llm/subagents/**`, `lib/schemas/subagent-runtime.ts`,
 `lib/schemas/thought-routing.ts`, `lib/schemas/arcadia-multitask-send-target.ts`,
 `app/api/chat/route.ts`, `lib/message-queue/run-queued-chat-turn.ts`,
-`components/agents/subagent-identity-mark.tsx`
+`components/agents/organic-agent.tsx`
 
 ## Context
 

@@ -3,7 +3,7 @@ import type { AgentDotState } from "./agent-dot-grid-motion";
 export type ActivityGlassAppearance = {
   /** Material alpha; the backdrop filter itself stays fully active. */
   opacity: number;
-  /** Backdrop radius in CSS pixels, bounded to the 0–14px material range. */
+  /** Blur in pixels at the Subagent Lab reference width, bounded to 0–14. */
   blur: number;
   /** Brightness of the layers behind the cover; 1 is the unchanged baseline. */
   brightness: number;
@@ -15,6 +15,18 @@ export type ActivityGlassAppearance = {
 export type ActivityGlassByState = Partial<Record<AgentDotState, Partial<ActivityGlassAppearance>>>;
 
 export const ACTIVITY_GLASS_MAX_BLUR = 14;
+
+/** The full Subagent Lab card uses size-16 in its stacked layout. */
+export const ACTIVITY_GLASS_REFERENCE_WIDTH = 64;
+
+export function activityBlurPercent(blur: number) {
+  return (blur * 100) / ACTIVITY_GLASS_REFERENCE_WIDTH;
+}
+
+/** Convert artwork tuned at a different width to the same responsive scale. */
+export function activityBlurAtWidth(blur: number, width: number) {
+  return (blur * ACTIVITY_GLASS_REFERENCE_WIDTH) / width;
+}
 
 export const ACTIVITY_GLASS_TINTS = {
   neutral: "var(--background)",
@@ -82,7 +94,7 @@ export type ActivityMarkGlassProfile = ActivityGlassAppearance & {
 };
 
 /**
- * Computes the glass material profile for `OrganicActivityMark`, optionally modulated by
+ * Computes the glass material profile for `OrganicAgent`, optionally modulated by
  * normalized processing intensity in `[0, 1]`.
  */
 export function getActivityMarkGlassProfile(

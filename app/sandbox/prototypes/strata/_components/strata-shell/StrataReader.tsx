@@ -8,7 +8,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
-import { glass } from "@/components/design-system/primitives";
+import { useStrataGlass } from "./strata-embed";
+
 import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
 import { countStrataWords } from "@/lib/strata/text-sources";
@@ -48,6 +49,8 @@ export const StrataReader = memo(function StrataReader({
   markdown,
   empty,
   onAddSources,
+  renderHeader,
+  hideLabel,
   action,
   children,
 }: {
@@ -55,9 +58,17 @@ export const StrataReader = memo(function StrataReader({
   markdown: string;
   empty: ReactNode;
   onAddSources?: () => void;
+  renderHeader?: (actions: {
+    hasText: boolean;
+    copy: () => Promise<void>;
+    download: () => void;
+  }) => ReactNode;
+  /** The selected tab already identifies the section. */
+  hideLabel?: boolean;
   action?: ReactNode;
   children?: ReactNode;
 }) {
+  const surface = useStrataGlass(!!renderHeader);
   const count = useMemo(() => countStrataWords(markdown), [markdown]);
   const copy = async () => {
     try {
@@ -72,57 +83,61 @@ export const StrataReader = memo(function StrataReader({
     <section
       aria-label={label}
       className={cn(
-        glass({ opaque: true }),
+        surface,
         "@container/reader flex min-h-0 min-w-0 flex-1 flex-col rounded-3xl p-inset-md @lg:p-inset-lg"
       )}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-inline-sm border-b border-border/40 pb-inset-sm">
-        <h2 className="flex min-h-11 items-center gap-inline-md pl-inset-sm text-sm font-medium">
-          {label}
-          {count > 0 && (
-            <span className="hidden font-normal text-muted-foreground @lg/reader:inline">
-              {count.toLocaleString()} words · {Math.ceil(count / 220)} min read
-            </span>
+      {renderHeader
+        ? renderHeader({ hasText: count > 0, copy, download: () => download(markdown, label) })
+        : (!hideLabel || count > 0) && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-inline-sm border-b border-border/40 pb-inset-sm">
+              <div className="flex min-h-11 items-center gap-inline-md pl-inset-sm text-sm font-medium">
+                {!hideLabel && <h2>{label}</h2>}
+                {count > 0 && (
+                  <span className="hidden font-normal text-muted-foreground @lg/reader:inline">
+                    {count.toLocaleString()} words · {Math.ceil(count / 220)} min read
+                  </span>
+                )}
+              </div>
+              {count > 0 && (
+                <div className="flex items-center gap-inline-sm">
+                  {onAddSources && (
+                    <Button
+                      variant="ghost"
+                      className="min-h-11 rounded-full"
+                      aria-label="Add sources"
+                      title="Add sources"
+                      onClick={onAddSources}
+                    >
+                      <FilePlus2 aria-hidden />
+                      <span className="hidden @2xl/reader:inline">Add sources</span>
+                    </Button>
+                  )}
+                  {action}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 rounded-full"
+                    aria-label="Copy Markdown"
+                    title="Copy Markdown"
+                    onClick={() => void copy()}
+                  >
+                    <Copy aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 rounded-full"
+                    aria-label="Download Markdown"
+                    title="Download Markdown"
+                    onClick={() => download(markdown, label)}
+                  >
+                    <Download aria-hidden />
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
-        </h2>
-        {count > 0 && (
-          <div className="flex items-center gap-inline-sm">
-            {onAddSources && (
-              <Button
-                variant="ghost"
-                className="min-h-11 rounded-full"
-                aria-label="Add sources"
-                title="Add sources"
-                onClick={onAddSources}
-              >
-                <FilePlus2 aria-hidden />
-                <span className="hidden @2xl/reader:inline">Add sources</span>
-              </Button>
-            )}
-            {action}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-11 rounded-full"
-              aria-label="Copy Markdown"
-              title="Copy Markdown"
-              onClick={() => void copy()}
-            >
-              <Copy aria-hidden />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-11 rounded-full"
-              aria-label="Download Markdown"
-              title="Download Markdown"
-              onClick={() => download(markdown, label)}
-            >
-              <Download aria-hidden />
-            </Button>
-          </div>
-        )}
-      </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-inset-sm @lg/reader:px-inset-xl">
         {count ? (
           <>

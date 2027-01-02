@@ -8,6 +8,7 @@ import dynamic from "next/dynamic";
 import { Headphones } from "lucide-react";
 
 import { StrataReader } from "./StrataReader";
+import { useStrataEmbed } from "./strata-embed";
 
 import { getGenerationContext } from "@/lib/strata/editor-document";
 import { Button } from "@/components/third-party/ui/button";
@@ -43,6 +44,7 @@ export function StrataSynthesisTab({
   changed: boolean;
 }) {
   const [listening, setListening] = useState(false);
+  const embed = useStrataEmbed();
   const { content, contentJson } = sections.elaborated;
   const narration = {
     disabled: isGenerating,
@@ -57,16 +59,18 @@ export function StrataSynthesisTab({
       markdown={content}
       onAddSources={content.trim() || !isGenerating ? onAddSources : undefined}
       action={
-        <Button
-          variant={listening ? "outline" : "ghost"}
-          className="min-h-11 rounded-full"
-          aria-expanded={listening}
-          aria-label="Listen"
-          onClick={() => setListening((value) => !value)}
-        >
-          <Headphones aria-hidden />
-          <span className="hidden @lg/reader:inline">Listen</span>
-        </Button>
+        embed?.kind !== "sample" && (
+          <Button
+            variant={listening ? "outline" : "ghost"}
+            className="min-h-11 rounded-full"
+            aria-expanded={listening}
+            aria-label="Listen"
+            onClick={() => setListening((value) => !value)}
+          >
+            <Headphones aria-hidden />
+            <span className="hidden @lg/reader:inline">Listen</span>
+          </Button>
+        )
       }
       empty={
         isGenerating
@@ -76,12 +80,12 @@ export function StrataSynthesisTab({
             : "Start with a note, a link or a file. Strata will keep the originals alongside your synthesis."
       }
     >
-      {changed && (
+      {changed && embed?.kind !== "sample" && (
         <p className="mx-auto max-w-prose pt-inset-lg text-sm leading-relaxed text-muted-foreground">
           This synthesis is from an earlier draft. Choose Update to include your latest changes.
         </p>
       )}
-      {listening && (
+      {listening && (embed?.kind !== "stage" || embed.active) && (
         <div className="mx-auto max-w-prose space-y-stack-sm pt-inset-md">
           <Narration
             key={getGenerationContext(sections.raw_text)?.lastGeneratedAt}

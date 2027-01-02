@@ -4,7 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { createRenderGenUiTool } from "@/lib/llm/gen-ui-tool";
-import { GenUIBlockSchema, type GenUIBlock } from "@/lib/schemas/gen-ui";
+import { ModelGenUIBlockSchema, type GenUIBlock } from "@/lib/schemas/gen-ui";
 import { GEN_UI_BLOCK_TYPES } from "@/lib/schemas/gen-ui/shared";
 
 export function createGenUiLabToolKit(actions: GenUiLabAction[]) {
@@ -28,9 +28,9 @@ export function createGenUiLabToolKit(actions: GenUiLabAction[]) {
     }),
     render_gen_ui: tool({
       description: renderGenUiTool.description ?? "Generate structured UI block content.",
-      inputSchema: z.object({ block: GenUIBlockSchema }),
+      inputSchema: z.object({ block: ModelGenUIBlockSchema }),
       execute: async ({ block }) => {
-        const parsed = GenUIBlockSchema.parse(block);
+        const parsed = ModelGenUIBlockSchema.parse(block);
         const output = (await renderGenUiTool.execute?.(
           { block: parsed },
           {} as Parameters<NonNullable<typeof renderGenUiTool.execute>>[1]

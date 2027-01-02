@@ -9,11 +9,9 @@ import type { DotPhysicsScheduler } from "./dot-physics-scheduler";
 import { useEffect, useRef, useState } from "react";
 
 import { AGENT_DOTS, dotOpacity, dotRestScale } from "./agent-dot-grid-motion";
+import { AgentDotSurface } from "./agent-dot-surface";
 import { DotMorphPhysics } from "./dot-morph-physics";
 import { dotPhysicsScheduler } from "./dot-physics-scheduler";
-
-import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
 
 function PhysicsDot({
   state,
@@ -74,14 +72,6 @@ function PhysicsDot({
         }}
       >
         <circle fill="currentColor" r={2 * dotWeight} />
-        <foreignObject
-          height={4 * dotWeight}
-          width={4 * dotWeight}
-          x={-2 * dotWeight}
-          y={-2 * dotWeight}
-        >
-          <div className={cn(glass(), "size-full rounded-full")} />
-        </foreignObject>
       </g>
     </g>
   );
@@ -128,20 +118,7 @@ export function PhysicsAgentDotGrid({
   }, [onFailure, scheduler]);
 
   return (
-    <svg
-      aria-hidden
-      className={cn(
-        "organic-agent-dot-grid pointer-events-none size-full text-foreground",
-        dotClassName
-      )}
-      focusable="false"
-      height="100%"
-      ref={ref}
-      viewBox="0 0 40 40"
-      width="100%"
-      data-dot-renderer="physics"
-      data-dot-tone={dotClassName ? "" : undefined}
-    >
+    <AgentDotSurface ref={ref} renderer="physics" dotClassName={dotClassName}>
       {AGENT_DOTS.map((_, index) => (
         <PhysicsDot
           key={`${seed}:${index}`}
@@ -155,6 +132,6 @@ export function PhysicsAgentDotGrid({
           state={state}
         />
       ))}
-    </svg>
+    </AgentDotSurface>
   );
 }

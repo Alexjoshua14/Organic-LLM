@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { dotPhysicsScheduler } from "./dot-physics-scheduler";
 import { GlassMorphPhysics } from "./glass-morph-physics";
+import { activityBlurPercent } from "./activity-mark-glass";
 
 import { glass } from "@/components/design-system/primitives";
 import { cn } from "@/lib/utils";
@@ -31,23 +32,12 @@ function backdropFilter(pose: GlassPose): string {
   return `blur(${pose.blur}px) brightness(${pose.brightness}) var(--tw-backdrop-saturate, saturate(1))`;
 }
 
-const LARGE_MARK_BLUR_GROWTH = 0.85;
-
-/** Filter the complete owned background once, including SVG dots and the grain layer. */
-export function activityBackgroundFilter(
-  pose: GlassPose & { saturation?: number },
-  relativeBlur = false
-): string {
+/** The mark itself is the container. Its current width and the live spring pose compose in CSS. */
+export function activityBackgroundFilter(pose: GlassPose & { saturation?: number }): string {
   const saturation =
     pose.saturation !== undefined && Number.isFinite(pose.saturation) ? pose.saturation : 1.12;
 
-  const proportionalBlur = pose.blur * 2.5;
-  // Preserve the 40px calibration and soften only the extra blur above that size.
-  const blur = relativeBlur
-    ? `min(${proportionalBlur}cqw, calc(${pose.blur}px + (${proportionalBlur}cqw - ${pose.blur}px) * ${LARGE_MARK_BLUR_GROWTH}))`
-    : `${pose.blur}px`;
-
-  return `blur(${blur}) brightness(${pose.brightness}) saturate(${saturation})`;
+  return `blur(${activityBlurPercent(pose.blur)}cqw) brightness(${pose.brightness}) saturate(${saturation})`;
 }
 
 /** The owner selects the target; this persistent cover springs only while it is changing. */
@@ -57,9 +47,7 @@ export function MorphActivityGlass({
   scheduler = dotPhysicsScheduler,
   performanceId,
   backdropRef,
-  relativeBlur = false,
 }: {
-  relativeBlur?: boolean;
   state: AgentDotState;
   appearance: ActivityGlassAppearance;
   /** Shared scheduler is injectable for actual DOM delivery/lifecycle tests. */
@@ -93,13 +81,10 @@ export function MorphActivityGlass({
 
       for (const key of Object.keys(style)) element.style.setProperty(key, style[key]!);
       if (backdropRef?.current) {
-        backdropRef.current.style.filter = activityBackgroundFilter(
-          {
-            ...pose,
-            saturation: saturationRef.current,
-          },
-          relativeBlur
-        );
+        backdropRef.current.style.filter = activityBackgroundFilter({
+          ...pose,
+          saturation: saturationRef.current,
+        });
       }
       // Do not blur the owned background a second time through the cover.
       const filter = backdropRef ? "none" : backdropFilter(pose);
@@ -174,7 +159,7 @@ export function MorphActivityGlass({
       window.removeEventListener("organic-llm-settings", sync);
       window.removeEventListener("storage", storage);
     };
-  }, [initial, scheduler, performanceId, backdropRef, relativeBlur]);
+  }, [initial, scheduler, performanceId, backdropRef]);
 
   useEffect(() => {
     retarget.current({ blur, opacity, brightness, tint, saturation });

@@ -7,7 +7,7 @@ import { activity, needsYou, team, teamSummary } from "../_lib/scenes";
 
 import { StudyDialog, action, floating, selection } from "./study-controls";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { DialogClose } from "@/components/third-party/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +28,8 @@ export function Mark({
   className?: string;
 }) {
   return (
-    <OrganicAgentMark
+    <OrganicAgent
+      material="hero"
       className={cn("size-10 rounded-xl", member.tone, className)}
       seed={member.id}
       state={activity(member, scene, choice).state}

@@ -41,9 +41,9 @@
 /* Stage's own controls. The composer is the shared CoreInput: it keeps its own type, disabled
    and focus styles, so it reads on Stage exactly as it does in Arcadia. `:where()` leaves each
    rule's specificity as it was. */
-.organic-stage button:not(:where(.stage-core-input *)),
-.organic-stage input:not(:where(.stage-core-input *)),
-.organic-stage textarea:not(:where(.stage-core-input *)) {
+.organic-stage button:not(:where(.stage-core-input *, [data-strata-piece] *)),
+.organic-stage input:not(:where(.stage-core-input *, [data-strata-piece] *)),
+.organic-stage textarea:not(:where(.stage-core-input *, [data-strata-piece] *)) {
   font: inherit;
 }
 .organic-stage button:not(:where(.stage-core-input *)) {
@@ -121,6 +121,11 @@
   /* The lab's containing width includes the conversation rail. */
   inline-size: 100cqi;
   margin-inline-start: calc(-1 * var(--stage-inset));
+}
+/* The tools tray drops over a piece on narrow screens. Raise its grid item
+   above the piece's stacking context while leaving the composer on top. */
+:is(.stage-page-nav, .stage-topbar):has(.stage-tool-tray:not([hidden])) {
+  z-index: 3;
 }
 .stage-page-nav .stage-tool {
   min-block-size: var(--page-nav-height);
@@ -432,6 +437,10 @@
   border-radius: 0;
 }
 .stage-piece[hidden] {
+  display: none;
+}
+/* The reader puts Arrange inside its own menu. Keep the fallback for loading and errors. */
+.stage-piece:has([data-strata-reader-actions]) > .stage-piece-actions {
   display: none;
 }
 /* Arrival: a piece fades up when it mounts or comes out of hiding (a designer result, a tab or

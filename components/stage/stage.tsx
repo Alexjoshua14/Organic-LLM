@@ -375,6 +375,11 @@ export function StageView({
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest("[data-strata-editor]"))
+      )
+        return;
       if (event.key === "Escape") {
         setPanel(null);
         setSelectedId(null);
@@ -426,6 +431,7 @@ export function StageView({
 
   const hasMobilePieces = stackPiecesOnMobile && frame.pieces.length > 0;
   const showHero = frame.hero && !composerNotice;
+  const agentMaterial = jevStage ? "default" : "hero";
   const pieces = (
     <StagePieces
       widgets={state?.widgets ?? []}
@@ -433,6 +439,8 @@ export function StageView({
       selectedId={selectedId}
       onArrange={arrangePiece}
       onChange={mutate}
+      focusedPieceId={pieceId}
+      onStrataView={jevStage ? selectView : undefined}
       pieceClassName={pieceClassName}
     />
   );
@@ -592,6 +600,7 @@ export function StageView({
       <section aria-label="Your 32 by 32 stage" className="stage-surface">
         <div className={hasMobilePieces ? "contents max-md:hidden" : "contents"}>
           <StageAgent
+            material={agentMaterial}
             buttonProps={agentButtonProps}
             message={agentMessage}
             renderStatus={renderAgentStatus}
@@ -616,6 +625,7 @@ export function StageView({
             }}
           />
           <StageSubagents
+            material={agentMaterial}
             agents={state?.subagents ?? []}
             design={state?.design}
             rects={frame.children}

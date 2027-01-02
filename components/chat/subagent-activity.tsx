@@ -7,7 +7,7 @@ import type { InlineSubagentDispatch } from "@/lib/arcadia/multitask/inline-disp
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { AssembledCallSummary } from "@/components/chat/assembled-call-summary";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 import {
@@ -67,7 +67,7 @@ export function ActiveSubagentStrip({
                   FOCUS_RING
                 )}
               >
-                <SubagentIdentityMark
+                <OrganicAgent
                   name={agent.name}
                   seed={agent.activitySeed ?? agent.id}
                   imageUrl={agent.identityImageUrl}
@@ -148,7 +148,7 @@ export function InlineSubagentActivity({
             FOCUS_RING
           )}
         >
-          <SubagentIdentityMark
+          <OrganicAgent
             name={name}
             seed={agent?.activitySeed ?? agent?.id ?? dispatch?.agentId ?? name}
             imageUrl={agent?.identityImageUrl}

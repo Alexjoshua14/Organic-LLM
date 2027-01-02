@@ -21,7 +21,7 @@ import { CONNECTOR_STATUS_SETTLE_SECONDS } from "./connector-activity-motion";
 import ShinyText from "@/components/ShinyText";
 import { AgentCardSurface } from "@/components/agents/agent-card-frame";
 import { ACTIVITY_TRACE_TRIGGER, ActiveVerb, SourceCount } from "@/components/agents/agent-row";
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { ErgonTicketPill } from "@/components/chat/ergon-ticket-pill";
 import { useFlipboardNumber } from "@/components/molecules/flipboard/flipboard";
 import {
@@ -322,7 +322,8 @@ export function ConnectorActivityCard({
     >
       <AgentCardSurface className="flex w-full flex-col gap-stack-sm p-inset-sm">
         <div className="flex items-center gap-inline-md">
-          <OrganicAgentMark
+          <OrganicAgent
+            material="hero"
             className="size-16 shrink-0"
             seed={connector.id}
             state={liveEntries.length ? "working" : failedCount ? "blocked" : "complete"}

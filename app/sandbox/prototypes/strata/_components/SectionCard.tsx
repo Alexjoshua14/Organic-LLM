@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { glass } from "@/components/design-system/primitives";
+import { useStrataGlass } from "./strata-shell/strata-embed";
+
 import { cn } from "@/lib/utils";
 
 export function SectionCard({
@@ -12,10 +13,12 @@ export function SectionCard({
   subtitle: string;
   children: ReactNode;
 }) {
+  const surface = useStrataGlass();
+
   return (
     <section
       className={cn(
-        glass({ opaque: true }),
+        surface,
         "flex min-w-0 flex-col gap-stack-lg rounded-2xl p-inset-lg sm:p-inset-xl"
       )}
     >

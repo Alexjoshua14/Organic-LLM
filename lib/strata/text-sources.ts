@@ -10,6 +10,16 @@ import { createTextBlock, type StrataNotepadBlock } from "@/lib/strata/notepad-b
 
 const SOURCE_URL_LINE_PREFIX = "Source URL:";
 
+/** Resolve exactly one saved note. Never substitute the first source or the combined corpus. */
+export function findStrataSource(contentJson: Record<string, unknown> | null, sourceId: string) {
+  const raw = contentJson?.textSources;
+
+  if (!Array.isArray(raw) || raw.length > STRATA_TEXT_SOURCES_MAX) return;
+  const matches = raw.filter((source) => source?.id === sourceId);
+
+  return matches.length === 1 ? StrataTextSourceNodeSchema.safeParse(matches[0]).data : undefined;
+}
+
 export function parseTextSourcesFromContentJson(
   contentJson: Record<string, unknown> | null | undefined
 ): StrataTextSourceNode[] {

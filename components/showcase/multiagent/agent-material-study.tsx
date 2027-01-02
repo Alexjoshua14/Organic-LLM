@@ -1,12 +1,12 @@
 "use client";
 
-import type { AgentDotState } from "@/components/agents/organic-activity-mark";
+import type { AgentDotState } from "@/components/agents/organic-agent";
 
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { Pause, Play, RotateCcw } from "lucide-react";
 
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { AGENT_DOTS, dotOpacity, dotRestScale } from "@/components/agents/agent-dot-grid-motion";
 
 // Deliberately unequal holds let the three identities move independently through a shared story.
@@ -134,7 +134,7 @@ export function AgentMaterialStudy() {
           </div>
           {AGENTS.map((agent, index) => (
             <div className={`ma-agent ma-agent-${index}`} key={agent.seed}>
-              <OrganicActivityMark
+              <OrganicAgent
                 className="ma-live-mark"
                 seed={agent.seed}
                 state={states[index]}

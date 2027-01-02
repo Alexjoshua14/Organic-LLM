@@ -24,21 +24,21 @@ Noise is hidden under reduced transparency or
 increased contrast and adds no per-frame JavaScript; its raster/compositing cost is
 not covered by the CPU spring benchmark.
 
-[`OrganicActivityMark`](../../components/agents/organic-activity-mark.tsx) owns the
-entire stack. Other app surfaces render this single component; `SubagentIdentityMark`
-is a thin adapter supplying the agent's accessible label and identity seed.
+[`OrganicAgent`](../../components/agents/organic-agent.tsx) owns the stack for the
+app and both labs. Import it directly. A `name` supplies an identity label and default
+seed. An explicit `label` or `seed` takes precedence.
 
 ```tsx
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 
-<OrganicActivityMark state="working" size="md" seed="researcher" />;
+<OrganicAgent state="working" size="md" seed="researcher" />;
 ```
 
-Sizes are 32, 40, and 56px (`sm`, `md`, `lg`); `className` can override dimensions.
+Use `sm`, `md`, `lg` or `hero` to select the size. A `className` can set the dimensions.
 The mobile multiagent board overrides the mark to 64px; its condensed row uses
 56px marks in 192px cards, leaving a partial next card as the scroll cue. Desktop
 board marks remain 50px.
-An optional `label` gives the mark image semantics; otherwise it is decorative.
+Marks with a name or label have image semantics. The rest are decorative.
 Callers do not need to mount filters, schedule animation, or arrange layers.
 `renderer="v0"` selects the original grid for lab comparisons; the default `"auto"`
 retains all preference and performance safeguards.
@@ -47,7 +47,7 @@ retains all preference and performance safeguards.
 
 The dots form the blob, and the blob is the agent. An agent's colour inks its dots through
 `dotClassName`, a text-colour token class (`text-chart-2`, `text-accent`), on
-`OrganicActivityMark` or `OrganicAgentMark`. Never tint the tile, a wrapper or the `className`
+`OrganicAgent`. Never tint the tile, a wrapper or the `className`
 background behind a mark: that leaves a grey blob on a coloured square. Leave the glass cover,
 its tint and the blur as they are; the light blur is what turns the dots into one body.
 Without `dotClassName` the dots use the foreground, so existing marks are unchanged. A toned
@@ -55,44 +55,38 @@ grid carries `data-dot-tone`, which exempts it from the dark-mode foreground lif
 
 ## Glass follows the owner state
 
-`OrganicActivityMark` sends its single `state` to both the dot renderer and the glass
+`OrganicAgent` sends its single `state` to both the dot renderer and the glass
 cover in the same render. There is no separate glass state or state-change timer.
 The top cover stays mounted at z-2 across state and renderer changes; its material
 comes from `components/agents/activity-mark-glass.ts`.
 
-| State | Material opacity | Blur | Brightness | Tint |
-|-------|------------------|------|------------|------|
-| idle | 50% | 4.25px | 115% | Theme neutral |
-| working | 28% | 5px | 175% | Theme neutral with 8% Organic accent |
-| waiting | 67% | 4.25px | 170% | Theme neutral |
-| blocked | 10% | 5.5px | 200% | Theme neutral with 8% warm amber |
-| complete | 25% | 5.5px | 155% | Theme neutral |
+| State    | Material opacity | Blur at 64px | Share of width | Brightness | Tint                                 |
+| -------- | ---------------- | ------------ | -------------- | ---------- | ------------------------------------ |
+| idle     | 50%              | 4.25px       | 6.64%          | 115%       | Theme neutral                        |
+| working  | 28%              | 5px          | 7.81%          | 175%       | Theme neutral with 8% Organic accent |
+| waiting  | 67%              | 4.25px       | 6.64%          | 170%       | Theme neutral                        |
+| blocked  | 10%              | 5.5px        | 8.59%          | 200%       | Theme neutral with 8% warm amber     |
+| complete | 25%              | 5.5px        | 8.59%          | 155%       | Theme neutral                        |
 
-Opacity is the material fill; blur is the backdrop radius. Brightness applies to the backdrop,
-including the dots and grain, rather than filtering the cover's own border.
+Opacity controls the material fill. Brightness affects the dots and grain below the cover.
 The cover writes the owned group's `filter` directly from each spring pose (blur
 and brightness), with saturation 1.12 matching `glass()`. The SSR baseline uses the
 same explicit filter, without relying on dynamic Tailwind filter variables. A
 standalone `MorphActivityGlass` without an owned-background ref retains its ordinary
 prefixed/unprefixed backdrop-filter path. Reduced transparency or increased contrast
 disables the group filter as well as the primitive's backdrop filter.
-Opacity means material
-fill alpha, rather than opacity on the whole filtering element; the backdrop filter
-remains fully active. Tint uses the existing theme/Organic accent and the warm amber
-already used in Organic's agent UI. These are local material presets, not changes to
-the shared glass primitive.
-
-The optional `glassByState` prop overrides any material fields for any state:
+The optional `glassByState` prop overrides individual fields for a state. This example
+sets the waiting blur to 6.25% of the mark's width.
 
 ```tsx
-<OrganicActivityMark
+<OrganicAgent
   state="waiting"
   glassByState={{ waiting: { opacity: 0.3, blur: 4, brightness: 1, tint: "var(--background)" } }}
 />
 ```
 
-Material alpha is bounded to 0–1, blur to 0–14px, and brightness to 0–2;
-non-finite values and empty tint fall back to that state's defaults. Tint accepts
+Material alpha is bounded to 0–1, blur to 0–14 at the reference size and brightness to 0–2.
+Non-finite values and empty tint fall back to that state's defaults. Tint accepts
 a CSS color and follows state selection directly. These bounds apply to actual
 spring positions as well as targets.
 
@@ -110,15 +104,23 @@ scheduler failure apply the target immediately. The primitive's reduced-transpar
 and high-contrast CSS rules still override the material and disable backdrop filters.
 Interpolating blur can add GPU/compositing work that the CPU health budget cannot
 attribute or measure directly; the prototype bench exposes the measurable costs.
-The bench's blur slider spans 0–14px; production presets run 4.25–5.5px. Both
-material targets and actual spring positions use that same bound. Physics component modules opt into Next's
+The bench shows blur as a percentage of width, from 0% through 21.875%. Copied JSX uses
+the original reference values. Both targets and spring positions use the same bound. Physics component modules opt into Next's
 `// @refresh reset` during development: code edits dispose/remount their spring
 instances rather than preserving hook state from an older effect dependency list.
 Normal runtime state changes preserve velocity and mounted cover identity.
 
-Dots have a native SVG circle and an embedded HTML `glass()` surface using
-`foreignObject`: HTML background/backdrop utilities do not paint SVG circles.
-Both scale together. At scale 1, opacity is .75. The same size variance drives opacity
+The shared `AgentDotSurface` includes a transparent rectangle that spans the SVG
+viewBox. This keeps the drawing bounds at the tile edges as the outer circles move.
+When the bounds end inside the glow, [a partial WebKit repaint](https://bugs.webkit.org/show_bug.cgi?id=322424)
+can leave a straight seam through the blur. The rectangle adds no ink, stroke,
+animated property or frame callback. The rounded glass is the only rim.
+
+Both renderers draw native SVG circles under a single glass cover. Embedding
+another glass surface in each circle washed out the light Working state in Chromium
+as the mark grew. WebKit showed the underlying ink. The browser tests check the
+rendered contrast at card and Stage sizes as well as the computed filter.
+At scale 1, opacity is .75. The same size variance drives opacity
 piecewise toward .4 at scale .65 and .95 at scale 1.35, clamped at those limits.
 Keyframes pass through scale 1 when changing sides of that curve, keeping opacity
 linked correctly between targets as well as at the targets themselves.
@@ -144,14 +146,14 @@ server/client agreement. The explicit lab seeds still support controlled compari
 
 ## V0 fallback motion API
 
-`AgentDotGrid` and `SubagentIdentityMark` accept `state`:
+`OrganicAgent` passes its `state` to the dot grid.
 
-| Verb | Behavior | Approved timing and amplitude |
-|------|----------|-------------------------------|
-| `idle` | Independent smooth random size jitter | ±5–15%; 12–20s per eight-target cycle |
-| `working` | Faster, larger independent jitter | ±20–35%; 4.8–7.2s per eight-target cycle |
-| `waiting` | Shared slow breathing | ±10%; 5s cycle |
-| `blocked` | Alternating dot groups pulse with pauses | ±18%; 3.6s cycle |
+| Verb       | Behavior                                        | Approved timing and amplitude                    |
+| ---------- | ----------------------------------------------- | ------------------------------------------------ |
+| `idle`     | Independent smooth random size jitter           | ±5–15%; 12–20s per eight-target cycle            |
+| `working`  | Faster, larger independent jitter               | ±20–35%; 4.8–7.2s per eight-target cycle         |
+| `waiting`  | Shared slow breathing                           | ±10%; 5s cycle                                   |
+| `blocked`  | Alternating dot groups pulse with pauses        | ±18%; 3.6s cycle                                 |
 | `complete` | Center-out pulse, then individual resting sizes | +28%; 400ms, 20ms stagger per grid-cell distance |
 
 The first four verbs repeat. Randomized verbs resample every cycle. All keyframe
@@ -175,7 +177,7 @@ the animated SVG and glass cover are decorative.
 
 ## Independent physics dots
 
-`OrganicActivityMark` now selects its renderer through `AdaptiveAgentDotGrid`.
+`OrganicAgent` now selects its renderer through `AdaptiveAgentDotGrid`.
 Server output and the first client render use the v0 grid. Eligible clients load the
 physics renderer lazily; callers keep the same public props and the glass stays on top.
 The original v0 snapshot remains at Git tag `OrganicAgent-v0`.
@@ -243,7 +245,7 @@ Agent refraction is on by default and uses the shared
 cover. Toggling resets performance samples without restarting the dot instances.
 Enabling distortion reveals strength, noise frequency, and noise smoothness controls.
 **Copy style** copies the selected state's complete material and the global distortion
-configuration as ready-to-paste `OrganicActivityMark` JSX. It includes the state,
+configuration as ready-to-paste `OrganicAgent` JSX. It includes the state,
 opacity, blur, brightness, tint, distortion enabled flag, and all three distortion
 settings. Clipboard writes run directly from the click; unavailable/denied clipboard
 access reveals selectable source text. Editing a control clears the copied feedback.
@@ -296,22 +298,24 @@ The bench follows the existing LLM-states catalog's production-component fixture
 the glass lab's paired comparison pattern, and the design backbone's reserved-space
 and reduced-motion rules. Its quiet background keeps attention on the mark itself.
 
-## Large standalone marks
+## Responsive blur and size
 
-`relativeBlur` opts a mark into container-relative background blur. It establishes an inline-size
-container and scales blur from the existing 40px calibration. Above 40px, the shared filter applies
-85% of the proportional increase, so 4.25px at 40px becomes about 19.4px at 208px.
-The state spring still operates on the existing material values;
-only the rendered background filter scales. The dot field and grain are filtered together once.
-Default small marks retain pixel blur. OrganicAgent uses this curve wherever it renders, so marks
-of the same size share the same softness without a resize observer or a second animation loop.
+The full card in Subagent Lab’s stacked layout anchors the presets at 64px. Its **Desktop**
+caption describes the sample card width. The mark follows the viewport breakpoint and
+measures 50px on wide screens. Every mark establishes its
+own inline-size container. The owned background uses the current spring value in
+container width units (`cqw`), so an idle mark at 32px, 64px or 256px blurs by
+2.125px, 4.25px or 17px respectively. CSS also resolves intermediate widths during
+layout animation. A transform scales the composed result. Neither case needs a
+resize observer, a second animation loop or a remount.
 
-`dotWeight` (default 1) multiplies each dot's radius, and its glass bead, before the background
-is blurred. Blur removes ink: at the calibrated 4.25px / 10.625cqw, a field of 18 dots keeps only
-about a quarter of its ink at its darkest point, and the default idle cover (50% tint, 115%
-brightness) washes that to roughly 11% contrast. That is acceptable at 40px, where the mark is a
-small texture, but a hero-size mark then reads as empty glass. A weight above 1 raises the ink
-without changing the blur or the spacing. Speak uses 1.4 with a lighter cover (25% idle, 30%
-listening, brightness 1), which models to about 0.3 contrast. Those cover values are per-state
-`glassByState` overrides in `app/speak/_components/speak-stage-timing.ts`; the shared defaults
-in the table above are unchanged.
+The same [component](../../components/agents/organic-agent.tsx) accepts `dotClassName`,
+`dotWeight`, `glassByState`, `imageUrl`, intensity and refraction settings.
+`size="hero"` changes dimensions and corners. `material="hero"` explicitly opts into
+Speak’s heavier dots, lighter cover and underlay. That underlay frosts the page behind
+the mark. The dots and grain still pass through a single filter. Per-state overrides
+retain the other fields of the selected material.
+
+Jev uses the Subagent Lab material at every size, including the home view. The startup
+and welcome artwork supply their own blur through `activityBlurAtWidth`, which converts
+an art-directed radius to the same reference width.

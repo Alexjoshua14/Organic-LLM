@@ -8,7 +8,7 @@ import type {
 import { ArrowUpRight, ExternalLink, ListTodo } from "lucide-react";
 import { type ReactNode } from "react";
 
-import { OrganicAgentMark } from "@/components/agents/organic-agent-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
 
 export const ERGON_TICKET_TITLE = "wrap-anywhere text-base leading-snug";
@@ -27,7 +27,7 @@ type ErgonTicketHeadingProps = {
 export function ErgonTicketHeading({ title, detail }: ErgonTicketHeadingProps) {
   return (
     <div className="flex items-start gap-inline-sm pe-inset-lg">
-      <OrganicAgentMark className="size-11 shrink-0" seed="ergon" state="idle" />
+      <OrganicAgent material="hero" className="size-11 shrink-0" seed="ergon" state="idle" />
       <div className="min-w-0 space-y-stack-xs">
         <p className="inline-flex items-center gap-inline-xs text-2xs font-medium uppercase tracking-wide text-muted-foreground">
           <ListTodo aria-hidden="true" className="size-3.5 text-accent" />

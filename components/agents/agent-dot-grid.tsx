@@ -5,9 +5,7 @@ import type { AgentDotState } from "./agent-dot-grid-motion";
 import { useEffect, useMemo, useRef } from "react";
 
 import { AGENT_DOTS, createDotAnimation, dotOpacity, dotRestScale } from "./agent-dot-grid-motion";
-
-import { glass } from "@/components/design-system/primitives";
-import { cn } from "@/lib/utils";
+import { AgentDotSurface } from "./agent-dot-surface";
 
 type AgentDotGridProps = {
   state?: AgentDotState;
@@ -125,21 +123,7 @@ export function AgentDotGrid({
   }, [state, restScales, intensity]);
 
   return (
-    <svg
-      aria-hidden
-      className={cn(
-        "organic-agent-dot-grid pointer-events-none size-full text-foreground",
-        dotClassName,
-        className
-      )}
-      focusable="false"
-      height="100%"
-      ref={svgRef}
-      viewBox="0 0 40 40"
-      width="100%"
-      data-dot-renderer="v0"
-      data-dot-tone={dotClassName ? "" : undefined}
-    >
+    <AgentDotSurface ref={svgRef} renderer="v0" dotClassName={dotClassName} className={className}>
       {AGENT_DOTS.map(({ x, y }, index) => (
         <g key={`${x}-${y}`} transform={`translate(${x} ${y})`}>
           <g
@@ -153,19 +137,10 @@ export function AgentDotGrid({
             }}
           >
             <circle fill="currentColor" r={2 * dotWeight} />
-            {/* SVG circles cannot paint the HTML glass primitive's background/backdrop. */}
-            <foreignObject
-              height={4 * dotWeight}
-              width={4 * dotWeight}
-              x={-2 * dotWeight}
-              y={-2 * dotWeight}
-            >
-              <div className={cn(glass(), "size-full rounded-full")} />
-            </foreignObject>
           </g>
         </g>
       ))}
-    </svg>
+    </AgentDotSurface>
   );
 }
 

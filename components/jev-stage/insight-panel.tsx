@@ -3,6 +3,7 @@
 import type { JevStageTraceEvent, JevStageTurnInsight } from "@/lib/jev-stage/schema";
 
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Check,
@@ -171,12 +172,15 @@ function Glance({
 
 export function JevStageInsightPanel({
   insights,
+  restoreSlot,
   live,
   design,
   onEval,
   className,
 }: {
   insights: JevStageTurnInsight[];
+  /** Keep Insight clear of the controls of an embedded workspace. */
+  restoreSlot?: HTMLElement | null;
   live?: {
     /** The turn's request id; it becomes the finished insight's `turnId`. */
     id?: string;
@@ -214,6 +218,10 @@ export function JevStageInsightPanel({
     page(action);
   };
   const [minimized, setMinimized] = useState(false);
+
+  useEffect(() => {
+    if (restoreSlot) setMinimized(true);
+  }, [restoreSlot]);
   const panelId = useId();
   const minimizeButton = useRef<HTMLButtonElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
@@ -549,7 +557,23 @@ export function JevStageInsightPanel({
   return (
     <>
       {/* Desktop Insight minimizes into its top-right corner, where a tab reopens it. */}
-      {minimized && (
+      {minimized && restoreSlot
+        ? createPortal(
+            <button
+              ref={restoreButton}
+              aria-controls={panelId}
+              aria-expanded={false}
+              aria-label="Show Insight"
+              title="Show Insight"
+              className="stage-tool w-11 justify-center"
+              type="button"
+              onClick={() => minimize(false)}
+            >
+              <PanelRightOpen aria-hidden className="size-4" />
+            </button>,
+            restoreSlot
+          )
+        : minimized && (
         <motion.button
           ref={restoreButton}
           animate={{ opacity: 1 }}

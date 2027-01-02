@@ -36,7 +36,7 @@ export type LlmProcessingIntensitySnapshot = {
   intensity: number;
   /** Discrete intensity tier for UI badges and telemetry. */
   tier: LlmProcessingIntensityTier;
-  /** Target state for `OrganicActivityMark`. */
+  /** Target state for `OrganicAgent`. */
   markState: OrganicActivityState;
   /** Multiplier in `[0.85, 1.85]` for activity-mark physics cadence/amplitude & glass brightness. */
   motionScale: number;

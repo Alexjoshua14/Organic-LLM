@@ -11,7 +11,7 @@ import { Radio } from "lucide-react";
 
 import { SubagentSpeakGlassBar } from "@/app/sandbox/arcadia/_components/subagent-speak-glass-bar";
 
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { cn } from "@/lib/utils";
 
 type SubagentCardProps = {
@@ -109,7 +109,7 @@ export function SubagentCard({
           agent={agent}
           assigned={Boolean(agent.threadId)}
           mark={
-            <SubagentIdentityMark
+            <OrganicAgent
               className={cn(
                 "size-16 origin-[50%_63%] lg:size-[50px]",
                 MARK_MOTION,

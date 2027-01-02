@@ -26,7 +26,7 @@ import { StageView } from "@/components/stage/stage";
 import { stageReplyTurn } from "@/components/stage/stage-response";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { interruptionNeedsAction, interruptionPlaceholder } from "@/lib/jev-stage/interruption";
-import { stageSubagentActive } from "@/lib/stage/schema";
+import { isStrataWidget, stageSubagentActive } from "@/lib/stage/schema";
 import { cn } from "@/lib/utils";
 
 export function JevStageLab() {
@@ -38,6 +38,10 @@ export function JevStageLab() {
   const isMobile = useIsMobile();
   const [insightOpen, setInsightOpen] = useState(false);
   const [conversationRail, setConversationRail] = useState<HTMLDivElement | null>(null);
+  const [insightSlot, setInsightSlot] = useState<HTMLDivElement | null>(null);
+  const visibleStrata = stage.state?.widgets.some(
+    (widget) => isStrataWidget(widget) && stage.visibleContent.split(",").includes(widget.id)
+  );
   const activeDesign = stage.state?.design;
   const designStatus = stage.designerStatus ?? activeDesign?.error;
   const working = stage.working;
@@ -210,16 +214,21 @@ export function JevStageLab() {
             pieceClassName="organic-lumen-surface"
             agentButtonProps={orbLumen.props}
             extraTools={
-              <div className="md:hidden">
-                <Dialog.Trigger
-                  className="stage-tool w-11 justify-center"
-                  aria-label="Insight"
-                  data-dim-background
-                  type="button"
-                >
-                  <ListTree aria-hidden size={15} />
-                </Dialog.Trigger>
-              </div>
+              <>
+                <div className="md:hidden">
+                  <Dialog.Trigger
+                    className="stage-tool w-11 justify-center"
+                    aria-label="Insight"
+                    data-dim-background
+                    type="button"
+                  >
+                    <ListTree aria-hidden size={15} />
+                  </Dialog.Trigger>
+                </div>
+                {visibleStrata && (
+                  <div ref={setInsightSlot} className="hidden md:block empty:md:hidden" />
+                )}
+              </>
             }
             agentMessage={
               stage.submittedMessage && !interruption ? (
@@ -267,6 +276,7 @@ export function JevStageLab() {
           >
             <JevStageInsightPanel
               insights={stage.insights}
+              restoreSlot={insightSlot}
               design={
                 activeDesign && designStatus
                   ? { turnId: activeDesign.id, status: designStatus }
