@@ -100,6 +100,12 @@ beforeEach(() => {
 
 afterEach(() => restore());
 
+// This encrypted fixture includes a legacy lookup. Only that part should be
+// absent on replay. Both the reply text and the separate web result must survive.
+function expectedReplayParts(message: UIMessage) {
+  return message.parts.filter((part) => part.type !== "tool-search_memories");
+}
+
 const benchmarkDirectory = process.env.ARCADIA_LOAD_DIR;
 
 if (benchmarkDirectory) {
@@ -131,6 +137,7 @@ if (benchmarkDirectory) {
       const messages = loadThreadMessages(id);
       const rows = messages.map((message, index) => row(index + 1, message));
       const expected = messages.slice(-10);
+      const expectedParts = expected.map(expectedReplayParts);
       const samples = [];
 
       readMessages = (params) => Response.json(rows.slice(-Number(params.get("limit"))).reverse());
@@ -144,7 +151,7 @@ if (benchmarkDirectory) {
         const data: ChatSnapshot = JSON.parse(body);
 
         expect(data.messages.map((m) => m.id)).toEqual(expected.map((m) => m.id));
-        expect(data.messages.map((m) => m.parts)).toEqual(expected.map((m) => m.parts));
+        expect(data.messages.map((m) => m.parts)).toEqual(expectedParts);
         if (messages.length > 10) expect(data.olderCursor).toBeTruthy();
         else expect(data.olderCursor).toBeNull();
         expect(data.newerCursor).toBeTruthy();
@@ -162,6 +169,17 @@ if (benchmarkDirectory) {
 }
 
 describe("Arcadia paged reads", () => {
+  test("replays the reply and web results without the stored memory lookup", async () => {
+    const messages = loadThreadMessages("tools");
+    const rows = messages.map((message, i) => row(i + 1, message));
+
+    readMessages = () => Response.json(rows.slice(-11).reverse());
+    const page: ChatSnapshot = await (await get()).json();
+
+    expect(page.messages.map((m) => m.parts)).toEqual(messages.slice(-10).map(expectedReplayParts));
+    expect(JSON.stringify(page)).not.toContain("We watched from the east bank.");
+  });
+
   test("a long thread opens on the latest ten, while a full load still sees every message", async () => {
     const rows = Array.from({ length: 222 }, (_, i) => row(i + 1));
 
