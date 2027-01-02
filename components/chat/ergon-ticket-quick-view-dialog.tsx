@@ -16,7 +16,6 @@ import {
   ErgonTicketHeading,
   ticketDetail,
 } from "@/components/chat/ergon-ticket-details";
-import { glass } from "@/components/design-system/primitives";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/third-party/ui/dialog";
-import { cn } from "@/lib/utils";
 
 type LoadState =
   | { kind: "idle" }
@@ -139,11 +137,10 @@ export function ErgonTicketQuickViewDialog({
           event.preventDefault();
           opener.focus({ preventScroll: true });
         }}
-        className={cn(
-          glass(),
-          "max-h-dvh w-full max-w-lg gap-stack-md overflow-y-auto border-border/50 p-inset-md sm:rounded-xl"
-        )}
-        closeClassName="organic-focus organic-lumen-interactive right-inset-sm top-inset-sm size-9 opacity-80 hover:opacity-100 focus-visible:outline-none"
+        // A ticket is text to read, so it sits on the solid theme surface, not glass over the scrim.
+        className="max-h-dvh w-full max-w-lg gap-stack-md overflow-y-auto border-border/50 p-inset-md sm:rounded-xl"
+        overlayClassName="bg-black/25 backdrop-blur-sm dark:bg-black/60"
+        closeClassName="organic-focus organic-lumen-interactive right-inset-sm top-inset-sm inline-flex size-9 items-center justify-center opacity-80 hover:opacity-100 focus-visible:outline-none"
       >
         <DialogHeader className="space-y-stack-sm text-start">
           <ErgonTicketHeading

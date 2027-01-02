@@ -5,11 +5,12 @@ import type {
   TicketQuickViewPull,
 } from "@/lib/chat/ergon-ticket-quick-view-types";
 
-import { ArrowUpRight, ExternalLink, ListTodo } from "lucide-react";
+import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { type ReactNode } from "react";
 
 import { OrganicAgent } from "@/components/agents/organic-agent";
 import { ChatMessageMarkdown } from "@/components/chat/chat-message-markdown";
+import { ErgonMark } from "@/components/ergon/ErgonMark";
 
 export const ERGON_TICKET_TITLE = "wrap-anywhere text-base leading-snug";
 export const ERGON_TICKET_DETAIL = "text-xs text-muted-foreground";
@@ -30,7 +31,7 @@ export function ErgonTicketHeading({ title, detail }: ErgonTicketHeadingProps) {
       <OrganicAgent material="hero" className="size-11 shrink-0" seed="ergon" state="idle" />
       <div className="min-w-0 space-y-stack-xs">
         <p className="inline-flex items-center gap-inline-xs text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-          <ListTodo aria-hidden="true" className="size-3.5 text-accent" />
+          <ErgonMark className="size-3.5 text-accent" />
           Ergon
         </p>
         {title}
@@ -107,7 +108,7 @@ export function ErgonTicketBody({ issue, pullRequests }: ErgonTicketBodyProps) {
       <TicketMeta issue={issue} />
 
       {issue.overview ? (
-        <div className="prose prose-sm dark:prose-invert max-w-none wrap-anywhere">
+        <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none wrap-anywhere">
           <ChatMessageMarkdown wrapCodeBlocks content={issue.overview} id={`ergon-${issue.id}`} />
         </div>
       ) : null}
