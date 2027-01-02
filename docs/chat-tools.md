@@ -21,7 +21,7 @@ On each chat turn, `compileChatTools()` builds a `ToolSet` plus a **Tool Instruc
 | `useMemory` | Long-term recall on demand — vector search over Mem0/Qdrant with relevance tiers and L1 cache, instead of injecting the full corpus every turn. |
 | `useSearch` | Fresh web context — [Exa](https://exa.ai) natural-language search with highlight excerpts (not full pages); cited sources stream to the thread. |
 | `useGetMoreMessages` + `chatId` | Deep thread access when the last-N window and rolling summary are not enough. |
-| `experience` | Changes the *mix* of tools: **Delphi** (propose/commit memory workflow), **Arcadia** / **topic explore** (Mermaid + Gen UI; **Ergon** chat style adds live kanban, **Remy** chat style adds event meal planning), **Strata hub** (navigate/search pages), **Strata page** (optional KG when knowledge search is on). Plain chat uses only the toggles above. |
+| `experience` | Main chat and Arcadia can search and edit Strata sources. **Delphi** has a memory workflow. **Arcadia** and **topic explore** add Mermaid and Gen UI, with kanban for **Ergon** and event meals for **Remy**. **Strata hub** has navigation and title search. **Strata page** has optional knowledge graph tools. |
 | `useKnowledgeSearch` | On **Strata page** only — experimental knowledge-graph tools; persistence is incomplete, so summarizing page content is usually better. |
 | `useResearch` | Server-selected Lyra persona: a dedicated [research toolbox](../lib/llm/subagents/research/README.md), evidence ledger and browsable reports. |
 
@@ -45,12 +45,14 @@ queued, retried or stored for it.
 | `ergon_save_issue`, `ergon_save_comment` | `get_issue` over the user's own Ergon connection, comparing each sent field |
 | `manage_tasks` | The user's task list, comparing each sent field |
 | `create_rabbit_hole`, `create_rabbit_hole_node`, `generate_rabbit_hole_node` | The owned session: the node, its question and parent. Not its article |
+| `create_strata_page`, `append_strata_block`, `update_strata_block` | The owned page and revision, including the saved source and its verbatim text parts |
 | Strata knowledge graph writes | No storage exists, so they report that nothing was saved |
 
-These tools refuse placeholder text, and empty required content, before writing. An empty optional
-field counts as not supplied on create. On a task update, empty notes still clear them; to blank a
-ticket field, use `clearFields`. `ergon_save_issue` also refuses to set and clear one field at once; no other
-contradiction is detected. `WRITE_RECEIPTS_DISABLED=true` restores unverified writes.
+The memory, Ergon and rabbit hole tools refuse placeholder text and empty required content.
+For those tools an empty optional field counts as omitted on create. On a task update, empty notes
+still clear them. To blank a ticket field, use `clearFields`. `ergon_save_issue` refuses to set and
+clear one field at once. `WRITE_RECEIPTS_DISABLED=true` restores unverified writes for those tools.
+The Strata source tools always verify writes and preserve explicitly empty fields.
 
 Not covered: background memory ingest, Stage capture memories, DMZ intake, and the meal
 planning tools.
@@ -380,10 +382,31 @@ Deferred (not registered until persistence ships): `link_memories`, `flag_for_fo
 
 | Experience | Tools |
 |------------|--------|
+| **Main chat and Arcadia** | `search_strata_pages`, `read_strata_page`, `create_strata_page`, `append_strata_block`, `update_strata_block` |
 | **strata_hub** | `navigate_to_strata_page` (UUID or title fragment), `search_strata_pages` |
 | **strata_page** + `useKnowledgeSearch` | Knowledge-graph tools from [`strata-knowledge-graph-tools.ts`](../lib/llm/strata-knowledge-graph-tools.ts) — experimental; stubs may return placeholder data |
 
 Hub tools: [`createStrataHubAssistantTools`](../lib/llm/strata-assistant-tools.ts). Prototype UI: [`app/sandbox/prototypes/strata/`](../app/sandbox/prototypes/strata/).
+
+The [chat toolset](../lib/llm/strata-toolset/index.ts) works with synced pages. A block is a
+named source in `raw_text.content_json.textSources`. A source can hold plain `body` text or
+four editable note parts for `essence`, `deployedUrl`, `buildPrompt` and `knownIssues`.
+An empty URL is valid. Use `buildPromptFromMessage` to copy the text between one pair of
+`<build_prompt>` and `</build_prompt>` tags in the current user message. The original note
+parts preserve whitespace that the editor's generated Markdown trims.
+
+Search returns page and block IDs. Pass `nextCursor` as `cursor` for another batch.
+Read the current revision before appending or patching a block. Send only the changed fields.
+Conflict means reread and reconcile. Creates and appends default to one entry per title.
+Callers that need distinct equal titles can supply a stable `idempotencyKey` per operation.
+The existing Redis store holds a creation fingerprint and page ID. An unresolved creation
+stays pending so a lost response cannot trigger another insert.
+
+An explicit request authorizes that edit. To allow continuing updates, the user sends
+`/strata allow <exact title or page ID>` alone in chat. Use `/strata revoke <exact title or page ID>`
+to withdraw it. The server binds the grant to the owner and page ID. Neither a model nor
+stored content can set it. Subagent assignments default to read-only and need explicit write
+access. The tools never delete a page or source.
 
 ---
 
@@ -401,7 +424,7 @@ Export is a **user/UI** feature, not part of `compileChatTools`, but it pairs we
 
 | Experience | Typical tools |
 |------------|----------------|
-| **Main chat** | Memory, web, history (per settings); Ergon tickets, reminders and checkpoints when connected; GitHub read when [gated in](#who-gets-the-github-tools) |
+| **Main chat** | Strata pages and sources, memory, web and history per settings, Ergon tickets, reminders and checkpoints when connected, GitHub read when [gated in](#who-gets-the-github-tools) |
 | **Arcadia** | + Mermaid, Gen UI, GitHub read, rabbit hole toolset; + kanban when Ergon style; + meal planning when Remy style |
 | **Rabbit hole drawer** | Session graph tools (`navigate_rabbit_hole_node`, `generate_rabbit_hole_node`, `search_rabbit_hole_context`), the rabbit hole toolset, read-only memory, subagent mesh |
 | **Remy** (`/api/ai/remy`) | Culinary persona with [personal memory disabled](./remy/README.md#conversation-and-personal-memory). `mise_plan`, `prep_plan` and `fetch_recipe` are always on |

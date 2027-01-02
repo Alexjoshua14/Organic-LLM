@@ -13,6 +13,7 @@ import {
 import { GenUiArrangementPauseZone, GenUiArrangementToolbar } from "./GenUiArrangementToolbar";
 
 import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
+import { isStrataBlockType } from "@/lib/schemas/gen-ui/strata-page";
 import { showcasePresetsFor } from "@/lib/sandbox/gen-ui-lab-showcases";
 
 /** Same reading window as decision / code arrangement demos. */
@@ -26,7 +27,7 @@ export function useGenUiBlockShowcase(
   const presets = useMemo(() => showcasePresetsFor(type, liveBlock), [type, liveBlock]);
   const cycle = useGenUiArrangementCycle(presets, active);
 
-  return { cycle, block: cycle.arrangement.block, count: cycle.count };
+  return { cycle, block: cycle.arrangement.block, count: cycle.count, active };
 }
 
 type BlockShowcaseState = ReturnType<typeof useGenUiBlockShowcase>;
@@ -49,7 +50,15 @@ export function GenUiBlockShowcasePreview({
 }) {
   return (
     <GenUiArrangementPauseZone cycle={showcase.cycle}>
-      <GenUIRenderer data={{ block: showcase.block }} messageId={messageId} />
+      {isStrataBlockType(showcase.block.type) ? (
+        <div className="absolute inset-0 min-w-0">
+          {showcase.active && (
+            <GenUIRenderer data={showcase.block} strataHost={{ kind: "sample" }} />
+          )}
+        </div>
+      ) : (
+        <GenUIRenderer data={{ block: showcase.block }} messageId={messageId} />
+      )}
     </GenUiArrangementPauseZone>
   );
 }

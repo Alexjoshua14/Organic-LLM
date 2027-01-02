@@ -1,4 +1,4 @@
-import type { AgentDotState } from "@/components/agents/organic-activity-mark";
+import type { AgentDotState } from "@/components/agents/organic-agent";
 
 export const layouts = [
   {

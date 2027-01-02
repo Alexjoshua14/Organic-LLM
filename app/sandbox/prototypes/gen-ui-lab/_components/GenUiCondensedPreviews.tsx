@@ -51,6 +51,9 @@ export function GenUiCondensedBlock({
   children?: ReactNode;
 }) {
   switch (block.type) {
+    case "strata-page":
+    case "strata-section":
+      return <div className="absolute inset-0 mx-auto max-w-sm">{children}</div>;
     case "decision-matrix":
       // The decision demo owns criterion selection.
       return children;

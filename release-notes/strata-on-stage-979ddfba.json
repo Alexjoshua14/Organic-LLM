@@ -1,0 +1,5 @@
+{
+  "title": "Edit Strata pages directly on Stage",
+  "detail": "Jev opens a new page in the Strata editor on Stage and keeps it current after saves. Switch between your notes and the board without losing your place, or try all five views in the Gen UI library with a temporary example.",
+  "path": "components/chat/gen-ui/blocks/StrataPage.tsx"
+}

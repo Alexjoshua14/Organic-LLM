@@ -8,7 +8,7 @@ import type {
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 
-import { OrganicActivityMark } from "@/components/chat/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import {
   computeLlmProcessingIntensity,
@@ -261,7 +261,7 @@ export function RabbitHoleSubagentMeshBar({
       {/* Top compact strip: intensity-driven activity mark + status label + budget & ZDR */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <OrganicActivityMark
+          <OrganicAgent
             className="size-6 rounded-md"
             intensity={processingIntensity.intensity}
             intensityTier={processingIntensity.tier}
@@ -429,7 +429,7 @@ export function RabbitHoleSubagentMeshBar({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <OrganicActivityMark
+              <OrganicAgent
                 className="size-5 rounded"
                 imageUrl={selectedWorker.identityImageUrl}
                 intensity={

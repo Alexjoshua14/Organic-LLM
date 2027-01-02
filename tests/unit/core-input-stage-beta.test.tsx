@@ -14,6 +14,7 @@ import { StageTurnSchema } from "@/lib/stage/schema";
 import { installBrowserMedia } from "../helpers/browser-media";
 import { setComposerText } from "../helpers/composer";
 import { createRealtimeVoiceHarness } from "../helpers/mock-realtime-voice";
+import { waitForElement } from "../helpers/wait";
 
 let restoreMedia: () => void;
 let stored: [string, string][];
@@ -326,11 +327,12 @@ test("Stage's voice call and screen context send presentations the server accept
       <Stage />
     </VoiceSessionProvider>
   );
-  // As in stageLoaded, avoid traversing the entire canvas on every DOM mutation.
-  await waitFor(() =>
-    expect(app.container.querySelector<HTMLButtonElement>('button[aria-label="Start voice session"]')?.disabled).toBe(false)
+  // As in stageLoaded, avoid computing every button's name on each loading mutation.
+  const start = await waitForElement(() =>
+    app.container.querySelector<HTMLButtonElement>('button[aria-label="Start voice session"]:enabled')
   );
-  fireEvent.click(app.getByRole("button", { name: "Start voice session" }));
+  expect(app.getByRole("button", { name: "Start voice session" })).toBe(start);
+  fireEvent.click(start);
   await waitFor(() => expect(harness.callsTo("session")).toHaveLength(1));
   const session = harness.callsTo("session")[0].body;
   expect(session.stageSettings).toMatchObject({

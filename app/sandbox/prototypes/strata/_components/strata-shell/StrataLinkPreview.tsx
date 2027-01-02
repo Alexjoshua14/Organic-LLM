@@ -2,7 +2,7 @@
 
 import type { StrataTextSourceNode } from "@/lib/schemas/strata";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ExternalLink, Plus } from "lucide-react";
 
 import { StrataTitleField } from "./StrataTitleField";
@@ -36,6 +36,7 @@ export function StrataLinkPreview({
   onAdd: () => void;
 }) {
   const [panel, setPanel] = useState<Panel | null>(null);
+  const panelId = useId();
   const card = useRef<HTMLDivElement>(null);
   const toggles = useRef<Record<Panel, HTMLButtonElement | null>>({ text: null, page: null });
   const body = node?.body ?? "";
@@ -58,7 +59,7 @@ export function StrataLinkPreview({
       variant="ghost"
       className="min-h-11 rounded-full"
       aria-expanded={panel === key}
-      aria-controls={panel === key ? `strata-link-${key}` : undefined}
+      aria-controls={panel === key ? `${panelId}-${key}` : undefined}
       onClick={() => setPanel(panel === key ? null : key)}
     >
       {label}
@@ -143,7 +144,7 @@ export function StrataLinkPreview({
         )}
       </div>
       {node && panel === "text" && (
-        <div id="strata-link-text" role="region" aria-label="Full text">
+        <div id={`${panelId}-text`} role="region" aria-label="Full text">
           <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
             {body}
           </p>
@@ -151,7 +152,7 @@ export function StrataLinkPreview({
       )}
       {panel === "page" && (
         <StrataWebGlance
-          id="strata-link-page"
+          id={`${panelId}-page`}
           url={url}
           title={node?.title || host}
           onClose={close}

@@ -1,0 +1,5 @@
+{
+  "title": "Create and update Strata pages from chat",
+  "detail": "Ask chat or Arcadia to find a source, add an entry or change just one field. You can allow ongoing updates to one page and revoke that permission at any time.",
+  "path": "lib/llm/strata-toolset/index.ts"
+}

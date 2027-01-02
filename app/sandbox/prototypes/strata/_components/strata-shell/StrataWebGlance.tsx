@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ExternalLink, X } from "lucide-react";
 
+import { useStrataEmbed } from "./strata-embed";
+
 import { Button } from "@/components/third-party/ui/button";
+
 import { isEmbeddableStageUrl } from "@/lib/stage/web-url";
 import { checkWebGlance } from "@/lib/strata/client-imports";
 import { assertSafePublicHttpsUrl } from "@/lib/strata/safe-url";
@@ -34,13 +37,15 @@ export function useEscapeToClose(
   open: boolean,
   close: () => void
 ) {
+  const embed = useStrataEmbed();
+  const active = embed?.kind !== "stage" || embed.active;
   const latest = useRef(close);
 
   useEffect(() => {
     latest.current = close;
   });
   useEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (event.target !== document.body && !container.current?.contains(event.target as Node))
@@ -52,7 +57,7 @@ export function useEscapeToClose(
     document.addEventListener("keydown", onKeyDown);
 
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [container, open]);
+  }, [container, open, active]);
 }
 
 /**

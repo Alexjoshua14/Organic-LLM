@@ -16,7 +16,7 @@ mapped to our production knobs.
 - App startup: `components/layout/startup-loading.tsx`; review alongside chat-route loading at `/sandbox/prototypes/loading-pages`.
 - [Arcadia thread loading](../../app/sandbox/arcadia/_components/arcadia-page-loading.tsx) uses the shared chat frame inside the persistent multiagent board.
 
-The app startup surface streams before root session/admin reads finish. It uses the existing liquid chrome SSR fill, then the adaptive background and a working `OrganicActivityMark`. The mark's standalone material uses 3px diffusion, 100% brightness, and 22% fill so its dots stay visible on light chrome. Its existing motion/reduced-motion behavior is retained. There is no entrance fade, exit hold, or minimum loader duration; resolving the session tree clears it immediately. A visible loader does not imply the composer is ready.
+The app startup surface streams before root session/admin reads finish. It uses the existing liquid chrome SSR fill, then the adaptive background and a working `OrganicAgent`. The mark's standalone material uses 3px diffusion at its 160px reference width, 100% brightness, and 22% fill so its dots stay visible on light chrome. Its existing motion/reduced-motion behavior is retained. There is no entrance fade, exit hold, or minimum loader duration; resolving the session tree clears it immediately. A visible loader does not imply the composer is ready.
 
 ---
 

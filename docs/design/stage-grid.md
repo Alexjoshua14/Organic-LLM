@@ -108,8 +108,9 @@ can judge the space available for a requested layout.
 Diagrams use the shared Mermaid renderer's `canvas` variant: no well, border,
 padding, type label, or repeated title. Recipes own their single heading. Piece
 arrangement controls appear on hover/focus and stay available on touch. Organic and
-its specialists render `OrganicAgentMark` (`components/agents/organic-agent-mark.tsx`),
-the same material as Speak's center; no surface passes its own glass. The wordmark names
+its specialists render [`OrganicAgent`](../../components/agents/organic-agent.tsx).
+Jev uses the [Subagent Lab defaults](./subagent-identity-mark.md).
+The original Stage selects the same hero material as Speak. The wordmark names
 Organic once, so the mark's own name is kept for assistive tech only; specialists keep
 visible names. On the home view the mark takes Speak's center size when its rows fit
 (`hero` in `lib/stage/frame.ts`). Docked, at 700px and up, Organic centers on the

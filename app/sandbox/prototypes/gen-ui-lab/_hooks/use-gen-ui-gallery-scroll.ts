@@ -27,18 +27,26 @@ export function useGenUiGalleryScroll<T extends string>({
 
   selectedTypeRef.current = selectedType;
 
-  const scrollToType = useCallback((type: T, behavior: ScrollBehavior = "smooth") => {
+  const scrollToType = useCallback((type: T) => {
     const node = sectionRefs.current[type];
 
     if (!node) return;
 
-    node.scrollIntoView({ behavior, block: "start" });
+    // WebKit can stop a smooth jump at the first intervening snap page. For
+    // neighbours let the gallery CSS choose motion, including reduced motion.
+    const root = scrollRef.current;
+    const skipPages =
+      root &&
+      Math.abs(node.getBoundingClientRect().top - root.getBoundingClientRect().top) >
+        root.clientHeight;
+
+    node.scrollIntoView({ behavior: skipPages ? "instant" : "auto", block: "start" });
   }, []);
 
   useEffect(() => {
     if (!enabled) return;
 
-    scrollToType(selectedTypeRef.current, "auto");
+    scrollToType(selectedTypeRef.current);
   }, [enabled, scrollToType]);
 
   useEffect(() => {

@@ -10,6 +10,7 @@ import { StrataAssistantPanel } from "./StrataAssistantPanel";
 import { StrataReadOnlyPage } from "./StrataReadOnlyPage";
 import { StrataShell } from "./StrataShell";
 import { StrataWorkspace } from "./StrataWorkspace";
+import { useStrataEmbed } from "./strata-shell/strata-embed";
 
 import {
   getStrataAssistantPersona,
@@ -32,10 +33,18 @@ export function StrataPageClient({
   readOnly = false,
   ...props
 }: PageProps & { readOnly?: boolean }) {
+  const embed = useStrataEmbed();
+
+  if (embed?.kind === "sample") return <ReadyPage {...props} initialLocalOnly />;
+
   return readOnly ? <StrataReadOnlyPage {...props} /> : <EditableStrataPage {...props} />;
 }
 
 function EditableStrataPage(props: PageProps) {
+  const embed = useStrataEmbed();
+  const stage = embed?.kind === "stage" ? embed : null;
+  const previous = stage?.previousSynced;
+  const reviewDevice = stage?.reviewDevice;
   const [start, setStart] = useState<EditorStart | null>(null);
   const [initial] = useState(props.initialData);
   const [stale, setStale] = useState(false);
@@ -60,7 +69,23 @@ function EditableStrataPage(props: PageProps) {
 
           return;
         }
-        setStart(resolveEditorStart(initial, device, props.dbAvailable, localOnly));
+        // An acknowledged backup of the editor we just left is safe to advance. A draft
+        // changed by another tab still goes through the normal device-copy chooser.
+        const sameBackup =
+          previous &&
+          device &&
+          !localOnly &&
+          previous.page.id === device.page.id &&
+          previous.page.owner_id === device.page.owner_id &&
+          resolveEditorStart(previous, device, true, false).kind === "ready";
+        const choice = resolveEditorStart(
+          initial,
+          sameBackup ? null : device,
+          props.dbAvailable,
+          localOnly && !reviewDevice
+        );
+
+        setStart(choice.kind === "ready" && localOnly ? { ...choice, localOnly } : choice);
       } catch {
         if (active)
           setStart({
@@ -75,7 +100,13 @@ function EditableStrataPage(props: PageProps) {
     return () => {
       active = false;
     };
-  }, [initial, props.dbAvailable]);
+  }, [initial, props.dbAvailable, previous, reviewDevice]);
+
+  const pending = stage?.update;
+
+  useEffect(() => {
+    if (pending && start?.kind !== "ready") pending.open();
+  }, [pending, start?.kind]);
 
   if (stale)
     return (
@@ -83,7 +114,9 @@ function EditableStrataPage(props: PageProps) {
         <p role="alert">
           This page is older than a version you already opened. Reload to get the latest copy.
         </p>
-        <Button onClick={() => window.location.reload()}>Reload page</Button>
+        <Button onClick={embed?.kind === "stage" ? embed.retry : () => window.location.reload()}>
+          Reload page
+        </Button>
       </div>
     );
 
@@ -112,7 +145,17 @@ function EditableStrataPage(props: PageProps) {
                 <Button
                   className="min-h-11"
                   variant="outline"
-                  onClick={() => setStart({ kind: "ready", data: initial, localOnly: false })}
+                  onClick={() => {
+                    try {
+                      if (reviewDevice) setLocalOnlyMode(initial.page.id, false);
+                      setStart({ kind: "ready", data: initial, localOnly: false });
+                    } catch {
+                      setStart({
+                        kind: "unavailable",
+                        message: "Check browser storage to resume syncing.",
+                      });
+                    }
+                  }}
                 >
                   Synced · {new Date(initial.page.updated_at).toLocaleString()}
                 </Button>
@@ -150,13 +193,22 @@ function EditableStrataPage(props: PageProps) {
               )}
             </>
           )}
-          <Button variant="ghost" asChild>
-            <Link href="/sandbox/prototypes/strata">Back to Strata</Link>
-          </Button>
+          {!embed && (
+            <Button variant="ghost" asChild>
+              <Link href="/sandbox/prototypes/strata">Back to Strata</Link>
+            </Button>
+          )}
         </>
       )}
     </div>
   );
+}
+
+// Stage already owns the voice surface. A tucked-away page must neither replace nor clear it.
+function PageVoiceContext({ pageId }: { pageId: string }) {
+  useVoiceScreenContext({ kind: "stratum", id: pageId });
+
+  return null;
 }
 
 function ReadyPage({
@@ -166,8 +218,7 @@ function ReadyPage({
 }: PageProps & { initialLocalOnly: boolean }) {
   const [localOnly, setLocalOnly] = useState(initialLocalOnly);
 
-  // Ambient awareness: the compiled document, so a live voice session can follow "this page".
-  useVoiceScreenContext(localOnly ? null : { kind: "stratum", id: initialData.page.id });
+  const embed = useStrataEmbed();
 
   const initialSettings = useMemo(
     () =>
@@ -244,6 +295,7 @@ function ReadyPage({
         />
       }
     >
+      {!embed && !localOnly && <PageVoiceContext pageId={initialData.page.id} />}
       <StrataShell
         assistantSession={assistantSession}
         dbAvailable={dbAvailable}

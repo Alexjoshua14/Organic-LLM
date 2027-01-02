@@ -15,11 +15,13 @@ import { GenUiArrangementPauseZone } from "./GenUiArrangementToolbar";
 import { GenUiCondensedBlock } from "./GenUiCondensedPreviews";
 import { GenUiGallerySection } from "./GenUiGallerySection";
 
+import { isStrataBlockType } from "@/lib/schemas/gen-ui/strata-page";
 import { GenUIRenderer } from "@/components/chat/gen-ui/GenUIRenderer";
 
 type GenUiShowcaseGalleryItemProps = {
   type: GenUiShowcaseType;
   liveBlock: GenUIBlock;
+  sampleReset?: number;
   active: boolean;
   registerRef: (node: HTMLElement | null) => void;
 };
@@ -31,12 +33,17 @@ type GenUiShowcaseGalleryItemProps = {
 export const GenUiShowcaseGalleryItem = memo(function GenUiShowcaseGalleryItem({
   type,
   liveBlock,
+  sampleReset,
   active,
   registerRef,
 }: GenUiShowcaseGalleryItemProps) {
   const showcase = useGenUiBlockShowcase(type, liveBlock, active);
-  const fullPreview = <GenUiBlockShowcasePreview showcase={showcase} messageId={`lab-${type}`} />;
-  const condensedPreview = (
+  const fullPreview = (
+    <GenUiBlockShowcasePreview key={sampleReset} showcase={showcase} messageId={`lab-${type}`} />
+  );
+  const condensedPreview = isStrataBlockType(type) ? (
+    <GenUiCondensedBlock block={showcase.block}>{fullPreview}</GenUiCondensedBlock>
+  ) : (
     <GenUiArrangementPauseZone cycle={showcase.cycle}>
       <GenUiCondensedBlock block={showcase.block}>
         <GenUIRenderer data={{ block: showcase.block }} messageId={`lab-${type}`} />

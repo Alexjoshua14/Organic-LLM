@@ -26,7 +26,7 @@ describe("Gen UI Lab model instructions", () => {
 
   test("every render_gen_ui type in the prompt says what it is not for", () => {
     for (const type of GEN_UI_BLOCK_TYPES) {
-      if (type === "research-report") continue;
+      if (type === "research-report" || type === "strata-page" || type === "strata-section") continue;
       const parts = splitInstruction(extractGenUiToolInstruction(type) ?? "");
 
       expect(parts.notFor, type).toBeTruthy();
@@ -53,6 +53,13 @@ describe("Gen UI Lab model instructions", () => {
     expect(extractGenUiToolInstruction("measure")).toContain("shared numeric scale");
     expect(extractGenUiToolInstruction("hyp-graph")).toContain("causes or evidence");
     expect(extractGenUiToolInstruction("preview-blob")).toContain("previewURL");
+  });
+
+  test("Strata pieces use verified tools instead of the general generation prompt", () => {
+    expect(extractGenUiToolInstruction("strata-page")).toBeNull();
+    expect(modelInstructionDocForBlock("strata-page").sections[0]!.body).toContain("Strata tool");
+    expect(extractGenUiToolInstruction("strata-section")).toBeNull();
+    expect(modelInstructionMarkdownForBlock("strata-section")).toContain("showOnStage");
   });
 
   test("research-report falls back without a dedicated tip", () => {

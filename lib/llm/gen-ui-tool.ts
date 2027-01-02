@@ -6,17 +6,24 @@ import {
   ChoiceBlockSchema,
   DisplayGenUIBlockSchema,
   extractGenUIBlockFromToolOutput,
-  GenUIBlockSchema,
-  GenUIChatBlockSchema,
+  ModelGenUIBlockSchema,
   peekGenUIBlockType,
   type GenUIChatBlock,
 } from "@/lib/schemas/gen-ui";
-import { COMPOSITION_TOOL_GUIDANCE } from "@/lib/schemas/gen-ui/composition";
+import {
+  COMPOSITION_TOOL_GUIDANCE,
+  CompositionBlockSchema,
+} from "@/lib/schemas/gen-ui/composition";
 import { GEN_UI_CHOICE_GUIDANCE } from "@/lib/system-prompt/gen-ui";
 
 const logger = createLogger("lib/llm/gen-ui-tool.ts");
 
 export const RENDER_GEN_UI_TOOL_NAME = "render_gen_ui";
+
+const ModelGenUIChatBlockSchema = z.discriminatedUnion("type", [
+  ...ModelGenUIBlockSchema.options,
+  CompositionBlockSchema,
+]);
 
 export function createRenderGenUiTool(
   config: { allowComposition?: boolean } | "all" | "choice-only" | "display-only" = {}
@@ -29,8 +36,8 @@ export function createRenderGenUiTool(
       : mode === "display-only"
         ? DisplayGenUIBlockSchema
         : allowComposition
-          ? GenUIChatBlockSchema
-          : GenUIBlockSchema;
+          ? ModelGenUIChatBlockSchema
+          : ModelGenUIBlockSchema;
   let callsThisTurn = 0;
   let firstBlock: GenUIChatBlock | null = null;
 

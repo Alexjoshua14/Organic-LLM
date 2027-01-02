@@ -27,6 +27,11 @@ import {
 import { allowedWhenReadOnly, assignmentAccess, readOnlyInstructions } from "./tool-access";
 
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
+import {
+  STRATA_READ_TOOLS,
+  STRATA_WRITE_TOOLS,
+  strataInstructions,
+} from "@/lib/llm/strata-toolset/instructions";
 import { CHRONOS_TOOL_INSTRUCTIONS } from "@/lib/llm/chronos-mcp-tools";
 import { ERGON_AGENT_INSTRUCTIONS } from "@/lib/llm/ergon-agent-tools";
 import { writeReceiptInstructions } from "@/lib/llm/write-receipts";
@@ -42,6 +47,8 @@ export const SUBAGENT_PREFLIGHT_INPUT_LIMIT_TOKENS =
   SUBAGENT_MAX_INPUT_TOKENS - SUBAGENT_TOOL_HEADROOM_TOKENS;
 
 const ALLOWED_WORKER_TOOL_NAMES = new Set([
+  ...STRATA_READ_TOOLS,
+  ...STRATA_WRITE_TOOLS,
   "web_search",
   "search_memories",
   "list_recent_memories",
@@ -89,7 +96,11 @@ function filterWorkerToolInstructions(
     );
   }
   if ("ergon_start_agent_run" in tools) lines.push(ERGON_AGENT_INSTRUCTIONS);
-  if ("ergon_save_issue" in tools) lines.push(writeReceiptInstructions().trim());
+  const strata = strataInstructions(tools, true);
+
+  if (strata) lines.push(strata);
+  if ("ergon_save_issue" in tools || STRATA_WRITE_TOOLS.some((name) => name in tools))
+    lines.push(writeReceiptInstructions().trim());
 
   return lines.join("\n");
 }
@@ -202,7 +213,9 @@ export async function prepareWorkerTools(args: {
 }): Promise<PreparedWorkerTools> {
   const policy = args.toolPolicy;
   const useMemory = policy?.memory === true && (await memoryIsCurrent(args.memoryAccess));
+  const access = assignmentAccess(args.assignment);
   const compiled = await compileChatTools({
+    strataAccess: { kind: "assignment", access },
     useSearch: policy?.webSearch ?? true,
     useResearch: policy?.research ?? false,
     useChronos: policy?.chronos ?? false,
@@ -253,7 +266,7 @@ export async function prepareWorkerTools(args: {
   }
 
   const availableToolNames = Object.keys(tools).sort();
-  const readOnly = assignmentAccess(args.assignment) === "read";
+  const readOnly = access === "read";
 
   if (readOnly) {
     for (const name of availableToolNames) {

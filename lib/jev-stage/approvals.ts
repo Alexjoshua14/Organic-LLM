@@ -9,6 +9,7 @@ import { createJevAppTools } from "./app-tools";
 import { createStageErgonReadTools } from "./ergon-read";
 import { maxOutputTokensForBudget } from "./budget";
 import { jevStageKeys, mutateJevStage, readJevStage } from "./store";
+import { placeStrataPiece, strataCapacityNote, type StrataReceipt } from "./strata-piece";
 
 import {
   decryptFromStorage,
@@ -118,12 +119,17 @@ export async function resolveJevApproval(args: {
   decision: JevApprovalDecision;
 }) {
   const { ownerId, clerkUserId, decision } = args;
+  const strataReceipts = new Map<string, StrataReceipt>();
   // Build allowed tools before claiming so a transient connector lookup can be retried.
   const current = await readJevStage(ownerId);
   const available: ToolSet = {
     ...createStageTurnTools(ownerId, { memory: false, webSearch: true }),
     ...(await createStageErgonReadTools(ownerId)),
-    ...(await createJevAppTools(ownerId, jevPromptState(current.stage, current.insights))),
+    ...(await createJevAppTools(
+      ownerId,
+      jevPromptState(current.stage, current.insights),
+      strataReceipts
+    )),
   };
   const pending = await claimApproval(ownerId, decision.id);
 
@@ -198,25 +204,37 @@ export async function resolveJevApproval(args: {
     }
   }
 
+  // Approval replay executes before the SDK's first response step. Its narration may fail
+  // independently of the write. Accept only a receipt for this claimed call.
+  const receipt = decision.approved && strataReceipts.get(pending.toolCallId);
+
+  if (receipt && reply === fallback)
+    reply = receipt.show ? "Opened the Strata page." : "Saved the Strata page.";
   const bundle = await mutateJevStage(
     ownerId,
-    (current) => ({
-      ...current,
-      stage: {
-        ...current.stage,
-        revision: current.stage.revision + 1,
-        updatedAt: new Date().toISOString(),
-        messages: [
-          ...current.stage.messages,
-          {
-            id: crypto.randomUUID(),
-            role: "user" as const,
-            text: `${decision.approved ? "Approved" : "Declined"}: ${pending.title}.${decision.note ? ` ${decision.note}` : ""}`,
-          },
-          { id: crypto.randomUUID(), role: "assistant" as const, text: reply },
-        ].slice(-24),
-      },
-    }),
+    (current) => {
+      const stage = receipt ? placeStrataPiece(current.stage, receipt) : current.stage;
+
+      if (!stage && receipt) reply = strataCapacityNote(receipt);
+
+      return {
+        ...current,
+        stage: {
+          ...(stage ?? current.stage),
+          revision: current.stage.revision + 1,
+          updatedAt: new Date().toISOString(),
+          messages: [
+            ...current.stage.messages,
+            {
+              id: crypto.randomUUID(),
+              role: "user" as const,
+              text: `${decision.approved ? "Approved" : "Declined"}: ${pending.title}.${decision.note ? ` ${decision.note}` : ""}`,
+            },
+            { id: crypto.randomUUID(), role: "assistant" as const, text: reply },
+          ].slice(-24),
+        },
+      };
+    },
     AbortSignal.timeout(10_000)
   );
 

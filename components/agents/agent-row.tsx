@@ -14,8 +14,7 @@ import {
 } from "@/lib/arcadia/multitask/activity";
 import styles from "./agent-row.module.css";
 import { AgentCardIdentity, AgentCardSurface } from "./agent-card-frame";
-import { SubagentIdentityMark } from "@/components/agents/subagent-identity-mark";
-
+import { OrganicAgent } from "@/components/agents/organic-agent";
 import { cn } from "@/lib/utils";
 import { CONNECTOR_STATUS_SETTLE_SECONDS } from "@/components/chat/connector-activity-motion";
 import {
@@ -166,6 +165,7 @@ export function AgentRow({
       </span>
     </CollapsibleTrigger>
   );
+
   return (
     <Collapsible>
       {compact ? (
@@ -188,7 +188,7 @@ export function AgentRow({
                   }}
                   transition={{ duration: beat * 3, delay: transfer ? beat * 2 : 0 }}
                 >
-                  <SubagentIdentityMark
+                  <OrganicAgent
                     className="size-16"
                     seed={demo ? "subagent-card-lab" : activity.agentId}
                     name={activity.name}

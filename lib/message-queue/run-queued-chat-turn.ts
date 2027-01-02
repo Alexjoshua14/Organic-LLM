@@ -42,6 +42,8 @@ import { getLastUserMessageText } from "@/lib/arcadia/help-response";
 import { loadUserConnectorsForTurn } from "@/lib/connectors/durable-ergon-status";
 import { startErgonConnectionSnapshot } from "@/lib/llm/ergon-config";
 import { compileChatTools } from "@/lib/llm/compile-chat-tools";
+import { tryStrataPermissionCommand } from "@/lib/api/strata-permission";
+import { strataAccess } from "@/lib/llm/strata-toolset/access";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
 import { getChatModel } from "@/lib/llm/helpers";
 import { createLogger } from "@/lib/logger";
@@ -250,7 +252,25 @@ export async function runQueuedChatTurn(args: {
       const initialMessageCount = validatedMessages.length;
 
       const shellAgent = getHardSetSubagent(multitask?.hardSetAgentId);
+      const strata = strataAccess(
+        userMessage,
+        Boolean(shellAgent || multitask?.role === "subagent")
+      );
+
+      if (
+        await tryStrataPermissionCommand({
+          access: strata,
+          experience,
+          sbUserId,
+          assistantMessageId,
+          chatId,
+          writer,
+          validatedMessages,
+        })
+      )
+        return;
       const compiledTools = await compileChatTools({
+        strataAccess: strata,
         ergonConnection: ergonConnectionPromise,
         userTimeZone: payload.timeZone,
         useSearch: shellAgent?.tools.webSearch ?? payload.webSearch ?? false,

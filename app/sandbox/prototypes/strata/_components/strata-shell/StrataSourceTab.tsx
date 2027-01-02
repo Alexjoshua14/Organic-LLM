@@ -13,6 +13,7 @@ import { StrataSourceInput, type StrataSourceInputMode } from "./StrataSourceInp
 import { StrataTextSourcesList } from "./StrataTextSourcesList";
 import { StrataNotepad } from "./StrataNotepad";
 import { StrataWebSourceText } from "./StrataWebSourceText";
+import { useStrataEmbed, useStrataGlass } from "./strata-embed";
 
 import {
   STRATA_TEXT_SOURCES_MAX,
@@ -31,7 +32,6 @@ import {
 } from "@/lib/strata/editor-sources";
 import { createTextBlock } from "@/lib/strata/notepad-blocks";
 import { isEmptyStrataSource, sameStrataUrl, webSourceGap } from "@/lib/strata/text-sources";
-import { glass } from "@/components/design-system/primitives";
 import { Button } from "@/components/third-party/ui/button";
 import {
   Dialog,
@@ -111,6 +111,8 @@ export function StrataSourceTab({
   const [mode, setMode] = useState(() => (isEmptyStrataSource(active) ? resumeMode() : "note"));
   const blocks = useMemo(() => blocksForSource(active, collection), [active, collection]);
   const split = sourceDocLayout === "split";
+  const embed = useStrataEmbed();
+  const surface = useStrataGlass();
 
   const store = useCallback(
     (result: { collection: SourceCollection; raw: Sections["raw_text"] }) => {
@@ -270,7 +272,7 @@ export function StrataSourceTab({
         <section
           aria-label="Original sources"
           className={cn(
-            glass({ opaque: true }),
+            surface,
             "flex shrink-0 flex-col gap-stack-sm rounded-3xl p-inset-lg @3xl:hidden"
           )}
         >
@@ -374,7 +376,8 @@ export function StrataSourceTab({
       )}
       {sourceDocLayout !== "raw" && (
         <StrataReader
-          label="Refined draft"
+          label={embed ? "Refined" : "Refined draft"}
+          hideLabel={!!embed && !split}
           markdown={sections.refined_text.content}
           onAddSources={split ? undefined : onAddSources}
           empty={

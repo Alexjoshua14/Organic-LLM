@@ -1,0 +1,5 @@
+{
+  "title": "Organic keeps its look as it resizes",
+  "detail": "Jev Stage uses the same appearance as the full card in Subagent Lab. The glow scales with each mark and extends across the whole tile as the dots move.",
+  "path": "components/agents/organic-agent.tsx"
+}

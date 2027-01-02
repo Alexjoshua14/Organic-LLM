@@ -104,6 +104,41 @@ export async function listStrataPagesCached(ownerId: string): Promise<StrataPage
   return listStrataPages({ ownerId, wholeLibrary: true });
 }
 
+/** Search a bounded slice of the signed-in user's sources, without fetching generated sections. */
+export async function listStrataSourcePages(ownerId: string, after?: string) {
+  const sb = await supabaseServer();
+  const limit = 12;
+  const query = sb
+    .from("strata_pages")
+    .select("id,title,owner_id,revision,strata_sections(section_key,content,content_json)")
+    .eq("owner_id", ownerId)
+    .eq("strata_sections.section_key", "raw_text")
+    .order("id")
+    .limit(limit + 1);
+
+  if (after) query.gt("id", after);
+  const { data, error } = await query;
+
+  if (error) throw new Error(error.message);
+  const rows = data ?? [];
+  const pages = rows.slice(0, limit).map(({ strata_sections, ...page }) => {
+    if (page.owner_id !== ownerId || !Number.isSafeInteger(page.revision))
+      throw new Error("Invalid Strata snapshot");
+    const source = strata_sections[0];
+    const raw: StrataSection = {
+      key: "raw_text",
+      content: source?.content
+        ? decryptStrataSectionContent(source.content, ownerId, page.id, "raw_text")
+        : "",
+      contentJson: source?.content_json ?? null,
+    };
+
+    return { page, raw };
+  });
+
+  return { pages, nextCursor: rows.length > limit ? pages.at(-1)?.page.id : undefined };
+}
+
 /**
  * **Homepage / launcher routing contract:** recent Strata pages with a short decrypted excerpt
  * (refined_text preferred, else raw_text) for classifier parity with thread summaries.

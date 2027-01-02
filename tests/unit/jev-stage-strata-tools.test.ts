@@ -19,7 +19,7 @@ test("Jev finds and displays owned pages without a navigation tool or a route", 
 
   try {
     const tools = await createJevAppTools(ownerId, emptyStageState());
-    const options = { toolCallId: "synthetic", messages: [] };
+    const options = { toolCallId: "synthetic", messages: [], context: {} };
     expect(tools.navigate_to_strata_page).toBeUndefined();
     for (const name of ["create_strata_page", "rename_strata_page", "replace_strata_section"]) {
       expect(tools[name]?.execute).toBeDefined();
@@ -39,7 +39,7 @@ test("Jev finds and displays owned pages without a navigation tool or a route", 
     });
     expect(
       strataResultPreview([{ toolResults: [{ toolName: "read_strata_page", output }] }])
-    ).toContain("Refined draft — A sheltered pool.");
+    ).toContain("Refined — A sheltered pool.");
     get.mockResolvedValue(buildStrataPageDefaults(pageId, "Another page", "other"));
     expect(await read({ pageId }, options)).toEqual({ ok: false, error: "Strata page not found." });
   } finally {

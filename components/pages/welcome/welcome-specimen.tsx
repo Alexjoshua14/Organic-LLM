@@ -1,17 +1,18 @@
 "use client";
 
 import type { CSSProperties, PointerEvent } from "react";
-import type { ActivityGlassByState } from "@/components/agents/organic-activity-mark";
+import type { ActivityGlassByState } from "@/components/agents/organic-agent";
 
 import Image from "next/image";
 import { useEffect, useId, useRef } from "react";
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 
 import styles from "./welcome-specimen.module.css";
-import { specimenPaneTransform } from "./welcome-specimen-projection";
+import { SPECIMEN_FRAMES, specimenPaneTransform } from "./welcome-specimen-projection";
 
 import { useHydrated } from "@/hooks/use-hydrated";
-import { OrganicActivityMark } from "@/components/agents/organic-activity-mark";
+import { OrganicAgent } from "@/components/agents/organic-agent";
+import { activityBlurAtWidth } from "@/components/agents/activity-mark-glass";
 import sceneLight from "@/public/images/welcome/living-specimen-scene-light.webp";
 import sceneDark from "@/public/images/welcome/living-specimen-scene-dark.webp";
 import sceneMobileLight from "@/public/images/welcome/living-specimen-scene-mobile-light.webp";
@@ -21,7 +22,12 @@ const PARALLAX_DISTANCE_PX = 5;
 const PARALLAX_SPRING = { stiffness: 180, damping: 32, mass: 1 };
 const SCROLL_PERSPECTIVE = { tiltDegrees: 2.4, travelPx: 18 };
 const SPECIMEN_GLASS: ActivityGlassByState = {
-  idle: { opacity: 0, blur: 5.5, brightness: 1, tint: "#eeebe6" },
+  idle: {
+    opacity: 0,
+    // The CSS anchor covers 84% of the unprojected pane.
+    blur: activityBlurAtWidth(5.5, SPECIMEN_FRAMES.desktop.width * 0.84),
+    brightness: 1,
+  },
 };
 const PANE_TRANSFORMS = {
   "--specimen-pane-desktop-light": specimenPaneTransform(false),
@@ -151,7 +157,7 @@ export function WelcomeSpecimen() {
           </picture>
           <div className={styles.pane}>
             <div className={styles.markAnchor}>
-              <OrganicActivityMark
+              <OrganicAgent
                 state="idle"
                 seed="organic-homepage-specimen"
                 glassByState={SPECIMEN_GLASS}

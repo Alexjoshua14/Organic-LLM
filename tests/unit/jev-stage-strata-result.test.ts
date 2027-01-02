@@ -41,7 +41,7 @@ test("Stage previews document sections without rendering settings or active Mark
     { toolResults: [{ toolName: "read_strata_page", output }] },
   ]);
   expect(preview).toContain("Sources");
-  expect(preview).toContain("Refined draft — A draft");
+  expect(preview).toContain("Refined — A draft");
   expect(preview).toContain("Synthesis — A synthesis");
   expect(preview).not.toMatch(/Private|https:|!\[/);
 });
@@ -63,7 +63,7 @@ test("a tool-only write confirms only a successful save", () => {
   const preview = (output: unknown) =>
     strataResultPreview([{ toolResults: [{ toolName: "replace_strata_section", output }] }]);
 
-  expect(preview({ ok: true, section: "refined_text" })).toBe("Saved Refined draft.");
+  expect(preview({ ok: true, section: "refined_text" })).toBe("Saved Refined.");
   expect(preview({ ok: false, error: "conflict" })).toBe("");
   expect(preview({ section: "raw_text" })).toBe("");
 });

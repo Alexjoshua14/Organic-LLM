@@ -38,7 +38,7 @@ const MESH_WORKERS: RabbitHoleSubagentMeshItem[] = [
 ];
 
 describe("RabbitHoleSubagentMeshBar", () => {
-  test("renders active Lyra, Reed, and Archer pills with live intensity attributes on OrganicActivityMark", () => {
+  test("renders active Lyra, Reed, and Archer pills with live intensity attributes on OrganicAgent", () => {
     const intensity = computeLlmProcessingIntensity({
       isStreaming: true,
       activeSubagentCount: 2,
@@ -64,7 +64,7 @@ describe("RabbitHoleSubagentMeshBar", () => {
     expect(view.getByRole("button", { name: /Reed \(coder\): Working/i })).toBeTruthy();
     expect(view.getByRole("button", { name: /Archer \(architect\): Done/i })).toBeTruthy();
 
-    // Verify OrganicActivityMark has intensity attributes
+    // Verify OrganicAgent has intensity attributes
     const mark = view.getByRole("img", { name: /Organic processing intensity/i });
     expect(mark.getAttribute("data-activity-state")).toBe("working");
     expect(Number(mark.getAttribute("data-intensity"))).toBeCloseTo(intensity.intensity, 3);

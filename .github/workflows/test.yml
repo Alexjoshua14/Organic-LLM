@@ -163,6 +163,12 @@ jobs:
           bunx playwright test -c tests/e2e/composer-resize.playwright.config.ts
           --project ${{ matrix.browser }}
 
+      - name: Jev Stage Strata and OrganicAgent
+        timeout-minutes: 4
+        run: >-
+          bunx playwright test -c tests/e2e/jev-stage.playwright.config.ts
+          --project ${{ matrix.browser }}
+
       - name: Dissection (close target, header swipe, scrolling)
         timeout-minutes: 4
         run: >-

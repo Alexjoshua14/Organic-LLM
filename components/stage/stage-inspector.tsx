@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 
 import { stageReservedRects, validateStageLayouts } from "@/lib/stage/layout";
+import { isStrataWidget } from "@/lib/stage/schema";
 import { STAGE_OVERVIEW, placeStageWidget, stageWidgetRect } from "@/lib/stage/placements";
 import type { StageView } from "@/lib/stage/view-schema";
 
@@ -66,6 +67,12 @@ export function StageInspector({
 
       return;
     }
+    // A placement never needs permission to replace the underlying private reference.
+    if (isStrataWidget(widget)) {
+      if (await onChange([{ type: "move", id: widget.id, view, rect }])) onClose();
+
+      return;
+    }
     const placed = placeStageWidget(widget, view, rect);
     const updated: StageWidget =
       widget.kind === "note"
@@ -103,15 +110,17 @@ export function StageInspector({
               : "All pieces view"}{" "}
           · placement is saved for this tab.
         </p>
-        <label className="stage-field">
-          Title
-          <input
-            maxLength={100}
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
+        {!isStrataWidget(widget) && (
+          <label className="stage-field">
+            Title
+            <input
+              maxLength={100}
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+        )}
         <div className="stage-rect-fields">
           {(
             [

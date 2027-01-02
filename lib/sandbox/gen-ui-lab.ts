@@ -89,6 +89,9 @@ export const GEN_UI_LAB_ARCHETYPE_HINTS: Record<GenUIBlockType, string> = {
   "hyp-graph": "causal / hypothesis nodes and directed edges",
   "audit-line": "timeline of state changes that produced an answer",
   "preview-blob": "low-cost https graphic preview before a full render",
+  "strata-page":
+    "native Strata notebook with sources, draft, comparison, synthesis and settings. Select the sample only",
+  "strata-section": "read one saved section or notepad from a Strata page. Select the sample only",
 };
 
 function labArchetypeList(): string {
@@ -108,6 +111,7 @@ Tools:
 - render_gen_ui — when the user wants fresh content generated for an archetype (use real, specific information when possible)
 
 Rules:
+- For Strata, select the sample. Only the signed-in workspace can issue document references.
 - Call at most one tool per request unless the user clearly asks to both select and generate.
 - Prefer select_gen_ui_archetype for "show me", "focus", "switch to", "open" requests.
 - Prefer render_gen_ui for "generate", "fill", "populate", "create sample", or topic-specific content requests.
