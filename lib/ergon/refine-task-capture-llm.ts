@@ -92,11 +92,12 @@ export async function refineTasksWithLlm(options: {
 
     const { object, usage } = await withTimeout(
       generateObject({
-        ...(await createAuthenticatedLlmBudgetHooks({
-          modelId: budgetModelId(ERGON_REFINE_MODEL),
-          operation: "ergon/refine-task-capture-llm",
-        })),
-        model: ERGON_REFINE_MODEL,
+        ...(
+          await createAuthenticatedLlmBudgetHooks({
+            modelId: budgetModelId(ERGON_REFINE_MODEL),
+            operation: "ergon/refine-task-capture-llm",
+          })
+        ).spend.object(ERGON_REFINE_MODEL),
         instructions: ERGON_REFINE_SYSTEM,
         prompt,
         schema,

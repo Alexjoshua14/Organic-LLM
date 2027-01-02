@@ -4,6 +4,7 @@ import type { MultitaskTurnDeps } from "@/lib/llm/subagents/orchestrator/prepare
 
 import { after } from "next/server";
 
+import { assignmentReservations } from "@/lib/spend-guard/assignments";
 import {
   appendThreadMessagesWithAdmin,
   ensureSubagentThread,
@@ -34,6 +35,7 @@ export function createMultitaskTurnDeps(args: {
   const { ownerId, route } = args;
 
   return {
+    spendReservation: assignmentReservations(ownerId),
     getLink: (threadId) => getSubagentThreadLink(threadId, ownerId),
     getHardSetShellAgentId: (threadId) => getHardSetShellAgentId(threadId, ownerId),
     isMultitaskEnabled: (threadId) => isThreadArcadiaMultitaskEnabled(threadId, ownerId),

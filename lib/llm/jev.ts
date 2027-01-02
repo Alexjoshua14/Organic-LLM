@@ -1,4 +1,3 @@
-import { gateway } from "@ai-sdk/gateway";
 import { experimental_decide } from "ai";
 
 import type { JevQuestions } from "@/lib/llm/jev-answers";
@@ -10,6 +9,7 @@ import {
 } from "@/lib/llm/subagents/orchestrator/router-zdr";
 import { readJevProbability } from "@/lib/llm/jev-answers";
 import { createLogger } from "@/lib/logger";
+import { createAuthenticatedLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
 import { readGatewayBilledCostUsd } from "@/lib/usage/gateway-attribution";
 
@@ -54,12 +54,11 @@ export type JevGenerate = (args: {
 type DecideArgs = Parameters<typeof experimental_decide>[0];
 
 /**
- * Builds the live call. The default resolves the Gateway decision model explicitly, never the
- * language-model resolver; tests pass a mock decision model.
+ * Builds a Jev call. Live callers pass a metered decision model (`budget.spend.decision()`), so no
+ * call can skip the spend guard; tests pass a mock decision model.
  */
 export function createJevGenerate(
-  resolveModel: (modelId: string) => DecideArgs["model"] = (modelId) =>
-    gateway.decisionModel(modelId)
+  resolveModel: (modelId: string) => DecideArgs["model"]
 ): JevGenerate {
   return async (args) => {
     const result = await experimental_decide({
@@ -78,7 +77,15 @@ export function createJevGenerate(
   };
 }
 
-export const defaultJevGenerate: JevGenerate = createJevGenerate();
+/** The live call for a signed-in request: checks the plan, reserves spend and writes the ledger. */
+export const defaultJevGenerate: JevGenerate = async (args) => {
+  const budget = await createAuthenticatedLlmBudgetHooks({
+    modelId: args.model,
+    operation: "persona-jev",
+  });
+
+  return createJevGenerate(() => budget.spend.decision())(args);
+};
 
 /**
  * USD for one Jev call: the Gateway's reported cost when present, otherwise input tokens at the

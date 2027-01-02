@@ -23,6 +23,7 @@ import { formatPaintingMetrics } from "./painting-metrics";
 import { STUDIO_PAINTS } from "./studio";
 
 import { createBranchContext, defineBranch, runBranch, skipBranch } from "@/lib/llm/branch";
+import { createAuthenticatedLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { jevIf } from "@/lib/llm/jev";
 import { models } from "@/lib/schemas/chat-models";
 
@@ -98,10 +99,20 @@ Describe visible paint only: shapes, colours, values, edges, texture, and where 
 Lighting, exposure, framing and white balance vary between photos; say so when they limit what you can see.
 The artist paints in acrylic on paper with: ${STUDIO_PAINTS.map((paint) => paint.name.replace(/ \(.*\)$/, "")).join(", ")}. Use plain colour names a painter would use.`;
 
+async function paintingCall(modelId: string, operation: string) {
+  const budget = await createAuthenticatedLlmBudgetHooks({
+    modelId,
+    operation,
+    route: "/api/personas/painting",
+  });
+
+  return budget.spend.object(modelId);
+}
+
 const defaultModelCalls: PaintingModelCalls = {
   async observe(input, metricsText, signal) {
     const { object } = await generateObject({
-      model: VISION_MODEL,
+      ...(await paintingCall(VISION_MODEL, "painting-observe")),
       providerOptions: ZDR,
       schema: PaintingObservationSchema,
       abortSignal: signal,
@@ -146,7 +157,7 @@ const defaultModelCalls: PaintingModelCalls = {
     }
 
     const { object } = await generateObject({
-      model: VISION_MODEL,
+      ...(await paintingCall(VISION_MODEL, "painting-compare")),
       providerOptions: ZDR,
       schema: PaintingComparisonSchema,
       abortSignal: signal,
@@ -159,7 +170,7 @@ const defaultModelCalls: PaintingModelCalls = {
   },
   async describe(input, observation, comparison, metricsText, signal) {
     const { object } = await generateObject({
-      model: DESCRIBE_MODEL,
+      ...(await paintingCall(DESCRIBE_MODEL, "painting-describe")),
       providerOptions: ZDR,
       schema: PaintingDescriptionSchema,
       abortSignal: signal,

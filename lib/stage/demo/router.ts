@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { STAGE_DEMO_SCENES } from "./scenes";
 
+import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import { models } from "@/lib/schemas/chat-models";
 
 const SCENE_IDS = STAGE_DEMO_SCENES.map((scene) => scene.id) as [string, ...string[]];
@@ -27,10 +28,20 @@ export function keywordScene(message: string): string | null {
 }
 
 /** Picks which prebuilt scene answers the user's message. Never invents content. */
-export async function routeStageDemo(message: string, currentSceneId: string): Promise<string> {
+export async function routeStageDemo(
+  message: string,
+  currentSceneId: string,
+  ownerId: string
+): Promise<string> {
   try {
     const { output } = await generateText({
       model: models.google.flashLite_3_1.id,
+      ...createLlmBudgetHooks({
+        ownerId,
+        modelId: models.google.flashLite_3_1.id,
+        operation: "stage-demo",
+        route: "/api/stage/demo",
+      }),
       instructions: `You direct a demo of a spatial workspace. Pick the one scene that best fits what the user just said. If they ask for something already shown, keep the current scene (${currentSceneId}). Scenes:\n${catalog}`,
       prompt: message.slice(0, 500),
       output: Output.object({ schema: z.object({ scene: z.enum(SCENE_IDS) }) }),

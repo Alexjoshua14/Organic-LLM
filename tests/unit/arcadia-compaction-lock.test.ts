@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as ai from "ai";
 
+import { mockAllowedWorkerBudget } from "../helpers/llm-budget";
 import * as chat from "@/data/supabase/chat";
 import { runArcadiaManualCompaction } from "@/lib/api/run-arcadia-manual-compaction";
 import { claimArcadiaCompaction } from "@/lib/chat/arcadia-compaction-lock";
@@ -8,7 +9,6 @@ import { saveArcadiaSummary } from "@/lib/chat/save-arcadia-summary";
 import { decryptFromStorage, isEncryptedPayload } from "@/lib/crypto/message-encryption";
 import { regenerateChatSummary, updateChatSummary } from "@/lib/llm/chat-helpers";
 import * as metrics from "@/lib/llm/metrics";
-import * as budgets from "@/lib/plans/llm-budget-hooks";
 import * as supabase from "@/lib/supabase/server";
 
 type Row = Record<string, unknown>;
@@ -225,6 +225,10 @@ describe("Arcadia compaction lease and encrypted mirrors", () => {
   });
 
   describe("Settings and Aion summary refresh", () => {
+    const restoreBudget = mockAllowedWorkerBudget();
+
+    afterAll(restoreBudget);
+
     const messages: ai.UIMessage[] = [
       { id: "m13", role: "user", parts: [{ type: "text", text: "What changed?" }] },
       { id: "m14", role: "assistant", parts: [{ type: "text", text: "The lens." }] },
@@ -237,10 +241,6 @@ describe("Arcadia compaction lease and encrypted mirrors", () => {
       spies.push(
         generate,
         spyOn(ai, "generateObject").mockResolvedValue({ object: { valid: true } } as never),
-        spyOn(budgets, "createLlmBudgetHooks").mockReturnValue({
-          prepareStep: async () => ({}),
-          onStepFinish: async () => {},
-        }),
         spyOn(metrics, "recordLlmCall").mockImplementation(() => {}),
         spyOn(chat, "getMessages").mockResolvedValue({ data: messages, error: null }),
         spyOn(chat, "getMessageCount").mockResolvedValue({ data: messages.length, error: null })

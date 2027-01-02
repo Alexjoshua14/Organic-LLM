@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   if (planGate) return planGate;
 
   return NextResponse.json(
-    { scene: await routeStageDemo(body.data.message, body.data.current) },
+    { scene: await routeStageDemo(body.data.message, body.data.current, profile.data) },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 }

@@ -154,6 +154,21 @@ describe("queue dispatch with stream admission", () => {
     expect(runTurn).not.toHaveBeenCalled();
   });
 
+  test("an early spend refusal keeps the queued draft pending and releases both leases", async () => {
+    const reason = "Five-hour usage limit reached";
+
+    runTurn.mockImplementation(async () => ({ ok: false, blockedBySpend: true, error: reason }));
+    expect(await tryDispatchThreadQueue(args)).toEqual({ dispatched: false, holdReason: reason });
+    expect(releaseClaimed).toHaveBeenCalledWith({
+      id: "item-1",
+      status: "blocked_budget",
+      holdReason: reason,
+    });
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(releaseReservation).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   test("a failing turn still releases the lease and the reservation", async () => {
     runTurn.mockImplementation(async () => {
       throw new Error("model exploded");

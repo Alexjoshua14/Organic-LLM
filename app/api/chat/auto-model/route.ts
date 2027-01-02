@@ -1,8 +1,8 @@
-import { generateObject, type LanguageModelUsage } from "ai";
+import { generateObject } from "ai";
 
 import { createAutoModelHandler } from "@/lib/api/auto-model-handler";
 import { requireLlmChatActor } from "@/lib/api/chat-llm-gate";
-import { defaultJevGenerate } from "@/lib/llm/jev";
+import { createJevGenerate } from "@/lib/llm/jev";
 import {
   routeAutoModel,
   type AutoPickerGenerateFn,
@@ -21,36 +21,31 @@ const JEV_GATE_TIMEOUT_MS = 2_500;
  * components import it.
  */
 const generateGate: JevGateGenerateFn = async (args) => {
-  // Jev is a decision model: no generate* hooks apply, so check and record around the call.
+  // Jev is a decision model: no generate* hooks apply. The metered model reserves and records.
   const hooks = await createAuthenticatedLlmBudgetHooks({
     modelId: args.model,
     operation: "auto-model-gate",
     route: "/api/chat/auto-model",
   });
-  const res = await defaultJevGenerate({
+
+  return createJevGenerate(() => hooks.spend.decision())({
     model: args.model,
     state: args.state,
     questions: args.questions,
     providerOptions: args.providerOptions,
     abortSignal: AbortSignal.timeout(JEV_GATE_TIMEOUT_MS),
   });
-
-  await hooks.onStepFinish({
-    usage: res.usage as LanguageModelUsage,
-    providerMetadata: res.providerMetadata,
-  });
-
-  return res;
 };
 
 const generatePicker: AutoPickerGenerateFn = async (args) => {
   const res = await generateObject({
-    ...(await createAuthenticatedLlmBudgetHooks({
-      modelId: budgetModelId(args.model),
-      operation: "auto-model-picker",
-      route: "/api/chat/auto-model",
-    })),
-    model: args.model,
+    ...(
+      await createAuthenticatedLlmBudgetHooks({
+        modelId: budgetModelId(args.model),
+        operation: "auto-model-picker",
+        route: "/api/chat/auto-model",
+      })
+    ).spend.object(args.model),
     instructions: args.system,
     prompt: args.prompt,
     schema: args.schema,

@@ -7,9 +7,9 @@ import type {
 
 import { randomUUID } from "crypto";
 
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import {
-  defaultJevGenerate,
+  createJevGenerate,
   readJevChoice,
   type JevGenerate,
   type JevQuestions,
@@ -294,6 +294,20 @@ function dispositionFromChoice(
     : decideDisposition(thought, workers);
 }
 
+/** Checks the plan and reserves spend. `onUsage` writes the ledger, so the model must not. */
+const meteredJevGenerate =
+  (ownerId?: string): JevRouteGenerate =>
+  async (args) => {
+    if (!ownerId) throw new Error("Routing requires a verified owner");
+    const budget = await createOwnerLlmBudgetHooks({
+      ownerId,
+      modelId: args.model,
+      operation: "multitask_router",
+    });
+
+    return createJevGenerate(() => budget.spend.decision({ recordedByCaller: true }))(args);
+  };
+
 export type CreateJevThoughtRouterOptions = {
   /** Injected for unit tests — must still receive ZDR provider options. */
   generate?: JevRouteGenerate;
@@ -313,7 +327,7 @@ export type CreateJevThoughtRouterOptions = {
  */
 export function createJevThoughtRouter(options?: CreateJevThoughtRouterOptions): ThoughtRouter {
   const call = jevRouterCallConfig();
-  const generate = options?.generate ?? defaultJevGenerate;
+  const generate = options?.generate ?? meteredJevGenerate(options?.ownerId);
 
   return {
     modelId: call.model,
@@ -345,14 +359,6 @@ export function createJevThoughtRouter(options?: CreateJevThoughtRouterOptions):
         : call.providerOptions;
 
       try {
-        if (!options?.generate) {
-          if (!options?.ownerId) throw new Error("Routing requires a verified owner");
-          await createLlmBudgetHooks({
-            ownerId: options.ownerId,
-            modelId: call.model,
-            operation: "multitask_router",
-          }).prepareStep();
-        }
         if (providerOptions.gateway.zeroDataRetention !== true) {
           throw new Error("Jev routing refused: ZDR must be on");
         }

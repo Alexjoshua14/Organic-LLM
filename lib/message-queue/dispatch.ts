@@ -7,7 +7,6 @@ import {
   acquireSubagentStreamLease,
   type StreamAdmission,
 } from "@/lib/chat/stream-admission";
-
 import {
   claimNextQueuedMessage,
   getThreadActiveStreamId,
@@ -214,8 +213,8 @@ export async function tryDispatchThreadQueue(args: {
             if (!turnResult.ok) {
               await releaseClaimedMessage({
                 id: claimed.id,
-                status: "failed",
-                error: turnResult.error,
+                status: turnResult.blockedBySpend ? "blocked_budget" : "failed",
+                ...(turnResult.blockedBySpend ? {} : { error: turnResult.error }),
                 holdReason: turnResult.error,
               });
               result = { dispatched: false, holdReason: turnResult.error };

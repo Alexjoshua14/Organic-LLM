@@ -1,0 +1,5 @@
+{
+  "title": "Clear usage limits that refill over time",
+  "detail": "If you reach your usage limit, chat now tells you when you can continue, keeps your message, and lets you try again. You can also have it send for you once there’s room.",
+  "path": "components/chat/usage-limit-strip.tsx"
+}

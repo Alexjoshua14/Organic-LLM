@@ -273,6 +273,11 @@ const MODEL_COSTS: Record<string, ModelCost> = {
   },
 };
 
+/** Admission requires an explicit price. The reporting fallback cannot bound a bill. */
+export function hasModelCost(modelId: string): boolean {
+  return Object.hasOwn(MODEL_COSTS, modelId);
+}
+
 /** The listed price for a model, or undefined when the table has no row for it (no default). */
 export function listedModelCost(modelId: string): ModelCost | undefined {
   return MODEL_COSTS[modelId];

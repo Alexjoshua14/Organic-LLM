@@ -3,7 +3,7 @@ import type { HardSetSubagent } from "@/lib/llm/subagents/hard-set/types";
 
 import { experimental_decide as decide } from "ai";
 
-import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
+import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
 import {
   jevRouterCallConfig,
   type JevZdrProviderOptions,
@@ -53,33 +53,41 @@ export type JevHelpReflexDecide = (args: {
   abortSignal: AbortSignal;
 }) => Promise<{ probability: number; usage?: LanguageModelUsage; providerMetadata?: unknown }>;
 
-const defaultDecide: JevHelpReflexDecide = async (args) => {
-  const result = await decide({
-    model: args.model,
-    state: args.state,
-    questions: { help: { type: "boolean" as const, instructions: args.question } },
-    providerOptions: args.providerOptions,
-    abortSignal: args.abortSignal,
-  });
-  const answer = result.answers.help;
+const defaultDecide =
+  (ownerId: string): JevHelpReflexDecide =>
+  async (args) => {
+    const budget = await createOwnerLlmBudgetHooks({
+      ownerId,
+      modelId: args.model,
+      operation: "subagent_reflex",
+    });
 
-  // `decide` may omit token details; the usage recorder reads them.
-  const usage: LanguageModelUsage = {
-    inputTokenDetails: {
-      noCacheTokens: undefined,
-      cacheReadTokens: undefined,
-      cacheWriteTokens: undefined,
-    },
-    outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
-    ...result.usage,
-  };
+    const result = await decide({
+      model: budget.spend.decision({ recordedByCaller: true }),
+      state: args.state,
+      questions: { help: { type: "boolean" as const, instructions: args.question } },
+      providerOptions: args.providerOptions,
+      abortSignal: args.abortSignal,
+    });
+    const answer = result.answers.help;
 
-  return {
-    probability: answer?.type === "boolean" ? answer.probability : 0,
-    usage,
-    providerMetadata: result.providerMetadata,
+    // `decide` may omit token details; the usage recorder reads them.
+    const usage: LanguageModelUsage = {
+      inputTokenDetails: {
+        noCacheTokens: undefined,
+        cacheReadTokens: undefined,
+        cacheWriteTokens: undefined,
+      },
+      outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+      ...result.usage,
+    };
+
+    return {
+      probability: answer?.type === "boolean" ? answer.probability : 0,
+      usage,
+      providerMetadata: result.providerMetadata,
+    };
   };
-};
 
 /**
  * Jev (ZDR forced) decides whether a shell message gets the subagent's reflexive help menu or
@@ -106,14 +114,7 @@ export async function classifyHelpReflex(args: {
   };
 
   try {
-    if (!args.decide) {
-      await createLlmBudgetHooks({
-        ownerId: args.ownerId,
-        modelId: call.model,
-        operation: "subagent_reflex",
-      }).prepareStep();
-    }
-    const result = await (args.decide ?? defaultDecide)({
+    const result = await (args.decide ?? defaultDecide(args.ownerId))({
       model: call.model,
       question: JEV_HELP_REFLEX_QUESTION,
       // Only the latest message and who it is addressed to — nothing else leaves the server.

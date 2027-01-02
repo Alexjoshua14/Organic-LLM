@@ -1,4 +1,4 @@
-import type { ModelMessage, PrepareStepFunction, ToolSet } from "ai";
+import type { LanguageModel, ModelMessage, PrepareStepFunction, ToolSet } from "ai";
 
 import { estimateTokenCountSync } from "@/lib/chat/tokenizer";
 import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
@@ -661,7 +661,7 @@ export type SubagentRunProgress = {
 
 export function withSubagentCostLimits<
   T extends {
-    prepareStep(): Promise<unknown>;
+    prepareStep(options?: { model?: LanguageModel }): Promise<unknown>;
   },
 >(
   budgetHooks: T,
@@ -677,8 +677,9 @@ export function withSubagentCostLimits<
   }
 ) {
   const { wrapUpAt, onStepReady, ...limits } = args;
-  const prepareStep: PrepareStepFunction<ToolSet> = async ({ stepNumber, steps, messages }) => {
-    await budgetHooks.prepareStep();
+  const prepareStep: PrepareStepFunction<ToolSet> = async (options) => {
+    const { stepNumber, steps, messages } = options;
+    const spend = await budgetHooks.prepareStep(options);
     const { wrapUp, ...settings } = prepareSubagentStep({
       ...limits,
       stepNumber,
@@ -690,7 +691,9 @@ export function withSubagentCostLimits<
     // A copy: the SDK adds each finished step to its own array.
     onStepReady?.({ steps: [...steps], messages: settings.messages ?? messages, wrapUp });
 
-    return settings;
+    return spend && typeof spend === "object" && "model" in spend
+      ? { ...settings, model: spend.model as LanguageModel }
+      : settings;
   };
 
   return { ...budgetHooks, prepareStep };

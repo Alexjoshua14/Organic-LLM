@@ -19,7 +19,7 @@ export function strataCallOptions(args: {
   signal?: AbortSignal;
 }) {
   const { ownerId, model, operation, route, signal } = args;
-  const { onStepFinish } = createLlmBudgetHooks({
+  const { onStepFinish, spend } = createLlmBudgetHooks({
     ownerId,
     modelId: budgetModelId(model),
     operation,
@@ -27,6 +27,8 @@ export function strataCallOptions(args: {
   });
 
   return {
+    // The route has already checked the plan, so only swap in the metered model here.
+    prepareStep: (step: { model: LanguageModel }) => ({ model: spend.model(step.model) }),
     onStepEnd: onStepFinish,
     abortSignal: signal,
     maxRetries: 1,
