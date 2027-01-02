@@ -233,7 +233,16 @@ describe("a resumed run", () => {
       id: "goal",
       subagentContext: {
         version: 1,
-        items: [],
+        items: [
+          {
+            kind: "note",
+            itemId: "item-0",
+            label: null,
+            sourceMessageId: null,
+            agentId: null,
+            text: "Original note.",
+          },
+        ],
         history: { mode: "continue", messageIds: [] },
       },
     });
@@ -255,7 +264,14 @@ describe("a resumed run", () => {
     const run = await resume(
       {
         earlierCalls: 0,
-        calls: [{ id: "c0", tool: "read_context_item", input: {}, output: "Alpha evidence." }],
+        calls: [
+          {
+            id: "c0",
+            tool: "read_context_item",
+            input: { itemId: "item-0" },
+            output: "Alpha evidence.",
+          },
+        ],
       },
       "cost_limit"
     );
@@ -279,7 +295,7 @@ describe("a resumed run", () => {
         calls: [0, 1].map((i) => ({
           id: `c${i}`,
           tool: "read_context_item",
-          input: {},
+          input: { itemId: "item-0" },
           output: big,
         })),
       },
@@ -305,7 +321,11 @@ describe("a resumed run", () => {
     const failed = await runAssignment({
       items,
       generate: async ({ toolHooks }) => {
-        const toolCall = { toolCallId: "c0", toolName: "read_context_item", input: {} };
+        const toolCall = {
+          toolCallId: "c0",
+          toolName: "read_context_item",
+          input: { itemId: "item-0" },
+        };
 
         toolHooks!.onToolExecutionStart({ toolCall });
         toolHooks!.onToolExecutionEnd({

@@ -1,7 +1,10 @@
-"use server";
+import "server-only";
 
-import { generateObject, generateText, NoObjectGeneratedError, type LanguageModel } from "ai";
+import type { RabbitHoleMemoryAccess } from "@/lib/rabbit-holes/memory-access";
+
+import { generateObject, generateText, type LanguageModel } from "ai";
 import { z } from "zod";
+import { openai } from "@ai-sdk/openai";
 
 import {
   createAuthenticatedLlmBudgetHooks,
@@ -16,6 +19,14 @@ import {
 } from "@/lib/schemas/rabbitHoleSchemas";
 import { Result } from "@/types";
 import { createLogger } from "@/lib/logger";
+import { assertRabbitHoleMemoryCurrent } from "@/lib/rabbit-holes/memory-access";
+import {
+  BRANCH_SUGGESTIONS_SYSTEM_PROMPT,
+  CREATE_TITLE_SYSTEM_PROMPT,
+  QUICK_PREVIEW_SYSTEM_PROMPT,
+  SOURCE_ANALYSIS_SYSTEM_PROMPT,
+} from "@/lib/system-prompt/rabbit-hole";
+import { models, providerModelSlug } from "@/lib/schemas/chat-models";
 
 /** Optional usage from AI SDK (generateText / generateObject). */
 type LanguageModelUsage = {
@@ -26,15 +37,6 @@ type LanguageModelUsage = {
   totalTokens?: number;
   reasoningTokens?: number;
 };
-import { openai } from "@ai-sdk/openai";
-
-import {
-  BRANCH_SUGGESTIONS_SYSTEM_PROMPT,
-  CREATE_TITLE_SYSTEM_PROMPT,
-  QUICK_PREVIEW_SYSTEM_PROMPT,
-  SOURCE_ANALYSIS_SYSTEM_PROMPT,
-} from "@/lib/system-prompt/rabbit-hole";
-import { models, providerModelSlug } from "@/lib/schemas/chat-models";
 
 const logger = createLogger("lib/llm/rabbit-hole/generation.ts");
 
@@ -48,7 +50,7 @@ const quickModel = openai(providerModelSlug(models.openai.luna.id));
 const rapidModel = openai(providerModelSlug(models.openai.luna.id));
 
 // Parameters for invoking the LLM for Rabbit Hole objects with consistent logging.
-type GenerateRabbitHoleObjectParams<T> = {
+type GenerateRabbitHoleObjectParams = {
   logContext: string;
   startMessage: string;
   durationMessageBuilder: (durationMs: number) => string;
@@ -58,6 +60,7 @@ type GenerateRabbitHoleObjectParams<T> = {
   temperature?: number;
   /** Supabase profile id. When set, budget hooks do not call auth() (background `after()`). */
   ownerId?: string | null;
+  memory?: RabbitHoleMemoryAccess | null;
 };
 
 async function rabbitHoleBudgetHooks(modelForBudget: LanguageModel, ownerId?: string | null) {
@@ -73,61 +76,50 @@ async function rabbitHoleBudgetHooks(modelForBudget: LanguageModel, ownerId?: st
 
 /**
  * Shared helper to call the LLM and log timing/usage consistently.
- * @template T
  * @param params Parameters controlling logging, prompt, and temperature.
  * @returns Result payload containing the parsed object.
  */
-export async function generateRabbitHoleObject<T>({
+export async function generateRabbitHoleObject({
   logContext,
   startMessage,
   durationMessageBuilder,
-  keyTakeawayLabel,
   systemPrompt,
   prompt,
   temperature,
   ownerId,
-}: GenerateRabbitHoleObjectParams<T>): Promise<Result<RabbitHoleAIResponse>> {
+  memory,
+}: GenerateRabbitHoleObjectParams): Promise<Result<RabbitHoleAIResponse>> {
   logger.log(logContext, startMessage);
   const aiResponseGenerationStart = performance.now();
 
-  try {
-    const { object, usage } = await generateObject({
-      ...(await rabbitHoleBudgetHooks(model, ownerId)),
-      model,
-      instructions: systemPrompt,
-      prompt,
-      schema: RabbitHoleAIResponseSchema,
-      maxOutputTokens: 7000,
-      ...(temperature !== undefined ? { temperature } : {}),
-    });
+  const hooks = await rabbitHoleBudgetHooks(model, ownerId);
 
-    const aiResponseGenerationEnd = performance.now();
-    const durationMs = aiResponseGenerationEnd - aiResponseGenerationStart;
+  await assertRabbitHoleMemoryCurrent(memory);
+  const { object, usage } = await generateObject({
+    ...hooks,
+    ...(memory && { maxRetries: 0 }),
+    model,
+    instructions: systemPrompt,
+    prompt,
+    schema: RabbitHoleAIResponseSchema,
+    maxOutputTokens: 7000,
+    ...(temperature !== undefined ? { temperature } : {}),
+  });
 
-    logger.log(logContext, durationMessageBuilder(durationMs));
+  await assertRabbitHoleMemoryCurrent(memory);
+  const aiResponseGenerationEnd = performance.now();
+  const durationMs = aiResponseGenerationEnd - aiResponseGenerationStart;
 
-    if (usage) {
-      logger.log(
-        logContext,
-        `AI usage: input tokens=${usage.inputTokens ?? "?"}, reasoning tokens=${usage.outputTokenDetails.reasoningTokens ?? "?"}, output tokens=${usage.outputTokens ?? "?"}, total tokens=${usage.totalTokens ?? "?"}`
-      );
-    }
+  logger.log(logContext, durationMessageBuilder(durationMs));
 
-    logger.log(logContext, `${keyTakeawayLabel}: ${(object as any).keyTakeaways?.[0] ?? "(none)"}`);
-
-    return { data: object, error: null };
-  } catch (err) {
-    if (NoObjectGeneratedError.isInstance(err)) {
-      console.log("NoObjectGeneratedError");
-      console.log("Cause:", err.cause);
-      console.log("Text:", err.text);
-      console.log("Response:", err.response);
-      console.log("Usage:", err.usage);
-      console.log("Finish Reason:", err.finishReason);
-    }
-
-    throw err;
+  if (usage) {
+    logger.log(
+      logContext,
+      `AI usage: input tokens=${usage.inputTokens ?? "?"}, reasoning tokens=${usage.outputTokenDetails.reasoningTokens ?? "?"}, output tokens=${usage.outputTokens ?? "?"}, total tokens=${usage.totalTokens ?? "?"}`
+    );
   }
+
+  return { data: object, error: null };
 }
 
 type GenerateSourceAnalysisParams = {
@@ -187,6 +179,7 @@ type GenerateBranchSuggestionsParams = {
   pathHistory?: string;
   temperature?: number;
   ownerId?: string | null;
+  memory?: RabbitHoleMemoryAccess | null;
 };
 
 /**
@@ -203,6 +196,7 @@ export async function generateBranchSuggestions({
   pathHistory,
   temperature = 0.7,
   ownerId,
+  memory,
 }: GenerateBranchSuggestionsParams): Promise<
   Result<z.infer<typeof RabbitHoleBranchSuggestionSchema>[]> & {
     usage?: LanguageModelUsage;
@@ -210,10 +204,7 @@ export async function generateBranchSuggestions({
 > {
   const logContext = "generateBranchSuggestions";
 
-  logger.log(
-    logContext,
-    `Generating branch suggestions for context: ${context.substring(0, 100)}...`
-  );
+  logger.log(logContext, "Generating branch suggestions");
 
   const generationStart = performance.now();
 
@@ -231,8 +222,12 @@ export async function generateBranchSuggestions({
     prompt +=
       "\n\nGenerate 5-10 diverse, intriguing branch suggestions that represent natural next steps in this exploration.";
 
+    const hooks = await rabbitHoleBudgetHooks(quickModel, ownerId);
+
+    await assertRabbitHoleMemoryCurrent(memory);
     const { object, usage } = await generateObject({
-      ...(await rabbitHoleBudgetHooks(quickModel, ownerId)),
+      ...hooks,
+      ...(memory && { maxRetries: 0 }),
       model: quickModel,
       instructions: BRANCH_SUGGESTIONS_SYSTEM_PROMPT,
       prompt,
@@ -247,6 +242,7 @@ export async function generateBranchSuggestions({
       temperature,
     });
 
+    await assertRabbitHoleMemoryCurrent(memory);
     const generationEnd = performance.now();
     const durationMs = generationEnd - generationStart;
 
@@ -271,19 +267,7 @@ export async function generateBranchSuggestions({
       usage: usage ?? undefined,
     };
   } catch (err) {
-    logger.error(
-      logContext,
-      `Error generating branch suggestions: ${err instanceof Error ? err.message : "Unknown error"}`
-    );
-
-    if (NoObjectGeneratedError.isInstance(err)) {
-      console.log("NoObjectGeneratedError in generateBranchSuggestions");
-      console.log("Cause:", err.cause);
-      console.log("Text:", err.text);
-      console.log("Response:", err.response);
-      console.log("Usage:", err.usage);
-      console.log("Finish Reason:", err.finishReason);
-    }
+    logger.error(logContext, "Error generating branch suggestions");
 
     return {
       data: null,

@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
 import { getSupabaseUserId } from "@/data/supabase/profiles";
-import { getThreadOwnerContext } from "@/data/supabase/chat";
+import { getConversationSummary, getThreadOwnerContext } from "@/data/supabase/chat";
 import { clientErrorJson, logRouteError } from "@/lib/api/client-safe-error";
 import { regenerateChatSummary } from "@/lib/llm/chat-helpers";
 import { createLogger } from "@/lib/logger";
@@ -84,8 +84,19 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return clientErrorJson(500);
   }
 
-  return NextResponse.json({
-    data: result.data ?? "",
-    previewUpdated: result.previewUpdated,
-  });
+  // A saved draft can be invalidated before the response leaves this route.
+  const current = await getConversationSummary(chatId);
+  const headers = { "Cache-Control": "private, no-store" };
+
+  if (current.error || !current.data || current.data !== result.data) {
+    return NextResponse.json(
+      { error: "Summary changed or is unavailable. Refresh the chat settings." },
+      { status: 409, headers }
+    );
+  }
+
+  return NextResponse.json(
+    { data: current.data, previewUpdated: result.previewUpdated },
+    { headers }
+  );
 }

@@ -45,11 +45,12 @@ mock.module("@/lib/supabase/server", () => ({ supabaseServer: database }));
 mock.module("@/lib/memory/store", () => ({
   searchMemories: search,
   getAllMemories: list,
-  deleteMemory: remove,
-  wipeMemory: mock(async () => true),
+  archiveMemory: remove,
+  archiveAllMemories: mock(async () => true),
   addLatestMessagesToMemory: mock(async () => ({ results: [] })),
   addMemory: mock(async () => ({ results: [] })),
   getMemoryById: mock(async () => null),
+  getArchiveTarget: mock(async () => null),
 }));
 
 const { getCurrentUserMemoriesBySearch, deleteMemoryForCurrentUser } = await import(

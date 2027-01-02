@@ -12,6 +12,8 @@ import {
 } from "@/data/supabase/subagent-threads";
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
+import { bindSubagentMemory } from "@/lib/llm/subagents/orchestrator/context-source-deps";
+import { withoutAssignmentMemories } from "@/lib/llm/subagents/threads/memory-context";
 import { subagentGoalBrief } from "@/lib/llm/subagents/threads/messages";
 import {
   isOwnedSubagentRunHandoff,
@@ -50,7 +52,11 @@ export async function runQueuedSubagentTurn(item: MessageSendQueueRow, ownerId: 
     : null;
   const result = await runSubagentThreadTurn({
     usageSurface: "arcadia",
-    goal: { ...run, goal: subagentGoalBrief(assignment) },
+    goal: { ...run, goal: subagentGoalBrief(withoutAssignmentMemories(assignment)) },
+    memoryAccess:
+      item.payload.memory === false
+        ? undefined
+        : bindSubagentMemory(ownerId, item.payload.memoryGeneration),
     assignment,
     previousActivity,
     threadId,

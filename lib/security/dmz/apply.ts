@@ -4,8 +4,8 @@ import type { DmzQuarantineEntry } from "./types";
 import { getUserQuarantineRef } from "./quarantine-store";
 import { listQuarantineEntries } from "./quarantine";
 
-import { addMemoryForUser } from "@/lib/memory/operations";
-import { deleteMemory, getAllMemories } from "@/lib/memory/store";
+import { addMemoryForUser, archiveMemoryForUser } from "@/lib/memory/operations";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("lib/security/dmz/apply.ts");
@@ -14,6 +14,9 @@ export async function applyApprovedQuarantineEntry(
   userId: string,
   entry: DmzQuarantineEntry
 ): Promise<string[]> {
+  const permit = await memoryPermit(userId);
+
+  if (!permit || entry.userId !== userId || entry.status !== "approved") return [];
   const header = entry.intakeSummary
     ? `${entry.intakeSummary}\n\n`
     : `Approved DMZ intelligence (${entry.provider} · ${entry.subjectKey})\n\n`;
@@ -29,6 +32,7 @@ export async function applyApprovedQuarantineEntry(
       dmzEntryId: entry.id,
     },
     infer: true,
+    generation: permit.generation,
   });
 
   if (result.error || !result.data?.results?.length) {
@@ -54,23 +58,19 @@ export async function undoDmzIntake(
   const deletedMemoryIds: string[] = [];
 
   if (entry.memoryIds?.length) {
-    const owned = await getAllMemories(userId);
-    const ownedIds = new Set(owned.results?.map((m) => m.id) ?? []);
-
     for (const memoryId of entry.memoryIds) {
-      if (!ownedIds.has(memoryId)) continue;
+      // An approval owns only the first revision it created. A legacy ID or a
+      // corrected, restored or otherwise changed memory needs explicit review.
+      const result = await archiveMemoryForUser(userId, memoryId, 1, entry.id);
 
-      try {
-        const ok = await deleteMemory(memoryId);
-
-        if (ok) deletedMemoryIds.push(memoryId);
-      } catch (err) {
-        logger.error(
-          "undoDmzIntake",
-          err instanceof Error ? err.message : `Failed to delete ${memoryId}`
-        );
-      }
+      if (result.data) deletedMemoryIds.push(memoryId);
     }
+    entry.memoryIds = entry.memoryIds.filter((id) => !deletedMemoryIds.includes(id));
+    if (entry.memoryIds.length)
+      return {
+        data: null,
+        error: new Error("Some memories could not be archived. Review them in Memory settings."),
+      };
   }
 
   entry.memoryIds = [];
@@ -78,7 +78,7 @@ export async function undoDmzIntake(
   entry.sanitizedText = "";
   entry.status = "rejected";
   entry.reviewedAt = Date.now();
-  entry.reviewNote = "Undone by user — removed from Organic LLM";
+  entry.reviewNote = "Undone by user. Memories archived.";
 
   return { data: { deletedMemoryIds }, error: null };
 }

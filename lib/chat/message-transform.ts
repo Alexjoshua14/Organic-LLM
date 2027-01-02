@@ -3,6 +3,7 @@ import { Message as Mem0MessageType } from "mem0ai/oss";
 
 import { Mem0Message } from "../schemas/memory";
 
+import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import { Message } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 
@@ -14,7 +15,7 @@ export function convertMessageToUIMessage(message: Message): UIMessage | null {
       case "ui_message":
         const uiMessage: UIMessage = JSON.parse(message.content);
 
-        return uiMessage;
+        return withoutMemoryCopies(uiMessage);
       default:
         logger.error("convertMessageToUIMessage", `Unknown schema kind: ${message.schema_kind}`);
 
@@ -30,7 +31,7 @@ export function convertMessageToUIMessage(message: Message): UIMessage | null {
 export function convertUIMessageToMessage(uiMessage: UIMessage, chatId: string): Message | null {
   try {
     const message: Message = {
-      content: JSON.stringify(uiMessage),
+      content: JSON.stringify(withoutMemoryCopies(uiMessage)),
       role: uiMessage.role,
       id: uiMessage.id,
       thread_id: chatId,

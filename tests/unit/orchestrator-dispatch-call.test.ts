@@ -25,7 +25,7 @@ const NOW = "2026-10-09T12:00:00.000Z";
 const ASTRA = ChatModelCatalog.find((row) => row.alias === "openai.flagship")!;
 const NEON = "google/gemini-4-neon";
 const WHY = "The user asked for this model by name.";
-const CALL = { toolCallId: "tc", messages: [] };
+const CALL = { toolCallId: "tc", messages: [], context: undefined };
 
 /** Synthetic memory: found by search, never the user's own data. */
 const MEMORY = { ref: "memory:m-42", title: "Saved memory", text: "Exports must stream." };
@@ -65,6 +65,11 @@ function harness(
   const children: SubagentThreadRow[] = [];
   const contextSources = options.contextSources ?? sources();
   const deps = {
+    memoryAccess: {
+      generation: 8,
+      current: async () => true,
+      read: async () => new Map([["m-42", MEMORY.text]]),
+    },
     listChildren: mock(async () => children.map((child) => ({ ...child }))),
     loadMessages: mock(async (threadId: string, limit: number) =>
       (threads.get(threadId) ?? []).slice(-limit)
@@ -397,7 +402,7 @@ describe("assembled call", () => {
 
 describe("saved context", () => {
   test("replay: the orchestrator searches, finds a memory and adds it to the call", async () => {
-    const { run, assignment } = harness({
+    const { run, assignment, deps } = harness({
       memoryEnabled: true,
       contextSources: sources({
         // Nothing is added automatically, so the ID below can only come from the lookup.
@@ -421,9 +426,9 @@ describe("saved context", () => {
     ]);
     const context = readSubagentContext(assignment("agent-planner"))!;
 
-    expect(context.items).toMatchObject([
-      { kind: "memory", sourceRef: MEMORY.ref, text: MEMORY.text },
-    ]);
+    expect(context.items).toMatchObject([{ kind: "memory", sourceRef: MEMORY.ref, text: "" }]);
+    expect(JSON.stringify(assignment("agent-planner"))).not.toContain(MEMORY.text);
+    expect(deps.enqueueWorker.mock.calls[0]![0].memoryGeneration).toBe(8);
   });
 
   test("with memory off, nothing is retrieved or read", async () => {

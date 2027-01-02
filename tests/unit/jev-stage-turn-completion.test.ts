@@ -148,7 +148,7 @@ beforeEach(() => {
   streamOrchestrate.mockReset().mockResolvedValue(orchestration);
 });
 
-async function runTurn(message: string, voiceTurn?: boolean) {
+async function runTurn(message: string, voiceTurn?: boolean, memory?: boolean) {
   const events: JevStageStreamEvent[] = [];
   const result = await runJevStageTurn({
     ownerId: "turn-owner",
@@ -156,11 +156,24 @@ async function runTurn(message: string, voiceTurn?: boolean) {
     requestId: crypto.randomUUID(),
     message,
     voiceTurn,
+    ...(memory !== undefined ? { settings: { memory } } : {}),
     emit: (event) => events.push(event),
   });
 
   return { result, events };
 }
+
+test.each([true, false])(
+  "memory routes never call Respond or Orchestrate with memory=%s",
+  async (memory) => {
+    action = "memory_search";
+    await runTurn("What did I save?", false, memory);
+    expect(streamRespond).not.toHaveBeenCalled();
+    expect(streamOrchestrate).not.toHaveBeenCalled();
+    expect(bundle.stage.messages.at(-1)?.text).toMatch(/memory is unavailable/);
+    expect(bundle.stage.widgets).toHaveLength(0);
+  }
+);
 
 const walkthrough = `The turn starts at the router. ${"Respond then streams the answer and the designer lays it out. ".repeat(6)}`;
 
@@ -204,7 +217,11 @@ test("a specialist's usage update keeps the Arcadia parent and records the call"
 });
 
 test("a voice turn keeps the unclipped answer and its brief for the voice to narrate", async () => {
-  streamRespond.mockResolvedValue({ ...response, text: walkthrough, designBrief: "Router → Respond" });
+  streamRespond.mockResolvedValue({
+    ...response,
+    text: walkthrough,
+    designBrief: "Router → Respond",
+  });
   const { result } = await runTurn("Walk me through a turn.", true);
 
   expect(streamRespond.mock.calls[0]?.[0]).toMatchObject({ voiceTurn: true });
@@ -218,7 +235,11 @@ test("a voice turn keeps the unclipped answer and its brief for the voice to nar
 });
 
 test("a typed turn stores no voice source and keeps its reply", async () => {
-  streamRespond.mockResolvedValue({ ...response, text: walkthrough, designBrief: "Router → Respond" });
+  streamRespond.mockResolvedValue({
+    ...response,
+    text: walkthrough,
+    designBrief: "Router → Respond",
+  });
   const { result } = await runTurn("Walk me through a turn.");
 
   expect(streamRespond.mock.calls[0]?.[0]).not.toMatchObject({ voiceTurn: true });
@@ -230,12 +251,18 @@ test("a voice turn promoted onto Stage keeps the full answer, not the designer w
   streamRespond.mockResolvedValue({ ...response, text: walkthrough });
   const { result } = await runTurn("Walk me through a turn.", true);
 
-  expect(result.insights.at(-1)?.voiceSource).toEqual({ answer: walkthrough.trim(), stageBrief: null });
+  expect(result.insights.at(-1)?.voiceSource).toEqual({
+    answer: walkthrough.trim(),
+    stageBrief: null,
+  });
 });
 
 test("a voice turn that failed speaks its notice, with no voice source", async () => {
   // A note that could otherwise be narrated: only the failure check keeps it out.
-  applyEffects.mockImplementation(({ state }) => ({ state, note: "There wasn’t room to file that." }));
+  applyEffects.mockImplementation(({ state }) => ({
+    state,
+    note: "There wasn’t room to file that.",
+  }));
   const { result } = await runTurn("File that.", true);
 
   expect(result.insights.at(-1)?.outcome).not.toBe("ok");

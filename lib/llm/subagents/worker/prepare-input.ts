@@ -10,6 +10,13 @@ import {
   createReadContextItemTool,
   readSubagentContext,
 } from "../threads/context-items";
+import {
+  isMemoryItem,
+  memoryIsCurrent,
+  workerHistoryWithoutMemory,
+  type SubagentMemoryAccess,
+} from "../threads/memory-context";
+import { resolveMemoryItems } from "../threads/memory-resolution";
 
 import { buildWorkerSystem } from "./run-with-model";
 import {
@@ -125,6 +132,7 @@ export type WorkerToolInventory = {
   callable: boolean;
 };
 export type WorkerInputRequest = {
+  memoryAccess?: SubagentMemoryAccess;
   assignment: UIMessage;
   history: UIMessage[];
   threadId: string;
@@ -197,12 +205,14 @@ export async function prepareWorkerTools(args: {
   messages: ModelMessage[];
   initialMessageCount: number;
   toolPolicy?: HardSetSubagent["tools"];
+  memoryAccess?: SubagentMemoryAccess;
   /** Carries the dispatch's access. Without one the run is read-only. */
   assignment?: UIMessage;
   /** Narrows the policy's tools for one assignment. Names outside the policy have no effect. */
   toolAllowlist?: ReadonlyArray<string>;
 }): Promise<PreparedWorkerTools> {
   const policy = args.toolPolicy;
+  const useMemory = policy?.memory === true && (await memoryIsCurrent(args.memoryAccess));
   const access = assignmentAccess(args.assignment);
   const compiled = await compileChatTools({
     strataAccess: { kind: "assignment", access },
@@ -212,7 +222,8 @@ export async function prepareWorkerTools(args: {
     useErgonAgent: policy?.ergon ?? false,
     researchModelId: args.model,
     researchGenerationContext: { messages: args.messages, system: args.system },
-    useMemory: policy?.memory ?? false,
+    useMemory,
+    memoryGeneration: useMemory ? args.memoryAccess?.generation : undefined,
     useGetMoreMessages: policy?.chatHistory ?? true,
     useKnowledgeSearch: false,
     experience: "arcadia",
@@ -232,7 +243,25 @@ export async function prepareWorkerTools(args: {
     if (assignment?.ergonReadOnly && name.startsWith("ergon_") && !isErgonAgentReadTool(name))
       continue;
     if (research || ALLOWED_WORKER_TOOL_NAMES.has(name) || forcedByPolicy(name)) {
-      tools[name] = definition;
+      if (name === "search_memories" || name === "list_recent_memories") {
+        const execute = definition.execute;
+
+        if (!useMemory || !execute) continue;
+        tools[name] = {
+          ...definition,
+          execute: async (input, options) => {
+            const unavailable = {
+              success: false,
+              error: "Saved memory is unavailable or has changed.",
+            };
+
+            if (!(await memoryIsCurrent(args.memoryAccess))) return unavailable;
+            const output = await execute(input, options);
+
+            return (await memoryIsCurrent(args.memoryAccess)) ? output : unavailable;
+          },
+        };
+      } else tools[name] = definition;
     }
   }
 
@@ -254,7 +283,12 @@ export async function prepareWorkerTools(args: {
   if (args.assignment) {
     const items = readSubagentContext(args.assignment)?.items ?? [];
 
-    tools.read_context_item = createReadContextItemTool(async () => items);
+    tools.read_context_item = createReadContextItemTool(async () => {
+      if (!items.some(isMemoryItem)) return items;
+      const current = await resolveMemoryItems(items, args.memoryAccess);
+
+      return [...current.values()];
+    });
   }
   const instructions = [
     args.system,
@@ -294,7 +328,7 @@ export async function prepareWorkerTools(args: {
 
 export async function workerModelMessages(history: UIMessage[], assignment: UIMessage) {
   const messages = await convertToModelMessages(
-    foldSystemNoticesForModel([...history, assignment]),
+    foldSystemNoticesForModel([...workerHistoryWithoutMemory(history, assignment), assignment]),
     {
       ignoreIncompleteToolCalls: true,
       tools: { read_context_item: createReadContextItemTool(async () => []) },
@@ -326,6 +360,7 @@ export async function inspectWorkerInput(
     messages,
     initialMessageCount: history.length + 1,
     toolPolicy: args.lockedPersona?.tools,
+    memoryAccess: args.memoryAccess,
     assignment: args.assignment,
     toolAllowlist: args.toolAllowlist,
   });

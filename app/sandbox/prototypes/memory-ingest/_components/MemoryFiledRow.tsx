@@ -1,6 +1,6 @@
 "use client";
 
-import type { FiledMemory } from "../_lib/memory-ingest-filed";
+import type { FiledMemory, UndoFiling } from "../_lib/memory-ingest-filed";
 
 import { Check, Undo2 } from "lucide-react";
 import { useState } from "react";
@@ -13,8 +13,7 @@ export type MemoryFiledRowProps = {
   filed: FiledMemory;
   expanded: boolean;
   onToggleExpand: () => void;
-  /** When provided and `filed.id` exists, shows Undo. */
-  onForget?: (id: string) => Promise<boolean>;
+  onForget?: UndoFiling;
   variant?: "chip" | "list";
   showUndo?: boolean;
   className?: string;
@@ -36,13 +35,13 @@ export function MemoryFiledRow({
 
   const handleUndo = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!filed.id || !onForget) return;
+    if (forgetting || !onForget) return;
     setForgetting(true);
-    await onForget(filed.id);
+    await onForget(filed.id, filed.revision);
     setForgetting(false);
   };
 
-  const canUndo = showUndo && Boolean(filed.id && onForget);
+  const canUndo = showUndo && Boolean(onForget);
 
   return (
     <div
@@ -55,10 +54,7 @@ export function MemoryFiledRow({
       <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground/70" />
       <button
         aria-expanded={expanded}
-        className={cn(
-          "min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-1",
-          "focus-visible:ring-ring rounded-sm"
-        )}
+        className="organic-focus min-w-0 flex-1 cursor-pointer rounded-sm text-left"
         type="button"
         onClick={onToggleExpand}
       >
@@ -74,7 +70,9 @@ export function MemoryFiledRow({
               <span className="font-medium text-foreground/80">Filed</span> ·{" "}
               {formatFiledAt(filed.ts)}
             </p>
-            <p className="text-muted-foreground/90">Persisted — available in every thread</p>
+            <p className="text-muted-foreground/90">
+              Saved to your account. Manage this memory in Settings.
+            </p>
           </div>
         ) : (
           <span className="block min-w-0 truncate">
@@ -89,15 +87,15 @@ export function MemoryFiledRow({
         <button
           className={cn(
             "inline-flex shrink-0 self-start items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground",
-            "transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1",
-            "focus-visible:ring-ring disabled:opacity-50"
+            "organic-focus transition-colors hover:text-foreground disabled:opacity-50"
           )}
+          aria-label="Undo save and archive this memory"
           disabled={forgetting}
           type="button"
           onClick={handleUndo}
         >
           <Undo2 aria-hidden className="size-3" />
-          {forgetting ? "Removing…" : "Undo"}
+          {forgetting ? "Archiving…" : "Undo"}
         </button>
       ) : null}
     </div>

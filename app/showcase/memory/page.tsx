@@ -64,7 +64,7 @@ export default function MemoryShowcasePage() {
               Memory lens cards (sample)
             </h2>
             <p className="mb-4 text-sm text-muted-foreground">
-              Click Remove to see the exit animation.
+              Choose Archive to preview the animation. These sample cards return automatically.
             </p>
             <div className="flex flex-col gap-3">
               {initialSampleItems.map((m) => (

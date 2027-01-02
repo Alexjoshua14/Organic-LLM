@@ -1,5 +1,6 @@
 import type { JevStageBundle } from "./schema";
 
+import { usedSavedMemory } from "./memory-boundary";
 import { STAGE_REST_SUFFIX } from "./stage-presentation";
 
 /**
@@ -48,7 +49,10 @@ function specialistNames(bundle: JevStageBundle, ids: readonly string[] | undefi
 
   if (names.length === ids.length) return names;
 
-  return [...names, `${ids.length - names.length} more specialist${ids.length - names.length === 1 ? "" : "s"}`];
+  return [
+    ...names,
+    `${ids.length - names.length} more specialist${ids.length - names.length === 1 ? "" : "s"}`,
+  ];
 }
 
 /**
@@ -69,6 +73,15 @@ export function jevVoiceToolResult(args: {
           .slice(index + 1)
           .find((message) => message.role === "assistant" && !message.author)?.text;
   const insight = bundle.insights.find((item) => item.turnId === requestId);
+
+  if (insight && usedSavedMemory(insight)) {
+    return {
+      ok: true,
+      reply: "Saved memory is unavailable in Jev Stage.",
+      approvalPending: args.approvalPending,
+      designStatus: null,
+    };
+  }
   const designStatus = designStatusFor(bundle.stage, requestId);
   const specialists = specialistNames(bundle, insight?.specialistIds);
   const view = bundle.stage.viewCommand?.id === requestId ? bundle.stage.viewCommand.target : null;

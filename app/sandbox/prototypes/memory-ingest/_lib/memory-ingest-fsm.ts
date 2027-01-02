@@ -19,6 +19,7 @@ export type MemoryIngestFsmEvent =
     }
   | { type: "FINISH" }
   | { type: "RECEIPT_DONE" }
+  | { type: "COMMITTED" }
   | { type: "COMMIT_FAILED" }
   | { type: "DEBUG_SET"; visual: ParticleFieldVisualState; intensity?: number };
 
@@ -82,10 +83,8 @@ function aiActionToVisual(
 
       if (tool === "web_search") return "web_search";
       if (tool === "memory_search" || tool === "search_memories") return "searching_memory";
-      // An actual write to the corpus — the chamber's signature beat. Only commit_memory
-      // qualifies; propose_memory is a draft echo (no write) and stays on the default path.
-      if (tool === "commit_memory") return "writing_memory";
 
+      // A tool invocation alone cannot establish whether the memory was saved.
       return lastTier === "reasoning" ? "reasoning" : "ingesting";
     }
     default:
@@ -134,10 +133,10 @@ export function memoryIngestReducer(
 
       return { ...state, visual, intensity: INGEST_INTENSITY[visual] };
     }
+    case "COMMITTED":
+      return { ...state, visual: "writing_memory", intensity: INGEST_INTENSITY.writing_memory };
     case "FINISH":
-      // The writing_memory beat is earned by a real commit_memory tool-call mid-stream
-      // (held by the stickiness guards), not fabricated from the memory toggle. If a write
-      // happened, let the beat linger to RECEIPT_DONE; otherwise settle straight to idle.
+      // Only a confirmed receipt can linger after the turn.
       if (state.visual === "writing_memory") {
         return { ...state, intensity: INGEST_INTENSITY.writing_memory };
       }

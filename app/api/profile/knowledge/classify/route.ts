@@ -6,6 +6,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
 import { CLASSIFIER_SYSTEM_PROMPT } from "@/lib/knowledge/prompts";
@@ -44,6 +46,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
+  const permit = await memoryPermit(sbUserId.data);
+  const changed = () =>
+    NextResponse.json({ error: "Memory is off or has changed." }, { status: 409 });
+
+  if (!permit) return changed();
   const planGate = await requirePlanBudget({ clerkUserId: user.userId, sbUserId: sbUserId.data });
 
   if (planGate) return planGate;
@@ -68,11 +75,14 @@ export async function POST(req: Request) {
   const start = performance.now();
 
   try {
+    const hooks = await createAuthenticatedLlmBudgetHooks({
+      modelId: budgetModelId(CLASSIFY_MODEL),
+      operation: "/api/profile/knowledge/classify",
+    });
+
+    if (!(await memoryStillCurrent(sbUserId.data, permit))) return changed();
     const { text, usage } = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(CLASSIFY_MODEL),
-        operation: "/api/profile/knowledge/classify",
-      })),
+      ...guardMemoryDispatch(sbUserId.data, permit, hooks),
       model: CLASSIFY_MODEL,
       instructions: CLASSIFIER_SYSTEM_PROMPT,
       prompt: body.text,
@@ -88,7 +98,12 @@ export async function POST(req: Request) {
       metadata: { operation: "knowledge-classify", route: "/api/profile/knowledge/classify" },
     });
 
-    return NextResponse.json({ substantial: parseSubstantial(text) });
+    if (!(await memoryStillCurrent(sbUserId.data, permit))) return changed();
+
+    return NextResponse.json(
+      { substantial: parseSubstantial(text) },
+      { headers: { "cache-control": "private, no-store" } }
+    );
   } catch {
     return NextResponse.json({ error: "Classification failed" }, { status: 500 });
   }

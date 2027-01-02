@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { placeStageRecall } from "@/lib/stage/knowledge";
+
 type RedisValue = string | undefined;
 
 const values = new Map<string, string>();
@@ -108,12 +110,7 @@ beforeEach(() => {
   lists.clear();
   hashes.clear();
   expiries.clear();
-  for (const operation of [
-    redisMock.get,
-    redisMock.set,
-    redisMock.hexists,
-    redisMock.eval,
-  ]) {
+  for (const operation of [redisMock.get, redisMock.set, redisMock.hexists, redisMock.eval]) {
     operation.mockClear();
   }
 });
@@ -130,6 +127,37 @@ describe("stage event persistence", () => {
     expect(stored.raw).not.toContain("private snapshot");
     expect(await appendStageEvent(OWNER, initial.raw, makeEvent(1))).toBe(false);
     expect((await listStageEvents(OWNER)).events).toEqual([event]);
+  });
+
+  test("a legacy Recall snapshot stays out of reads, history, and new encrypted writes", async () => {
+    const { appendStageEvent, readStage, listStageEvents } = await import("@/lib/stage/store");
+    const { encryptForStorage, decryptFromStorage } = await import(
+      "@/lib/crypto/message-encryption"
+    );
+    const initial = makeEvent(1);
+    const legacy = {
+      ...initial,
+      bundle: placeStageRecall(initial.bundle, "fictional query", [
+        { text: "fictional saved snippet", at: null },
+      ]),
+    };
+    const context = { userId: OWNER, threadId: "stage:1", fieldName: "stage.events" as const };
+
+    expect(await appendStageEvent(OWNER, "", legacy)).toBe(true);
+    const saved = await readStage(OWNER);
+    const written = decryptFromStorage(saved.raw.slice(2), context);
+
+    expect(written).not.toContain("fictional");
+    expect(written).not.toContain("private snapshot");
+    const raw = "1|" + encryptForStorage(JSON.stringify(legacy), context);
+    values.set([...values.keys()][0], raw);
+    lists.set([...lists.keys()][0], [raw]);
+
+    expect((await readStage(OWNER)).state).toMatchObject({ widgets: [], summary: "" });
+    expect((await listStageEvents(OWNER)).events[0].bundle).toMatchObject({
+      widgets: [],
+      summary: "",
+    });
   });
 
   test("fences stale lease tokens and releases only the owning token", async () => {
@@ -217,12 +245,12 @@ describe("stage leases", () => {
 
     expect(expiries.get(leaseKey)).toBe(30_000);
     expect(await renewStageLease(OWNER, lease)).toBe(0);
-    expect(await appendStageEvent(OWNER, (await readStage(OWNER)).raw, makeEvent(1), { lease })).toBe(
-      true
-    );
-    expect(await appendStageEvent(OWNER, (await readStage(OWNER)).raw, makeEvent(2), { lease })).toBe(
-      true
-    );
+    expect(
+      await appendStageEvent(OWNER, (await readStage(OWNER)).raw, makeEvent(1), { lease })
+    ).toBe(true);
+    expect(
+      await appendStageEvent(OWNER, (await readStage(OWNER)).raw, makeEvent(2), { lease })
+    ).toBe(true);
     redisMock.get.mockClear();
     expect(await renewStageLease(OWNER, lease)).toBe(2);
     expect(redisMock.get).not.toHaveBeenCalled();

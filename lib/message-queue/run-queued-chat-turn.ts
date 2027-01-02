@@ -35,8 +35,8 @@ import {
 import { appendIntrospectionMainChatSystemFragments } from "@/lib/api/introspection-system-prompt";
 import { runLLMChatStream } from "@/lib/api/run-llm-chat-stream";
 import { saveChat } from "@/lib/chat/chat-store";
-import { stampTurnWithActivatedMemories } from "@/lib/chat/stamp-activated-memories";
-import { expandActivatedMemoriesForModel } from "@/lib/memory/activated-thread-memories";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import { declinesMemory, markMemoryAtSave } from "@/lib/memory/lifecycle/transcript";
 import { resolveMemoryEnabledForExperience } from "@/lib/chat/chat-experience";
 import { getLastUserMessageText } from "@/lib/arcadia/help-response";
 import { loadUserConnectorsForTurn } from "@/lib/connectors/durable-ergon-status";
@@ -82,12 +82,16 @@ export async function runQueuedChatTurn(args: {
   const payload: MessageSendQueuePayload =
     item.payload && typeof item.payload === "object" ? item.payload : {};
   const experience = payload.experience;
-  const memoryEnabled = resolveMemoryEnabledForExperience(experience, payload.memory);
+  const permit = await memoryPermit(
+    sbUserId,
+    resolveMemoryEnabledForExperience(experience, payload.memory) && !declinesMemory(item.body)
+  );
+  const memoryEnabled = !!permit && permit.generation === item.payload?.memoryGeneration;
 
   const heartbeatMessageId = item.payload?.heartbeatMessageId;
   const isHeartbeat = typeof heartbeatMessageId === "string";
   const userMessage: UIMessage = {
-    id: isHeartbeat ? heartbeatMessageId : randomUUID(),
+    id: isHeartbeat ? heartbeatMessageId : item.id,
     role: isHeartbeat ? "system" : "user",
     parts: [
       {
@@ -134,7 +138,7 @@ export async function runQueuedChatTurn(args: {
     ? Promise.resolve()
     : saveChat({
         chatId,
-        messages: [userMessage],
+        messages: [markMemoryAtSave(userMessage, memoryEnabled ? permit?.generation : undefined)],
         useAdminForSave: true,
         ownerId: sbUserId,
       }).catch((err) => {
@@ -169,6 +173,7 @@ export async function runQueuedChatTurn(args: {
           zeroDataRetention: payload.zeroDataRetention === true,
           writer,
           deps: createMultitaskTurnDeps({
+            memoryGeneration: memoryEnabled ? permit?.generation : undefined,
             ownerId: sbUserId,
             clerkUserId,
             route: "/api/chat/queue",
@@ -196,7 +201,7 @@ export async function runQueuedChatTurn(args: {
                 experience,
               });
 
-      let {
+      const {
         validatedMessages,
         systemPromptForRequest: afterContext,
         tokenBreakdown,
@@ -205,23 +210,12 @@ export async function runQueuedChatTurn(args: {
         scheduleBackgroundCondensation,
         memoriesInjected,
         memoryContext,
-        activatedMemories,
         lastSummarizedMessageId,
       } = await loadTurnContext();
 
-      if (!isHeartbeat) {
-        validatedMessages = await stampTurnWithActivatedMemories({
-          chatId,
-          validatedMessages,
-          savedUserMessage: userMessage,
-          activatedMemories,
-          userMessageSave,
-          ownerId: sbUserId,
-        });
-      }
-
-      if (experience === "arcadia" && scheduleBackgroundCondensation) {
+      if (memoryEnabled && experience === "arcadia" && scheduleBackgroundCondensation) {
         scheduleArcadiaContextCondensation({
+          memoryGeneration: permit?.generation,
           chatId,
           modelId: selectedModel.id,
         });
@@ -254,9 +248,7 @@ export async function runQueuedChatTurn(args: {
         }
       }
 
-      const messages = await convertChatModelMessages(
-        foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
-      );
+      const messages = await convertChatModelMessages(foldSystemNoticesForModel(validatedMessages));
       const initialMessageCount = validatedMessages.length;
 
       const shellAgent = getHardSetSubagent(multitask?.hardSetAgentId);
@@ -287,7 +279,9 @@ export async function runQueuedChatTurn(args: {
         useErgonAgent: shellAgent?.tools.ergon ?? false,
         researchModelId: selectedModel.id,
         researchGenerationContext: { messages, system: systemPromptForRequest },
-        useMemory: shellAgent?.tools.memory ?? payload.memory ?? false,
+        useMemory: memoryEnabled && shellAgent?.tools.memory !== false,
+        memoryGeneration: permit?.generation,
+        sourceMessageId: userMessage.id,
         useGetMoreMessages: shellAgent?.tools.chatHistory ?? payload.messageSearch ?? true,
         useKnowledgeSearch: false,
         experience,
@@ -300,10 +294,15 @@ export async function runQueuedChatTurn(args: {
       const { tools, toolInstructions } = withArcadiaOrchestratorTools(compiledTools, {
         multitask,
         orchestratorThreadId: chatId,
-        deps: createMultitaskTurnDeps({ ownerId: sbUserId, clerkUserId, route: "/api/chat/queue" }),
+        deps: createMultitaskTurnDeps({
+          memoryGeneration: memoryEnabled ? permit?.generation : undefined,
+          ownerId: sbUserId,
+          clerkUserId,
+          route: "/api/chat/queue",
+        }),
         modelId: selectedModel.id,
         zeroDataRetention: payload.zeroDataRetention === true,
-        memoryEnabled: shellAgent?.tools.memory ?? payload.memory ?? false,
+        memoryEnabled: memoryEnabled && shellAgent?.tools.memory !== false,
         autonomous: isHeartbeat,
         currentUserMessage: isHeartbeat
           ? null
@@ -403,6 +402,7 @@ export async function runQueuedChatTurn(args: {
         isZeroDataRetention: payload.zeroDataRetention === true,
         coalescenceMode: false,
         memoryEnabled,
+        memoryGeneration: memoryEnabled ? permit?.generation : undefined,
         experience,
         userMessage,
         threadHasTitlePromise,

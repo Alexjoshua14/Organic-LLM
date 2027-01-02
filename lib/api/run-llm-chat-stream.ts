@@ -25,6 +25,9 @@ import { CHAT_MODEL, measureAsync } from "@/lib/llm/helpers";
 import { CHAT_STREAM_CHUNKING } from "@/lib/llm/chat-stream-chunking";
 import { renderedGenUiChoice } from "@/lib/llm/gen-ui-tool";
 import { serializeError } from "@/lib/llm/log-error";
+import { memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { MemoryConflict } from "@/lib/memory/lifecycle/state";
+import { markMemoryAtSave } from "@/lib/memory/lifecycle/transcript";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { buildChatReasoningProviderOptions, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
 import { gatewayAttribution } from "@/lib/usage/gateway-attribution";
@@ -65,6 +68,7 @@ export type RunLLMChatStreamParams = {
   /** Experimental: knowledge-capsule title grammar when auto-titling. */
   experimentalKnowledgeCapsuleTitles?: boolean;
   memoryEnabled: boolean | undefined;
+  memoryGeneration?: number;
   /** When `delphi` or `topic_explore`, automatic transcript ingest to Mem0 is skipped. */
   experience: ChatExperience | undefined;
   userMessage: UIMessage;
@@ -93,6 +97,7 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
     coalescenceMode,
     experimentalKnowledgeCapsuleTitles,
     memoryEnabled,
+    memoryGeneration,
     experience,
     userMessage,
     threadHasTitlePromise,
@@ -177,8 +182,16 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
   });
   const result = streamText({
     ...budgetHooks,
+    // A retry of a personal prompt must first re-authorize its memory generation.
+    ...(memoryEnabled ? { maxRetries: 0 } : {}),
     async prepareStep({ stepNumber, messages: stepMessages }) {
       await budgetHooks.prepareStep();
+      if (
+        memoryEnabled &&
+        (memoryGeneration === undefined ||
+          !(await memoryStillCurrent(sbUserId, { generation: memoryGeneration })))
+      )
+        throw new MemoryConflict();
 
       return prepareChatCompletionStep({ stepNumber, maxSteps, hasTools, messages: stepMessages });
     },
@@ -478,7 +491,9 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
           const { result: saveResult, durationMs: saveChatMs } = await measureAsync(() =>
             saveChat({
               chatId,
-              messages: messagesWithModel,
+              messages: messagesWithModel.map((entry) =>
+                markMemoryAtSave(entry, memoryEnabled ? memoryGeneration : undefined)
+              ),
               activeStreamId: null,
               useAdminForSave: true,
               ownerId: sbUserId,
@@ -597,8 +612,10 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
               return;
             }
 
-            if (experience !== "arcadia") {
-              const updateSummaryResult = await measureAsync(() => updateChatSummary(chatId));
+            if (memoryEnabled && memoryGeneration !== undefined && experience !== "arcadia") {
+              const updateSummaryResult = await measureAsync(() =>
+                updateChatSummary(chatId, memoryGeneration)
+              );
 
               metrics.updateChatSummaryMs = updateSummaryResult.durationMs;
 
@@ -606,23 +623,27 @@ export async function runLLMChatStream(params: RunLLMChatStreamParams): Promise<
                 logger.error("POST", "Error updating chat summary");
               }
             } else {
-              logger.log(
-                "POST",
-                "Skipping exchange-cadence summary refresh for Arcadia token context"
-              );
+              logger.log("POST", "Skipping exchange-cadence summary refresh for this turn");
             }
 
-            if (memoryEnabled && !shouldSkipMemoryWriteForExperience(experience)) {
+            if (
+              memoryEnabled &&
+              memoryGeneration !== undefined &&
+              !shouldSkipMemoryWriteForExperience(experience)
+            ) {
               const addMemoryResult = await measureAsync(() =>
-                addLatestMessagesToMemoryForUser(sbUserId, [userMessage, aiResponse], chatId).then(
-                  (r) => {
-                    if (r.error) {
-                      logger.error("POST", "Error adding latest messages to memory");
-                    }
-
-                    return r.data;
+                addLatestMessagesToMemoryForUser(
+                  sbUserId,
+                  [userMessage],
+                  chatId,
+                  memoryGeneration
+                ).then((r) => {
+                  if (r.error) {
+                    logger.error("POST", "Error adding latest messages to memory");
                   }
-                )
+
+                  return r.data;
+                })
               );
 
               metrics.addLatestMessagesToMemoryMs = addMemoryResult.durationMs;

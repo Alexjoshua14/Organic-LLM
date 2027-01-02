@@ -1,4 +1,3 @@
-import type { UIMessage } from "ai";
 import type { WorktableItemKind } from "@/lib/llm/subagents/worktable/types";
 
 import { tool } from "ai";
@@ -19,6 +18,7 @@ export type ContextItemSnapshot = {
   sourceMessageId: string | null;
   agentId: string | null;
   sourceOffset?: number;
+  sourceLimit?: number;
   /** Where the text came from, e.g. `memory:<id>` or `strata:<pageId>`. */
   sourceRef?: string;
   bundleId?: string;
@@ -41,34 +41,7 @@ export type SubagentContext = {
   history: DispatchHistory;
 };
 
-export function readSubagentContext(message: UIMessage): SubagentContext | undefined {
-  const context = (message.metadata as { subagentContext?: SubagentContext } | undefined)
-    ?.subagentContext;
-
-  if (
-    context?.version !== 1 ||
-    !Array.isArray(context.items) ||
-    !Array.isArray(context.history?.messageIds) ||
-    context.history.messageIds.length > 30 ||
-    !["continue", "fresh", "selected"].includes(context.history.mode) ||
-    context.history.messageIds.some((id) => typeof id !== "string" || id.length > 128) ||
-    context.items.length > WORKTABLE_LIMITS.itemsPerBundle * (WORKTABLE_LIMITS.bundles + 1) ||
-    context.items.some(
-      (item) =>
-        !item ||
-        typeof item.itemId !== "string" ||
-        item.itemId.length > 128 ||
-        typeof item.text !== "string" ||
-        item.text.length > WORKTABLE_LIMITS.sourceChars
-    )
-  )
-    return undefined;
-
-  return context.items.reduce((sum, item) => sum + item.text.length, 0) <=
-    WORKTABLE_LIMITS.dispatchSourceChars
-    ? context
-    : undefined;
-}
+export { readSubagentContext } from "./context-snapshot";
 
 export function selectContextExcerpt(text: string, range: { offset?: number; limit?: number }) {
   const offset = range.offset ?? 0;

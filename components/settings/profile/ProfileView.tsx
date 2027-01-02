@@ -9,6 +9,7 @@ import { Button } from "@heroui/button";
 import { DEFAULT_PROFILE_LAYOUT, type ProfileBlockId } from "./profile-block-types";
 import { PROFILE_BLOCK_REGISTRY } from "./profile-block-registry";
 
+import { subscribeMemoryChange } from "@/components/memory/memory-change";
 import { getTailoredDisplayName } from "@/config/tailored-profiles";
 import {
   buildTailoredTree,
@@ -26,7 +27,18 @@ type ProfileViewProps = {
   displayName?: string | null;
 };
 
-export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
+export function ProfileView(props: ProfileViewProps) {
+  const [version, setVersion] = useState(0);
+
+  // A newly mounted view cannot receive a late generation or save result from a prior owner.
+  useEffect(() => subscribeMemoryChange(() => setVersion((value) => value + 1)), []);
+
+  return <ProfileSnapshot key={`${props.profile?.clerk_user_id ?? ""}:${version}`} {...props} />;
+}
+
+function ProfileSnapshot({ profile, email, displayName }: ProfileViewProps) {
+  const [previous, setPrevious] = useState(false);
+  const [inspect, setInspect] = useState(false);
   const [tree, setTree] = useState<ProfileTree | null>(null);
   /** A generated profile that failed the quality review: shown as a preview, never saved. */
   const [draftTree, setDraftTree] = useState<ProfileTree | null>(null);
@@ -43,14 +55,14 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
     [resolvedEmail]
   );
   const emptyTree = useMemo(() => getEmptyProfileTree(), []);
-  const renderedTree = draftTree ?? tree ?? tailoredSeedTree ?? emptyTree;
+  const renderedTree = draftTree ?? tree ?? (previous ? null : tailoredSeedTree) ?? emptyTree;
   const treeVariant: ProfileTreeVariant = draftTree
     ? "generated"
     : tree
       ? treeSource === "tailored-seed"
         ? "tailored"
         : "generated"
-      : tailoredSeedTree
+      : !previous && tailoredSeedTree
         ? "tailored"
         : "empty";
 
@@ -62,7 +74,9 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
       setError(null);
 
       try {
-        const res = await fetch("/api/profile/tree");
+        const res = await fetch(inspect ? "/api/profile/tree?view=saved" : "/api/profile/tree", {
+          cache: "no-store",
+        });
         const payload = await res.json().catch(() => ({}));
 
         if (!res.ok) {
@@ -76,6 +90,7 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
 
         if (!mounted) return;
 
+        setPrevious(payload.previous === true);
         setTree(persisted?.tree ? ProfileTreeSchema.parse(persisted.tree) : null);
         setTreeSource(persisted?.source ?? null);
       } catch (e) {
@@ -91,7 +106,7 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [inspect]);
 
   const saveTailoredSeed = useCallback(async () => {
     if (!tailoredSeedTree) return;
@@ -145,6 +160,7 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
       if (payload.revisionStatus === "draft") {
         setDraftTree(generated);
       } else {
+        setPrevious(false);
         setTree(generated);
         setTreeSource(payload.warnings?.length ? "partial-generated" : "llm-generated");
       }
@@ -202,7 +218,7 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
     treeVariant,
     email: profile?.email ?? email ?? null,
     displayName: tailoredName || displayName || null,
-    canEditTree: Boolean(tree),
+    canEditTree: Boolean(tree) && !previous,
     isSavingTree: savingTree,
     onTreeFieldPatch: patchTreeFields,
   };
@@ -210,15 +226,37 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-14">
-      <div className="flex flex-col gap-10">
-        {layout.map((blockId: ProfileBlockId) => {
-          const Block = PROFILE_BLOCK_REGISTRY[blockId];
+      {previous && !draftTree && (
+        <div className="flex flex-col items-start gap-2 rounded-xl border border-border p-4">
+          <p className="text-sm font-medium">Earlier profile</p>
+          <p className="text-sm text-muted-foreground">
+            This saved profile may include details you changed or removed. It’s excluded from
+            replies. Viewing it won’t restore any memories.
+          </p>
+          <Button
+            isDisabled={generating}
+            size="sm"
+            variant="bordered"
+            onPress={() => {
+              setTree(null);
+              setInspect(!inspect);
+            }}
+          >
+            {inspect ? "Hide earlier profile" : "View earlier profile"}
+          </Button>
+        </div>
+      )}
+      {(!previous || tree || draftTree) && (
+        <div className="flex flex-col gap-10">
+          {layout.map((blockId: ProfileBlockId) => {
+            const Block = PROFILE_BLOCK_REGISTRY[blockId];
 
-          if (!Block) return null;
+            if (!Block) return null;
 
-          return <Block key={blockId} {...blockProps} />;
-        })}
-      </div>
+            return <Block key={blockId} {...blockProps} />;
+          })}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
@@ -230,14 +268,16 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
         <p className="text-xs text-muted-foreground">
           {draftTree
             ? "This is a draft. It didn't pass the quality review, so it isn't saved to your account. Regenerate to try again."
-            : tree
-              ? "Profile content is saved to your account and available across devices."
-              : tailoredSeedTree
-                ? "Tailored starter profile. Save it to your account, then edit headline and signature."
-                : "Generate a profile tree to save it to your account across devices."}
+            : previous
+              ? "Generate a new profile from your current memories when saved memory is on."
+              : tree
+                ? "Profile content is saved to your account and available across devices."
+                : tailoredSeedTree
+                  ? "Tailored starter profile. Save it to your account, then edit headline and signature."
+                  : "Generate a profile tree to save it to your account across devices."}
         </p>
         <div className="flex flex-wrap gap-2">
-          {tailoredSeedTree && !tree && (
+          {tailoredSeedTree && !tree && !previous && (
             <Button
               isDisabled={savingTree}
               isLoading={savingTree}
@@ -255,7 +295,7 @@ export function ProfileView({ profile, email, displayName }: ProfileViewProps) {
             variant="bordered"
             onPress={generateProfileTree}
           >
-            {tree || draftTree ? "Regenerate profile tree" : "Generate profile tree"}
+            {tree || draftTree || previous ? "Regenerate profile tree" : "Generate profile tree"}
           </Button>
         </div>
       </div>

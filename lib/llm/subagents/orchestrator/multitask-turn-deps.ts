@@ -20,7 +20,10 @@ import { sumLlmUsageCostUsd } from "@/data/supabase/llm-usage";
 import { recordGatewayCallUsage } from "@/lib/usage/record-gateway-call";
 import { resolveSubagentIdentity } from "@/lib/arcadia/multitask/subagent-identity";
 import { getHardSetSubagent } from "@/lib/llm/subagents/hard-set/registry";
-import { createDefaultContextSources } from "@/lib/llm/subagents/orchestrator/context-source-deps";
+import {
+  bindSubagentMemory,
+  createDefaultContextSources,
+} from "@/lib/llm/subagents/orchestrator/context-source-deps";
 
 /**
  * Real persistence for {@link prepareArcadiaMultitaskTurn}: Supabase (admin, owner-scoped),
@@ -28,6 +31,7 @@ import { createDefaultContextSources } from "@/lib/llm/subagents/orchestrator/co
  */
 export function createMultitaskTurnDeps(args: {
   ownerId: string;
+  memoryGeneration?: number;
   clerkUserId: string;
   route: string;
 }): MultitaskTurnDeps {
@@ -61,8 +65,9 @@ export function createMultitaskTurnDeps(args: {
     recordUsage: ({ modelId, usage, providerMetadata, operation }) =>
       recordGatewayCallUsage({ ownerId, modelId, usage, providerMetadata, operation, route }),
     contextSources: createDefaultContextSources(ownerId),
-    enqueueWorker: async ({ goal, threadId, zeroDataRetention, ...settings }) => {
-      const { goal: _text, ...reference } = goal;
+    memoryAccess: bindSubagentMemory(ownerId, args.memoryGeneration),
+    enqueueWorker: async ({ goal, threadId, zeroDataRetention, memoryGeneration, ...settings }) => {
+      const { goalId, agentId, assignedAt, orchestratorId } = goal;
       const queued = await insertQueuedMessage({
         id: goal.goalId,
         ownerId,
@@ -71,7 +76,10 @@ export function createMultitaskTurnDeps(args: {
         payload: {
           experience: "arcadia",
           zeroDataRetention,
-          subagentRun: { ...reference, ...settings },
+          ...(memoryGeneration !== undefined && memoryGeneration === args.memoryGeneration
+            ? { memoryGeneration }
+            : {}),
+          subagentRun: { goalId, agentId, assignedAt, orchestratorId, ...settings },
         },
       });
 

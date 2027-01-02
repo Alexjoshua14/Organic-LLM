@@ -1,5 +1,18 @@
 import "server-only";
 
+import type { ErgonTrackingSession } from "./ergon-tracking";
+import type { JevPhraseOmitTool } from "./phrase";
+import type {
+  JevStageBundle,
+  JevStageCandidate,
+  JevStageCorrection,
+  JevStageStepBoundary,
+  JevStageStreamEvent,
+  JevStageTurnErrorCode,
+  JevStageTurnInsight,
+} from "./schema";
+import type { StageState, StageTurnSettings } from "@/lib/stage/schema";
+
 import {
   JEV_STAGE_CONFIDENCE_FLOOR,
   JEV_STAGE_MAX_TURN_INSIGHTS,
@@ -10,23 +23,18 @@ import {
   JEV_VOICE_ANSWER_CHAR_CAP,
 } from "./constants";
 import { jevContextManifest } from "./context-manifest";
-import type { ErgonTrackingSession } from "./ergon-tracking";
 import { executeJevDirectTool, isDirectJevAction } from "./direct-tools";
 import { streamJevOrchestrate } from "./orchestrate";
-import type { JevPhraseOmitTool } from "./phrase";
 import { capAtSentence, preferStagePresentation } from "./stage-presentation";
 import { listJevApprovals } from "./approvals";
 import { applyJevRespondEffects, streamJevRespond } from "./respond";
+import {
+  isSavedMemoryTool,
+  jevPromptState,
+  jevRoutingHints,
+  previousToolResults,
+} from "./memory-boundary";
 import { routeJevStage } from "./router";
-import type {
-  JevStageBundle,
-  JevStageCandidate,
-  JevStageCorrection,
-  JevStageStepBoundary,
-  JevStageStreamEvent,
-  JevStageTurnErrorCode,
-  JevStageTurnInsight,
-} from "./schema";
 import {
   activeJevStageRequests,
   beginJevStageRequest,
@@ -53,11 +61,9 @@ import {
 } from "./trace-events";
 import { invalidSelectedActionReason, settingsBlockReason } from "./validate-action";
 
-import { stageKnowledgeContext } from "@/lib/stage/knowledge";
 import { assignStageSubagents } from "@/lib/stage/subagent-state";
 import { placeStageArtifacts } from "@/lib/stage/artifacts";
 import { StageLayoutError } from "@/lib/stage/layout";
-import type { StageState, StageTurnSettings } from "@/lib/stage/schema";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
 
@@ -82,9 +88,7 @@ function applyStreamedTurn(args: {
   designBrief: string | null;
   model: string;
 }): StageState {
-  const job = args.designBrief
-    ? { id: args.requestId, brief: args.designBrief }
-    : null;
+  const job = args.designBrief ? { id: args.requestId, brief: args.designBrief } : null;
   let next: StageState = {
     ...args.state,
     revision: args.state.revision + 1,
@@ -106,14 +110,15 @@ function applyStreamedTurn(args: {
     ].slice(-24),
     summary: args.summary ?? args.state.summary,
     lastModel: args.model,
-    design: job && !args.state.design
-      ? {
-          ...job,
-          status: "working" as const,
-          phase: "queued" as const,
-          startedAt: new Date().toISOString(),
-        }
-      : args.state.design,
+    design:
+      job && !args.state.design
+        ? {
+            ...job,
+            status: "working" as const,
+            phase: "queued" as const,
+            startedAt: new Date().toISOString(),
+          }
+        : args.state.design,
     pendingDesigns:
       job && args.state.design ? [...args.state.pendingDesigns, job] : args.state.pendingDesigns,
   };
@@ -138,15 +143,16 @@ function voiceSourceFrom(
 
 function appendTurnNotice(state: StageState, notice: string): StageState {
   const last = state.messages.at(-1);
-  const messages = last?.role === "assistant"
-    ? [
-        ...state.messages.slice(0, -1),
-        { ...last, text: `${last.text}\n\n${notice}`.slice(0, JEV_STAGE_REPLY_CHAR_CAP) },
-      ]
-    : [
-        ...state.messages,
-        { id: crypto.randomUUID(), role: "assistant" as const, text: notice },
-      ].slice(-24);
+  const messages =
+    last?.role === "assistant"
+      ? [
+          ...state.messages.slice(0, -1),
+          { ...last, text: `${last.text}\n\n${notice}`.slice(0, JEV_STAGE_REPLY_CHAR_CAP) },
+        ]
+      : [
+          ...state.messages,
+          { id: crypto.randomUUID(), role: "assistant" as const, text: notice },
+        ].slice(-24);
 
   return { ...state, messages };
 }
@@ -172,8 +178,7 @@ async function emitDuplicateDone(
   emit: (event: JevStageStreamEvent) => void
 ) {
   const bundle = await readJevStage(ownerId);
-  const insight =
-    bundle.insights.find((item) => item.turnId === requestId);
+  const insight = bundle.insights.find((item) => item.turnId === requestId);
 
   if (insight) {
     emit({ type: "done", insight, stage: bundle.stage });
@@ -279,10 +284,8 @@ export async function runJevStageTurn(args: {
     trace.record({ kind: "jev.start", t: trace.t() });
     const routed = await routeJevStage({
       message: args.message,
-      summary: bundle.stage.summary,
-      knowledgeHint: JSON.stringify(stageKnowledgeContext(bundle.stage)),
-      stage: bundle.stage,
-      activeWorkers: workers,
+      stage: jevPromptState(bundle.stage, bundle.insights),
+      ...jevRoutingHints(bundle.insights, workers),
     });
     const decision = jevDecisionEvent(trace.t(), routed, JEV_STAGE_CONFIDENCE_FLOOR);
 
@@ -297,22 +300,16 @@ export async function runJevStageTurn(args: {
 
     let selected = routed.selected;
     let approvalCount = 0;
-    const priorToolResults = bundle.insights.slice(-3).flatMap((insight) =>
-      (insight.trace ?? []).flatMap((event) =>
-        event.kind === "hop.tool" && event.tool.ok && event.tool.output
-          ? [{ tool: event.tool.name, result: event.tool.output.slice(0, 600) }]
-          : []
-      )
-    ).slice(-8);
+    const priorToolResults = previousToolResults(bundle.insights);
     let fellBack = routed.fellBack || routed.source === "fallback";
     let fallbackReason =
       routed.fallbackReason ?? (routed.source === "fallback" ? "Jev call failed" : null);
 
     const blocked =
-      invalidSelectedActionReason(selected) ??
-      settingsBlockReason(selected.kind, args.settings);
+      invalidSelectedActionReason(selected) ?? settingsBlockReason(selected.kind, args.settings);
 
-    if (blocked) {
+    // A disabled memory route already has a deterministic, tool-free response.
+    if (blocked && !isSavedMemoryTool(selected.kind)) {
       selected = respondCandidate(blocked);
       fellBack = true;
       fallbackReason = blocked;
@@ -351,6 +348,7 @@ export async function runJevStageTurn(args: {
         clock: { ...routerClock, firstTokenAt: routerClock.started + routed.routerMs },
       }),
     ];
+
     // Align latency with the measured router hop; cost is Gateway-reported or input-only.
     calls[0]!.latencyMs = routed.routerMs;
     calls[0]!.costUsd = routed.costUsd;
@@ -388,11 +386,12 @@ export async function runJevStageTurn(args: {
           {
             id: crypto.randomUUID(),
             role: "assistant" as const,
-            text: correction.status === "delivered"
-              ? "Correction delivered to the active worker."
-              : correction.status === "unconfirmed"
-                ? "I couldn’t confirm whether the worker received your correction."
-                : "Correction wasn’t delivered. You can send it again as a new request.",
+            text:
+              correction.status === "delivered"
+                ? "Correction delivered to the active worker."
+                : correction.status === "unconfirmed"
+                  ? "I couldn’t confirm whether the worker received your correction."
+                  : "Correction wasn’t delivered. You can send it again as a new request.",
           },
         ].slice(-24),
       };
@@ -419,7 +418,8 @@ export async function runJevStageTurn(args: {
           ownerId: args.ownerId,
           state: stage,
           selected: action,
-          message: action.kind === "clear_pieces" ? (args.userRequest ?? args.message) : args.message,
+          message:
+            action.kind === "clear_pieces" ? (args.userRequest ?? args.message) : args.message,
           requestId: args.requestId,
           settings: args.settings,
         });
@@ -467,6 +467,7 @@ export async function runJevStageTurn(args: {
           phraseHint = result.phraseContext;
           omitLookupTools = result.omitLookupTools;
           const reason = `Phrase after ${action.kind} (Stage already updated)`;
+
           trace.record({
             kind: "fallback",
             t: trace.t(),
@@ -482,6 +483,7 @@ export async function runJevStageTurn(args: {
         if (visible) break;
 
         const reason = "Direct tool left no user-visible reply; falling back to Respond";
+
         trace.record({ kind: "fallback", t: trace.t(), from: action.kind, to: "respond", reason });
         action = respondCandidate(reason);
         selected = action;
@@ -492,23 +494,28 @@ export async function runJevStageTurn(args: {
 
       if (action.kind === "orchestrate") {
         const hopId = crypto.randomUUID();
-        const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
-          streamJevOrchestrate({
-            steering,
-            ergonTracking: args.ergonTracking,
-            ownerId: args.ownerId,
-            clerkUserId: args.clerkUserId,
-            state: stage,
-            message: args.message,
-            settings: args.settings,
-            signal,
-            onDelta: (text) => args.emit({ type: "delta", text }),
-            onHop: hopListener(trace, hopId, action.kind, "orchestrate"),
-          })
+        const streamed = await withJevStageSteering(
+          args.ownerId,
+          turnId,
+          args.message,
+          (steering) =>
+            streamJevOrchestrate({
+              steering,
+              ergonTracking: args.ergonTracking,
+              ownerId: args.ownerId,
+              clerkUserId: args.clerkUserId,
+              state: jevPromptState(stage, bundle.insights),
+              message: args.message,
+              settings: args.settings,
+              signal,
+              onDelta: (text) => args.emit({ type: "delta", text }),
+              onHop: hopListener(trace, hopId, action.kind, "orchestrate"),
+            })
         );
 
         calls.push(streamed.call);
         const reply = streamed.text.trim();
+
         toolCompletedTurn = !!streamed.designBrief || streamed.specialists.length > 0;
 
         trace.record({
@@ -525,7 +532,14 @@ export async function runJevStageTurn(args: {
 
         if (!reply && !toolCompletedTurn) {
           const reason = "Orchestrate returned no reply or effect; falling back to Respond";
-          trace.record({ kind: "fallback", t: trace.t(), from: "orchestrate", to: "respond", reason });
+
+          trace.record({
+            kind: "fallback",
+            t: trace.t(),
+            from: "orchestrate",
+            to: "respond",
+            reason,
+          });
           action = respondCandidate(reason);
           selected = action;
           fellBack = true;
@@ -565,6 +579,7 @@ export async function runJevStageTurn(args: {
       const hopId = crypto.randomUUID();
       const phraseForHop = phraseHint;
       const omitForHop = omitLookupTools;
+
       phraseHint = null;
       omitLookupTools = [];
       const streamed = await withJevStageSteering(args.ownerId, turnId, args.message, (steering) =>
@@ -578,7 +593,7 @@ export async function runJevStageTurn(args: {
             : undefined,
           ownerId: args.ownerId,
           clerkUserId: args.clerkUserId,
-          state: stage,
+          state: jevPromptState(stage, bundle.insights),
           message: args.message,
           settings: args.settings,
           signal,
@@ -593,6 +608,7 @@ export async function runJevStageTurn(args: {
       calls.push(streamed.call);
       const noOutput = "I couldn’t produce a reply or update the Stage. Please try again.";
       const text = streamed.text.trim();
+
       approvalCount = streamed.approvalCount;
       if (approvalCount > 0) args.emit({ type: "delta", text: `\n${text}` });
       const rawReply = text || streamed.limitError?.message || "";
@@ -614,7 +630,7 @@ export async function runJevStageTurn(args: {
         designBrief: presented.designBrief,
         model: streamed.model,
       });
-      // View, captures, recall, specialists and tier land the same way direct tools patch state.
+      // View, captures, specialists and tier land the same way direct tools patch state.
       const applied = applyJevRespondEffects({
         state: stage,
         effects: streamed.effects,
@@ -634,9 +650,13 @@ export async function runJevStageTurn(args: {
       const failure = !rawReply && !toolCompletedTurn ? (applied.note ?? noOutput) : null;
 
       // A limit error or a failed turn speaks its stored notice, not a narration source.
-      voiceSource = streamed.limitError || failure
-        ? null
-        : voiceSourceFrom([text, applied.note].filter(Boolean).join("\n\n"), streamed.designBrief);
+      voiceSource =
+        streamed.limitError || failure
+          ? null
+          : voiceSourceFrom(
+              [text, applied.note].filter(Boolean).join("\n\n"),
+              streamed.designBrief
+            );
 
       trace.record({
         kind: "hop.end",
@@ -676,6 +696,7 @@ export async function runJevStageTurn(args: {
     // An applied tool action can complete the turn without adding assistant text.
     if (!toolCompletedTurn && !turnHasVisibleReply(stage, args.requestId)) {
       const safety = "I got your message, but nothing rendered. Please try once more.";
+
       voiceSource = null;
       args.emit({ type: "delta", text: safety });
       stage = applyStreamedTurn({
@@ -699,6 +720,7 @@ export async function runJevStageTurn(args: {
     }
 
     const saveLease = await waitForJevStageLease(args.ownerId, signal);
+
     try {
       const current = await readJevStage(args.ownerId);
       const merged = mergeJevStageTurn(bundle.stage, stage, current.stage);
@@ -715,7 +737,9 @@ export async function runJevStageTurn(args: {
         outcomeDetail = [
           outcomeDetail,
           "Stage changed while this turn was working. Conflicting Stage updates were skipped.",
-        ].filter(Boolean).join(" ");
+        ]
+          .filter(Boolean)
+          .join(" ");
       }
       const summarized = withCallSummary({
         turnId,
@@ -751,9 +775,12 @@ export async function runJevStageTurn(args: {
       signal.throwIfAborted();
       await finishJevStageRequest(args.ownerId, turnId, saveLease, admittedUntil, next);
       args.emit({
-        type: "done", insight, stage: next.stage,
+        type: "done",
+        insight,
+        stage: next.stage,
         approvals: approvalCount > 0 ? await listJevApprovals(args.ownerId) : undefined,
       });
+
       return next;
     } finally {
       await releaseJevStageLease(args.ownerId, saveLease);
@@ -769,11 +796,14 @@ export async function resetJevStage(ownerId: string): Promise<JevStageBundle> {
 
   const reset = await mutateJevStage(ownerId, async (current) => {
     if (
-      current.stage.subagents?.some((job) => job.status === "working" || job.status === "canceling") ||
+      current.stage.subagents?.some(
+        (job) => job.status === "working" || job.status === "canceling"
+      ) ||
       (await activeJevStageRequests(ownerId)).length
     ) {
       throw new JevStageTurnError("Wait for active requests before resetting Stage.", 409);
     }
+
     // Keep the Arcadia parent thread so specialist child strands (prompt cache) survive a Stage wipe.
     return {
       ...next,

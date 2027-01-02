@@ -1,15 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import {
-  clearCondensedMemoryCache,
   condenseActivatedMemories,
   isActivatedMemoryCondenseEnabled,
   type CondenseMemoryText,
 } from "@/lib/memory/condense-activated-memories";
 
 const long = (id: string) => ({ id, text: `${id} ${"detail ".repeat(20)}`.trim() });
-
-beforeEach(() => clearCondensedMemoryCache());
 
 describe("condenseActivatedMemories", () => {
   test("only sends memories over the cap, and passes short ones through", async () => {
@@ -51,7 +48,7 @@ describe("condenseActivatedMemories", () => {
     }
   });
 
-  test("reuses a condensed memory instead of calling again", async () => {
+  test("never caches personal text between calls", async () => {
     let calls = 0;
     const condense: CondenseMemoryText = async () => {
       calls++;
@@ -62,7 +59,7 @@ describe("condenseActivatedMemories", () => {
     await condenseActivatedMemories([long("a")], { maxChars: 50, condense });
     const again = await condenseActivatedMemories([long("a")], { maxChars: 50, condense });
 
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(again.memories[0]!.text).toBe("Condensed fact.");
   });
 

@@ -5,6 +5,7 @@ import * as budgetHooks from "@/lib/plans/llm-budget-hooks";
 import * as memoryOperations from "@/lib/memory/operations";
 import * as metrics from "@/lib/llm/metrics";
 import * as profiles from "@/data/supabase/profiles";
+import { mockMemoryFence } from "../helpers/memory-fence";
 import { mockModulePreservingReal } from "../helpers/module-mock";
 
 import {
@@ -169,8 +170,11 @@ const saved: Array<{
 
 const restores: Array<() => void> = [];
 
+let memory: ReturnType<typeof mockMemoryFence>;
 beforeAll(() => {
+  memory = mockMemoryFence();
   restores.push(
+    memory.restore,
     mockModulePreservingReal("ai", ai, { generateText: fakeGenerateText }),
     mockModulePreservingReal("@/lib/plans/llm-budget-hooks", budgetHooks, {
       createOwnerLlmBudgetHooks: async () => ({}),
@@ -199,6 +203,17 @@ const run = () =>
 describe("profile generation", () => {
   beforeEach(() => {
     treeReviews = null;
+  });
+
+  test("skips generation while memory is off and withholds stale publications", async () => {
+    calls = [];
+    saved.length = 0;
+    memory.permit.mockResolvedValueOnce(null);
+    expect(await run()).toMatchObject({ ok: false, status: 503 });
+    expect(calls).toHaveLength(0);
+    memory.stamp.mockResolvedValueOnce(false);
+    expect(await run()).toMatchObject({ ok: false, status: 503 });
+    expect(memory.stamp).toHaveBeenCalledTimes(1);
   });
 
   test("writes every planned section and keeps the plan's section ids", async () => {

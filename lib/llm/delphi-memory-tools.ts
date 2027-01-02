@@ -34,7 +34,7 @@ export type DelphiMemoryStreamWriter = {
     part:
       | {
           type: "data-memoryCommitted";
-          data: { id: string | null; text: string; topic?: string };
+          data: { id: string; text: string; topic?: string; revision: number };
           transient?: boolean;
         }
       | {
@@ -49,6 +49,8 @@ export type DelphiMemoryToolsParams = {
   sbUserId: string;
   chatId: string;
   writer?: DelphiMemoryStreamWriter;
+  memoryGeneration?: number;
+  sourceMessageId?: string;
 };
 
 export type DelphiMemoryToolsOptions = {
@@ -100,9 +102,9 @@ export function createDelphiMemoryTools(
 
   const commit_memory = tool({
     description:
-      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) nothing is stored — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry. A receipt with status pending means the write is not confirmed: say it is pending and do not retry.",
+      "Store one intentional memory in the user's Mem0 corpus. Use after soft commit or after the user confirms a proposal. Does not replace search_memories. On failure (success: false) the save could not be confirmed — there is no session queue or automatic retry; tell the user honestly and offer a single manual retry. A receipt with status pending means the write is not confirmed: say it is pending and do not retry.",
     inputSchema: commitMemoryInputSchema,
-    execute: async ({ text, topic }) => {
+    execute: async ({ text, topic }, { toolCallId }) => {
       const body = requireDelphiToolText(text, "text");
       const topicTrimmed = emptyOptionalText(topic);
       const empty = placeholderField({ text: body });
@@ -125,7 +127,7 @@ export function createDelphiMemoryTools(
         metadata.topic = topicTrimmed;
       }
 
-      // With infer off, Mem0 stores every message as its own memory, so send only the text.
+      // A Delphi draft is assistant-authored. Keep the turn and call identities with the save.
       const messages: Message[] = [{ role: "user", content: body }];
 
       const verify = writeReceiptsEnabled();
@@ -134,6 +136,9 @@ export function createDelphiMemoryTools(
         messages,
         metadata,
         infer: false,
+        generation: params.memoryGeneration,
+        sourceMessageId: params.sourceMessageId,
+        sourceCallId: toolCallId,
         ...(verify ? { verifyVerbatim: true } : {}),
       });
 
@@ -156,7 +161,7 @@ export function createDelphiMemoryTools(
           memories: [],
           persisted: false as const,
           guidance:
-            "Nothing was stored. Do not promise to file later or hold this for the session. Tell the user the write failed and offer one retry via commit_memory if they want.",
+            "The save could not be confirmed. Ask the user to check Memory before retrying. Do not promise to file later or hold this for the session.",
         };
       }
 
@@ -169,17 +174,31 @@ export function createDelphiMemoryTools(
       }
 
       // Surface what was actually filed so the chamber can show a "Filed … / Undo" receipt.
-      if (stored.length > 0) {
-        writer?.write({
-          type: "data-memoryCommitted",
-          data: {
-            id: stored[0]?.id ?? null,
-            text: body,
-            ...(topicTrimmed ? { topic: topicTrimmed } : {}),
-          },
-          transient: true,
-        });
+      const first = stored[0];
+      const revision: unknown = first?.metadata?.revision;
+
+      if (
+        !first?.id ||
+        typeof revision !== "number" ||
+        !Number.isSafeInteger(revision) ||
+        revision < 1
+      ) {
+        return {
+          status: "pending" as const,
+          receipt: pendingReceipt("memory", null),
+          guidance: PENDING_WRITE_GUIDANCE,
+        };
       }
+      writer?.write({
+        type: "data-memoryCommitted",
+        data: {
+          id: first.id,
+          revision,
+          text: first.memory,
+          ...(topicTrimmed ? { topic: topicTrimmed } : {}),
+        },
+        transient: true,
+      });
 
       return {
         success: true as const,
@@ -226,7 +245,7 @@ export function createDelphiMemoryTools(
   const toolInstructions = [
     "Delphi tools:",
     "- propose_memory: echo a draft only; no Mem0 write.",
-    "- commit_memory: store one distilled memory (metadata includes source=delphi and this chat id). Prefer infer-off verbatim text. If success is false, nothing was saved — no queue exists; say so plainly and offer at most one retry.",
+    "- commit_memory: store one distilled memory (metadata includes source=delphi and this chat id). Prefer infer-off verbatim text. If success is false, the save could not be confirmed — no queue exists; say so plainly and offer at most one retry.",
     "- link_memories: currently returns deferred=true until persistence lands.",
     "- flag_for_followup / flag_for_review: do not persist anything. Only the user can submit feedback from the memory controls.",
   ].join("\n");

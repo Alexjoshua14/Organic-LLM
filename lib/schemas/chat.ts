@@ -64,6 +64,11 @@ export const ChatModelSchema: z.ZodType<ChatModel> = z.object({
   adminOnly: z.boolean().optional(),
 }) as z.ZodType<ChatModel>;
 
+/** Decision models are not valid generation destinations, even in a forged picker payload. */
+export const ChatGenerationModelSchema = ChatModelSchema.refine(
+  (model) => model.id.trim().toLowerCase() !== "typesafe-ai/jev"
+);
+
 /** Re-export for call sites that only need the gateway model id union. */
 export type { GatewayModelId };
 
@@ -212,7 +217,7 @@ export const ChatRequestSchema = z.object({
    * never comes from the client as prompt text.
    */
   personaSessionId: z.uuid().optional(),
-  model: ChatModelSchema.optional(),
+  model: ChatGenerationModelSchema.optional(),
   /** Reasoning effort hint; `auto` or omitted leaves provider defaults unchanged. */
   effort: ChatEffortLevelSchema.optional(),
   /**

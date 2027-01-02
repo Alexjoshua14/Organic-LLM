@@ -1,14 +1,16 @@
+import { withoutMemoryCopies } from "@/lib/memory/lifecycle/transcript";
 import { describe, expect, test } from "bun:test";
 
 import type { UIMessage } from "ai";
 
-import { getMessageTextForTokenEstimate, getMessageToolPartsForTokenEstimate } from "@/lib/chat/context-budget";
+import {
+  getMessageTextForTokenEstimate,
+  getMessageToolPartsForTokenEstimate,
+} from "@/lib/chat/context-budget";
 import {
   ACTIVATED_MEMORIES_PART_TYPE,
   attachActivatedMemoriesToLatestUserMessage,
   clipMemoryText,
-  expandActivatedMemoriesForModel,
-  formatActivatedMemoriesBlock,
   readActivatedMemories,
   toActivatedMemories,
   withActivatedMemories,
@@ -39,7 +41,9 @@ describe("toActivatedMemories", () => {
   });
 
   test("keeps full text when clip is off, and clips again when written to a message", () => {
-    const [memory] = toActivatedMemories([{ id: "long", memory: "x".repeat(600) }], { clip: false });
+    const [memory] = toActivatedMemories([{ id: "long", memory: "x".repeat(600) }], {
+      clip: false,
+    });
 
     expect(memory?.text.length).toBe(600);
 
@@ -97,7 +101,7 @@ describe("activated memories on user messages", () => {
     expect(readActivatedMemories(stamped[2]!).map((memory) => memory.id)).toEqual(["mem-1"]);
   });
 
-  test("expands each memory once, on the latest message that carries it", () => {
+  test("suppresses historical activations on every turn without mutating the stored transcript", () => {
     const older = withActivatedMemories(userMessage("u1", "turn one"), [
       { id: "mem-1", text: "Graph store: Neo4j." },
       { id: "mem-2", text: "User wants local infrastructure." },
@@ -107,27 +111,25 @@ describe("activated memories on user messages", () => {
       { id: "mem-3", text: "Current project is Organic LLM." },
     ]);
 
-    const expanded = expandActivatedMemoriesForModel([older, newer]);
-    const olderText = expanded[0]!.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n");
-    const newerText = expanded[1]!.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n");
-
-    expect(olderText).toContain("User wants local infrastructure.");
-    expect(olderText).not.toContain("Graph store: Neo4j.");
-    expect(newerText).toContain("Graph store: Neo4j.");
-    expect(newerText).toContain("Current project is Organic LLM.");
+    const cleaned = [older, newer].map(withoutMemoryCopies);
+    expect(cleaned.map((message) => message.parts)).toEqual([
+      [{ type: "text", text: "turn one" }],
+      [{ type: "text", text: "turn two" }],
+    ]);
+    expect(readActivatedMemories(older)).toHaveLength(2);
     expect(older.parts.filter((part) => part.type === "text")).toHaveLength(1);
   });
 });
 
 describe("activated memory token estimate", () => {
-  test("counts the memory block as message text and not as a tool part", () => {
+  test("excludes old activations from the model budget", () => {
     const message = withActivatedMemories(userMessage("u1", "hello"), [
       { id: "mem-1", text: "Graph store: Neo4j." },
     ]);
     const estimate = getMessageTextForTokenEstimate(message);
 
     expect(estimate).toContain("hello");
-    expect(estimate).toContain(formatActivatedMemoriesBlock(readActivatedMemories(message)));
+    expect(estimate).not.toContain("Graph store");
     expect(getMessageToolPartsForTokenEstimate(message)).toBe("");
   });
 });

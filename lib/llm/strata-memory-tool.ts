@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { formatMemoryEvidence, MEMORY_EVIDENCE_GUIDANCE } from "@/lib/memory/memory-relevance";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 
 const StrataMemorySearchSchema = z.object({
@@ -30,7 +31,12 @@ export function createStrataMemorySearchTool(userId: string) {
         success: true,
         query,
         count: result.data.results.length,
-        memories: result.data.results,
+        memories: result.data.results.map((m) => ({
+          id: m.id,
+          memory: formatMemoryEvidence(m),
+          score: m.score,
+        })),
+        guidance: MEMORY_EVIDENCE_GUIDANCE,
       };
     },
   });

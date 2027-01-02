@@ -154,6 +154,21 @@ export function placeStageRecall(
   return { ...next, widgets: initializeStageViewLayouts(widgets, stageReservedRects(next)) };
 }
 
+/**
+ * Recall is a transient projection for the person who requested it. A legacy
+ * snapshot with Recall can also have a derived summary of unknown freshness.
+ * Keep ordinary messages and collections, never replay the saved projection.
+ */
+export function withoutStageRecall(state: StageState): StageState {
+  if (!state.widgets.some((widget) => widget.kind === "recall")) return state;
+
+  return {
+    ...state,
+    summary: "",
+    widgets: state.widgets.filter((widget) => widget.kind !== "recall"),
+  };
+}
+
 /** Bounded view of what Stage already holds, so the agent files by id instead of duplicating. */
 export function stageKnowledgeContext(state: StageState) {
   return {
@@ -172,10 +187,6 @@ export function stageKnowledgeContext(state: StageState) {
           ]
         : []
     ),
-    recall:
-      state.widgets.flatMap((widget) =>
-        widget.kind === "recall" ? [{ id: widget.id, query: widget.query }] : []
-      )[0] ?? null,
   };
 }
 

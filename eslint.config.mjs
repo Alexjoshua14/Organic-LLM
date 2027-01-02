@@ -170,18 +170,29 @@ export default defineConfig([
       ],
     },
   },
-  // Memory boundary: app and components must use operations, not store
+  // Memory access is owner-authorized. Only the storage adapter can read raw points.
   {
-    files: ["app/**/*.ts", "app/**/*.tsx", "components/**/*.ts", "components/**/*.tsx"],
+    files: ["{app,components,hooks,lib,data}/**/*.{ts,tsx}"],
+    ignores: [
+      "lib/memory/{operations,store,client,search-memories-*-qdrant,migration-test-enrich-rows}.ts",
+      "lib/memory/lifecycle/index-store.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
-            {
-              name: "@/lib/memory/store",
-              message: "Use @/lib/memory/operations instead of store. See lib/memory/README.md.",
-            },
+            ...[
+              "@/lib/memory/store",
+              "@/lib/memory/client",
+              "@/lib/memory/search-memories-legacy-qdrant",
+              "@/lib/memory/search-memories-v2-qdrant",
+              "@/config/memory-qdrant-client",
+            ].map((name) => ({
+              name,
+              message:
+                "Use @/lib/memory/operations or an authorized lifecycle view. See lib/memory/README.md.",
+            })),
           ],
         },
       ],

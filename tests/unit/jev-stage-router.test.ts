@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { JEV_STAGE_CONFIDENCE_FLOOR } from "@/lib/jev-stage/constants";
 import { pickJevStageAction, routeJevStage } from "@/lib/jev-stage/router";
 import type { JevGenerate } from "@/lib/llm/jev";
+import { fileStageCaptures, placeStageRecall } from "@/lib/stage/knowledge";
 import { emptyStageState } from "@/lib/stage/schema";
 
 describe("jev-stage router", () => {
@@ -23,7 +24,12 @@ describe("jev-stage router", () => {
   test("falls back to respond below the confidence floor", () => {
     const picked = pickJevStageAction({
       candidates: [
-        { kind: "orchestrate", confidence: JEV_STAGE_CONFIDENCE_FLOOR - 0.01, reason: "maybe", args: {} },
+        {
+          kind: "orchestrate",
+          confidence: JEV_STAGE_CONFIDENCE_FLOOR - 0.01,
+          reason: "maybe",
+          args: {},
+        },
       ],
     });
 
@@ -43,14 +49,38 @@ describe("jev-stage router", () => {
     expect(picked.selected.kind).toBe("respond");
   });
 
+  test("only the new message reaches Jev without saved knowledge, a previous summary or Recall", async () => {
+    const { state } = fileStageCaptures(emptyStageState(), [
+      { collection: "Ideas", collectionId: null, text: "private collection excerpt" },
+    ]);
+    const stage = placeStageRecall({ ...state, summary: "private summary" }, "private query", [
+      { text: "private result", at: null },
+    ]);
+    stage.widgets[0].title = "private collection title";
+    stage.widgets[1].title = "private title";
+    let sent = "";
+
+    const routed = await routeJevStage({
+      message: "hello",
+      stage,
+      generate: async (args) => {
+        sent = JSON.stringify(args);
+        throw new Error("fake failure");
+      },
+    });
+
+    expect(routed.request.state).toEqual({ newestUserMessage: "hello" });
+    expect(sent).toContain("hello");
+    expect(sent).not.toContain("private");
+    expect(JSON.stringify(routed.request)).not.toContain("private");
+  });
+
   test("routeJevStage uses injected generate and falls back on failure", async () => {
     const generate: JevGenerate = async () => {
       throw new Error("timeout");
     };
     const routed = await routeJevStage({
       message: "hello",
-      summary: "",
-      knowledgeHint: "",
       generate,
     });
 
@@ -78,14 +108,14 @@ describe("jev-stage router", () => {
     };
     const routed = await routeJevStage({
       message: "dump these ideas: tide clock, moss lamp",
-      summary: "",
-      knowledgeHint: "",
       generate,
     });
 
     expect(Object.keys(questions)).toEqual(["action"]);
     expect(questions.action).toMatchObject({ type: "choice" });
-    expect(Object.keys((questions.action as { criteria: object }).criteria)).toContain("orchestrate");
+    expect(Object.keys((questions.action as { criteria: object }).criteria)).toContain(
+      "orchestrate"
+    );
     expect(routed.source).toBe("jev");
     expect(routed.selected.kind).toBe("captures");
     expect(routed.selected.confidence).toBe(0.71);
@@ -100,8 +130,6 @@ describe("jev-stage router", () => {
   test("without probabilities the chosen action is the only candidate", async () => {
     const routed = await routeJevStage({
       message: "research and write a brief",
-      summary: "",
-      knowledgeHint: "",
       generate: async () => ({ answers: { action: { type: "choice", choice: "orchestrate" } } }),
     });
 
@@ -113,8 +141,6 @@ describe("jev-stage router", () => {
   test("an unknown choice falls back to respond", async () => {
     const routed = await routeJevStage({
       message: "hi",
-      summary: "",
-      knowledgeHint: "",
       generate: async () => ({ answers: { action: { type: "choice", choice: "teleport" } } }),
     });
 
@@ -126,8 +152,6 @@ describe("jev-stage router", () => {
     let viewCriteria: Record<string, string> = {};
     const routed = await routeJevStage({
       message: "can we look at everything side by side",
-      summary: "",
-      knowledgeHint: "",
       stage: emptyStageState(),
       generate: async (args) => {
         viewCriteria = (args.questions.view as { criteria: Record<string, string> }).criteria;
@@ -150,8 +174,6 @@ describe("jev-stage router", () => {
     let asked: string[] = [];
     const routed = await routeJevStage({
       message: "go to the overview",
-      summary: "",
-      knowledgeHint: "",
       stage: emptyStageState(),
       generate: async (args) => {
         asked = Object.keys(args.questions);
@@ -176,8 +198,6 @@ test("a correction targets only the owner’s clearly selected active worker", a
     routeJevStage({
       activeWorkers,
       message: "Use bike paths for that route comparison",
-      summary: "",
-      knowledgeHint: "",
       generate: async ({ questions }) => {
         expect(questions.correction).toBeDefined();
         return {

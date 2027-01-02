@@ -47,6 +47,7 @@ const mockAddMemory = mock(
   })
 );
 
+const mockGetArchiveTarget = mock(async (_id: string): Promise<unknown> => null);
 const mockGetMemoryById = mock(async (_id: string): Promise<unknown> => null);
 
 mock.module("@clerk/nextjs/server", () => ({ auth: mockAuth }));
@@ -63,11 +64,12 @@ mock.module("@/lib/rate-limit/memory", () => ({
 mock.module("@/lib/memory/store", () => ({
   searchMemories: mockSearchMemories,
   getAllMemories: mockGetAllMemories,
-  deleteMemory: mockDeleteMemory,
-  wipeMemory: mockWipeMemory,
+  archiveMemory: mockDeleteMemory,
+  archiveAllMemories: mockWipeMemory,
   addLatestMessagesToMemory: mockAddLatestMessagesToMemory,
   addMemory: mockAddMemory,
   getMemoryById: mockGetMemoryById,
+  getArchiveTarget: mockGetArchiveTarget,
 }));
 
 describe("Memory operations (secure client–store)", () => {
@@ -84,6 +86,10 @@ describe("Memory operations (secure client–store)", () => {
     mockCheckMemoryAddLimit.mockClear();
     mockSearchMemories.mockClear();
     mockGetAllMemories.mockClear();
+    mockGetMemoryById.mockReset();
+    mockGetArchiveTarget
+      .mockReset()
+      .mockResolvedValue({ id: "mem_1", userId: "sb_test_user", revision: 3 });
     mockDeleteMemory.mockClear();
     mockDeleteMemory.mockResolvedValue(true);
     mockSearchMemories.mockResolvedValue({ results: [], relations: [] });
@@ -150,11 +156,8 @@ describe("Memory operations (secure client–store)", () => {
     expect(mockGetAllMemories.mock.calls.length).toBe(0);
   });
 
-  test("cross-user delete is denied (memory not in current user list)", async () => {
-    mockGetAllMemories.mockResolvedValueOnce({
-      results: [],
-      relations: [],
-    });
+  test("cross-user archive is denied even when the vector service returns another owner", async () => {
+    mockGetArchiveTarget.mockResolvedValueOnce({ id: "mem_other_user", userId: "other" });
 
     const result = await operations.deleteMemoryForCurrentUser("mem_other_user");
 
@@ -162,7 +165,32 @@ describe("Memory operations (secure client–store)", () => {
     expect(mockDeleteMemory.mock.calls.length).toBe(0);
   });
 
-  test("current-user delete succeeds when memory belongs to user", async () => {
+  test("Undo cannot archive a corrected memory using an earlier receipt", async () => {
+    const result = await operations.deleteMemoryForCurrentUser("mem_1", 2);
+    expect(result.error).toContain("changed");
+    expect(mockDeleteMemory).not.toHaveBeenCalled();
+  });
+
+  test("an import can only undo its own original revision", async () => {
+    const target = { id: "mem_1", userId: "owner", dmzEntryId: "import", revision: 1 };
+    for (const fields of [
+      { revision: 2 },
+      { dmzEntryId: undefined },
+      { dmzEntryId: "other" },
+      { revision: undefined },
+    ]) {
+      mockGetArchiveTarget.mockResolvedValueOnce({ ...target, ...fields });
+      expect(
+        (await operations.archiveMemoryForUser("owner", "mem_1", 1, "import")).error
+      ).toContain("changed");
+    }
+    expect(mockDeleteMemory).not.toHaveBeenCalled();
+    mockGetArchiveTarget.mockResolvedValueOnce(target);
+    expect((await operations.archiveMemoryForUser("owner", "mem_1", 1, "import")).data).toBe(true);
+    expect(mockDeleteMemory).toHaveBeenCalledWith("mem_1", "owner", 1);
+  });
+
+  test("current-user archive succeeds when memory belongs to user", async () => {
     const result = await operations.deleteMemoryForCurrentUser("mem_1");
 
     expect(result.error).toBeNull();
@@ -171,7 +199,7 @@ describe("Memory operations (secure client–store)", () => {
     expect((mockDeleteMemory.mock.calls[0] as string[])[0]).toBe("mem_1");
   });
 
-  test("current-user wipe succeeds", async () => {
+  test("legacy wipe archives the owner's active items", async () => {
     const result = await operations.wipeMemoryForCurrentUser();
 
     expect(result.error).toBeNull();
@@ -306,15 +334,17 @@ describe("Memory operations (secure client–store)", () => {
     expect(mockDeleteMemory).not.toHaveBeenCalled();
   });
 
-  test("delete validates ownership with the current profile and propagates unsuccessful deletion", async () => {
+  test("archive validates ownership and passes the exact revision", async () => {
     mockDeleteMemory.mockResolvedValueOnce(false);
     expect(await operations.deleteMemoryForCurrentUser(" mem_1 ")).toEqual({
       data: false,
       error: null,
     });
     expect(mockCheckMemoryDeleteLimit).toHaveBeenCalledWith("sb_test_user");
-    expect(mockGetAllMemories).toHaveBeenCalledWith("sb_test_user");
-    expect(mockDeleteMemory).toHaveBeenCalledWith("mem_1");
+    expect(mockGetAllMemories).not.toHaveBeenCalled();
+    expect(mockGetArchiveTarget).toHaveBeenCalledWith("mem_1", "sb_test_user");
+    expect(mockGetMemoryById).not.toHaveBeenCalled();
+    expect(mockDeleteMemory).toHaveBeenCalledWith("mem_1", "sb_test_user", 3);
   });
 
   test("invalid query returns validation error", async () => {
@@ -466,7 +496,7 @@ describe("Memory operations (secure client–store)", () => {
       const result = await add();
 
       expect(result.receipt).toMatchObject({ status: "verified", id: "mem_new" });
-      expect(mockGetMemoryById).toHaveBeenCalledWith("mem_new");
+      expect(mockGetMemoryById).toHaveBeenCalledWith("mem_new", "sb_test_user");
       expect(mockGetAllMemories).not.toHaveBeenCalled();
     });
 

@@ -7,7 +7,8 @@ import {
   scoreIngestOutputDeterministic,
 } from "@/lib/memory/ingest-quality";
 import { recordMemoryEvent } from "@/lib/memory/quality-events";
-import { searchMemoriesForUser } from "@/lib/memory/operations";
+import { readJsonWithLimit } from "@/lib/api/persona-owner";
+import { isSameOriginRequest } from "@/lib/perf/request-guard";
 import {
   MEMORY_INGEST_GOLDEN_CASES,
   getMemoryIngestGoldenCase,
@@ -16,9 +17,10 @@ import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
 export const maxDuration = 120;
 
-const BodySchema = z.object({
-  caseIds: z.array(z.string()).optional(),
-  dryRun: z.boolean().optional(),
+const headers = { "Cache-Control": "private, no-store" };
+const BodySchema = z.strictObject({
+  caseIds: z.array(z.string().max(120)).max(100).optional(),
+  dryRun: z.literal(true).optional(),
 });
 
 type EvalCaseResult = {
@@ -27,15 +29,13 @@ type EvalCaseResult = {
   charCount: number;
   missingFacts: string[];
   antiPatternHits: string[];
-  probeHits?: number;
-  probeTotal?: number;
 };
 
 export async function POST(req: Request) {
   const admin = await requireAdmin();
 
-  if (!admin) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!admin || !isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers });
   }
 
   const planGate = await requirePlanBudget({
@@ -45,16 +45,16 @@ export async function POST(req: Request) {
 
   if (planGate) return planGate;
 
-  let body: z.infer<typeof BodySchema> = {};
+  // The historical "live" mode searched the administrator's personal memory on missing input.
+  const parsed = BodySchema.safeParse(await readJsonWithLimit(req, 16_384).catch(() => null));
 
-  try {
-    const json = await req.json();
-
-    body = BodySchema.parse(json);
-  } catch {
-    body = {};
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Only fictional dry runs are supported." },
+      { status: 400, headers }
+    );
   }
-
+  const body = parsed.data;
   const cases = body.caseIds?.length
     ? body.caseIds
         .map((id) => getMemoryIngestGoldenCase(id))
@@ -67,28 +67,12 @@ export async function POST(req: Request) {
     const candidate = distillCandidateFromTurns(golden.turns);
     const score = scoreIngestOutputDeterministic(golden.id, candidate, golden);
 
-    let probeHits = 0;
-    let probeTotal = golden.probeQueries?.length ?? 0;
-
-    if (!body.dryRun && probeTotal > 0 && golden.probeQueries) {
-      for (const query of golden.probeQueries) {
-        const search = await searchMemoriesForUser(admin.sbUserId, query, { limit: 5 });
-        const hit = search.data?.results?.some((m) =>
-          golden.expectedFacts.some((fact) => m.memory.toLowerCase().includes(fact.toLowerCase()))
-        );
-
-        if (hit) probeHits += 1;
-      }
-    }
-
     results.push({
       id: golden.id,
       passed: score.passed,
       charCount: score.charCount,
       missingFacts: score.missingFacts,
       antiPatternHits: score.antiPatternHits,
-      probeHits: probeTotal > 0 ? probeHits : undefined,
-      probeTotal: probeTotal > 0 ? probeTotal : undefined,
     });
   }
 
@@ -101,7 +85,7 @@ export async function POST(req: Request) {
     event: "eval_run",
     source: "eval",
     metadata: {
-      dryRun: body.dryRun ?? false,
+      dryRun: true,
       total: results.length,
       passed,
       failed: results.length - passed,
@@ -109,13 +93,16 @@ export async function POST(req: Request) {
     },
   });
 
-  return NextResponse.json({
-    mode: body.dryRun ? "dry" : "live",
-    total: results.length,
-    passed,
-    failed: results.length - passed,
-    avgCharCount: Math.round(avgCharCount),
-    at: new Date().toISOString(),
-    results,
-  });
+  return NextResponse.json(
+    {
+      mode: "dry",
+      total: results.length,
+      passed,
+      failed: results.length - passed,
+      avgCharCount: Math.round(avgCharCount),
+      at: new Date().toISOString(),
+      results,
+    },
+    { headers }
+  );
 }

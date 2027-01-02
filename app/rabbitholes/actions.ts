@@ -84,7 +84,7 @@ async function generateBranchNodeContent(
     `Real-world sources:\n${sourcesContext}\n\n${sourcesInstruction}\n\n` +
     `Generate a comprehensive article that builds on the exploration path.`;
 
-  const { data } = await generateRabbitHoleObject<RabbitHoleNode>({
+  const { data } = await generateRabbitHoleObject({
     logContext: "followRabbitHoleBranch",
     startMessage: `Starting AI generation for branch: ${branchLabel}`,
     durationMessageBuilder: (durationMs) =>
@@ -180,7 +180,7 @@ async function generateInitialNodeContent(
     `Generate a comprehensive Rabbit Hole exploration for the following question:\n\n${question}\n\n` +
     `Real-world sources:\n${sourcesContext}\n\n${sourcesInstruction}\n\n`;
 
-  const { data } = await generateRabbitHoleObject<RabbitHoleNode>({
+  const { data } = await generateRabbitHoleObject({
     logContext: "createRabbitHoleSession",
     startMessage: `Starting AI generation for rabbit hole node\n\tprompt: ${question}`,
     durationMessageBuilder: (durationMs) => `AI response completed in ${durationMs.toFixed(2)} ms`,

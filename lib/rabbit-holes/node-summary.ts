@@ -1,6 +1,9 @@
+import type { RabbitHoleMemoryAccess } from "./memory-access";
 import type { RabbitHoleNode } from "@/lib/schemas/rabbitHoleSchemas";
 
 import { generateText } from "ai";
+
+import { assertRabbitHoleMemoryCurrent, guardedRabbitHoleHooks } from "./memory-access";
 
 import {
   createAuthenticatedLlmBudgetHooks,
@@ -59,7 +62,8 @@ export async function formatNodeSummaryDocument(node: RabbitHoleNode): Promise<s
  */
 export async function generateRabbitHoleNodeSummary(
   node: RabbitHoleNode,
-  ownerId?: string | null
+  ownerId?: string | null,
+  memory?: RabbitHoleMemoryAccess | null
 ): Promise<string> {
   const sourceDoc = await formatNodeSummaryDocument(node);
   const modelId = budgetModelId(RABBIT_HOLE_NODE_SUMMARY_MODEL);
@@ -69,7 +73,7 @@ export async function generateRabbitHoleNodeSummary(
     : await createAuthenticatedLlmBudgetHooks({ modelId, operation });
 
   const { text } = await generateText({
-    ...budgetHooks,
+    ...guardedRabbitHoleHooks(budgetHooks, memory),
     model: RABBIT_HOLE_NODE_SUMMARY_MODEL,
     instructions: NODE_SUMMARY_SYSTEM,
     prompt: sourceDoc,
@@ -77,6 +81,7 @@ export async function generateRabbitHoleNodeSummary(
     temperature: 0.2,
   });
 
+  await assertRabbitHoleMemoryCurrent(memory);
   const trimmed = text.trim();
 
   logger.log(
@@ -89,7 +94,8 @@ export async function generateRabbitHoleNodeSummary(
 
 export async function ensureRabbitHoleNodeSummary(
   node: RabbitHoleNode,
-  ownerId?: string | null
+  ownerId?: string | null,
+  memory?: RabbitHoleMemoryAccess | null
 ): Promise<string> {
   const existing = node.summary?.trim();
 
@@ -97,7 +103,8 @@ export async function ensureRabbitHoleNodeSummary(
 
   if (!node.articleHtml?.trim()) return "";
 
-  const generated = await generateRabbitHoleNodeSummary(node, ownerId);
+  // A historical source list may predate the generation that produced this article.
+  const generated = await generateRabbitHoleNodeSummary({ ...node, sources: [] }, ownerId, memory);
 
   return generated;
 }

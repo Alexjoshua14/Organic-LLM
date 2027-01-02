@@ -21,7 +21,7 @@ import { draftGeneratedRabbitHoleNode } from "@/lib/rabbit-holes/draft-node";
 const logger = createLogger("lib/llm/rabbit-hole-assistant-tools.ts");
 
 export const NAVIGATE_RABBIT_HOLE_NODE_TOOL_NAME = "navigate_rabbit_hole_node";
-export const GENERATE_RABBIT_HOLE_NODE_TOOL_NAME = "generate_rabbit_hole_node";
+export { GENERATE_RABBIT_HOLE_NODE_TOOL_NAME } from "@/lib/rabbit-holes/constants";
 export const SEARCH_RABBIT_HOLE_CONTEXT_TOOL_NAME = "search_rabbit_hole_context";
 
 export type RabbitHoleStreamWriter = {
@@ -40,11 +40,13 @@ const nodeCreationAttemptedByMessage = new WeakMap<object, boolean>();
 export function createRabbitHoleAssistantTools({
   sessionId,
   sbUserId,
+  memoryGeneration = null,
   writer,
   getActiveNodeId,
 }: {
   sessionId: string;
   sbUserId: string;
+  memoryGeneration?: number | null;
   writer?: RabbitHoleStreamWriter;
   getActiveNodeId: () => string | null;
 }) {
@@ -122,6 +124,8 @@ export function createRabbitHoleAssistantTools({
       });
 
       await scheduleNodeGeneration({
+        ownerId: sbUserId,
+        memoryGeneration,
         sessionId,
         nodeId: drafted.nodeId,
         serializedSession: JSON.stringify(drafted.session),

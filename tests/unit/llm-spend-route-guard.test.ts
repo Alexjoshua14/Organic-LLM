@@ -21,10 +21,14 @@ const GATED =
 
 const EXEMPT: Record<string, string> = {
   "app/api/chats/activity/route.ts": "Reads owned thread attention metadata; no model call.",
+  "app/api/memory/lifecycle/route.ts":
+    "Owner ledger, deterministic review and the existing Ollama search index only. No generative model call.",
   "app/api/memory/feedback/route.ts":
     "Reads the signed-in owner's saved feedback or history; no model call.",
   "app/api/prototypes/jev-stage/tracking/route.ts":
     "Reads tickets from the signed-in lab user's Ergon connection without calling a model.",
+  "app/api/profile/tree/route.ts":
+    "Owner profile reads and manual edits. Only checks eligibility of the existing snapshot.",
   "app/api/profile/connectors/ergon/route.ts":
     "Reads or disconnects an owned Ergon connection; no model call.",
   "app/api/profile/connectors/ergon/oauth/callback/route.ts":

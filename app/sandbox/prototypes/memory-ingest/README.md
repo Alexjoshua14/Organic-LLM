@@ -31,7 +31,15 @@ Visual motion is driven by the **Memory Lens** engine: [`_lib/lens/recipes.ts`](
 
 ## `writing_memory` vs server persistence
 
-The **motion receipt** fires on client `onFinish` when the user had **Memories** enabled. Server-side Mem0 persistence in `/api/chat` may still complete asynchronously; the animation is a deliberate UX acknowledgment, not a strict durability signal.
+During a live turn, the particle field enters `writing_memory` only after Delphi sends
+a verified `data-memoryCommitted` receipt with the saved ID, revision and text. A tool
+invocation, an unconfirmed write or a finished reply cannot trigger that success state.
+The debug controls can still preview the effect.
+
+Undo archives that specific revision. Recover it under Settings → Memory → Archived.
+The session tray keeps receipts in memory while the chamber is open. Reloading or
+receiving a change from another memory view clears the tray. The chamber never
+rehydrates receipt text from browser storage.
 
 ## Extending states
 

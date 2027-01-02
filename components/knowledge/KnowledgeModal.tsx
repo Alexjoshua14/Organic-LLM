@@ -56,7 +56,15 @@ type KnowledgeModalProps = {
 };
 
 export function KnowledgeModal({ open, onOpenChange, displayName }: KnowledgeModalProps) {
-  const { cached, setCached } = useKnowledgeCache();
+  const key = useKnowledgeCache();
+
+  // Remount on revocation or account changes so even a late response has no owner to render into.
+  return (
+    <KnowledgeView key={key} open={open} onOpenChange={onOpenChange} displayName={displayName} />
+  );
+}
+
+function KnowledgeView({ open, onOpenChange, displayName }: KnowledgeModalProps) {
   const [streamed, setStreamed] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,10 +78,6 @@ export function KnowledgeModal({ open, onOpenChange, displayName }: KnowledgeMod
       setError(null);
       setLoading(false);
 
-      return;
-    }
-
-    if (cached != null) {
       return;
     }
 
@@ -96,38 +100,19 @@ export function KnowledgeModal({ open, onOpenChange, displayName }: KnowledgeMod
           }),
         });
 
-        if (!res.ok) {
-          const errText = await res.text().catch(() => "");
+        const body = await res.text();
 
-          setError(errText || `Request failed (${res.status})`);
-          setLoading(false);
-
-          return;
-        }
-
-        if (!res.body) {
-          setError("No response body");
-          setLoading(false);
-
-          return;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let full = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) break;
-          full += decoder.decode(value, { stream: true });
-          setStreamed(full);
-        }
-
-        setCached(full);
+        if (ac.signal.aborted) return;
+        if (res.ok) setStreamed(body);
+        else
+          setError(
+            res.status === 409
+              ? "Memory is off or has changed. Reopen to try again."
+              : "Knowledge summary unavailable."
+          );
         setLoading(false);
       } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") return;
+        if (ac.signal.aborted) return;
         setError(e instanceof Error ? e.message : "Something went wrong");
         setLoading(false);
       }
@@ -136,9 +121,9 @@ export function KnowledgeModal({ open, onOpenChange, displayName }: KnowledgeMod
     return () => {
       ac.abort();
     };
-  }, [open, cached, displayName, setCached]);
+  }, [open, displayName]);
 
-  const bodyText = cached ?? streamed;
+  const bodyText = streamed;
   const showSpinner = loading && !bodyText;
 
   return (

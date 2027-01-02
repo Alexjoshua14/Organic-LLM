@@ -427,7 +427,7 @@ Export is a **user/UI** feature, not part of `compileChatTools`, but it pairs we
 | **Main chat** | Strata pages and sources, memory, web and history per settings, Ergon tickets, reminders and checkpoints when connected, GitHub read when [gated in](#who-gets-the-github-tools) |
 | **Arcadia** | + Mermaid, Gen UI, GitHub read, rabbit hole toolset; + kanban when Ergon style; + meal planning when Remy style |
 | **Rabbit hole drawer** | Session graph tools (`navigate_rabbit_hole_node`, `generate_rabbit_hole_node`, `search_rabbit_hole_context`), the rabbit hole toolset, read-only memory, subagent mesh |
-| **Remy** (`/api/ai/remy`) | Culinary persona + Mem0; `mise_plan` + `prep_plan` + `fetch_recipe` always on |
+| **Remy** (`/api/ai/remy`) | Culinary persona with [personal memory disabled](./remy/README.md#conversation-and-personal-memory). `mise_plan`, `prep_plan` and `fetch_recipe` are always on |
 | **Delphi** | Memory search + propose/commit/link/flag workflow |
 | **Strata hub** | Navigate + search Strata pages |
 | **Strata page** | Optional KG stubs when knowledge search is on |

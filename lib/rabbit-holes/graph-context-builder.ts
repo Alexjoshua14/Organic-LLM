@@ -1,4 +1,7 @@
+import type { RabbitHoleMemoryAccess } from "./memory-access";
 import type { RabbitHoleSession } from "@/lib/schemas/rabbitHoleSchemas";
+
+import { assertRabbitHoleMemoryCurrent } from "./memory-access";
 
 import {
   collectBalancedRelatedNodeRefs,
@@ -45,6 +48,7 @@ export type BuildRabbitHoleGraphContextParams = {
   rerankedLimit?: number;
   /** When set, summary backfill bills this owner without calling auth(). */
   ownerId?: string | null;
+  memory: RabbitHoleMemoryAccess | null;
 };
 
 function formatGraphContextSection(contextBlock: string): string {
@@ -112,7 +116,7 @@ export async function buildRabbitHoleGraphContextBlock(
   const documents: Array<{ text: string; meta: RelatedNodeRef }> = [];
 
   for (const { ref, node } of candidates) {
-    const summary = await ensureRabbitHoleNodeSummary(node, params.ownerId);
+    const summary = await ensureRabbitHoleNodeSummary(node, params.ownerId, params.memory);
 
     if (!summary.trim()) continue;
 
@@ -145,6 +149,7 @@ export async function buildRabbitHoleGraphContextBlock(
     };
   }
 
+  await assertRabbitHoleMemoryCurrent(params.memory);
   const rerankStarted = performance.now();
   const ranked = await rerankDocuments({
     query: params.topicQuery.trim(),
@@ -152,6 +157,8 @@ export async function buildRabbitHoleGraphContextBlock(
     topN: Math.min(rerankedLimit, documents.length),
   });
   const rerankMs = performance.now() - rerankStarted;
+
+  await assertRabbitHoleMemoryCurrent(params.memory);
 
   const lines = ranked.map((row, rank) => {
     const role = roleLabel(row.meta.role);

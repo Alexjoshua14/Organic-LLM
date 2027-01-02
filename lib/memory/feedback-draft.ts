@@ -8,6 +8,7 @@ import { getNMessages, getThreadOwnerContext } from "@/data/supabase/chat";
 import { readFeedback } from "@/lib/memory/feedback";
 import { FEEDBACK_CONFLICT } from "@/lib/memory/feedback-service";
 import { gatherFeedbackContext } from "@/lib/memory/feedback-context";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
 import { getMemoriesOwnershipSnapshotForUser } from "@/lib/memory/operations";
 import { models } from "@/lib/schemas/chat-models";
 import { createOwnerLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
@@ -29,6 +30,9 @@ export async function draftFeedbackNote(
   input: FeedbackDraftInput,
   abortSignal?: AbortSignal
 ) {
+  const fence = await memoryPermit(userId);
+
+  if (!fence) throw new Error(FEEDBACK_CONFLICT);
   const feedback = await readFeedback(userId, input.memoryId);
 
   if (!feedback || feedback.id !== input.feedbackId || feedback.revision !== input.revision) {
@@ -65,13 +69,17 @@ export async function draftFeedbackNote(
     conversation: input.messages,
   });
   const start = performance.now();
+
+  const hooks = await createOwnerLlmBudgetHooks({
+    ownerId: userId,
+    modelId: models.openai.luna.id,
+    operation: "memory-feedback-draft",
+    route: "/api/memory/feedback/draft",
+  });
+
+  if (!(await memoryStillCurrent(userId, fence))) throw new Error(FEEDBACK_CONFLICT);
   const { object, usage } = await generateObject({
-    ...(await createOwnerLlmBudgetHooks({
-      ownerId: userId,
-      modelId: models.openai.luna.id,
-      operation: "memory-feedback-draft",
-      route: "/api/memory/feedback/draft",
-    })),
+    ...hooks,
     model: models.openai.luna.id,
     instructions: SYSTEM,
     prompt: isClientPIIRedactionEnabled() ? redactPII(prompt) : prompt,
@@ -89,6 +97,8 @@ export async function draftFeedbackNote(
     durationMs: performance.now() - start,
     metadata: { operation: "memory-feedback-draft", route: "/api/memory/feedback/draft" },
   });
+
+  if (!(await memoryStillCurrent(userId, fence))) throw new Error(FEEDBACK_CONFLICT);
 
   return FeedbackDraftResultSchema.parse(object);
 }

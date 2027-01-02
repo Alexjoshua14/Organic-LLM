@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import {
   diagnoseMemoryStoreFailure,
@@ -76,7 +76,35 @@ describe("readOllamaEmbedResponse", () => {
 });
 
 describe("searchMemories failure", () => {
+  let restore: () => void;
+  beforeEach(async () => {
+    const authority = await import("@/lib/memory/lifecycle/authority");
+    const fence = spyOn(authority, "readMemoryFence").mockResolvedValue({
+      enabled: true,
+      generation: 0,
+      sequence: 0,
+    });
+    const rows = spyOn(authority, "readManagedMemories").mockImplementation(async () => {
+      throw searchFailure;
+    });
+    const service = await import("@/lib/memory/lifecycle/service");
+    const snapshot = spyOn(service.memoryRepository, "records").mockImplementation(async () => {
+      throw searchFailure;
+    });
+    const read = spyOn(service.memoryRepository, "fence").mockResolvedValue({
+      enabled: true,
+      generation: 0,
+      sequence: 0,
+    });
+    restore = () => {
+      read.mockRestore();
+      snapshot.mockRestore();
+      rows.mockRestore();
+      fence.mockRestore();
+    };
+  });
   afterEach(() => {
+    restore();
     searchFailure = new Error("unset");
   });
 

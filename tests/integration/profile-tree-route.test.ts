@@ -1,5 +1,6 @@
 // @ts-nocheck
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import * as derivatives from "@/lib/memory/lifecycle/derivatives";
 
 import { createMockAuth, createMockClerkUser } from "../helpers/mock-auth";
 
@@ -38,6 +39,7 @@ mock.module("@clerk/nextjs/server", () => ({
 
 mock.module("@/data/supabase/profiles", () => ({
   getProfileTreeForCurrentUser: mockGetProfileTreeForCurrentUser,
+  getSupabaseUserId: async () => ({ data: "owner", error: null }),
   upsertProfileTreeForCurrentUser: mockUpsertProfileTreeForCurrentUser,
   patchProfileTreeFieldsForCurrentUser: mockPatchProfileTreeFieldsForCurrentUser,
 }));
@@ -49,6 +51,14 @@ mock.module("@/lib/rate-limit/profile", () => ({
 import { GET, PATCH, POST } from "@/app/api/profile/tree/route";
 
 describe("/api/profile/tree", () => {
+  let eligible;
+  beforeAll(() => {
+    eligible = spyOn(derivatives, "eligibleDerivative").mockImplementation(
+      async (_owner, _surface, value) => value
+    );
+  });
+  afterAll(() => eligible.mockRestore());
+
   beforeEach(() => {
     mockAuth.mockClear();
     mockGetProfileTreeForCurrentUser.mockClear();
@@ -72,7 +82,7 @@ describe("/api/profile/tree", () => {
   test("GET returns 401 when unauthenticated", async () => {
     mockAuth.mockResolvedValueOnce({ userId: null });
 
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/profile/tree"));
     const body = await res.json();
 
     expect(res.status).toBe(401);
@@ -81,12 +91,27 @@ describe("/api/profile/tree", () => {
   });
 
   test("GET returns the persisted profile tree payload", async () => {
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/profile/tree"));
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.data.tree).toEqual(sampleTree);
     expect(body.data.source).toBe("llm-generated");
+  });
+
+  test("a stale profile requires a separate owner request and remains read-only history", async () => {
+    eligible.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    const current = await GET(new Request("http://localhost/api/profile/tree"));
+    expect(current.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await current.json()).toEqual({ data: null, previous: true });
+    const history = await GET(new Request("http://localhost/api/profile/tree?view=saved"));
+    expect(await history.json()).toMatchObject({ previous: true, data: { tree: sampleTree } });
+    expect(eligible).toHaveBeenCalledWith("owner", "profile", sampleTree);
+    expect(mockUpsertProfileTreeForCurrentUser).not.toHaveBeenCalled();
+    mockAuth.mockResolvedValueOnce({ userId: null });
+    expect((await GET(new Request("http://localhost/api/profile/tree?view=saved"))).status).toBe(
+      401
+    );
   });
 
   test("POST saves a tailored seed tree", async () => {

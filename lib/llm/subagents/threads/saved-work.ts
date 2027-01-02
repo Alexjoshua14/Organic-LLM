@@ -1,6 +1,9 @@
 import type { UIMessage } from "ai";
 import type { SubagentToolHooks } from "./activity-record";
 
+import { knownPage } from "./memory-context";
+
+import { isMemoryTool } from "@/lib/memory/lifecycle/transcript";
 import { compactTextMiddle } from "@/lib/llm/subagents/worker/cost-limits";
 
 /** One tool call a run made before it stopped, kept so a resumed run can carry on from it. */
@@ -85,13 +88,18 @@ function boundWork(calls: SavedToolCall[]): SavedSubagentWork {
 }
 
 /** Collects a run's tool calls through the SDK's hooks, so every way of stopping keeps them. */
-export function createWorkCollector(): SubagentToolHooks & {
+export function createWorkCollector(pages: ReadonlySet<string> = new Set()): SubagentToolHooks & {
   saved: () => SavedSubagentWork | undefined;
 } {
   const calls = new Map<string, SavedToolCall>();
 
   return {
     onToolExecutionStart: ({ toolCall }) => {
+      if (
+        isMemoryTool(toolCall.toolName) &&
+        !(toolCall.toolName === "read_context_item" && knownPage(toolCall.input, pages))
+      )
+        return;
       calls.set(toolCall.toolCallId, {
         id: toolCall.toolCallId,
         tool: toolCall.toolName,
@@ -131,7 +139,11 @@ function resultText({ output, failed }: SavedToolCall): string {
  * can read. They live in message metadata, which is encrypted with the message and never sent to a
  * model, so only a resumed run sees them.
  */
-export function withSavedWork(history: UIMessage[], goalId: string): UIMessage[] {
+export function withSavedWork(
+  history: UIMessage[],
+  goalId: string,
+  pages: ReadonlySet<string> = new Set()
+): UIMessage[] {
   const used = new Set<string>();
   // Some providers number calls from zero in every run, and a request may not repeat an id.
   const uniqueId = (id: string) => {
@@ -153,17 +165,23 @@ export function withSavedWork(history: UIMessage[], goalId: string): UIMessage[]
     return {
       ...message,
       parts: [
-        ...work.calls.flatMap((call): UIMessage["parts"] => [
-          { type: "step-start" },
-          {
-            type: "dynamic-tool",
-            toolName: call.tool,
-            toolCallId: uniqueId(call.id),
-            state: "output-available",
-            input: call.input,
-            output: resultText(call),
-          },
-        ]),
+        ...work.calls
+          .filter(
+            (call) =>
+              !isMemoryTool(call.tool) ||
+              (call.tool === "read_context_item" && knownPage(call.input, pages))
+          )
+          .flatMap((call): UIMessage["parts"] => [
+            { type: "step-start" },
+            {
+              type: "dynamic-tool",
+              toolName: call.tool,
+              toolCallId: uniqueId(call.id),
+              state: "output-available",
+              input: call.input,
+              output: resultText(call),
+            },
+          ]),
         { type: "step-start" },
         // Research replies already carry short previews of the same calls.
         ...message.parts.filter(

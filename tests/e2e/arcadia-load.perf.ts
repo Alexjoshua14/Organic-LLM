@@ -205,7 +205,10 @@ async function measure(
     if (thread === "mixed") await expect(scroller.locator(".user-message-faded")).toHaveCount(2);
     if (thread === "tools") {
       await expect(scroller).not.toContainText("Worker heartbeat");
-      await expect(scroller.getByText("Checked memories", { exact: true })).toBeAttached();
+      await expect(scroller.getByText("Checked memories", { exact: true })).toHaveCount(0);
+      await expect(scroller.locator('[data-dissect-origin="reply-2"]')).toContainText(
+        "How sunlight and raindrops create a rainbow"
+      );
       await expect(rows.last().getByText("Searched 2 sources", { exact: true })).toBeAttached();
       await expect(rows.last()).toContainText("I’ll compare two field guides.");
     }

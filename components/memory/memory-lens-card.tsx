@@ -1,10 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MemoryItem } from "mem0ai/oss";
+import type { MemoryItem } from "mem0ai/oss";
+import type { MemoryRecord } from "@/lib/memory/lifecycle/state";
+import type { OnMemoryResult } from "./memory-management";
 
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { memoryDate, memoryOrigin, MemoryRecordControls } from "./memory-record-controls";
+
+import { Button } from "@/components/third-party/ui/button";
 import { cn } from "@/lib/utils";
-import { deleteMemoryForCurrentUser } from "@/lib/memory/operations";
+import { isCurrentlyApplicable } from "@/lib/memory/lifecycle/state";
 import { MemoryFeedbackButtons } from "@/components/memory/memory-feedback-buttons";
 
 const EXIT_DURATION_MS = 280;
@@ -12,10 +18,13 @@ const PREVIEW_RESET_DELAY_MS = 2500;
 
 export type MemoryLensCardProps = {
   memory: MemoryItem;
-  onDeleted?: (id: string) => void;
+  record?: MemoryRecord;
+  enabled?: boolean;
+  generation?: number;
+  onResult?: OnMemoryResult;
   /** Compact for ephemeral / inline use; default false for lens grid */
   compact?: boolean;
-  /** When true: animate out, keep in layout, no onDeleted; reset after delay so card reappears. */
+  /** Preview cards animate locally and never read or mutate account data. */
   previewRemove?: boolean;
   /** When true, show relevance score (e.g. "85% match") when memory has a score. */
   showScore?: boolean;
@@ -23,24 +32,24 @@ export type MemoryLensCardProps = {
 
 export function MemoryLensCard({
   memory,
-  onDeleted,
+  record,
+  enabled = true,
+  generation,
+  onResult,
   compact = false,
   previewRemove = false,
   showScore = false,
 }: MemoryLensCardProps) {
   const [isExiting, setIsExiting] = useState(false);
   const [containerHeight, setContainerHeight] = useState<number | null>(null);
-  const [showDeletedState, setShowDeletedState] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const deletePendingRef = useRef(false);
+  const [showArchivedState, setShowArchivedState] = useState(false);
   const exitDoneRef = useRef(false);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const articleRef = useRef<HTMLElement>(null);
 
   const resetForPreview = useCallback(() => {
     setContainerHeight(null);
-    setShowDeletedState(false);
+    setShowArchivedState(false);
     setIsExiting(false);
     exitDoneRef.current = false;
   }, []);
@@ -51,48 +60,22 @@ export function MemoryLensCard({
     };
   }, []);
 
-  const handleRemove = useCallback(async () => {
-    if (isExiting || deletePendingRef.current) return;
-    if (previewRemove) {
-      if (articleRef.current) setContainerHeight(articleRef.current.offsetHeight);
-      setIsExiting(true);
-
-      return;
-    }
-    deletePendingRef.current = true;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const result = await deleteMemoryForCurrentUser(memory.id);
-
-      if (result.error || result.data !== true) {
-        setDeleteError(result.error ?? "Could not delete memory. Please try again.");
-
-        return;
-      }
-      setIsExiting(true);
-    } catch {
-      setDeleteError("Could not delete memory. Please try again.");
-    } finally {
-      deletePendingRef.current = false;
-      setDeleting(false);
-    }
-  }, [isExiting, previewRemove, memory.id]);
+  const previewArchive = () => {
+    if (isExiting) return;
+    if (articleRef.current) setContainerHeight(articleRef.current.offsetHeight);
+    setIsExiting(true);
+  };
 
   const finishExit = useCallback(() => {
     if (exitDoneRef.current) return;
     exitDoneRef.current = true;
-    if (previewRemove) {
-      setShowDeletedState(true);
-      resetTimeoutRef.current = setTimeout(resetForPreview, PREVIEW_RESET_DELAY_MS);
-    } else {
-      onDeleted?.(memory.id);
-    }
-  }, [memory.id, onDeleted, previewRemove, resetForPreview]);
+    setShowArchivedState(true);
+    resetTimeoutRef.current = setTimeout(resetForPreview, PREVIEW_RESET_DELAY_MS);
+  }, [resetForPreview]);
 
   useEffect(() => {
     if (!isExiting) return;
-    // Deletion must finish even when reduced motion or browser timing skips transitionend.
+    // The sample must reset even when reduced motion or browser timing skips transitionend.
     const timer = setTimeout(finishExit, EXIT_DURATION_MS);
 
     return () => clearTimeout(timer);
@@ -107,18 +90,7 @@ export function MemoryLensCard({
     [isExiting, finishExit]
   );
 
-  const dateLabel = useMemo(() => {
-    if (!memory.createdAt) return null;
-    const d = new Date(memory.createdAt);
-
-    return d.toLocaleDateString(undefined, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  }, [memory.createdAt]);
+  const dateLabel = memory.createdAt && memoryDate(memory.createdAt);
 
   const scoreLabel =
     showScore && typeof memory.score === "number" && Number.isFinite(memory.score)
@@ -139,11 +111,11 @@ export function MemoryLensCard({
     >
       {useLayoutContainer && (
         <div
-          aria-hidden={!showDeletedState}
+          aria-hidden={!showArchivedState}
           aria-live="polite"
           className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-muted-foreground/25 bg-muted/30 dark:bg-muted/20 transition-opacity duration-150 ease-out pointer-events-none"
           role="status"
-          style={{ opacity: showDeletedState ? 1 : 0 }}
+          style={{ opacity: showArchivedState ? 1 : 0 }}
         >
           <svg
             aria-hidden
@@ -157,7 +129,7 @@ export function MemoryLensCard({
           >
             <path d="M20 6L9 17l-5-5" />
           </svg>
-          <span className="text-xs font-medium text-muted-foreground">Deleted</span>
+          <span className="text-xs font-medium text-muted-foreground">Archived</span>
         </div>
       )}
       <article
@@ -195,18 +167,18 @@ export function MemoryLensCard({
             )}
           />
           <div className="min-w-0 flex-1">
-            <p
-              className={cn("text-foreground leading-relaxed", compact ? "text-sm" : "text-[15px]")}
-            >
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
               {memory.memory}
             </p>
-            {(dateLabel || scoreLabel) && (
+            {(dateLabel || scoreLabel || record) && (
               <div
                 className={cn(
                   "text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5",
                   compact ? "text-[11px]" : "text-xs"
                 )}
               >
+                {record && <span>{memoryOrigin(record.source)}</span>}
+                {record && !isCurrentlyApplicable(record) && <span>Outside current dates</span>}
                 {dateLabel && <span>{dateLabel}</span>}
                 {scoreLabel && (
                   <span className="text-cyan-600 dark:text-cyan-400/90 font-medium">
@@ -216,27 +188,28 @@ export function MemoryLensCard({
               </div>
             )}
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1 self-start">
-            <MemoryFeedbackButtons compact memoryId={memory.id} />
-            <button
-              aria-label="Remove from memory"
-              className={cn(
-                "shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium",
-                "text-muted-foreground hover:text-destructive hover:bg-destructive/10",
-                "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-              )}
+          {previewRemove ? (
+            <Button
+              disabled={isExiting}
+              size="sm"
               type="button"
-              disabled={deleting || isExiting}
-              onClick={handleRemove}
+              variant="ghost"
+              onClick={previewArchive}
             >
-              {deleting ? "Removing…" : "Remove"}
-            </button>
-          </div>
+              Archive
+            </Button>
+          ) : (
+            enabled && <MemoryFeedbackButtons compact memoryId={memory.id} />
+          )}
         </div>
-        {deleteError && (
-          <p className="mt-2 text-xs text-destructive" role="alert">
-            {deleteError}
-          </p>
+        {!previewRemove && record && onResult && generation !== undefined && (
+          <MemoryRecordControls
+            key={`${generation}:${record.revision}`}
+            generation={generation}
+            enabled={enabled}
+            item={record}
+            onResult={onResult}
+          />
         )}
       </article>
     </div>

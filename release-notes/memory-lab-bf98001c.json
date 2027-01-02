@@ -1,0 +1,5 @@
+{
+  "title": "Compare memory reviews on fictional histories",
+  "detail": "Admins can compare four approaches, inspect past runs and their failures, and ask Organic about a selected result in a read-only side panel.",
+  "path": "app/admin/memory-evals/_components/EvaluationLab.tsx"
+}

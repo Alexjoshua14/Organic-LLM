@@ -33,11 +33,6 @@ export const MAX_CONDENSED_PER_TURN = 5;
 /** ~500 chars is ~125 tokens; headroom without letting a runaway answer run long. */
 const CONDENSE_MAX_OUTPUT_TOKENS = 200;
 
-/** Same memory activates again on later turns; skip a second call while this instance is warm. */
-const CONDENSE_CACHE_MAX_ENTRIES = 500;
-
-const condensedCache = new Map<string, string>();
-
 /** Kill switch. On unless `ACTIVATED_MEMORY_CONDENSE_ENABLED=false`; off keeps the clip only. */
 export function isActivatedMemoryCondenseEnabled(): boolean {
   return process.env.ACTIVATED_MEMORY_CONDENSE_ENABLED !== "false";
@@ -92,24 +87,6 @@ export const condenseMemoryTextWithLlm: CondenseMemoryText = async (
   return result.text ?? null;
 };
 
-function cacheKey(memory: ActivatedMemory, maxChars: number): string {
-  return `${maxChars}\u0000${memory.id}\u0000${memory.text}`;
-}
-
-function remember(key: string, value: string): void {
-  if (condensedCache.size >= CONDENSE_CACHE_MAX_ENTRIES) {
-    const oldest = condensedCache.keys().next().value;
-
-    if (oldest !== undefined) condensedCache.delete(oldest);
-  }
-  condensedCache.set(key, value);
-}
-
-/** Test hook. */
-export function clearCondensedMemoryCache(): void {
-  condensedCache.clear();
-}
-
 /**
  * Rewrite memories longer than the cap so they fit without losing the tail.
  * Memories within the cap pass through. A failed, empty, or late call falls back
@@ -139,15 +116,6 @@ export async function condenseActivatedMemories(
     memories.map(async (memory): Promise<ActivatedMemory> => {
       if (memory.text.length <= maxChars) return memory;
 
-      const key = cacheKey(memory, maxChars);
-      const cached = condensedCache.get(key);
-
-      if (cached !== undefined) {
-        condensed++;
-
-        return { id: memory.id, text: cached };
-      }
-
       if (sent >= maxCondensed)
         return { id: memory.id, text: clipMemoryText(memory.text, maxChars) };
       sent++;
@@ -160,7 +128,6 @@ export async function condenseActivatedMemories(
 
         const fitted = clipMemoryText(text, maxChars);
 
-        remember(key, fitted);
         condensed++;
 
         return { id: memory.id, text: fitted };

@@ -4,6 +4,9 @@ import z from "zod";
 import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
 import { requireLlmChatActor } from "@/lib/api/chat-llm-gate";
 import { getChats } from "@/data/supabase/chat";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { formatMemoryEvidence, MEMORY_EVIDENCE_GUIDANCE } from "@/lib/memory/memory-relevance";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 import {
   parseJsonObjectFromLlmText,
@@ -18,6 +21,7 @@ export const maxDuration = 30;
 const logger = createLogger("app/api/sandbox/topic-explore/starters/route.ts");
 
 const BodySchema = z.object({
+  memory: z.boolean().optional(),
   excludeThreadId: z.string().uuid().optional(),
 });
 
@@ -57,18 +61,21 @@ export async function POST(req: Request) {
     // empty body ok
   }
 
-  const memRes = await searchMemoriesForUser(
-    sbUserId,
-    "What is this user wrestling with lately? Open decisions, recurring themes, tensions, and curiosities.",
-    { limit: 8 }
-  );
+  const permit = await memoryPermit(sbUserId, body.memory !== false);
+  const memRes = permit
+    ? await searchMemoriesForUser(
+        sbUserId,
+        "What is this user wrestling with lately? Open decisions, recurring themes, tensions, and curiosities.",
+        { limit: 8 }
+      )
+    : null;
 
   const memoryLines =
-    memRes.error || !memRes.data?.results?.length
+    !memRes || memRes.error || !memRes.data?.results?.length
       ? "(no memory hits)"
       : memRes.data.results
           .map((r) => {
-            const m = typeof r.memory === "string" ? r.memory : "";
+            const m = formatMemoryEvidence(r);
             const line = m.replace(/\s+/g, " ").trim().slice(0, 220);
 
             return line ? `- ${line}` : null;
@@ -98,18 +105,27 @@ export async function POST(req: Request) {
 
   try {
     const t0 = performance.now();
+    const hooks = await createAuthenticatedLlmBudgetHooks({
+      modelId: budgetModelId(TOPIC_EXPLORE_STARTERS_MODEL),
+      operation: "/api/sandbox/topic-explore/starters",
+    });
+    const stale = async () => permit && !(await memoryStillCurrent(sbUserId, permit));
+
+    if (await stale())
+      return Response.json({ error: "Memory changed. Try again." }, { status: 409 });
     const result = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(TOPIC_EXPLORE_STARTERS_MODEL),
-        operation: "/api/sandbox/topic-explore/starters",
-      })),
+      ...(permit ? guardMemoryDispatch(sbUserId, permit, hooks) : hooks),
+      maxRetries: 0,
       model: TOPIC_EXPLORE_STARTERS_MODEL,
-      instructions: STARTERS_SYSTEM,
+      instructions: STARTERS_SYSTEM + "\n" + MEMORY_EVIDENCE_GUIDANCE,
       prompt: userBlock,
       maxOutputTokens: 900,
       providerOptions: TOPIC_EXPLORE_PROVIDER_OPTIONS,
     });
     const durationMs = performance.now() - t0;
+
+    if (await stale())
+      return Response.json({ error: "Memory changed. Try again." }, { status: 409 });
 
     recordLlmCall({
       persist: false,
@@ -135,12 +151,15 @@ export async function POST(req: Request) {
       sparks.push("Name a belief you've softened on recently — and what changed your mind.");
     }
 
-    return Response.json({
-      digest: digest || null,
-      sparks: sparks.slice(0, 4),
-    });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "starters_failed";
+    return Response.json(
+      {
+        digest: digest || null,
+        sparks: sparks.slice(0, 4),
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch {
+    const msg = "starters_failed";
 
     logger.error("POST", msg);
 

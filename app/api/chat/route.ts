@@ -4,17 +4,17 @@ import type { RabbitHoleNode } from "@/lib/schemas/rabbitHoleSchemas";
 import { randomUUID } from "crypto";
 
 import { after } from "next/server";
-import {
-  UIMessage,
-  createUIMessageStream,
-  createUIMessageStreamResponse,
-} from "ai";
+import { UIMessage, createUIMessageStream, createUIMessageStreamResponse } from "ai";
 
 import { releaseAfterStream } from "@/lib/chat/release-after-stream";
 import { acquireChatStreamLease } from "@/lib/chat/stream-admission";
 import { saveChat } from "@/lib/chat/chat-store";
-import { stampTurnWithActivatedMemories } from "@/lib/chat/stamp-activated-memories";
-import { expandActivatedMemoriesForModel } from "@/lib/memory/activated-thread-memories";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
+import {
+  markMemoryAtSave,
+  turnDeclinesMemory,
+  withoutMemoryCopies,
+} from "@/lib/memory/lifecycle/transcript";
 import { consumeChatSseStream } from "@/lib/chat/resumable-sse-stream";
 import { getThreadArcadiaStarterKey, getThreadHasTitle } from "@/data/supabase/chat";
 import { createLogger } from "@/lib/logger";
@@ -194,9 +194,13 @@ export async function POST(req: Request) {
       requestedExperience === "arcadia"
         ? resolveThreadTuning({ tokens: threadTuning, threadId: id, ownerId: sbUserId })
         : NO_THREAD_TUNING;
-    const message = incomingMessage as UIMessage;
+    const message = withoutMemoryCopies(incomingMessage as UIMessage);
     const messageForLlm = augmentUserMessageWithDiagramLinks(message, diagramNodeLinks);
-    const memoryEnabled = resolveMemoryEnabledForExperience(experience, requestedMemory);
+    const permit = await memoryPermit(
+      sbUserId,
+      resolveMemoryEnabledForExperience(experience, requestedMemory) && !turnDeclinesMemory(message)
+    );
+    const memoryEnabled = !!permit;
 
     // Zero Data Retention Policy is in regards to external LLMs, not Organic LLM at this time
     // If enabled, we only use LLMs that have ZDR compatibility
@@ -218,7 +222,10 @@ export async function POST(req: Request) {
 
     // Save the user message
 
-    const userMessageSave = saveChat({ chatId: id, messages: [message] })
+    const userMessageSave = saveChat({
+      chatId: id,
+      messages: [markMemoryAtSave(message, permit?.generation)],
+    })
       .then(() => {
         logger.log("POST", "User message saved optimistically");
       })
@@ -362,6 +369,7 @@ export async function POST(req: Request) {
         let orchestratorThreadId = id;
         let livePlanBudget: PlanBudgetSnapshot | null = null;
         const multitaskDeps = createMultitaskTurnDeps({
+          memoryGeneration: memoryEnabled ? permit?.generation : undefined,
           ownerId: sbUserId,
           clerkUserId,
           route: "/api/chat",
@@ -441,7 +449,7 @@ export async function POST(req: Request) {
                   experience,
                 });
 
-        let {
+        const {
           validatedMessages,
           systemPromptForRequest: afterContext,
           tokenBreakdown,
@@ -450,20 +458,13 @@ export async function POST(req: Request) {
           scheduleBackgroundCondensation,
           memoriesInjected,
           memoryContext,
-          activatedMemories,
           lastSummarizedMessageId,
         } = await loadTurnContext();
 
-        validatedMessages = await stampTurnWithActivatedMemories({
-          chatId: id,
-          validatedMessages,
-          savedUserMessage: message,
-          activatedMemories,
-          userMessageSave,
-        });
-
-        if (experience === "arcadia" && scheduleBackgroundCondensation) {
+        await userMessageSave;
+        if (memoryEnabled && experience === "arcadia" && scheduleBackgroundCondensation) {
           scheduleArcadiaContextCondensation({
+            memoryGeneration: permit?.generation,
             chatId: id,
             modelId: selectedModel.id,
           });
@@ -596,7 +597,7 @@ export async function POST(req: Request) {
         });
 
         const messages = await convertChatModelMessages(
-          foldSystemNoticesForModel(expandActivatedMemoriesForModel(validatedMessages))
+          foldSystemNoticesForModel(validatedMessages)
         );
         const initialMessageCount = validatedMessages.length;
 
@@ -606,7 +607,7 @@ export async function POST(req: Request) {
           deps: multitaskDeps,
           modelId: selectedModel.id,
           zeroDataRetention: isZeroDataRetention,
-          memoryEnabled: shellAgent?.tools.memory ?? parseResult.data.memory ?? false,
+          memoryEnabled: memoryEnabled && shellAgent?.tools.memory !== false,
           autonomous: false,
           currentUserMessage: { id: message.id, text: getLastUserMessageText(messageForLlm) },
           writer,
@@ -630,7 +631,9 @@ export async function POST(req: Request) {
           useErgonAgent: shellAgent?.tools.ergon ?? false,
           researchModelId: selectedModel.id,
           researchGenerationContext: { messages, system: systemPromptForRequest },
-          useMemory: shellAgent?.tools.memory ?? parseResult.data.memory ?? false,
+          useMemory: memoryEnabled && shellAgent?.tools.memory !== false,
+          memoryGeneration: permit?.generation,
+          sourceMessageId: message.id,
           useGetMoreMessages: shellAgent?.tools.chatHistory ?? messageSearch ?? true,
           useKnowledgeSearch: Boolean(knowledgeSearch) && experience === "strata_page",
           experience,
@@ -653,7 +656,9 @@ export async function POST(req: Request) {
 
         if (requestedExperience === "aion" && !shellAgent) {
           Object.assign(tools, {
-            show_memories: { ...showMemoriesTool, execute: undefined },
+            ...(memoryEnabled
+              ? { show_memories: { ...showMemoriesTool, execute: undefined } }
+              : {}),
             set_state_archetype: setArchetypeStateTool,
             view_archetype: viewArchetypeTool,
           });
@@ -831,6 +836,7 @@ export async function POST(req: Request) {
           coalescenceMode: coalescenceMode === true,
           experimentalKnowledgeCapsuleTitles: experimentalKnowledgeCapsuleTitles === true,
           memoryEnabled,
+          memoryGeneration: memoryEnabled ? permit?.generation : undefined,
           experience,
           userMessage: message,
           threadHasTitlePromise,

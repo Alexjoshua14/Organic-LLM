@@ -25,7 +25,6 @@ import { withoutTurnTrace } from "../thread-metrics/trace";
 import { SYSTEM_PROMPT, PROMETHEUS_SYSTEM_PROMPT } from "../system-prompt/prompt-v0";
 import SPARK_SYSTEM_PROMPT from "../system-prompt";
 import { getStateString } from "../supabase/organicStateStore";
-import { toActivatedMemories, type ActivatedMemory } from "../memory/activated-thread-memories";
 import { searchMemoriesForUser } from "../memory/operations";
 import { searchMemoriesWithL1Cache } from "../memory/memory-search-cache";
 import { runArcadiaMemoryPhase } from "../memory/arcadia-memory-phase";
@@ -660,8 +659,6 @@ export async function getContext({
       messages: UIMessage[];
       memories?: string[];
       memoryContext?: ContextMemoryReference[];
-      /** Unclipped selected memories, to persist on the activating user message. */
-      activatedMemories?: ActivatedMemory[];
       tokenBreakdown?: Array<{ name: string; tokens: number }>;
       packedMessageCount?: number;
       totalThreadMessages?: number;
@@ -719,7 +716,9 @@ export async function getContext({
      * Get Conversation Summary from Supabase
      */
 
-    const conversationSummaryPromise = getConversationSummary(chatId);
+    const conversationSummaryPromise = memoryEnabled
+      ? getConversationSummary(chatId)
+      : Promise.resolve({ data: null, error: null });
 
     /***
      * Step 3
@@ -1014,14 +1013,8 @@ export async function getContext({
         }
       } else {
         selectedContextMemories = memoriesResult.results;
-        memories = memoriesResult.results
-          .map((result: { memory?: string }) => result.memory)
-          .filter((memory: string | undefined): memory is string => memory != null)
-          .join("\n");
-        returnedMemories = memories
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean);
+        memories = formatMemoriesForPrompt(memoriesResult.results);
+        returnedMemories = memoriesResult.results.map((item) => item.memory).filter(Boolean);
 
         contextPieces.push({
           title: "Memories from past conversations:",
@@ -1138,7 +1131,6 @@ export async function getContext({
         messages,
         memories: returnedMemories,
         memoryContext: memoryReferencesFromAutomaticRecall(selectedContextMemories, message.id),
-        activatedMemories: toActivatedMemories(selectedContextMemories, { clip: false }),
         tokenBreakdown: contextTokenSizes,
         totalThreadMessages: totalCount ?? messages.length,
         packedMessageCount: messages.length,

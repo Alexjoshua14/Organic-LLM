@@ -2,7 +2,7 @@
 
 import type { UIMessage } from "ai";
 import type { ParticleFieldHandle } from "../_components/ParticleField";
-import type { CommitFailedMemory, FiledMemory } from "../_lib/memory-ingest-filed";
+import type { CommitFailedMemory, FiledMemory, UndoFiling } from "../_lib/memory-ingest-filed";
 import type { MemoryIngestFsmState, ParticleFieldVisualState } from "../_lib/types";
 import type { ChatModel } from "@/lib/schemas/chat";
 import type { DelphiDisplayInput } from "@/lib/memory-ingest/delphi-caption-budget";
@@ -13,11 +13,10 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import {
   appendSessionFiled,
-  loadSessionFiled,
+  discardLegacyReceipts,
   parseMemoryCommitFailed,
   parseMemoryCommitted,
   removeSessionFiled,
-  saveSessionFiled,
 } from "../_lib/memory-ingest-filed";
 import {
   initialMemoryIngestFsmState,
@@ -27,6 +26,7 @@ import {
 } from "../_lib/memory-ingest-fsm";
 import { RECEIPT_LINGER_MS } from "../_lib/memory-ingest-tuning";
 
+import { announceMemoryChange, subscribeMemoryChange } from "@/components/memory/memory-change";
 import { forgetMemory } from "@/lib/chat/forget-memory";
 import { classifyTaskTier } from "@/lib/llm/auto-model-router";
 import { getChatModel } from "@/lib/llm/helpers";
@@ -59,16 +59,43 @@ export function useMemoryIngestSession({
   const dismissFiled = useCallback(() => setFiled(null), []);
   const dismissCommitFailed = useCallback(() => setCommitFailed(null), []);
 
-  const persistSession = useCallback(
-    (items: FiledMemory[]) => {
-      saveSessionFiled(chatId, items);
-    },
-    [chatId]
-  );
+  const latestReceipt = useRef(new Map<string, number>());
+  const acceptReceipts = useRef(false);
+  const publishing = useRef(false);
+  const notifyOtherViews = useCallback(() => {
+    publishing.current = true;
+    try {
+      announceMemoryChange();
+    } finally {
+      publishing.current = false;
+    }
+  }, []);
+
+  const invalidateReceipts = useCallback(() => {
+    if (publishing.current) return;
+    // A late receipt for a revoked turn must not repopulate this tray.
+    acceptReceipts.current = false;
+    setSessionFiled([]);
+    setFiled(null);
+    setCommitFailed(null);
+    setExpandedTs(null);
+    setSessionTrayOpen(false);
+    dispatch({ type: "RECEIPT_DONE" });
+  }, []);
 
   useEffect(() => {
-    setSessionFiled(loadSessionFiled(chatId));
-  }, [chatId]);
+    discardLegacyReceipts(chatId);
+    latestReceipt.current.clear();
+    invalidateReceipts();
+    const unsubscribe = subscribeMemoryChange(invalidateReceipts);
+
+    window.addEventListener("pagehide", invalidateReceipts);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pagehide", invalidateReceipts);
+    };
+  }, [chatId, invalidateReceipts]);
 
   const clearReceiptTimer = useCallback(() => {
     if (receiptTimerRef.current) {
@@ -85,6 +112,8 @@ export function useMemoryIngestSession({
       api: "/api/chat",
       prepareSendMessagesRequest({ messages, id }) {
         const lastMessage = messages[messages.length - 1];
+
+        acceptReceipts.current = useMemoriesRef.current;
 
         return {
           body: {
@@ -106,16 +135,17 @@ export function useMemoryIngestSession({
       const committed = parseMemoryCommitted(data);
 
       if (committed) {
+        if (!acceptReceipts.current) return;
+        const latest = latestReceipt.current.get(committed.id) ?? 0;
+
+        if (committed.revision <= latest) return;
+        latestReceipt.current.set(committed.id, committed.revision);
         setCommitFailed(null);
+        dispatch({ type: "COMMITTED" });
         setFiled(committed);
-        setSessionFiled((prev) => {
-          const next = appendSessionFiled(prev, committed);
-
-          persistSession(next);
-
-          return next;
-        });
+        setSessionFiled((prev) => appendSessionFiled(prev, committed));
         setExpandedTs(null);
+        notifyOtherViews();
 
         return;
       }
@@ -123,6 +153,7 @@ export function useMemoryIngestSession({
       const failed = parseMemoryCommitFailed(data);
 
       if (failed) {
+        if (!acceptReceipts.current) return;
         setCommitFailed(failed);
         setFiled(null);
         dispatch({ type: "COMMIT_FAILED" });
@@ -135,6 +166,7 @@ export function useMemoryIngestSession({
       if (ev) dispatch(ev);
     },
     onFinish: () => {
+      acceptReceipts.current = false;
       dispatch({ type: "FINISH" });
       clearReceiptTimer();
       receiptTimerRef.current = setTimeout(() => {
@@ -143,6 +175,7 @@ export function useMemoryIngestSession({
       }, RECEIPT_LINGER_MS);
     },
     onError: () => {
+      acceptReceipts.current = false;
       clearReceiptTimer();
       dispatch({ type: "ERROR" });
     },
@@ -166,40 +199,39 @@ export function useMemoryIngestSession({
     setExpandedTs((prev) => (prev === ts ? null : ts));
   }, []);
 
-  const forgetFiled = useCallback(
-    async (id: string): Promise<boolean> => {
-      const res = await forgetMemory(id);
+  const forgetFiled = useCallback<UndoFiling>(
+    async (id, revision) => {
+      const target = sessionFiled.find((row) => row.id === id && row.revision === revision);
 
-      if (res.error) return false;
+      if (!target) return false;
+      const result = await forgetMemory(id, revision).catch(() => null);
 
-      setSessionFiled((prev) => {
-        const removed = prev.find((m) => m.id === id);
-        const next = removeSessionFiled(prev, id);
+      if (!result || result.error || result.data !== true) {
+        // The write may have reached the server even if its acknowledgement was lost.
+        announceMemoryChange();
 
-        persistSession(next);
-
-        if (removed) {
-          setExpandedTs((exp) => (exp === removed.ts ? null : exp));
-        }
-
-        return next;
-      });
-      setFiled((current) => (current?.id === id ? null : current));
+        return false;
+      }
+      setSessionFiled((prev) => removeSessionFiled(prev, id, revision));
+      setExpandedTs((ts) => (ts === target.ts ? null : ts));
+      setFiled((current) => (current?.id === id && current.revision === revision ? null : current));
+      notifyOtherViews();
 
       return true;
     },
-    [persistSession]
+    [sessionFiled, notifyOtherViews]
   );
 
   const sendIngest = useCallback(
     async (text: string) => {
       const tier = classifyTaskTier(text);
 
+      clearReceiptTimer();
       dispatch({ type: "SUBMIT", tier });
       particleRef.current?.pulseReceived();
       await sendMessage({ text });
     },
-    [sendMessage]
+    [sendMessage, clearReceiptTimer]
   );
 
   const setDraftListening = useCallback((hasText: boolean) => {
@@ -261,7 +293,7 @@ export function useMemoryIngestSession({
     toggleExpanded: (ts: number) => void;
     sessionTrayOpen: boolean;
     setSessionTrayOpen: React.Dispatch<React.SetStateAction<boolean>>;
-    forgetFiled: (id: string) => Promise<boolean>;
+    forgetFiled: UndoFiling;
     commitFailed: CommitFailedMemory | null;
     dismissCommitFailed: () => void;
   };

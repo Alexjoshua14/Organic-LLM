@@ -3,6 +3,9 @@ import z from "zod";
 
 import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
 import { requireLlmChatActor } from "@/lib/api/chat-llm-gate";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { formatMemoryEvidence, MEMORY_EVIDENCE_GUIDANCE } from "@/lib/memory/memory-relevance";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 import {
   TOPIC_EXPLORE_ASSIST_MODEL,
@@ -21,6 +24,7 @@ const TurnSchema = z.object({
 });
 
 const BodySchema = z.object({
+  memory: z.boolean().optional(),
   lastTurns: z.array(TurnSchema).max(40),
   thoughtProfile: z.string().max(12_000).optional(),
   steerNotes: z.string().max(12_000).optional(),
@@ -96,14 +100,17 @@ export async function POST(req: Request) {
       ? tailUser.slice(0, 1800)
       : transcript.replace(/\s+/g, " ").trim().slice(0, 1800);
 
-  const memRes = await searchMemoriesForUser(sbUserId, querySeed || "user context", { limit: 6 });
+  const permit = await memoryPermit(sbUserId, parsed.data.memory !== false);
+  const memRes = permit
+    ? await searchMemoriesForUser(sbUserId, querySeed || "user context", { limit: 6 })
+    : null;
   const memoryBlock =
-    memRes.error || !memRes.data?.results?.length
+    !memRes || memRes.error || !memRes.data?.results?.length
       ? "(no memory hits)"
       : memRes.data.results
           .map((r) =>
             typeof r.memory === "string"
-              ? `- ${r.memory.replace(/\s+/g, " ").trim().slice(0, 400)}`
+              ? `- ${formatMemoryEvidence(r).replace(/\s+/g, " ").trim().slice(0, 400)}`
               : ""
           )
           .filter(Boolean)
@@ -113,18 +120,27 @@ export async function POST(req: Request) {
 
   try {
     const t0 = performance.now();
+    const hooks = await createAuthenticatedLlmBudgetHooks({
+      modelId: budgetModelId(TOPIC_EXPLORE_ASSIST_MODEL),
+      operation: "/api/sandbox/topic-explore/assist-reply",
+    });
+    const stale = async () => permit && !(await memoryStillCurrent(sbUserId, permit));
+
+    if (await stale())
+      return Response.json({ error: "Memory changed. Try again." }, { status: 409 });
     const result = await generateText({
-      ...(await createAuthenticatedLlmBudgetHooks({
-        modelId: budgetModelId(TOPIC_EXPLORE_ASSIST_MODEL),
-        operation: "/api/sandbox/topic-explore/assist-reply",
-      })),
+      ...(permit ? guardMemoryDispatch(sbUserId, permit, hooks) : hooks),
+      maxRetries: 0,
       model: TOPIC_EXPLORE_ASSIST_MODEL,
-      instructions: SYSTEM,
+      instructions: SYSTEM + "\n" + MEMORY_EVIDENCE_GUIDANCE,
       prompt,
       maxOutputTokens: 900,
       providerOptions: TOPIC_EXPLORE_PROVIDER_OPTIONS,
     });
     const durationMs = performance.now() - t0;
+
+    if (await stale())
+      return Response.json({ error: "Memory changed. Try again." }, { status: 409 });
 
     recordLlmCall({
       persist: false,
@@ -136,9 +152,9 @@ export async function POST(req: Request) {
 
     const text = (result.text ?? "").trim();
 
-    return Response.json({ text });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "assist_failed";
+    return Response.json({ text }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    const msg = "assist_failed";
 
     logger.error("POST", msg);
 

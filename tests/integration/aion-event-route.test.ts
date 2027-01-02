@@ -86,7 +86,7 @@ describe("createAionEventHandler (integration)", () => {
     afterCalls.length = 0;
   });
 
-  async function makeHandler() {
+  async function makeHandler(current = true) {
     const { createAionEventHandler } = await import("@/lib/api/aion-event-handler");
 
     return createAionEventHandler({
@@ -96,6 +96,9 @@ describe("createAionEventHandler (integration)", () => {
       checkAionPresenceTurn: mockCheckAionPresenceTurn as any,
       recordAionPresenceUsage: mockRecordAionPresenceUsage as any,
       resolveFeatureThread: mockResolveFeatureThread as any,
+      permit: async (_owner, requested) =>
+        requested ? { enabled: true, generation: 1, sequence: 2 } : null,
+      current: async () => current,
       loadSessionContext: mockLoadSessionContext as any,
       formatSessionContext: mockFormatSessionContext as any,
       generateText: mockGenerateText as any,
@@ -113,6 +116,28 @@ describe("createAionEventHandler (integration)", () => {
       body: JSON.stringify(body),
     });
   }
+
+  test("drops revoked presence context before dispatch and preserves visible turns", async () => {
+    const handler = await makeHandler(false);
+    mockLoadSessionContext.mockResolvedValueOnce({
+      summary: "Stale",
+      recentTurns: [{ role: "user", text: "hi" }],
+      memories: ["Stale"] as never[],
+    });
+    const response = await handler(
+      createJsonRequest({
+        event: sampleEvent,
+        ledger: [],
+        threadPolicy: "resume-latest",
+        memory: true,
+      })
+    );
+    expect(response.status).toBe(200);
+    expect(mockFormatSessionContext).toHaveBeenCalledWith(
+      { summary: null, recentTurns: [{ role: "user", text: "hi" }], memories: [] },
+      expect.anything()
+    );
+  });
 
   test("returns a reply, persists turns, and records usage", async () => {
     const handler = await makeHandler();

@@ -11,6 +11,7 @@ import type { SubagentThreadStatus } from "@/lib/llm/subagents/threads/status";
 import type { WorktableSession, WorktableStore } from "@/lib/llm/subagents/worktable/session";
 import type { UsageCostSum } from "@/data/supabase/llm-usage";
 import type { SubagentRunSettings } from "@/lib/schemas/message-send-queue";
+import type { SubagentMemoryAccess } from "../threads/memory-context";
 import type { ContextSources } from "@/lib/llm/subagents/orchestrator/context-sources";
 import type { SubagentSpendReservationPort } from "@/lib/llm/subagents/orchestrator/spend-reservation";
 import type {
@@ -102,10 +103,12 @@ export type MultitaskTurnDeps = {
       goal: WorkerGoal;
       threadId: string;
       zeroDataRetention: boolean;
+      memoryGeneration?: number;
     } & SubagentRunSettings
   ): Promise<void>;
   /** The owner's memories, rabbit holes and Strata pages. Absent: they can't be attached. */
   contextSources?: ContextSources;
+  memoryAccess?: SubagentMemoryAccess;
   /** Spend limiter (COA-902). Absent: dispatch reports the reservation as unavailable. */
   spendReservation?: SubagentSpendReservationPort;
   /** The orchestrator thread's worktable store. Absent means the worktable is unavailable. */
@@ -479,6 +482,7 @@ export async function prepareArcadiaMultitaskTurn(
             threadId,
             modelId: workerModelId,
             zeroDataRetention: input.zeroDataRetention,
+            ...(deps.memoryAccess ? { memoryGeneration: deps.memoryAccess.generation } : {}),
           });
         }
       }

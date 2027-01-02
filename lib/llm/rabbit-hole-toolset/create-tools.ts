@@ -34,6 +34,7 @@ const STALE_GENERATION_MS = 10 * 60_000;
 
 type CreateToolsOptions = {
   sbUserId: string;
+  memoryGeneration?: number | null;
   deps: RabbitHoleToolsetDeps;
   /** Rabbit hole drawer only: lets a node created in the open session pull the viewport to it. */
   writer?: RabbitHoleStreamWriter;
@@ -52,6 +53,7 @@ type CreateToolsOptions = {
  */
 export function createRabbitHoleCreateTools({
   sbUserId,
+  memoryGeneration = null,
   deps,
   writer,
   currentSessionId,
@@ -129,6 +131,8 @@ export function createRabbitHoleCreateTools({
         });
 
         await deps.scheduleGeneration({
+          ownerId: sbUserId,
+          memoryGeneration,
           sessionId: drafted.session.sessionId,
           nodeId: drafted.nodeId,
           serializedSession: JSON.stringify(drafted.session),
@@ -236,6 +240,8 @@ export function createRabbitHoleCreateTools({
         });
 
         await deps.scheduleGeneration({
+          ownerId: sbUserId,
+          memoryGeneration,
           sessionId,
           nodeId: drafted.nodeId,
           serializedSession: JSON.stringify(drafted.session),

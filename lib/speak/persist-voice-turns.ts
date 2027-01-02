@@ -3,6 +3,7 @@ import "server-only";
 import { upsertMessages } from "@/data/supabase/chat";
 import { ensureChatHasTitle, updateChatSummary } from "@/lib/llm/chat-helpers";
 import { createLogger } from "@/lib/logger";
+import { declinesMemory, markMemoryAtSave } from "@/lib/memory/lifecycle/transcript";
 import { addLatestMessagesToMemoryForUser } from "@/lib/memory/operations";
 import { getSpeakRealtimeSession } from "@/lib/rate-limit/speak-realtime";
 import {
@@ -66,14 +67,20 @@ export async function persistSpeakVoiceTurns(
 
   const threadId = session.threadId;
   const ordered = sortVoiceTurns(args.turns);
+  const memoryEnabled = session.memoryEnabled === true && session.memoryGeneration !== undefined;
   let persisted = 0;
+  let allowProjection = false;
 
   // One row per statement so each gets its own `created_at`; a single batch would share the
   // transaction timestamp and `getMessages` orders by that column alone.
   for (const turn of ordered) {
+    // A separate flush may begin with a reply to an opted-out exchange.
+    // Keep it in the transcript without treating it as new summary evidence.
+    if (turn.role === "user") allowProjection = memoryEnabled && !declinesMemory(turn.text);
+    const message = voiceTurnToUIMessage(turn, session.sessionId, session.contextBinding);
     const result = await deps.upsertMessages({
       chatId: threadId,
-      messages: [voiceTurnToUIMessage(turn, session.sessionId, session.contextBinding)],
+      messages: [markMemoryAtSave(message, allowProjection ? session.memoryGeneration : undefined)],
     });
 
     if (!result.ok) {
@@ -84,7 +91,6 @@ export async function persistSpeakVoiceTurns(
     persisted += 1;
   }
 
-  const memoryEnabled = session.memoryEnabled === true;
   const final = args.final === true;
 
   const postProcess = async () => {
@@ -96,7 +102,8 @@ export async function persistSpeakVoiceTurns(
       const added = await deps.addLatestMessagesToMemoryForUser(
         args.userId,
         exchanges.map((t) => voiceTurnToUIMessage(t, session.sessionId)),
-        threadId
+        threadId,
+        session.memoryGeneration
       );
 
       if (added.error) {
@@ -112,8 +119,8 @@ export async function persistSpeakVoiceTurns(
       logger.warn("persistSpeakVoiceTurns", `title failed: ${title.error.message}`);
     }
 
-    if (final || exchanges.length > 0) {
-      const summary = await deps.updateChatSummary(threadId);
+    if (memoryEnabled && (final || exchanges.length > 0)) {
+      const summary = await deps.updateChatSummary(threadId, session.memoryGeneration);
 
       if (summary.error) {
         logger.warn("persistSpeakVoiceTurns", `summary failed: ${summary.error}`);

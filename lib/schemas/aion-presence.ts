@@ -89,7 +89,10 @@ export const AionEventRequestSchema = z.object({
   ledger: z.array(AionLedgerEntrySchema).max(20).optional().default([]),
   memory: z.boolean().optional().default(false),
   /** Optional model override; defaults to the cheap presence model. */
-  modelId: z.string().optional(),
+  modelId: z
+    .string()
+    .refine((id) => id.trim().toLowerCase() !== "typesafe-ai/jev")
+    .optional(),
 });
 
 export type AionEventRequest = z.infer<typeof AionEventRequestSchema>;

@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import { auth } from "@clerk/nextjs/server";
-import { streamText } from "ai";
+import { generateText } from "ai";
 import { z } from "zod";
 
 import { createAuthenticatedLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
@@ -10,6 +10,9 @@ import { formatMemoriesBlock } from "@/lib/knowledge/build-prompt";
 import { KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS } from "@/lib/knowledge/gateway-options";
 import { KNOWLEDGE_INJECTION_GUARDRAIL, KNOWLEDGE_SYSTEM_PROMPT } from "@/lib/knowledge/prompts";
 import { recordLlmCall } from "@/lib/llm/metrics";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { eligibleDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 import { checkLlmMessageLimit } from "@/lib/rate-limit/llm";
 import { createLogger } from "@/lib/logger";
@@ -71,6 +74,15 @@ export async function POST(req: Request) {
     });
   }
 
+  const permit = await memoryPermit(sbUserId.data);
+  const changed = () =>
+    new Response("Memory is off, unavailable or changed. Reopen to try again.", {
+      status: 409,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+
+  if (!permit) return changed();
+
   const profileResult = await getProfile(user.userId);
   const profile = profileResult.data;
   const displayName = parsedBody.displayName?.trim() || profile?.display_name?.trim() || "User";
@@ -85,8 +97,8 @@ export async function POST(req: Request) {
     logger.log("POST", `Memory search error: ${memoryResult.error}`);
   }
 
-  const profileTreeJson =
-    profile?.profile_tree != null ? JSON.stringify(profile.profile_tree) : null;
+  const profileTree = await eligibleDerivative(sbUserId.data, "profile", profile?.profile_tree);
+  const profileTreeJson = profileTree ? JSON.stringify(profileTree) : null;
 
   const memoriesBlock = formatMemoriesBlock(memories, 40);
 
@@ -102,31 +114,41 @@ ${memoriesBlock}`;
 
   const start = performance.now();
 
-  const result = streamText({
-    ...(await createAuthenticatedLlmBudgetHooks({
+  if (!(await memoryStillCurrent(sbUserId.data, permit))) return changed();
+  try {
+    const hooks = await createAuthenticatedLlmBudgetHooks({
       modelId: budgetModelId(KNOWLEDGE_MODEL),
       operation: "/api/profile/knowledge",
-    })),
-    model: KNOWLEDGE_MODEL,
-    instructions: system,
-    prompt,
-    maxOutputTokens: 900,
-    providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
-    onEnd: ({ usage }) => {
-      recordLlmCall({
-        persist: false,
-        model: KNOWLEDGE_MODEL,
-        usage,
-        durationMs: performance.now() - start,
-        metadata: { operation: "knowledge-summary", route: "/api/profile/knowledge" },
-      });
-    },
-    onError: ({ error }) => {
-      const e = error instanceof Error ? error : new Error(String(error));
+    });
+    const result = await generateText({
+      ...guardMemoryDispatch(sbUserId.data, permit, hooks),
+      model: KNOWLEDGE_MODEL,
+      instructions: system,
+      prompt,
+      maxOutputTokens: 900,
+      providerOptions: KNOWLEDGE_GATEWAY_PROVIDER_OPTIONS,
+      abortSignal: req.signal,
+    });
 
-      logger.error("POST", `Stream error: ${e.message}`);
-    },
-  });
+    recordLlmCall({
+      persist: false,
+      model: KNOWLEDGE_MODEL,
+      usage: result.usage,
+      durationMs: performance.now() - start,
+      metadata: { operation: "knowledge-summary", route: "/api/profile/knowledge" },
+    });
+    if (!(await memoryStillCurrent(sbUserId.data, permit))) return changed();
 
-  return result.toTextStreamResponse();
+    return new Response(result.text, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  } catch {
+    return new Response("Knowledge summary unavailable.", {
+      status: 503,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
 }

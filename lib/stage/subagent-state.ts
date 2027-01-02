@@ -39,7 +39,8 @@ export function assignStageSubagents(
           status: assignment.backend === "arcadia" ? "working" : "queued",
           startedAt,
           result: null,
-          memory: settings?.memory === true,
+          // A queued job must never inherit authority to read saved memory.
+          memory: false,
           // Mira's hard-set policy keeps web search off; Ergon is her source of truth.
           webSearch: mira ? false : settings?.webSearch === true,
           backend: assignment.backend ?? "stage",

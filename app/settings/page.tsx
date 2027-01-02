@@ -206,17 +206,11 @@ export default function SettingsPage() {
               <SettingsTabsContent value="memory">
                 <SettingsPanel className="flex flex-col gap-stack-2xl" measure="narrow">
                   <SettingsSectionHeading
-                    description={
-                      <>
-                        What Organic LLM has stored and can retrieve across any thread.
-                        <br />
-                        Semantically searchable so the right context surfaces when you need it.
-                      </>
-                    }
+                    description="Correct a saved memory or archive it to exclude it from future recall. Open Archived to restore a memory or erase it permanently."
                     descriptionId="memory-lens-description"
-                    title="Persisted memory"
+                    title="Memory"
                   />
-                  <MemorySettings />
+                  <MemorySettings key={userId ?? "signed-out"} />
                 </SettingsPanel>
               </SettingsTabsContent>
 
@@ -282,10 +276,10 @@ export default function SettingsPage() {
                     <SettingsRow
                       mainText={
                         zeroDataRetention
-                          ? "External LLMs do not retain your prompts, outputs, or data."
-                          : "External LLMs may retain your prompts, outputs, or data."
+                          ? "Organic requests zero data retention on supported model routes."
+                          : "External model providers may retain your prompts and outputs."
                       }
-                      subtext="When on, external LLMs do not retain prompts, outputs, or other sensitive data. Your data is deleted immediately and permanently after each request. No action is needed on your side. With Organic LLM, use Memory off and delete threads to ensure no data is retained."
+                      subtext="Provider exceptions and operational metadata may still apply. Manage saved memories and shared feedback in Settings. Chats are kept separately."
                       title="Zero Data Retention"
                     >
                       <Switch

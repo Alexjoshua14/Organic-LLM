@@ -6,6 +6,11 @@ const agent = { ...(await import("@/lib/stage/agent")) };
 const gate = { ...(await import("@/lib/api/plan-budget-gate")) };
 const limit = { ...(await import("@/lib/rate-limit/llm")) };
 const memory = { ...(await import("@/lib/stage/memory")) };
+const authority = { ...(await import("@/lib/memory/lifecycle/authority")) };
+const permit = mock(async (_id: string, requested = true) =>
+  requested ? { enabled: true, generation: 42, sequence: 8 } : null
+);
+const current = mock(async () => true);
 const nextServer = { ...(await import("next/server")) };
 const recall = mock(async () => [{ text: "Stage should feel like a second brain", at: null }]);
 const remember = mock(async () => undefined);
@@ -30,6 +35,11 @@ const generate = mock(
     usage: { inputTokens: 0, outputTokens: 0 },
   })
 );
+mock.module("@/lib/memory/lifecycle/authority", () => ({
+  ...authority,
+  memoryPermit: permit,
+  memoryStillCurrent: current,
+}));
 mock.module("@/lib/stage/store", () => ({
   ...store,
   readStage: async () => ({ state, raw: "" }),
@@ -64,6 +74,7 @@ mock.module("next/server", () => ({
 }));
 const { runStageTurn } = await import("@/lib/stage/turn");
 afterAll(() => {
+  mock.module("@/lib/memory/lifecycle/authority", () => authority);
   mock.module("@/lib/stage/store", () => store);
   mock.module("@/lib/stage/agent", () => agent);
   mock.module("@/lib/api/plan-budget-gate", () => gate);
@@ -73,6 +84,8 @@ afterAll(() => {
 });
 beforeEach(() => {
   seen.clear();
+  permit.mockClear();
+  current.mockClear();
   acquire.mockClear();
   budget.mockClear();
   rate.mockClear();
@@ -139,7 +152,8 @@ test("captured thoughts are filed and remembered even when the turn also switche
     model: "test",
     usage: { inputTokens: 0, outputTokens: 0 },
   }));
-  const result = await runStageTurn(actor, "Stage should be where I think", crypto.randomUUID());
+  const requestId = crypto.randomUUID();
+  const result = await runStageTurn(actor, "Stage should be where I think", requestId);
   const collection = result.widgets.find((widget) => widget.kind === "collection");
   expect(collection).toMatchObject({
     title: "Ideas",
@@ -153,32 +167,45 @@ test("captured thoughts are filed and remembered even when the turn also switche
   expect(result.viewCommand?.target).toEqual({ kind: "author", id: source.id });
   for (const task of deferred) await task();
   expect(remember).toHaveBeenCalledTimes(1);
+  expect(remember).toHaveBeenCalledWith("owner", expect.any(Array), 42, requestId);
+  expect(recall).toHaveBeenCalledWith("owner", "second brain", 42);
+  expect(JSON.stringify(state)).not.toContain("second brain");
+  const replay = await runStageTurn(actor, "Stage should be where I think", requestId);
+  expect(JSON.stringify(replay)).not.toContain("second brain");
+  expect(recall).toHaveBeenCalledTimes(1);
 });
 
-test("memory switched off files to the stage without recall or long-term writes", async () => {
-  generate.mockImplementationOnce(async () => ({
-    reply: "Noted.",
-    summary: "",
-    designBrief: null,
-    subagents: [],
-    nextTier: "fast",
-    view: null,
-    captures: [{ collectionId: null, collection: "Ideas", text: "Keep this private" }],
-    recall: "anything",
-    model: "test",
-    usage: { inputTokens: 0, outputTokens: 0 },
-  }));
-  const result = await runStageTurn(actor, "Keep this private", crypto.randomUUID(), {
-    memory: false,
-  });
-  expect(result.widgets.some((widget) => widget.kind === "collection")).toBe(true);
-  expect(result.widgets.some((widget) => widget.kind === "recall")).toBe(false);
-  expect(recall).not.toHaveBeenCalled();
-  expect(deferred).toHaveLength(0);
-});
+test.each(["turn off", "account off", "invalidated during generation"])(
+  "%s keeps collections on Stage without recall or long-term writes",
+  async (situation) => {
+    if (situation === "account off") permit.mockResolvedValueOnce(null);
+    if (situation === "invalidated during generation") current.mockResolvedValueOnce(false);
+    generate.mockImplementationOnce(async () => ({
+      reply: "Noted.",
+      summary: "",
+      designBrief: null,
+      subagents: [],
+      nextTier: "fast",
+      view: null,
+      captures: [{ collectionId: null, collection: "Ideas", text: "Keep this private" }],
+      recall: "anything",
+      model: "test",
+      usage: { inputTokens: 0, outputTokens: 0 },
+    }));
+    const result = await runStageTurn(actor, "Keep this private", crypto.randomUUID(), {
+      memory: situation !== "turn off",
+    });
+    expect(result.widgets.some((widget) => widget.kind === "collection")).toBe(true);
+    expect(result.widgets.some((widget) => widget.kind === "recall")).toBe(false);
+    expect(recall).not.toHaveBeenCalled();
+    expect(deferred).toHaveLength(0);
+  }
+);
 
 test("a substantive answer written only as a reply still goes onto the stage", async () => {
-  const answer = "What I know about Aion: ".concat("it is a project with several parts. ".repeat(12));
+  const answer = "What I know about Aion: ".concat(
+    "it is a project with several parts. ".repeat(12)
+  );
   const turn = (reply: string) => async () => ({
     reply,
     summary: "",

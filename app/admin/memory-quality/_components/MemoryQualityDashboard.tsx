@@ -63,7 +63,7 @@ export function MemoryQualityDashboard() {
     void load();
   }, [load]);
 
-  const runLiveEval = useCallback(async () => {
+  const runDryEval = useCallback(async () => {
     setEvalRunning(true);
     setError(null);
     try {
@@ -129,10 +129,10 @@ export function MemoryQualityDashboard() {
           )}
           disabled={evalRunning}
           type="button"
-          onClick={() => void runLiveEval()}
+          onClick={() => void runDryEval()}
         >
           {evalRunning ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-          Run eval (dry)
+          Run fictional ingest check
         </button>
       </div>
 

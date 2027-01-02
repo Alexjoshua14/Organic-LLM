@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
 mock.module("@clerk/nextjs/server", () => ({
@@ -84,15 +84,13 @@ class QueryBuilder<T extends Record<string, unknown>> {
 
   then<TResult1 = { data: T[] | T | null; error: { message: string } | null }, TResult2 = never>(
     onfulfilled?:
-      | ((
-          value: { data: T[] | T | null; error: { message: string } | null },
-        ) => TResult1 | PromiseLike<TResult1>)
+      | ((value: {
+          data: T[] | T | null;
+          error: { message: string } | null;
+        }) => TResult1 | PromiseLike<TResult1>)
       | null
       | undefined,
-    onrejected?:
-      | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-      | null
-      | undefined,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined
   ) {
     return this.execute().then(onfulfilled, onrejected);
   }
@@ -207,18 +205,13 @@ describe("chat data encryption", () => {
       parts: [{ type: "text" as const, text: "Hello encrypted world" }],
     };
 
-    const addResult = await chatModule.addMessage(
-      "11111111-1111-4111-8111-111111111111",
-      message,
-    );
+    const addResult = await chatModule.addMessage("11111111-1111-4111-8111-111111111111", message);
 
     expect(addResult.ok).toBe(true);
     expect(client.messages).toHaveLength(1);
     expect(client.messages[0].content.startsWith("enc:v1:k1:")).toBe(true);
 
-    const getResult = await chatModule.getMessages(
-      "11111111-1111-4111-8111-111111111111",
-    );
+    const getResult = await chatModule.getMessages("11111111-1111-4111-8111-111111111111");
 
     expect(getResult.error).toBeNull();
     expect(getResult.data).not.toBeNull();
@@ -227,9 +220,7 @@ describe("chat data encryption", () => {
     expect(getResult.data![0].role).toBe("user");
     expect(getResult.data![0].parts).toHaveLength(1);
     expect(getResult.data![0].parts[0].type).toBe("text");
-    expect((getResult.data![0].parts[0] as { text: string }).text).toBe(
-      "Hello encrypted world",
-    );
+    expect((getResult.data![0].parts[0] as { text: string }).text).toBe("Hello encrypted world");
   });
 
   test("getMessages supports legacy plaintext rows", async () => {
@@ -248,9 +239,7 @@ describe("chat data encryption", () => {
       schema_version: 1,
     });
 
-    const result = await chatModule.getMessages(
-      "11111111-1111-4111-8111-111111111111",
-    );
+    const result = await chatModule.getMessages("11111111-1111-4111-8111-111111111111");
 
     expect(result.error).toBeNull();
     expect(result.data).not.toBeNull();
@@ -258,9 +247,7 @@ describe("chat data encryption", () => {
     expect(result.data![0].role).toBe("assistant");
     expect(result.data![0].parts).toHaveLength(1);
     expect(result.data![0].parts[0].type).toBe("text");
-    expect((result.data![0].parts[0] as { text: string }).text).toBe(
-      "Legacy plaintext content",
-    );
+    expect((result.data![0].parts[0] as { text: string }).text).toBe("Legacy plaintext content");
     expect(client.messages[0].text_excerpt).toBe("Legacy plaintext content");
   });
 
@@ -275,18 +262,30 @@ describe("chat data encryption", () => {
       }),
     });
 
-    const result = await chatModule.getConversationSummary(
-      "11111111-1111-4111-8111-111111111111",
-    );
-
-    expect(result.error).toBeNull();
-    expect(result.data).toBe("Encrypted summary");
+    const authority = await import("@/lib/memory/lifecycle/authority");
+    const permit = spyOn(authority, "memoryPermit").mockResolvedValue({
+      generation: 0,
+      sequence: 0,
+      enabled: true,
+    });
+    try {
+      const result = await chatModule.getConversationSummary(
+        "11111111-1111-4111-8111-111111111111"
+      );
+      expect(result.error).toBeNull();
+      expect(result.data).toBe("Encrypted summary");
+      permit.mockResolvedValue(null);
+      const hidden = await chatModule.getConversationSummary(
+        "11111111-1111-4111-8111-111111111111"
+      );
+      expect(hidden.data).toBeNull();
+    } finally {
+      permit.mockRestore();
+    }
   });
 
   test("getConversationSummary returns no error when the thread has no summary row", async () => {
-    const result = await chatModule.getConversationSummary(
-      "11111111-1111-4111-8111-111111111111",
-    );
+    const result = await chatModule.getConversationSummary("11111111-1111-4111-8111-111111111111");
 
     expect(result.error).toBeNull();
     expect(result.data).toBeNull();
@@ -295,12 +294,10 @@ describe("chat data encryption", () => {
   test("updateConversationSummary stores encrypted thread summaries", async () => {
     const result = await chatModule.updateConversationSummary(
       "11111111-1111-4111-8111-111111111111",
-      "Fresh conversation summary",
+      "Fresh conversation summary"
     );
 
     expect(result.ok).toBe(true);
-    expect(
-      client.threads[0].conversation_summary?.startsWith("enc:v1:k1:"),
-    ).toBe(true);
+    expect(client.threads[0].conversation_summary?.startsWith("enc:v1:k1:")).toBe(true);
   });
 });

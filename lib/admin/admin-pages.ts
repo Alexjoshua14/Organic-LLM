@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   Brain,
+  FlaskConical,
   Gauge,
   HeartPulse,
   MailPlus,
@@ -57,6 +58,14 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     blurb: "Ingest trends, eval runs, votes and approved notes.",
     group: "insight",
     icon: Brain,
+  },
+  {
+    slug: "memory-evals",
+    href: "/admin/memory-evals",
+    title: "Memory evaluations",
+    blurb: "Compare four ways of reviewing fictional memories and inspect the evidence.",
+    group: "insight",
+    icon: FlaskConical,
   },
   {
     slug: "usage",

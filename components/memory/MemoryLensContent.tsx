@@ -2,10 +2,9 @@
 
 import type { MemoryLensContentProps, SortOption } from "@/types/memory-lens";
 
-import { Suspense, useState } from "react";
+import { useState } from "react";
 
 import { MemoryLensCard } from "./memory-lens-card";
-import { MemoryLensOverviewSkeleton } from "./MemoryLensOverviewSkeleton";
 import { MemoryLensPageOverview } from "./MemoryLensPageOverview";
 
 import { PageStepper } from "@/components/design-system/page-stepper";
@@ -37,7 +36,7 @@ export function MemoryLensContent({
   displayMemories,
   isEmpty,
   error,
-  handleDeleted,
+  management,
   onRefresh,
   isInitialLoad = false,
   isRefreshing = false,
@@ -83,14 +82,14 @@ export function MemoryLensContent({
               Persisted memory
             </h2>
             <p className={caption({ className: "max-w-md" })} id="memory-lens-description">
-              What Organic LLM has stored and can retrieve across any thread. Semantically
-              searchable so the right context surfaces when you need it.
+              Archive a memory to exclude it from future recall. You can restore or permanently
+              erase it in Archived.
             </p>
           </div>
         )}
         {showSearchBar ? (
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-x-4 gap-y-2 pt-2 items-start">
-            <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex flex-col gap-stack-sm pt-stack-sm sm:flex-row sm:items-start sm:gap-inline-lg">
+            <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
               <div
                 className={cn(
                   glass(),
@@ -101,8 +100,10 @@ export function MemoryLensContent({
                 <Input
                   aria-describedby="memory-lens-search-hint"
                   aria-label="Search memories"
-                  className="w-full border-0 shadow-none focus-visible:ring-0 rounded-none bg-transparent px-3 py-2"
-                  placeholder="Search memories..."
+                  className="w-full border-0 shadow-none rounded-none bg-transparent px-inset-md py-inset-sm"
+                  placeholder={
+                    management?.enabled === false ? "Filter saved memories" : "Search memories"
+                  }
                   type="search"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -110,17 +111,16 @@ export function MemoryLensContent({
               </div>
               <p
                 aria-live="polite"
-                className="text-xs text-muted-foreground/80 italic min-h-5"
+                className="break-words text-xs text-muted-foreground/80 italic empty:hidden"
                 id="memory-lens-search-hint"
               >
-                {hasSearch ? (
+                {hasSearch && (
                   <>
-                    Showing up to {searchLimitDisplay} memories for: “{effectiveQuery}”
+                    {management?.enabled === false
+                      ? "Filtering saved text"
+                      : `Showing up to ${searchLimitDisplay} matches`}{" "}
+                    for “{effectiveQuery}”
                   </>
-                ) : (
-                  <span aria-hidden="true" className="invisible">
-                    Showing up to 0 memories for: “”
-                  </span>
                 )}
               </p>
             </div>
@@ -143,7 +143,10 @@ export function MemoryLensContent({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="recently-added">Recently added</SelectItem>
-                      <SelectItem disabled={!hasSearch} value="relevance">
+                      <SelectItem
+                        disabled={!hasSearch || management?.enabled === false}
+                        value="relevance"
+                      >
                         Relevance
                       </SelectItem>
                     </SelectContent>
@@ -166,15 +169,11 @@ export function MemoryLensContent({
                   </div>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground/80 min-h-5 sm:text-right">
-                {!hasSearch ? (
-                  <>Enter a search to sort by relevance</>
-                ) : (
-                  <span aria-hidden="true" className="invisible">
-                    Placeholder
-                  </span>
-                )}
-              </p>
+              {management?.enabled === false && (
+                <p className="text-xs text-muted-foreground sm:text-right">
+                  Memory is off. Filtering matches exact text.
+                </p>
+              )}
             </div>
           </div>
         ) : (
@@ -223,11 +222,23 @@ export function MemoryLensContent({
         )}
       </header>
 
-      {!isInitialLoad && (!isEmpty || error) && (
-        <div className="flex justify-end w-full">
+      {!isInitialLoad && (
+        <div className="flex w-full items-center justify-between gap-inline-sm">
+          {!isEmpty && (
+            <div className="space-y-1">
+              <p aria-live="polite" className="text-xs text-muted-foreground">
+                {totalSortedCount} {totalSortedCount === 1 ? "memory" : "memories"}
+              </p>
+              {pagination && pagination.totalSortedCount >= pagination.pageSize && (
+                <p className="text-xs text-muted-foreground/90">
+                  Showing {rangeStart}–{rangeEnd} of {pagination.totalSortedCount}
+                </p>
+              )}
+            </div>
+          )}
           <button
             aria-label="Refresh memory list"
-            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="organic-focus ml-auto min-h-11 rounded-md text-xs text-muted-foreground hover:text-foreground"
             disabled={isRefreshing}
             type="button"
             onClick={onRefresh}
@@ -285,30 +296,17 @@ export function MemoryLensContent({
             ) : hasSearch ? (
               <p>No memories match this search.</p>
             ) : (
-              <p>
-                No memories yet. Chat with memory enabled and the model will add important facts
-                here over time.
-              </p>
+              <p>No active memories. Check Archived for memories you can restore.</p>
             )}
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="space-y-1">
-              <p aria-live="polite" className="text-xs text-muted-foreground">
-                {totalSortedCount} {totalSortedCount === 1 ? "memory" : "memories"}
-              </p>
-              {pagination && pagination.totalSortedCount > 0 && (
-                <p className="text-xs text-muted-foreground/90">
-                  Showing {rangeStart}–{rangeEnd} of {pagination.totalSortedCount}
-                </p>
-              )}
-            </div>
-
-            {showOverviewUi && overviewEnabled && displayMemories.length > 0 && (
-              <div className="w-full min-h-[6.25rem] rounded-xl border border-foreground/10 bg-background-tertiary/15 px-3 py-2">
-                <Suspense fallback={<MemoryLensOverviewSkeleton />}>
-                  <MemoryLensPageOverview memoryIds={displayMemories.map((m) => m.id)} />
-                </Suspense>
+            {showOverviewUi && management && overviewEnabled && displayMemories.length > 0 && (
+              <div className="w-full rounded-xl border border-foreground/10 bg-background-tertiary/15 px-inset-md py-inset-sm">
+                <MemoryLensPageOverview
+                  generation={management.generation}
+                  memoryIds={displayMemories.map((m) => m.id)}
+                />
               </div>
             )}
 
@@ -322,51 +320,55 @@ export function MemoryLensContent({
                   <MemoryLensCard
                     memory={m}
                     showScore={sortBy === "relevance"}
-                    onDeleted={handleDeleted}
+                    record={management?.records.get(m.id)}
+                    enabled={management?.enabled}
+                    generation={management?.generation}
+                    onResult={management?.onResult}
                   />
                 </li>
               ))}
             </ul>
 
-            {pagination && pagination.totalSortedCount > 0 && (
-              <nav
-                aria-label="Memory list pagination"
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 border-t border-foreground/10"
-              >
-                <PageStepper
-                  pageIndex={pagination.pageIndex}
-                  totalPages={totalPages}
-                  onPageIndexChange={pagination.onPageIndexChange}
-                />
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className="text-xs text-muted-foreground whitespace-nowrap"
-                    id="memory-per-page-label"
-                  >
-                    Per page
-                  </span>
-                  <Select
-                    value={String(pagination.pageSize)}
-                    onValueChange={(v) => pagination.onPageSizeChange(Number(v))}
-                  >
-                    <SelectTrigger
-                      aria-labelledby="memory-per-page-label"
-                      className={cn(glass(), "h-8 w-[88px] rounded-xl")}
-                      size="sm"
+            {pagination &&
+              (totalPages > 1 || pagination.pageSize > pagination.pageSizeOptions[0]) && (
+                <nav
+                  aria-label="Memory list pagination"
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 border-t border-foreground/10"
+                >
+                  <PageStepper
+                    pageIndex={pagination.pageIndex}
+                    totalPages={totalPages}
+                    onPageIndexChange={pagination.onPageIndexChange}
+                  />
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className="text-xs text-muted-foreground whitespace-nowrap"
+                      id="memory-per-page-label"
                     >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pagination.pageSizeOptions.map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {n}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </nav>
-            )}
+                      Per page
+                    </span>
+                    <Select
+                      value={String(pagination.pageSize)}
+                      onValueChange={(v) => pagination.onPageSizeChange(Number(v))}
+                    >
+                      <SelectTrigger
+                        aria-labelledby="memory-per-page-label"
+                        className={cn(glass(), "rounded-xl")}
+                        size="sm"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {pagination.pageSizeOptions.map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            {n}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </nav>
+              )}
           </div>
         )}
       </div>

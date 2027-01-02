@@ -3,10 +3,13 @@
  * owner on the server: a ref or id supplied by the model is read only if that owner holds it, and
  * someone else's reads the same as a missing one.
  */
+import type { SubagentMemoryAccess } from "../threads/memory-context";
 import type { RabbitHoleToolsetDeps } from "@/lib/llm/rabbit-hole-toolset/deps";
 import type { MemoryItemType } from "@/lib/schemas/memory";
 import type { RabbitHoleNode } from "@/lib/schemas/rabbitHoleSchemas";
 import type { StrataPage, StrataPageWithSections } from "@/lib/schemas/strata";
+
+import { memoryIsCurrent } from "../threads/memory-context";
 
 import { loadOwnedSession } from "@/lib/llm/rabbit-hole-toolset/access";
 import { searchRabbitHoles } from "@/lib/llm/rabbit-hole-toolset/search";
@@ -113,7 +116,10 @@ export function createContextSources(
   });
 
   async function searchMemory(query: string) {
-    const found = await loaders.searchMemories(query.slice(0, MEMORY_QUERY_CHARS), MEMORY_OVERFETCH);
+    const found = await loaders.searchMemories(
+      query.slice(0, MEMORY_QUERY_CHARS),
+      MEMORY_OVERFETCH
+    );
 
     if (!found.ok) return found;
 
@@ -275,5 +281,30 @@ export function createContextSources(
         belowRelevance: found.results.length - found.relevant.length,
       };
     }),
+  };
+}
+
+/** Keep non-memory sources available when a turn loses memory authorization. */
+export function withMemoryAccess(
+  sources: ContextSources,
+  access?: SubagentMemoryAccess
+): ContextSources {
+  async function checked<T>(read: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
+    const denied = { ok: false as const, error: "Saved memory is unavailable or has changed." };
+
+    if (!(await memoryIsCurrent(access))) return denied;
+    const result = await read();
+
+    return (await memoryIsCurrent(access)) ? result : denied;
+  }
+
+  return {
+    read: (ref) =>
+      parseContextRef(ref)?.kind === "memory"
+        ? checked(() => sources.read(ref))
+        : sources.read(ref),
+    search: (kind, query) =>
+      kind === "memory" ? checked(() => sources.search(kind, query)) : sources.search(kind, query),
+    relevantMemories: (query) => checked(() => sources.relevantMemories(query)),
   };
 }

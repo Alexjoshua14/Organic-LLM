@@ -1,11 +1,13 @@
 import "server-only";
 
 import type { JevStageCandidate } from "./schema";
+
+import { z } from "zod";
+
 import { isExplicitStageClear } from "./validate-action";
 import { leanPhraseContext, type JevPhraseOmitTool } from "./phrase";
 
-import { fileStageCaptures, placeStageRecall, type StageCapture } from "@/lib/stage/knowledge";
-import { recallStageMemories } from "@/lib/stage/memory";
+import { fileStageCaptures, withoutStageRecall, type StageCapture } from "@/lib/stage/knowledge";
 import { assignStageSubagents } from "@/lib/stage/subagent-state";
 import { placeStageArtifacts } from "@/lib/stage/artifacts";
 import { StageLayoutError } from "@/lib/stage/layout";
@@ -17,8 +19,7 @@ import {
   type StageTurnSettings,
 } from "@/lib/stage/schema";
 import { StageViewSchema } from "@/lib/stage/view-schema";
-import { createMemorySearchTool, createWebSearchTool } from "@/lib/llm/llm-tool-kit";
-import { z } from "zod";
+import { createWebSearchTool } from "@/lib/llm/llm-tool-kit";
 
 export type DirectToolResult = {
   state: StageState;
@@ -61,7 +62,7 @@ function asCaptures(raw: unknown): StageCapture[] {
 
 /**
  * Execute a Stage-surface tool without an LLM phrasing step. Results patch Stage state
- * (view, pieces, captures, recall, designer job, specialists) directly.
+ * (view, pieces, captures, designer job, specialists) directly.
  */
 export async function executeJevDirectTool(args: {
   ownerId: string;
@@ -72,7 +73,7 @@ export async function executeJevDirectTool(args: {
   settings?: StageTurnSettings;
 }): Promise<DirectToolResult> {
   const { selected, message, requestId, settings } = args;
-  let state = args.state;
+  let state = withoutStageRecall(args.state);
 
   switch (selected.kind) {
     case "view_switch": {
@@ -125,37 +126,13 @@ export async function executeJevDirectTool(args: {
           : null
       );
     }
-    case "recall": {
-      const query =
-        typeof selected.args.query === "string" && selected.args.query.trim()
-          ? selected.args.query.trim().slice(0, 300)
-          : message.slice(0, 300);
-      const memories = (await recallStageMemories(args.ownerId, query)) ?? [];
-      const items = memories
-        .map((memory) => memory.text.trim().slice(0, 180))
-        .filter(Boolean)
-        .slice(0, 8);
-      const next = placeStageRecall(
-        { ...state, revision: state.revision + 1 },
-        query,
-        memories
+    case "recall":
+    case "memory_search":
+      // No verified provider-retention boundary for saved memories on this route.
+      return surfaceResult(
+        state,
+        "Saved memory is unavailable in Jev Stage. You can review it in Settings under Memory."
       );
-
-      // Patch Recall on Stage; Respond phrases the answer from the lean digest.
-      return {
-        state: next,
-        note: null,
-        needsPhrase: true,
-        phraseContext: leanPhraseContext("recall", {
-          query,
-          itemCount: memories.length,
-          items,
-        }),
-        omitLookupTools: items.length
-          ? (["search_memories", "recall_memories"] satisfies JevPhraseOmitTool[])
-          : [],
-      };
-    }
     case "clear_pieces": {
       if (!isExplicitStageClear(message)) {
         return surfaceResult(
@@ -257,48 +234,12 @@ export async function executeJevDirectTool(args: {
         );
       } catch (error) {
         if (error instanceof StageLayoutError) {
-          return surfaceResult(
-            state,
-            "Make room below Organic before starting specialists."
-          );
+          return surfaceResult(state, "Make room below Organic before starting specialists.");
         }
         throw error;
       }
 
       return surfaceResult(state, null);
-    }
-    case "memory_search": {
-      const query =
-        typeof selected.args.query === "string" && selected.args.query.trim()
-          ? selected.args.query.trim()
-          : message;
-      const memoryTool = createMemorySearchTool(args.ownerId);
-      const execute = memoryTool.execute as
-        | ((input: { query: string }) => Promise<unknown>)
-        | undefined;
-
-      if (!execute) return surfaceResult(state, "Memory search is unavailable.");
-      const raw = await execute({ query });
-      const text =
-        typeof raw === "string"
-          ? raw
-          : JSON.stringify(raw).slice(0, 4000) || "No memories matched.";
-      const excerpt = text.slice(0, 1200);
-      const placed = placeStageArtifacts(
-        { ...state, revision: state.revision + 1 },
-        text.slice(0, 1800),
-        "Organic"
-      );
-
-      return {
-        state: placed,
-        note: null,
-        needsPhrase: true,
-        phraseContext: leanPhraseContext("memory_search", { query, excerpt }),
-        omitLookupTools: excerpt.trim()
-          ? (["search_memories"] satisfies JevPhraseOmitTool[])
-          : [],
-      };
     }
     case "web_search": {
       const query =
@@ -326,9 +267,7 @@ export async function executeJevDirectTool(args: {
         note: null,
         needsPhrase: true,
         phraseContext: leanPhraseContext("web_search", { query, excerpt }),
-        omitLookupTools: excerpt.trim()
-          ? (["web_search"] satisfies JevPhraseOmitTool[])
-          : [],
+        omitLookupTools: excerpt.trim() ? (["web_search"] satisfies JevPhraseOmitTool[]) : [],
       };
     }
     default:

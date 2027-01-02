@@ -9,6 +9,7 @@ import { getLatestThreadByFeature, updateThreadRouting } from "@/data/supabase/c
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { createChat, loadChat } from "@/lib/chat/chat-store";
 import { createLogger } from "@/lib/logger";
+import { remyTranscript } from "@/lib/remy/transcript";
 import { supabaseServer } from "@/lib/supabase/server";
 
 const logger = createLogger("lib/remy/planner-thread.ts");
@@ -46,7 +47,14 @@ export async function ensureRemyPlannerThread(): Promise<EnsureRemyPlannerThread
     const loaded = await loadChat(latest.data.id);
 
     if (!loaded.error && loaded.data) {
-      return { ok: true, threadId: latest.data.id, chatData: loaded.data };
+      return {
+        ok: true,
+        threadId: latest.data.id,
+        chatData: {
+          thread: loaded.data.thread,
+          messages: remyTranscript(loaded.data.messages, "server"),
+        },
+      };
     }
   }
 
@@ -84,5 +92,12 @@ export async function ensureRemyPlannerThread(): Promise<EnsureRemyPlannerThread
     return { ok: false, error: loaded.error?.message ?? "Failed to load planner thread" };
   }
 
-  return { ok: true, threadId, chatData: loaded.data };
+  return {
+    ok: true,
+    threadId,
+    chatData: {
+      thread: loaded.data.thread,
+      messages: remyTranscript(loaded.data.messages, "server"),
+    },
+  };
 }

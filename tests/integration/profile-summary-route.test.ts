@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as ai from "ai";
 import * as budgetGate from "@/lib/api/plan-budget-gate";
 import { mockModulePreservingReal } from "../helpers/module-mock";
+import { mockMemoryFence } from "../helpers/memory-fence";
 import { mockAllowedAuthenticatedBudget } from "../helpers/llm-budget";
 
+let fence: ReturnType<typeof mockMemoryFence>;
 let restoreHooks: () => void;
 let restoreGate: () => void;
 const mockPlanGate = mock(async (): Promise<Response | null> => null);
 afterEach(() => {
+  fence.restore();
   restoreHooks();
   restoreGate();
 });
@@ -205,6 +208,7 @@ import { POST } from "@/app/api/profile/summary/route";
 
 describe("POST /api/profile/summary", () => {
   beforeEach(() => {
+    fence = mockMemoryFence();
     restoreHooks = mockAllowedAuthenticatedBudget();
     restoreGate = mockModulePreservingReal("@/lib/api/plan-budget-gate", budgetGate, {
       requirePlanBudget: mockPlanGate,
@@ -327,6 +331,38 @@ describe("POST /api/profile/summary", () => {
     expect(res.status).toBe(400);
     expect(body).toEqual({ error: "Invalid profile generation request" });
     expect(mockGenerateText).not.toHaveBeenCalled();
+  });
+
+  test("Memory-off stops retrieval, generation and publication", async () => {
+    fence.permit.mockResolvedValue(null);
+    const response = await POST(
+      new Request("https://organic.invalid/api/profile/summary", { method: "POST", body: "{}" })
+    );
+    expect(response.status).toBe(503);
+    expect(mockSearchMemoriesForUser).not.toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(mockCreateProfileTreeRevision).not.toHaveBeenCalled();
+  });
+
+  test("a revoked generation cannot be published", async () => {
+    fence.current.mockResolvedValue(false);
+    const response = await POST(
+      new Request("https://organic.invalid/api/profile/summary", { method: "POST", body: "{}" })
+    );
+    expect(response.ok).toBe(false);
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(mockCreateProfileTreeRevision).not.toHaveBeenCalled();
+    expect(fence.stamp).not.toHaveBeenCalled();
+  });
+
+  test("a rejected source stamp withholds an in-flight result", async () => {
+    fence.stamp.mockResolvedValue(false);
+    const response = await POST(
+      new Request("https://organic.invalid/api/profile/summary", { method: "POST", body: "{}" })
+    );
+    expect(response.status).toBe(503);
+    expect(fence.stamp).toHaveBeenCalled();
+    expect(await response.text()).not.toContain(sampleTree.headline);
   });
 
   test("orchestrates planner, sections, review, revision, and returns a ProfileTree", async () => {

@@ -1,4 +1,3 @@
-import { createOwnerLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
 import "server-only";
 
 import type { GatewayProviderOptions } from "@ai-sdk/gateway";
@@ -6,12 +5,18 @@ import type { MemoryItemType } from "@/lib/schemas/memory";
 import type { ProfileSection, ProfileTree } from "@/lib/schemas/profileTree";
 import type { Usage } from "@/lib/rate-limit/llm-cost";
 import type { Json } from "@/lib/supabase/types";
+import type { MemoryFence } from "@/lib/memory/lifecycle/state";
 
-import { generateText, NoObjectGeneratedError, Output, parsePartialJson } from "ai";
 import { z } from "zod";
+import { generateText, NoObjectGeneratedError, Output, parsePartialJson } from "ai";
 
+import { guardMemoryDispatch } from "@/lib/memory/lifecycle/dispatch";
+import { memoryPermit, memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { formatMemoriesBlock } from "@/lib/knowledge/build-prompt";
+import { stampDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { createProfileTreeRevisionForCurrentUser } from "@/data/supabase/profiles";
 import { createLogger } from "@/lib/logger";
+import { createOwnerLlmBudgetHooks, budgetModelId } from "@/lib/plans/llm-budget-hooks";
 import { recordLlmCall } from "@/lib/llm/metrics";
 import { searchMemoriesForUser } from "@/lib/memory/operations";
 import { getModelCost } from "@/lib/rate-limit/llm-cost";
@@ -250,6 +255,7 @@ type GeneratedProfileSectionState =
 
 type ProfileGenerationBudget = {
   ownerId: string;
+  fence: MemoryFence;
   maxCostUsd: number;
   estimatedCostUsd: number;
   actualCostUsd: number;
@@ -311,9 +317,10 @@ function estimateCostUsd(model: string, inputTokens: number, outputTokens: numbe
   return usageCostUsd(model, { inputTokens, outputTokens });
 }
 
-function createBudget(ownerId: string): ProfileGenerationBudget {
+function createBudget(ownerId: string, fence: MemoryFence): ProfileGenerationBudget {
   return {
     ownerId,
+    fence,
     maxCostUsd: MAX_COST_USD,
     estimatedCostUsd: 0,
     actualCostUsd: 0,
@@ -370,19 +377,7 @@ function selectProfileMemories(memories: MemoryItemType[]): MemoryItemType[] {
 }
 
 function formatMemoriesForPrompt(memories: MemoryItemType[]): string {
-  if (!memories.length) return "No relevant stored memories found.";
-
-  return memories
-    .slice(0, BASELINE_MEMORY_PROMPT_LIMIT)
-    .map((memory, index) => {
-      const score = typeof memory.score === "number" ? memory.score.toFixed(3) : "unscored";
-
-      return `[Evidence ${index + 1} | id=${memory.id} | score=${score}]
-"""
-${memory.memory}
-"""`;
-    })
-    .join("\n\n");
+  return formatMemoriesBlock(memories, BASELINE_MEMORY_PROMPT_LIMIT);
 }
 
 async function getBaselineMemoryContext(userId: string): Promise<
@@ -582,8 +577,11 @@ async function callStructured<T>({
       operation: "profile-generation",
       route: "/api/profile/summary",
     });
+
+    if (!(await memoryStillCurrent(budget.ownerId, budget.fence)))
+      throw new Error("Memory changed during profile generation.");
     const shared = {
-      ...hooks,
+      ...guardMemoryDispatch(budget.ownerId, budget.fence, hooks),
       model,
       instructions,
       output: Output.object({
@@ -1168,7 +1166,8 @@ async function reviseProfileFromTreeReview({
         plan: sectionPlan,
         section,
         reviewScore: Math.max(review.score, 0.72),
-        originalScore: typeof previous?.reviewScore === "number" ? previous.reviewScore : review.score,
+        originalScore:
+          typeof previous?.reviewScore === "number" ? previous.reviewScore : review.score,
       };
 
       if (index >= 0) next[index] = revised;
@@ -1196,7 +1195,10 @@ export async function generateProfileFromMemory({
   email,
 }: GenerateProfileFromMemoryInput): Promise<GenerateProfileFromMemoryResult> {
   const emailDomain = email ? (email.split("@")[1] ?? "unknown") : "unknown";
-  const budget = createBudget(userId);
+  const fence = await memoryPermit(userId);
+
+  if (!fence) return { ok: false, status: 503, error: "Memory is off or unavailable." };
+  const budget = createBudget(userId, fence);
 
   try {
     const baselineMemoryContext = await getBaselineMemoryContext(userId);
@@ -1324,6 +1326,13 @@ export async function generateProfileFromMemory({
       publication.status === "active" && !publication.warnings.length
         ? "llm-generated"
         : "partial-generated";
+
+    if (!(await memoryStillCurrent(userId, fence)))
+      return {
+        ok: false,
+        status: 503,
+        error: "Memory changed during profile generation. Try again.",
+      };
     const revision = await createProfileTreeRevisionForCurrentUser({
       tree,
       source,
@@ -1339,6 +1348,16 @@ export async function generateProfileFromMemory({
 
       return { ok: false, status: 500, error: message };
     }
+
+    if (
+      !(await memoryStillCurrent(userId, fence)) ||
+      (publication.status === "active" && !(await stampDerivative(userId, "profile", tree, fence)))
+    )
+      return {
+        ok: false,
+        status: 503,
+        error: "Memory changed during profile generation. Try again.",
+      };
 
     if (publication.status === "failed") {
       return {

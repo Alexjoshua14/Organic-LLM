@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, useRef, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useRef, Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { nanoid } from "nanoid";
-import { useCallback } from "react";
 
 import Page from "@/components/layout/page";
 import { ChatThread } from "@/components/chat/chat-thread";
@@ -16,198 +16,45 @@ import {
 } from "@/components/third-party/ai-elements/conversation";
 import { ChatModel, DEFAULT_CHAT_MODEL } from "@/lib/schemas/chat";
 import { isClientPIIRedactionEnabled, redactUIMessages } from "@/lib/pii/redact";
-import { createLogger } from "@/lib/logger";
-import {
-  getTmpChat,
-  saveTmpChat,
-  RemyTmpChat,
-  cleanupExpiredTmpChats,
-} from "@/data/local/remy-chats";
+import { remyTranscript } from "@/lib/remy/transcript";
 
-const logger = createLogger("app/remy/tmp/page.tsx");
-
+// The old browser cache has no owner or lifecycle revision. Never replay it, even
+// for an authenticated visitor. This temporary conversation lasts only until unmount.
 function RemyTmpPageContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialMessage = searchParams.get("initialMessage");
-  const initialMessageSent = useRef(false);
-  const chatIdRef = useRef<string>(nanoid());
-  const [tmpChat, setTmpChat] = useState<RemyTmpChat | null>(null);
-  const tmpChatRef = useRef<RemyTmpChat | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
+  const [chatId] = useState(() => nanoid());
+  const initialDraft = useSearchParams().get("initialMessage") ?? undefined;
   const selectedModelRef = useRef<ChatModel>(DEFAULT_CHAT_MODEL);
-  const useWebSearchRef = useRef<boolean>(false);
-  const useMemoriesRef = useRef<boolean>(false);
+  const useWebSearchRef = useRef(false);
+  const useMemoriesRef = useRef(false);
 
-  // Load tmp chat from localStorage and cleanup expired chats
-  useEffect(() => {
-    const loadTmpChat = async () => {
-      try {
-        // Cleanup expired chats on load
-        await cleanupExpiredTmpChats();
-
-        const result = await getTmpChat();
-
-        if (result.data) {
-          setTmpChat(result.data);
-          tmpChatRef.current = result.data;
-          chatIdRef.current = result.data.id;
-        } else {
-          // Create new tmp chat
-          const newChat: RemyTmpChat = {
-            id: chatIdRef.current,
-            messages: [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            saved: false,
-          };
-
-          setTmpChat(newChat);
-          tmpChatRef.current = newChat;
-          await saveTmpChat(newChat);
-        }
-      } catch (err) {
-        logger.error("loadTmpChat", `Error: ${err}`);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadTmpChat();
-  }, []);
-
-  const { messages, sendMessage, id, stop, status, setMessages, addToolOutput } = useChat({
-    id: chatIdRef.current,
-    messages: tmpChat?.messages ?? [],
+  const { messages, sendMessage, stop, status, setMessages } = useChat({
+    id: chatId,
     transport: new DefaultChatTransport({
       api: "/api/ai/remy",
       prepareSendMessagesRequest({ messages, id }) {
-        // Check if we should persist to Supabase (after 2 messages)
-        // Use ref to get latest tmpChat state
-        const currentTmpChat = tmpChatRef.current;
-        const shouldPersist =
-          currentTmpChat?.saved || (messages.length >= 2 && !currentTmpChat?.saved);
+        const transcript = remyTranscript(messages, "client");
 
-        const messagesToSend = isClientPIIRedactionEnabled()
-          ? (redactUIMessages(
-              messages as Parameters<typeof redactUIMessages>[0]
-            ) as typeof messages)
-          : messages;
-
-        const req = {
+        return {
           body: {
-            messages: messagesToSend, // Send all messages in tmp mode
+            messages: isClientPIIRedactionEnabled() ? redactUIMessages(transcript) : transcript,
             id,
-            model: selectedModelRef.current,
-            webSearch: useWebSearchRef.current,
-            memory: useMemoriesRef.current,
-            persistToSupabase: shouldPersist, // Persist after 2 messages
-            isTmpChat: true, // Flag to indicate this is a tmp chat
+            memory: false,
+            persistToSupabase: false,
+            isTmpChat: true,
           },
         };
-
-        logger.log("chat", `Request being sent: ${JSON.stringify(req, null, 2)}`);
-
-        return req;
       },
     }),
-    onToolCall({ toolCall }) {
-      logger.log("chat", `TOOL_CALL ${JSON.stringify(toolCall, null, 2)}`);
-    },
-    onData: (data) => {
-      logger.log("chat", JSON.stringify(data, null, 2));
-    },
-    onFinish: async ({ messages }) => {
-      // Save to localStorage
-      if (tmpChat) {
-        const shouldSaveToSupabase = messages.length >= 2 && !tmpChat.saved;
-
-        const updatedChat: RemyTmpChat = {
-          ...tmpChat,
-          messages,
-          updatedAt: new Date().toISOString(),
-          saved: shouldSaveToSupabase, // Mark as saved if we have 2+ messages
-        };
-
-        await saveTmpChat(updatedChat);
-        setTmpChat(updatedChat);
-        tmpChatRef.current = updatedChat; // Update ref
-
-        // If we have 2+ messages and not saved yet, trigger save to Supabase
-        if (shouldSaveToSupabase) {
-          logger.log(
-            "onFinish",
-            `Chat has ${messages.length} messages, triggering save to Supabase`
-          );
-          // On next request, persistToSupabase will be true
-        }
-      }
-    },
   });
 
-  // Update tmpChat when messages change
-  useEffect(() => {
-    if (tmpChat && messages.length > 0) {
-      const updatedChat: RemyTmpChat = {
-        ...tmpChat,
-        messages,
-        updatedAt: new Date().toISOString(),
-      };
-
-      saveTmpChat(updatedChat);
-      setTmpChat(updatedChat);
-      tmpChatRef.current = updatedChat; // Update ref
-    }
-  }, [messages, tmpChat]);
-
-  // Send initial message if provided
-  useEffect(() => {
-    if (
-      initialMessage &&
-      !initialMessageSent.current &&
-      messages.length === 0 &&
-      status === "ready" &&
-      !isLoading
-    ) {
-      initialMessageSent.current = true;
-      sendMessage({ text: initialMessage });
-    }
-  }, [initialMessage, messages.length, status, sendMessage, isLoading]);
-
   const handleStop = useCallback(async () => {
-    stop();
-    setMessages((prevMessages) => {
-      const lastUserIndex = [...prevMessages].reverse().findIndex((msg) => msg.role === "user");
+    await stop();
+    setMessages((previous) => {
+      const index = previous.findLastIndex((message) => message.role === "user");
 
-      if (lastUserIndex === -1) {
-        return prevMessages;
-      }
-      const lastUserMsgIdx = prevMessages.length - 1 - lastUserIndex;
-      let newMessages = prevMessages.slice(0, lastUserMsgIdx);
-
-      if (
-        prevMessages[lastUserMsgIdx + 1] &&
-        prevMessages[lastUserMsgIdx + 1].role === "assistant"
-      ) {
-        newMessages = prevMessages.slice(0, lastUserMsgIdx);
-      } else {
-        newMessages = prevMessages.slice(0, lastUserMsgIdx);
-      }
-
-      return newMessages;
+      return index === -1 ? previous : previous.slice(0, index);
     });
   }, [stop, setMessages]);
-
-  if (isLoading) {
-    return (
-      <Page>
-        <div className="flex items-center justify-center h-full">
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </Page>
-    );
-  }
 
   return (
     <Page>
@@ -242,7 +89,15 @@ function RemyTmpPageContent() {
             <ChatThread messages={messages} status={status} />
             <ConversationScrollButton className="bottom-40" />
           </Conversation>
+          {/* Use the same isolated composer mode as the lab. No saved preferences,
+              thread references, draft routing or context-budget requests. */}
           <CoreInput
+            labPreview
+            hideWebMemorySpeechToggles
+            defaultMemories={false}
+            defaultWebSearch={false}
+            showContextBudget={false}
+            initialDraft={initialDraft}
             className="absolute bottom-1 md:bottom-4 px-4 sm:px-7 w-full"
             modelRef={selectedModelRef}
             sendMessage={sendMessage}
@@ -258,17 +113,21 @@ function RemyTmpPageContent() {
 }
 
 export default function RemyTmpPage() {
+  const { isLoaded, userId, sessionId } = useAuth();
+  const loading = (
+    <Page>
+      <div className="flex items-center justify-center h-full">
+        <p className="text-muted-foreground">Loading...</p>
+      </div>
+    </Page>
+  );
+
+  if (!isLoaded) return loading;
+  if (!userId) return <Page>Sign in to chat with Remy.</Page>;
+
   return (
-    <Suspense
-      fallback={
-        <Page>
-          <div className="flex items-center justify-center h-full">
-            <p className="text-muted-foreground">Loading...</p>
-          </div>
-        </Page>
-      }
-    >
-      <RemyTmpPageContent />
+    <Suspense fallback={loading}>
+      <RemyTmpPageContent key={sessionId ?? userId} />
     </Suspense>
   );
 }

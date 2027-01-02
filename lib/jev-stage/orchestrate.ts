@@ -1,15 +1,16 @@
 import "server-only";
 
 import type { JevSteering } from "./steering";
-import { ensureJevArcadiaOrchestratorThread } from "./arcadia-host";
-import { prepareJevStageStep } from "./step-completion";
+import type { ErgonTrackingSession } from "./ergon-tracking";
+import type { JevStageModelCallTrace } from "./schema";
 
 import { streamText, stepCountIs, tool, type ToolSet } from "ai";
 import { z } from "zod";
 
-import type { ErgonTrackingSession } from "./ergon-tracking";
+import { ensureJevArcadiaOrchestratorThread } from "./arcadia-host";
+import { prepareJevStageStep } from "./step-completion";
+import { isSavedMemoryTool } from "./memory-boundary";
 import { createStageErgonReadTools } from "./ergon-read";
-
 import {
   contextManifest,
   contextSegment,
@@ -20,14 +21,18 @@ import {
 import { JEV_STAGE_MODEL_MAX_STEPS, JEV_STAGE_RESPOND_INPUT_BUDGET_USD } from "./constants";
 import { maxOutputTokensForBudget, packMessagesForInputBudget } from "./budget";
 import { resolveRespondModel } from "./respond";
-import { cacheByProvider, finishModelCall, markFirstToken, replyAfterLastCorrection, startCallClock } from "./trace";
+import {
+  cacheByProvider,
+  finishModelCall,
+  markFirstToken,
+  replyAfterLastCorrection,
+  startCallClock,
+} from "./trace";
 import { hopStep, traceToolSet, type JevHopSignal } from "./trace-events";
-import type { JevStageModelCallTrace } from "./schema";
 
 import { computeUsageCostUsd } from "@/lib/rate-limit/llm-cost";
-
 import { createLlmBudgetHooks } from "@/lib/plans/llm-budget-hooks";
-import { createMemorySearchTool, createWebSearchTool } from "@/lib/llm/llm-tool-kit";
+import { createWebSearchTool } from "@/lib/llm/llm-tool-kit";
 import { createMultitaskTurnDeps } from "@/lib/llm/subagents/orchestrator/multitask-turn-deps";
 import {
   ORCHESTRATOR_TOOL_INSTRUCTIONS,
@@ -57,7 +62,7 @@ You have Stage context and Arcadia Multiagent tools (${ORCHESTRATOR_TOOL_INSTRUC
 
 When to answer yourself (no specialists):
 - Short clarifications, greetings, status checks
-- A single lookup you can finish with memory_search or web_search
+- A single lookup you can finish with web_search
 - One coherent explanation that fits one reply
 
 When to dispatch specialists (dispatch_subagent):
@@ -165,7 +170,6 @@ export async function streamJevOrchestrate(args: {
   const specialists: StageSubagentAssignment[] = [];
   let text = "";
 
-  const memory = args.settings?.memory !== false ? createMemorySearchTool(args.ownerId) : null;
   const web =
     args.settings?.webSearch !== false
       ? createWebSearchTool({ maxNumResults: 3, sbUserId: args.ownerId })
@@ -180,7 +184,6 @@ export async function streamJevOrchestrate(args: {
 
   const stageTools: ToolSet = {
     ...ergonTools,
-    ...(memory ? { memory_search: memory } : {}),
     ...(web ? { web_search: web } : {}),
     update_summary: tool({
       description: "Update the durable Stage thread summary.",
@@ -250,11 +253,22 @@ export async function streamJevOrchestrate(args: {
       specialists.push(assignment);
       args.onSpecialists?.([...specialists]);
     });
-    instructions = [JEV_STAGE_ORCHESTRATOR_SYSTEM, ...((multitask?.systemFragments ?? [])), merged.toolInstructions]
+    instructions = [
+      JEV_STAGE_ORCHESTRATOR_SYSTEM,
+      ...(multitask?.systemFragments ?? []),
+      merged.toolInstructions,
+    ]
       .filter(Boolean)
       .join("\n\n");
   } else {
-    logger.warn("streamJevOrchestrate", "No Arcadia host thread; orchestrate has no dispatch_subagent");
+    logger.warn(
+      "streamJevOrchestrate",
+      "No Arcadia host thread; orchestrate has no dispatch_subagent"
+    );
+  }
+
+  for (const name of Object.keys(tools)) {
+    if (isSavedMemoryTool(name)) delete tools[name];
   }
 
   args.onHop?.({ kind: "start", model });

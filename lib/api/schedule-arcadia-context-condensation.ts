@@ -8,6 +8,7 @@ const logger = createLogger("lib/api/schedule-arcadia-context-condensation.ts");
 export type ScheduleArcadiaContextCondensationParams = {
   chatId: string;
   modelId: string;
+  memoryGeneration?: number;
 };
 
 /**
@@ -25,6 +26,6 @@ export function scheduleArcadiaContextCondensation(
   });
 
   after(async () => {
-    await runArcadiaContextCondensation({ chatId, modelId });
+    await runArcadiaContextCondensation(params);
   });
 }

@@ -31,6 +31,23 @@ Two systems. Do not stretch one into the other.
 Event mise stays as-is. Recipes in the prep library are first-class and reusable. Event
 recipes are **not** auto-imported into that library.
 
+## Conversation and personal memory
+
+The dedicated Remy API uses the current conversation and meal tools. It disables
+personal memory for every turn. The former hosted Mem0 integration cannot share
+Organic’s consent, correction and erasure checks, so Remy no longer reads from it
+or sends it transcripts. This change does not erase records already held there.
+
+The planner dock and full-page threads still save conversations. When reopening
+one, Remy keeps visible turns and validated meal results. It excludes old memory
+events, unrelated tools, model reasoning and provider metadata.
+
+Temporary Remy chats live in the signed-in page session. Remy ignores the old
+unscoped browser cache and skips thread reads and saves, even if an older client
+also requests persistence. Event plans in temporary chat are transient. The
+separate weekly planner and recipe library still persist changes through
+`prep_plan`. A URL-provided starting message becomes an editable draft.
+
 ## One recipe card, extended
 
 There is a single card type. Do not add a `PrepRecipeCard` or a parallel Zod card.

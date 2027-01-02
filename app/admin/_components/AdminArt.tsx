@@ -119,6 +119,16 @@ function Columns() {
   );
 }
 
+function Comparison() {
+  return (
+    <>
+      <path className={styles.stroke} d="M24 22v56M24 78h112M24 60l30-34 43 28 38-30" />
+      <path className={styles.lumen} d="M24 67l30-13 43-28 38 20" />
+      <circle className={styles.lumenFill} cx={97} cy={26} r={5} />
+    </>
+  );
+}
+
 function Pulse() {
   return (
     <>
@@ -148,6 +158,7 @@ const ART: Record<string, () => React.JSX.Element> = {
   performance: Gauge,
   "thread-reference-performance": Waterfall,
   "memory-quality": Graph,
+  "memory-evals": Comparison,
   usage: Columns,
   heartbeats: Pulse,
   invites: Envelope,

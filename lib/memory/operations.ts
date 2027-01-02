@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 /**
  * Memory operations — single public server API for memory.
@@ -21,17 +21,13 @@ import {
   searchMemories as storeSearchMemories,
   getAllMemories as storeGetAllMemories,
   getMemoryById as storeGetMemoryById,
-  deleteMemory as storeDeleteMemory,
-  wipeMemory as storeWipeMemory,
+  getArchiveTarget as storeGetArchiveTarget,
+  archiveMemory as storeArchiveMemory,
+  archiveAllMemories as storeArchiveAllMemories,
   addLatestMessagesToMemory as storeAddLatestMessagesToMemory,
   addMemory as storeAddMemory,
 } from "./store";
-import {
-  inferMemoryQualitySource,
-  memoryTextMetrics,
-  recordIngestEventsForResults,
-  recordMemoryEvent,
-} from "./quality-events";
+import { inferMemoryQualitySource, recordIngestEventsForResults } from "./quality-events";
 
 import { confirmWrite, pendingReceipt, type WriteReceipt } from "@/lib/llm/write-receipts";
 import { publicMemoryFailure } from "@/lib/memory/memory-store-failure";
@@ -136,7 +132,8 @@ export async function searchMemoriesForUser(
 export async function addLatestMessagesToMemoryForUser(
   userId: string,
   messages: UIMessage[],
-  chatId?: string
+  chatId?: string,
+  generation?: number
 ): Promise<Result<SearchResultType, string>> {
   try {
     if (!userId) {
@@ -149,7 +146,7 @@ export async function addLatestMessagesToMemoryForUser(
       return { data: null, error: limitResult.error ?? "Too many memory add requests" };
     }
 
-    const result = await storeAddLatestMessagesToMemory(messages, userId, chatId);
+    const result = await storeAddLatestMessagesToMemory(messages, userId, chatId, generation);
     const validated = validateSearchResult(result);
 
     if (validated.data?.results?.length) {
@@ -187,7 +184,7 @@ async function confirmVerbatimMemory(
     store: "memory",
     id,
     read: async () => {
-      const row = await storeGetMemoryById(id);
+      const row = await storeGetMemoryById(id, userId);
 
       // Mem0 promotes payload.userId to the top level at runtime. Its MemoryItem type and
       // our parsed schema omit it. Never fall back to metadata or distinguish a foreign id.
@@ -212,6 +209,9 @@ export async function addMemoryForUser(
     infer?: boolean;
     /** Check a single infer-off write against its stored, possibly redacted text. */
     verifyVerbatim?: boolean;
+    generation?: number;
+    sourceMessageId?: string;
+    sourceCallId?: string;
   }
 ): Promise<Result<SearchResultType, string> & { receipt?: WriteReceipt }> {
   try {
@@ -251,6 +251,9 @@ export async function addMemoryForUser(
     const result = await storeAddMemory(params.messages, userId, {
       metadata: params.metadata,
       infer: params.infer,
+      generation: params.generation,
+      sourceMessageId: params.sourceMessageId,
+      sourceCallId: params.sourceCallId,
     });
     const validated = validateSearchResult(result);
 
@@ -446,69 +449,56 @@ export async function getCurrentUserMemoriesBySearch(
   }
 }
 
-/**
- * Server-only delete for the current user. Verifies the memory belongs to the
- * current user (via scoped getAll) before calling Mem0 delete. Use this from
- * the UI instead of deleteMemory.
- */
+/** Compatibility name for older cards and Delphi Undo. Erasure requires the confirmed lifecycle API. */
 export async function deleteMemoryForCurrentUser(
-  memoryId: string
+  memoryId: string,
+  revision?: number
+): Promise<Result<boolean, string>> {
+  const owner = await getCurrentUserMem0UserId();
+
+  if (!owner.data) return { data: null, error: owner.error ?? "Not signed in" };
+
+  return archiveMemoryForUser(owner.data, memoryId, revision);
+}
+
+export async function archiveMemoryForUser(
+  owner: string,
+  memoryId: string,
+  expectedRevision?: number,
+  dmzEntryId?: string
 ): Promise<Result<boolean, string>> {
   try {
-    const userIdResult = await getCurrentUserMem0UserId();
+    const limit = await checkMemoryDeleteLimit(owner);
 
-    if (userIdResult.error || userIdResult.data === null) {
-      return { data: null, error: userIdResult.error ?? "Not signed in" };
-    }
+    if (!limit.success) return { data: null, error: limit.error ?? "Too many requests" };
+    const id = typeof memoryId === "string" ? memoryId.trim() : "";
 
-    const limitResult = await checkMemoryDeleteLimit(userIdResult.data);
+    if (!id || id.length > 256) return { data: null, error: "Invalid memory ID" };
+    const row = await storeGetArchiveTarget(id, owner);
 
-    if (!limitResult.success) {
-      return { data: null, error: limitResult.error ?? "Too many requests" };
-    }
-
-    const trimmedId = typeof memoryId === "string" ? memoryId.trim() : "";
-
-    if (!trimmedId || trimmedId.length > 256) {
-      return { data: null, error: "Invalid memory ID" };
-    }
-
-    const owned = await storeGetAllMemories(userIdResult.data);
-    const memoryRow = owned.results?.find((m) => m.id === trimmedId);
-    const belongsToUser = Boolean(memoryRow);
-
-    if (!belongsToUser) {
+    if (!row || row.id !== id || row.userId !== owner)
       return { data: null, error: "Memory not found" };
-    }
 
-    const ok = await storeDeleteMemory(trimmedId);
+    const { revision } = row;
 
-    if (ok && memoryRow?.memory) {
-      const metrics = memoryTextMetrics(memoryRow.memory);
+    if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      (expectedRevision !== undefined && expectedRevision !== revision) ||
+      (dmzEntryId !== undefined && (!dmzEntryId || row.dmzEntryId !== dmzEntryId))
+    )
+      return { data: null, error: "Memory changed. Refresh and try again." };
 
-      await recordMemoryEvent({
-        userId: userIdResult.data,
-        event: "delete",
-        source: inferMemoryQualitySource(memoryRow.metadata as Record<string, unknown> | undefined),
-        memoryId: trimmedId,
-        charCount: metrics.charCount,
-        wordCount: metrics.wordCount,
-      });
-    }
-
-    return { data: ok, error: null };
-  } catch (error) {
     return {
-      data: null,
-      error: publicMemoryFailure(error),
+      data: await storeArchiveMemory(id, owner, revision),
+      error: null,
     };
+  } catch (error) {
+    return { data: null, error: publicMemoryFailure(error) };
   }
 }
 
-/**
- * Server-only wipe for the current user. Resolves the current user and wipes
- * all their memories. Use this from the UI for the "wipe memory" button.
- */
+/** Compatibility for old internal bulk callers. This action archives and never purges. */
 export async function wipeMemoryForCurrentUser(): Promise<Result<boolean, string>> {
   try {
     const userIdResult = await getCurrentUserMem0UserId();
@@ -523,7 +513,7 @@ export async function wipeMemoryForCurrentUser(): Promise<Result<boolean, string
       return { data: null, error: limitResult.error ?? "Too many requests" };
     }
 
-    const ok = await storeWipeMemory(userIdResult.data);
+    const ok = await storeArchiveAllMemories(userIdResult.data);
 
     return { data: ok, error: null };
   } catch (error) {

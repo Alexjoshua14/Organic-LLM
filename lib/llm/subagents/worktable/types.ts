@@ -92,7 +92,7 @@ export const WorktableItemInputSchema = z.object({
   kind: z
     .enum(WORKTABLE_ITEM_KINDS)
     .describe(
-      "note: your own text. user_message: the user's words from this thread. subagent_output: one reply from a subagent's thread, frozen now. live_subagent_output: a subagent's latest reply, fetched fresh every time the bundle is sent. memory: a relevant saved memory."
+      "note: your own text. user_message: the user's words from this thread. subagent_output: one reply from a subagent's thread, frozen now. live_subagent_output: a subagent's latest reply, fetched fresh every time the bundle is sent. For saved memories use a memory:<id> shorthand reference instead of inline text."
     ),
   label: z
     .string()
@@ -104,7 +104,7 @@ export const WorktableItemInputSchema = z.object({
     .max(WORKTABLE_LIMITS.sourceChars)
     .optional()
     .describe(
-      "note/memory: the text. user_message: an exact quote from one of the user's messages in this thread; omit to use the latest user message in full."
+      "note: the text. user_message: an exact quote from one of the user's messages in this thread; omit to use the latest user message in full."
     ),
   agentId: z
     .string()

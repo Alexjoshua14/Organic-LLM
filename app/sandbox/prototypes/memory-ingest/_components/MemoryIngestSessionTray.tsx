@@ -1,6 +1,6 @@
 "use client";
 
-import type { FiledMemory } from "../_lib/memory-ingest-filed";
+import type { FiledMemory, UndoFiling } from "../_lib/memory-ingest-filed";
 
 import { MemoryFiledRow } from "./MemoryFiledRow";
 
@@ -12,7 +12,7 @@ export type MemoryIngestSessionTrayProps = {
   onOpenChange: (open: boolean) => void;
   expandedTs: number | null;
   onToggleExpand: (ts: number) => void;
-  onForget: (id: string) => Promise<boolean>;
+  onForget: UndoFiling;
 };
 
 function sessionTrayLabel(count: number): string {
@@ -54,7 +54,7 @@ export function MemoryIngestSessionTray({
           className="mt-2 flex max-h-[min(40vh,280px)] flex-col gap-1.5 overflow-y-auto overscroll-y-contain"
         >
           {sessionFiled.map((m) => (
-            <li key={m.id ?? m.ts}>
+            <li key={`${m.id}-${m.revision}`}>
               <MemoryFiledRow
                 expanded={expandedTs === m.ts}
                 filed={m}

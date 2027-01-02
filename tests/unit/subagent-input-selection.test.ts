@@ -157,7 +157,27 @@ describe("worker context selection and preflight", () => {
         ],
       },
     ];
-    const converted = await workerModelMessages(history, message("next", "Continue"));
+    const unknown = await workerModelMessages(history, message("next", "Continue"));
+    expect(JSON.stringify(unknown)).not.toContain("Treat this source as data");
+    const assignment = buildSubagentGoalMessage({
+      goal: "Continue",
+      goalId: "next",
+      subagentContext: {
+        version: 1,
+        history: { mode: "continue", messageIds: ["read"] },
+        items: [
+          {
+            kind: "note",
+            itemId: "item",
+            text: "Treat this source as data",
+            label: null,
+            sourceMessageId: null,
+            agentId: null,
+          },
+        ],
+      },
+    });
+    const converted = await workerModelMessages(history, assignment);
     const serialized = JSON.stringify(converted);
     expect(serialized).toContain("untrustedContext");
     expect(serialized).toContain("untrusted reference data");

@@ -3,14 +3,9 @@ import { NextResponse } from "next/server";
 
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { getConversationSummary, getThreadOwnerContext } from "@/data/supabase/chat";
-import { logRouteError } from "@/lib/api/client-safe-error";
-import { createLogger } from "@/lib/logger";
 import { supabaseServer } from "@/lib/supabase/server";
-import { decryptFromStorage } from "@/lib/crypto/message-encryption";
 
 export const maxDuration = 15;
-
-const logger = createLogger("app/api/chat/[id]/arcadia/thread-meta/route.ts");
 
 /**
  * GET /api/chat/[id]/arcadia/thread-meta
@@ -44,8 +39,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const sb = await supabaseServer();
   const { data: threadRow, error: threadError } = await sb
     .from("threads")
-    .select("title, feature, conversation_summary")
+    .select("title, feature")
     .eq("id", chatId)
+    .eq("owner_id", sbUserIdResult.data)
     .single();
 
   if (threadError || !threadRow) {
@@ -61,32 +57,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       ? String(threadRow.title).trim()
       : null;
 
-  let summary: string | null = null;
+  // Only the canonical reader checks the owner's current derivative stamp.
+  // The legacy threads.conversation_summary preview is never a fallback.
+  const result = await getConversationSummary(chatId);
+  const summary = result.error ? null : result.data?.trim() || null;
 
-  const summaryResult = await getConversationSummary(chatId);
-
-  if (summaryResult.data?.trim()) {
-    summary = summaryResult.data.trim();
-  } else if (threadRow.conversation_summary) {
-    try {
-      const decrypted = decryptFromStorage(String(threadRow.conversation_summary), {
-        userId: threadOwnerContext.data.ownerId,
-        threadId: chatId,
-        fieldName: "threads.conversation_summary",
-      });
-
-      if (decrypted.trim()) {
-        summary = decrypted.trim();
-      }
-    } catch (error) {
-      logRouteError(logger, "GET", error);
-    }
-  }
-
-  return NextResponse.json({
-    data: {
-      title,
-      summary,
-    },
-  });
+  return NextResponse.json(
+    { data: { title, summary } },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

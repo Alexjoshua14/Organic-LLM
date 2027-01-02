@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { CHAT_EXPERIENCES } from "@/lib/chat/chat-experience";
 import { ChatEffortLevelSchema, type ChatEffortLevel } from "@/lib/schemas/chat-effort";
-import { ChatModelSchema } from "@/lib/schemas/chat";
+import { ChatGenerationModelSchema } from "@/lib/schemas/chat";
 
 const QueueExperienceSchema = z.enum(CHAT_EXPERIENCES);
 
@@ -29,7 +29,7 @@ export const OPEN_QUEUE_STATUSES: MessageSendQueueStatus[] = [
 ];
 
 export const MessageSendQueuePayloadSchema = z.object({
-  model: ChatModelSchema.optional(),
+  model: ChatGenerationModelSchema.optional(),
   effort: ChatEffortLevelSchema.optional(),
   webSearch: z.boolean().optional(),
   memory: z.boolean().optional(),
@@ -71,6 +71,8 @@ export type MessageSendQueueRow = {
   body: string;
   /** Internal heartbeat cause is never accepted by the public enqueue schema. */
   payload: MessageSendQueuePayload & {
+    /** Set at admission, never read from the client schema. Older jobs run without memory. */
+    memoryGeneration?: number;
     heartbeatMessageId?: string;
     subagentRun?: Omit<WorkerGoal, "goal"> & SubagentRunSettings;
   };

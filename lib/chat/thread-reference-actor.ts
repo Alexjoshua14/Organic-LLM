@@ -2,9 +2,16 @@ import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getSupabaseUserId } from "@/data/supabase/profiles";
 
-export async function threadReferenceActor(): Promise<string | null> {
+export async function threadReferenceAccount() {
   const { userId } = await auth();
   if (!userId) return null;
   const profile = await getSupabaseUserId(userId);
-  return profile.error ? null : profile.data;
+
+  if (profile.error || !profile.data) return null;
+
+  return { clerkUserId: userId, sbUserId: profile.data };
+}
+
+export async function threadReferenceActor(): Promise<string | null> {
+  return (await threadReferenceAccount())?.sbUserId ?? null;
 }

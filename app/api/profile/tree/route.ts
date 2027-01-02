@@ -4,10 +4,12 @@ import { z } from "zod";
 
 import {
   getProfileTreeForCurrentUser,
+  getSupabaseUserId,
   patchProfileTreeFieldsForCurrentUser,
   upsertProfileTreeForCurrentUser,
 } from "@/data/supabase/profiles";
 import { clientErrorJson, logRouteError } from "@/lib/api/client-safe-error";
+import { eligibleDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { createLogger } from "@/lib/logger";
 import { checkProfileTreeEditLimit } from "@/lib/rate-limit/profile";
 import { ProfileTreeSchema } from "@/lib/schemas/profileTree";
@@ -23,7 +25,7 @@ const PatchProfileTreeSchema = z
 
 const logger = createLogger("app/api/profile/tree/route.ts");
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await auth();
 
   if (!user?.userId) {
@@ -36,7 +38,28 @@ export async function GET() {
     return NextResponse.json({ error: "Failed to load profile tree" }, { status: 500 });
   }
 
-  return NextResponse.json({ data: result.data });
+  const snapshot = result.data;
+  const headers = { "Cache-Control": "private, no-store" };
+
+  if (!snapshot?.tree || snapshot.source === "tailored-seed")
+    return NextResponse.json({ data: snapshot }, { headers });
+
+  // A saved projection remains inspectable by its owner. Never present it as current
+  // (or send its contents by default) when its generation can no longer be verified.
+  const owner = await getSupabaseUserId(user.userId);
+
+  if (owner.error || !owner.data)
+    return NextResponse.json({ error: "Profile unavailable" }, { status: 503, headers });
+  const current = await eligibleDerivative(owner.data, "profile", snapshot.tree);
+  const inspect = new URL(request.url).searchParams.get("view") === "saved";
+
+  return NextResponse.json(
+    {
+      data: current || inspect ? snapshot : null,
+      previous: !current,
+    },
+    { headers }
+  );
 }
 
 export async function POST(req: Request) {

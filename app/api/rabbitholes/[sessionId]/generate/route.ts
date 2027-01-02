@@ -5,6 +5,7 @@ import { getSupabaseUserId } from "@/data/supabase/profiles";
 import { clientErrorJson, logRouteError } from "@/lib/api/client-safe-error";
 import { createLogger } from "@/lib/logger";
 import { checkRabbitHoleNodeLimit } from "@/lib/rate-limit/llm";
+import { memoryPermit } from "@/lib/memory/lifecycle/authority";
 import { scheduleNodeGeneration } from "@/lib/rabbit-holes/scheduleNodeGeneration";
 import { requirePlanBudget } from "@/lib/api/plan-budget-gate";
 
@@ -12,7 +13,7 @@ export const maxDuration = 300;
 
 const logger = createLogger("app/api/rabbitholes/[sessionId]/generate/route.ts");
 
-type Body = { nodeId?: string; session?: string };
+type Body = { nodeId?: string; session?: string; memoryEnabled?: boolean };
 
 /**
  * POST /api/rabbitholes/[sessionId]/generate
@@ -65,7 +66,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ session
   const session = typeof body?.session === "string" ? body.session : undefined;
 
   try {
+    const memory = await memoryPermit(
+      sbUserId,
+      body.memoryEnabled === undefined || body.memoryEnabled === true
+    );
     const { jobId } = await scheduleNodeGeneration({
+      ownerId: sbUserId,
+      memoryGeneration: memory?.generation ?? null,
       sessionId,
       nodeId,
       serializedSession: session,

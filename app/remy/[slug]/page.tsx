@@ -3,7 +3,7 @@ import { UIMessage } from "ai";
 import Page from "@/components/layout/page";
 import { Chat } from "@/components/chat/chat";
 import { loadChat } from "@/lib/chat/chat-store";
-import { getNMessages } from "@/data/supabase/chat";
+import { remyTranscript } from "@/lib/remy/transcript";
 import { Thread } from "@/lib/schemas/chat";
 import { createLogger } from "@/lib/logger";
 
@@ -30,11 +30,12 @@ export default async function RemyPage({
       throw chatDataRes.error;
     }
 
-    chatData = chatDataRes.data;
-
-    getNMessages(chatId, 5);
-  } catch (err) {
-    logger.error("RemyPage", `Error while loading chat: ${err}`);
+    chatData = {
+      thread: chatDataRes.data.thread,
+      messages: remyTranscript(chatDataRes.data.messages, "server"),
+    };
+  } catch {
+    logger.error("RemyPage", "Failed to load chat");
 
     return <div>Chat creation failed</div>;
   }
@@ -42,7 +43,7 @@ export default async function RemyPage({
   return (
     <Page>
       <div className="max-w-[calc(100dvw-2rem)] md:max-w-[calc(100dvw-18rem)] lg:max-w-4xl w-full h-full">
-        <Chat chatData={chatData} initialMessage={initialMessage} persona="remy" />
+        <Chat chatData={chatData} initialDraft={initialMessage} persona="remy" />
       </div>
     </Page>
   );

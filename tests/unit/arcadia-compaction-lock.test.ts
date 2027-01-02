@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as ai from "ai";
+import { mockMemoryFence, initialFence } from "../helpers/memory-fence";
 
 import * as chat from "@/data/supabase/chat";
 import { runArcadiaManualCompaction } from "@/lib/api/run-arcadia-manual-compaction";
@@ -15,6 +16,7 @@ type Row = Record<string, unknown>;
 const threadId = "00000000-0000-4000-8000-000000000001";
 const ownerId = "synthetic-owner";
 const draft = {
+  fence: initialFence,
   ownerId,
   summaryText: "Keep the telescope calibration.",
   summaryTokens: 7,
@@ -114,15 +116,26 @@ async function acquire() {
 
 describe("Arcadia compaction lease and encrypted mirrors", () => {
   let db: ReturnType<typeof fakeDatabase>;
+  let fence: ReturnType<typeof mockMemoryFence>;
   const originalSecret = process.env.ORGANIC_LLM_ROOT_SECRET;
 
   beforeEach(() => {
     process.env.ORGANIC_LLM_ROOT_SECRET ??= "test-root-secret";
+    fence = mockMemoryFence();
     db = fakeDatabase();
   });
   afterEach(() => {
+    fence.restore();
     db.restore();
     if (originalSecret === undefined) delete process.env.ORGANIC_LLM_ROOT_SECRET;
+  });
+
+  test("a generation change stops a pending summary and preview", async () => {
+    const claim = await acquire();
+    fence.current.mockResolvedValue(false);
+    expect(await saveArcadiaSummary({ claim, ...draft })).toBe("failed");
+    expect(db.state.mirrorWrites).toBe(0);
+    expect(fence.stamp).not.toHaveBeenCalled();
   });
 
   test("first insert and later conditional claim each admit one concurrent caller", async () => {
@@ -264,14 +277,25 @@ describe("Arcadia compaction lease and encrypted mirrors", () => {
           await claim.release();
         }
 
-        expect(await regenerateChatSummary(threadId)).toMatchObject({ data: generated, error: null });
+        expect(await regenerateChatSummary(threadId)).toMatchObject({
+          data: generated,
+          error: null,
+        });
         expect(db.state.row).toMatchObject({ status: "idle", last_summarized_message_id: marker });
-        expect(decryptFromStorage(String(db.state.row?.summary_text), {
-          userId: ownerId, threadId, fieldName: "thread_summaries.summary_text",
-        })).toBe(generated);
-        expect(decryptFromStorage(String(db.state.thread.conversation_summary), {
-          userId: ownerId, threadId, fieldName: "threads.conversation_summary",
-        })).toBe(generated);
+        expect(
+          decryptFromStorage(String(db.state.row?.summary_text), {
+            userId: ownerId,
+            threadId,
+            fieldName: "thread_summaries.summary_text",
+          })
+        ).toBe(generated);
+        expect(
+          decryptFromStorage(String(db.state.thread.conversation_summary), {
+            userId: ownerId,
+            threadId,
+            fieldName: "threads.conversation_summary",
+          })
+        ).toBe(generated);
       }
       expect(generate).toHaveBeenCalledTimes(2);
     });
@@ -280,8 +304,9 @@ describe("Arcadia compaction lease and encrypted mirrors", () => {
       db.state.thread.feature = "aion";
       const generate = mockGeneration();
 
-      expect(await runArcadiaManualCompaction({ chatId: threadId, modelId: "synthetic" }))
-        .toMatchObject({ status: "noop" });
+      expect(
+        await runArcadiaManualCompaction({ chatId: threadId, modelId: "synthetic" })
+      ).toMatchObject({ status: "noop" });
       expect(generate).not.toHaveBeenCalled();
       expect(await updateChatSummary(threadId)).toMatchObject({ data: generated, error: null });
       expect(db.state.row).toMatchObject({ status: "idle", last_summarized_message_id: null });

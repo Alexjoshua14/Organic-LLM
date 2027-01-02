@@ -34,7 +34,7 @@ describe("Stage Mira assignment", () => {
     });
   });
 
-  test("keeps ordinary workers free of Mira agentId", () => {
+  test("keeps ordinary workers free of saved memory and Mira agentId", () => {
     const state = assignStageSubagents(
       emptyStageState(),
       [{ name: "Researcher", goal: "Compare options" }],
@@ -43,7 +43,7 @@ describe("Stage Mira assignment", () => {
 
     expect(state.subagents![0]).toMatchObject({
       name: "Researcher",
-      memory: true,
+      memory: false,
       webSearch: true,
     });
     expect(state.subagents![0].agentId).toBeUndefined();
@@ -169,12 +169,14 @@ describe("Stage Mira Ergon runtime", () => {
     expect(state.messages.at(-1)?.text).toContain("Connect it in Settings");
   });
 
-  test("generic workers never request Ergon tools", async () => {
+  test("a legacy queued worker cannot request saved memory or Ergon tools", async () => {
     state = assignStageSubagents(state, [{ name: "Researcher", goal: "Outline options" }]);
     const job = state.subagents![0];
 
+    job.memory = true;
     await runStageSubagent({ ownerId: ERGON_TEST_OWNER, clerkUserId: "clerk" }, job);
 
+    expect(lastTools).not.toHaveProperty("search_memories");
     expect(createErgon).not.toHaveBeenCalled();
     expect(lastTools).not.toHaveProperty("ergon_get_issue_brief");
     expect(state.subagents![0].status).toBe("done");

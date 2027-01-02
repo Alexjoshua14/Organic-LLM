@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 
 import { convertToModelMessages, getToolOrDynamicToolName, isToolUIPart } from "ai";
 
+import { withoutAssignmentMemories } from "@/lib/llm/subagents/threads/memory-context";
 import { withoutSignedThinking } from "@/lib/llm/signed-thinking";
 
 const UNCONFIRMED_TOOL_RESULT =
@@ -16,7 +17,7 @@ export async function convertChatModelMessages(messages: UIMessage[]) {
   const lastUserIndex = messages.findLastIndex(({ role }) => role === "user");
 
   const modelMessages = await convertToModelMessages(
-    messages.map((message, index) =>
+    messages.map(withoutAssignmentMemories).map((message, index) =>
       message.role !== "assistant" || index >= lastUserIndex
         ? message
         : {

@@ -1,9 +1,12 @@
 import "server-only";
 
 import type { ArcadiaCompactionLease } from "@/lib/chat/arcadia-compaction-lock";
+import type { MemoryFence } from "@/lib/memory/lifecycle/state";
 
 import { updateConversationSummary } from "@/data/supabase/chat";
 import { encryptForStorage } from "@/lib/crypto/message-encryption";
+import { memoryStillCurrent } from "@/lib/memory/lifecycle/authority";
+import { stampDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("lib/chat/save-arcadia-summary.ts");
@@ -16,12 +19,14 @@ const logger = createLogger("lib/chat/save-arcadia-summary.ts");
  */
 export async function saveArcadiaSummary({
   claim,
+  fence,
   ownerId,
   summaryText,
   summaryTokens,
   lastMessageId,
 }: {
   claim: ArcadiaCompactionLease;
+  fence: MemoryFence;
   ownerId: string;
   summaryText: string;
   summaryTokens: number;
@@ -31,6 +36,7 @@ export async function saveArcadiaSummary({
   if (!summaryText.trim() || lastMessageId === "") return "failed";
 
   try {
+    if (!(await memoryStillCurrent(ownerId, fence))) return "failed";
     const encrypted = encryptForStorage(summaryText, {
       userId: ownerId,
       threadId: claim.chatId,
@@ -43,7 +49,8 @@ export async function saveArcadiaSummary({
       last_summarized_at: new Date().toISOString(),
     });
 
-    if (!saved) return "failed";
+    if (!saved || !(await stampDerivative(ownerId, `summary:${claim.chatId}`, summaryText, fence)))
+      return "failed";
   } catch {
     return "failed";
   }

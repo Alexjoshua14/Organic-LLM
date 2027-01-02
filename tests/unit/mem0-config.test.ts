@@ -8,7 +8,7 @@ mock.module("@/config/memory-qdrant-client", () => ({
 /** Stable mock URL — mem0-config should wire this into embedder.config.url. */
 const MOCK_OLLAMA_URL = "https://ollama.example.com";
 
-test("Vercel history avoids filesystem writes while local history keeps SDK defaults", async () => {
+test("memory has no secondary SQLite history on Vercel or a persistent host", async () => {
   const saved = process.env.VERCEL;
   const { createMem0Config } = await import("@/config/mem0-config");
 
@@ -18,7 +18,9 @@ test("Vercel history avoids filesystem writes while local history keeps SDK defa
     expect(deployed.historyDbPath).toBe(":memory:");
     expect(deployed.vectorStore.provider).toBe("qdrant");
     delete process.env.VERCEL;
-    expect(createMem0Config().historyDbPath).toBeUndefined();
+    expect(deployed.disableHistory).toBe(true);
+    expect(createMem0Config().historyDbPath).toBe(":memory:");
+    expect(createMem0Config().disableHistory).toBe(true);
   } finally {
     if (saved === undefined) delete process.env.VERCEL;
     else process.env.VERCEL = saved;

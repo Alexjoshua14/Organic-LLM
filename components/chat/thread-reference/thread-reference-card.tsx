@@ -1,55 +1,92 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Mic, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ThreadReference } from "@/lib/chat/thread-reference";
+import { subscribeMemoryChange } from "@/components/memory/memory-change";
 import { useVoiceSessionOptional } from "@/components/voice/voice-session-provider";
 
 /** Compact source chip: the UUID remains the canonical payload, never the generated label. */
-export function ThreadReferenceCard({ id, onRemove }: { id: string; onRemove?: () => void }) {
-  const [reference, setReference] = useState<ThreadReference | null>(null);
+export function ThreadReferenceCard({
+  id,
+  memoryEnabled = false,
+  onRemove,
+}: {
+  id: string;
+  memoryEnabled?: boolean;
+  onRemove?: () => void;
+}) {
+  const [loaded, setLoaded] = useState<ThreadReference | null>(null);
   const [failed, setFailed] = useState(false);
   const [voicePending, setVoicePending] = useState(false);
+  const request = useRef<AbortController | null>(null);
   const voice = useVoiceSessionOptional();
+  const reference =
+    loaded?.id === id && (memoryEnabled || loaded.source === "fallback") ? loaded : null;
+
   const speak = async () => {
-    if (!voice || voicePending) return;
+    const signal = request.current?.signal;
+
+    if (!voice || voicePending || !signal || signal.aborted) return;
     setVoicePending(true);
     try {
       const response = await fetch("/api/thread-references", {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ threadId: id, variant: "voice" }),
+        body: JSON.stringify({ threadId: id, variant: "voice", memory: memoryEnabled }),
+        signal,
       });
+
       if (!response.ok) throw new Error("Thread unavailable");
       const body = await response.json();
-      await voice.speakToSubagent(body.voiceSeed);
+
+      if (!signal.aborted) await voice.speakToSubagent(body.voiceSeed);
     } catch {
-      toast.error("Couldn’t start voice from this thread");
+      if (!signal.aborted) toast.error("Couldn’t start voice from this thread");
     } finally {
-      setVoicePending(false);
+      if (!signal.aborted) setVoicePending(false);
     }
   };
+
   useEffect(() => {
-    const controller = new AbortController();
-    setReference(null);
-    setFailed(false);
-    void fetch("/api/thread-references", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: id }),
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Unavailable");
-        const body = await response.json();
-        if (!controller.signal.aborted) setReference(body.data);
+    const load = (memory: boolean) => {
+      request.current?.abort();
+      const controller = new AbortController();
+
+      request.current = controller;
+      setLoaded(null);
+      setFailed(false);
+      setVoicePending(false);
+      void fetch("/api/thread-references", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ threadId: id, memory }),
+        signal: controller.signal,
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [id]);
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Unavailable");
+          const body = await response.json();
+
+          if (!controller.signal.aborted) setLoaded(body.data);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setFailed(true);
+        });
+    };
+
+    load(memoryEnabled);
+    // Discard stale labels without automatically generating new ones for every chip.
+    const unsubscribe = memoryEnabled ? subscribeMemoryChange(() => load(false)) : undefined;
+
+    return () => {
+      unsubscribe?.();
+      request.current?.abort();
+    };
+  }, [id, memoryEnabled]);
+
   return (
     <span className="inline-flex max-w-full items-center gap-2 rounded-md border border-accent/25 bg-accent/10 px-2 py-1 text-xs text-accent">
       <MessageSquare aria-hidden="true" className="size-3.5 shrink-0" />

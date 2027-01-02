@@ -1,0 +1,5 @@
+{
+  "title": "Correct memories and bring archived ones back",
+  "detail": "See a memory’s source and history, correct it, or archive it to stop recall. Settings also lets you pause memory across your account, restore archived items and track a separately confirmed permanent erasure.",
+  "path": "components/memory/memory-workspace.tsx"
+}

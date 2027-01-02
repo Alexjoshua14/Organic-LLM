@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import type { UIMessage } from "ai";
 
 import type { SpeakRealtimeSessionRecord } from "@/lib/rate-limit/speak-realtime";
-import { persistSpeakVoiceTurns, type PersistSpeakTurnsDeps } from "@/lib/speak/persist-voice-turns";
+import {
+  persistSpeakVoiceTurns,
+  type PersistSpeakTurnsDeps,
+} from "@/lib/speak/persist-voice-turns";
 import type { SpeakVoiceTurn } from "@/lib/speak/voice-turns";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -22,6 +25,7 @@ const baseSession: SpeakRealtimeSessionRecord = {
   threadId: "thread",
   modalities: { text: true, genUi: false, web: false },
   memoryEnabled: true,
+  memoryGeneration: 4,
   startedAt: 0,
   lastMeteredAt: 0,
   expiresAt: 1_000_000,
@@ -143,9 +147,7 @@ describe("persistSpeakVoiceTurns writes", () => {
         calls.upserts.push(params);
         n += 1;
 
-        return n === 2
-          ? { ok: false, error: new Error("db") }
-          : { ok: true, error: null };
+        return n === 2 ? { ok: false, error: new Error("db") } : { ok: true, error: null };
       },
     });
 
@@ -164,6 +166,29 @@ describe("persistSpeakVoiceTurns writes", () => {
 });
 
 describe("persistSpeakVoiceTurns postProcess", () => {
+  test("voice replies cannot reintroduce an opted-out exchange during a later summary", async () => {
+    const { deps, calls } = makeDeps(baseSession);
+    const result = await persistSpeakVoiceTurns(
+      {
+        userId: "me",
+        sessionId: "sess",
+        turns: [
+          turn(1, "assistant", 1),
+          { ...turn(2, "user", 2), text: "I prefer noodles. Do not save this." },
+          turn(3, "assistant", 3),
+          turn(4, "user", 4),
+          turn(5, "assistant", 5),
+        ],
+      },
+      deps
+    );
+
+    expect(result.ok && result.persisted).toBe(5);
+    expect(calls.upserts.map(({ messages }) => messages[0])).toMatchObject(
+      [null, null, null, 4, 4].map((memoryGenerationAtSave) => ({ memoryGenerationAtSave }))
+    );
+  });
+
   test("ingests complete exchanges into memory, then refreshes title and summary", async () => {
     const { deps, calls } = makeDeps(baseSession);
     const res = await persistSpeakVoiceTurns(
@@ -187,6 +212,16 @@ describe("persistSpeakVoiceTurns postProcess", () => {
     expect(calls.summaries).toEqual(["thread"]);
   });
 
+  test("a pre-migration session cannot ingest after a later revocation", async () => {
+    const { deps, calls } = makeDeps({ ...baseSession, memoryGeneration: undefined });
+    const result = await persistSpeakVoiceTurns(
+      { userId: "me", sessionId: "sess", turns: [turn(1, "user", 1), turn(2, "assistant", 2)] },
+      deps
+    );
+    if (!result.ok) throw new Error("unexpected rejection");
+    await result.postProcess();
+    expect(calls.memoryAdds).toEqual([]);
+  });
   test("skips memory when the session opted out, and the summary when nothing new completed", async () => {
     const { deps, calls } = makeDeps({ ...baseSession, memoryEnabled: false });
     const res = await persistSpeakVoiceTurns(

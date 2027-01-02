@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /**
  * The /admin landing page. Desktop and phone are two separate layouts over the same registry, not
  * one grid that shrinks. Desktop is a bento: one featured card (the first page) beside a few
- * wider ones, then an even row of three (two rows in all, so the page fits one screen). A page added to the registry lands as a regular card in both,
+ * wider ones, then an even row of four (two rows in all, so the page fits one screen). A page added to the registry lands as a regular card in both,
  * so nothing here needs to change for it to appear.
  */
 
@@ -17,7 +17,7 @@ const DESKTOP_SPAN: Record<string, string> = {
   "thread-reference-performance": "lg:col-span-3",
   "memory-quality": "lg:col-span-3",
 };
-const DESKTOP_DEFAULT_SPAN = "lg:col-span-4";
+const DESKTOP_DEFAULT_SPAN = "lg:col-span-3";
 
 /** The phone feature spans both columns; so does the last card when it would sit alone. */
 const PHONE_FEATURE = "performance";

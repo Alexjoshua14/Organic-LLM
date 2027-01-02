@@ -4,7 +4,11 @@ import type { UIMessage } from "ai";
 
 import { getConversationSummary, getNMessages } from "@/data/supabase/chat";
 import { createLogger } from "@/lib/logger";
-import { ARCADIA_MEMORY_MIN_SCORE, selectMemoriesForPrompt } from "@/lib/memory/memory-relevance";
+import {
+  ARCADIA_MEMORY_MIN_SCORE,
+  selectMemoriesForPrompt,
+  formatMemoryEvidence,
+} from "@/lib/memory/memory-relevance";
 import { searchMemoriesWithL1Cache } from "@/lib/memory/memory-search-cache";
 
 const logger = createLogger("lib/llm/session-context.ts");
@@ -75,7 +79,9 @@ export async function loadSessionContext(
   deps: LoadSessionContextDeps = defaultDeps
 ): Promise<SessionContextInput> {
   const [summaryResult, messagesResult] = await Promise.all([
-    deps.getConversationSummary(args.threadId),
+    args.memoryEnabled
+      ? deps.getConversationSummary(args.threadId)
+      : Promise.resolve({ data: null, error: null }),
     deps.getNMessages(args.threadId, args.limits.recentTurns),
   ]);
 
@@ -120,7 +126,7 @@ export async function loadSessionContext(
         memories = selectMemoriesForPrompt(run.result.data?.results ?? [], {
           maxIncluded: args.limits.memoryLimit,
           minScore: ARCADIA_MEMORY_MIN_SCORE,
-        }).map((m) => m.memory);
+        }).map(formatMemoryEvidence);
       }
     }
   }

@@ -3,13 +3,14 @@ import { MockLanguageModelV4, MockProviderV4 } from "ai/test";
 import { tool } from "ai";
 import { z } from "zod";
 
+import { placeStageRecall } from "@/lib/stage/knowledge";
 import { emptyStageState } from "@/lib/stage/schema";
 
 const budgetHooks = { ...(await import("@/lib/plans/llm-budget-hooks")) };
 const toolKit = { ...(await import("@/lib/llm/llm-tool-kit")) };
 const checkBudget = mock(async () => ({}));
 const recordUsage = mock(async () => undefined);
-const search = mock(async () => "A relevant saved memory.");
+const search = mock(async () => "A relevant public result.");
 
 mock.module("@/lib/plans/llm-budget-hooks", () => ({
   ...budgetHooks,
@@ -17,7 +18,7 @@ mock.module("@/lib/plans/llm-budget-hooks", () => ({
 }));
 mock.module("@/lib/llm/llm-tool-kit", () => ({
   ...toolKit,
-  createMemorySearchTool: () => tool({ inputSchema: z.object({}), execute: search }),
+  createWebSearchTool: () => tool({ inputSchema: z.object({}), execute: search }),
 }));
 
 const { generateStageTurn } = await import("@/lib/stage/agent");
@@ -27,8 +28,12 @@ afterAll(() => {
   mock.module("@/lib/llm/llm-tool-kit", () => toolKit);
 });
 
-test("Stage reserves its last model step for a reply after repeated memory searches", async () => {
-  const state = emptyStageState();
+test("Stage reserves its final reply after web searches and keeps Recall out of the model", async () => {
+  const state = placeStageRecall(
+    { ...emptyStageState(), summary: "legacy derived summary" },
+    "private query",
+    [{ text: "fictional private answer", at: null }]
+  );
   const reply = {
     reply: "Here’s what we discussed.",
     summary: "",
@@ -52,7 +57,7 @@ test("Stage reserves its last model step for a reply after repeated memory searc
               {
                 type: "tool-call",
                 toolCallId: `search-${++searches}`,
-                toolName: "search_memories",
+                toolName: "web_search",
                 input: "{}",
               },
             ],
@@ -78,10 +83,16 @@ test("Stage reserves its last model step for a reply after repeated memory searc
       clerkUserId: "clerk",
       state,
       message: "What did we discuss?",
-      settings: { memory: true },
+      settings: { memory: true, webSearch: true },
     });
 
     expect(result.reply).toBe(reply.reply);
+    for (const call of model.doGenerateCalls) {
+      expect(JSON.stringify(call.tools ?? [])).not.toContain("search_memories");
+      expect(JSON.stringify(call.prompt)).not.toMatch(
+        /private query|fictional private answer|legacy derived summary/
+      );
+    }
     expect(search).toHaveBeenCalledTimes(3);
     expect(checkBudget).toHaveBeenCalledTimes(4);
     expect(recordUsage).toHaveBeenCalledTimes(4);

@@ -8,6 +8,7 @@
 import type { UIMessage } from "ai";
 import type { MemoryItemType } from "@/lib/schemas/memory";
 
+import { eligibleDerivative } from "@/lib/memory/lifecycle/derivatives";
 import { getProfileTreeByProfileId } from "@/data/supabase/profiles";
 import { createLogger } from "@/lib/logger";
 import { compactProfileTree, trimMemoryPackToTokenCap } from "@/lib/memory/compact-profile";
@@ -118,7 +119,11 @@ async function loadPortrait(sbUserId: string, budget: ContextEffortBudget): Prom
 
     if (result.error || !result.data?.tree) return "";
 
-    return compactProfileTree(result.data.tree, {
+    const tree = await eligibleDerivative(sbUserId, "profile", result.data.tree);
+
+    if (!tree) return "";
+
+    return compactProfileTree(tree, {
       maxSections: budget.profileMaxSections,
       rich: budget.profileRich,
       tokenCap: budget.profileTokenCap,
