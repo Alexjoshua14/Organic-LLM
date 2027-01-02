@@ -2,6 +2,7 @@
 
 import type { PerfTrace } from "./trace-store";
 import type { PerfDurationName, PerfPhaseName } from "./journeys";
+import type { SpeakBackgroundMetric } from "@/lib/speak/background-metrics";
 
 import {
   PERF_BUILD_PATTERN,
@@ -20,6 +21,7 @@ import {
 } from "./events";
 import { PERF_CLS_PHASE } from "./journeys";
 import { isLayoutReportingAllowed, isPerfReportingAllowed } from "./enabled";
+import { addVoiceSpan } from "./voice-trace";
 
 /**
  * Sends finished journeys to the server as anonymous timings. Everything leaving the browser is
@@ -157,8 +159,14 @@ export function flushPerfReports(): void {
   queue = [];
   if (!isPerfReportingAllowed()) return;
 
-  for (let i = 0; i < pending.length; i += PERF_MAX_EVENTS_PER_BATCH) {
-    send(pending.slice(i, i + PERF_MAX_EVENTS_PER_BATCH));
+  // Voice ingestion has its own migration. An older database must still accept navigation data.
+  const navigation = pending.filter(({ journey }) => journey !== "speak-background");
+  const voice = pending.filter(({ journey }) => journey === "speak-background");
+
+  for (const batch of [navigation, voice]) {
+    for (let i = 0; i < batch.length; i += PERF_MAX_EVENTS_PER_BATCH) {
+      send(batch.slice(i, i + PERF_MAX_EVENTS_PER_BATCH));
+    }
   }
 }
 
@@ -235,5 +243,32 @@ export function reportPerfTrace(trace: PerfTrace): void {
     enqueue(toPerfEvents(trace, ctx));
   } catch {
     // Metrics are best effort.
+  }
+}
+
+/** Independent voice spans can overlap navigation and can run with the tab hidden. */
+export function reportSpeakBackgroundTiming(phase: SpeakBackgroundMetric, ms: number): void {
+  try {
+    if (!isPerfReportingAllowed() || !Number.isFinite(ms) || ms < 0) return;
+    addVoiceSpan(phase, clampMs(ms));
+
+    const ctx = readContext();
+
+    if (!ctx) return;
+    const parsed = PerfEventSchema.safeParse({
+      kind: "phase",
+      journey: "speak-background",
+      phase,
+      route: perfRouteTemplate(ctx.pathname),
+      trigger: "other",
+      build: ctx.build,
+      device: ctx.device,
+      conn: ctx.conn,
+      ms: clampMs(ms),
+    });
+
+    if (parsed.success) enqueue([parsed.data]);
+  } catch {
+    // Voice continues when metrics are unavailable.
   }
 }

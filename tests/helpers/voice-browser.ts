@@ -22,9 +22,22 @@ export function installVoiceBrowser() {
   } as unknown as MediaStream;
   const getUserMedia = mock(async (_constraints: MediaStreamConstraints) => stream);
   const peers: FakePeerConnection[] = [];
+  const senders: FakeRtpSender[] = [];
+
+  class FakeRtpSender {
+    track: MediaStreamTrack | null;
+    replaceTrack = mock(async (next: MediaStreamTrack | null) => {
+      this.track = next;
+    });
+
+    constructor(initial: MediaStreamTrack) {
+      this.track = initial;
+      senders.push(this);
+    }
+  }
 
   class FakePeerConnection {
-    addTrack = mock((_track: MediaStreamTrack) => {});
+    addTrack = mock((mediaTrack: MediaStreamTrack) => new FakeRtpSender(mediaTrack));
     close = mock(() => {});
     createDataChannel = () => ({ addEventListener() {}, close() {} });
     createOffer = async () => ({ type: "offer", sdp: "offer-sdp" });
@@ -52,6 +65,7 @@ export function installVoiceBrowser() {
     stop,
     getUserMedia,
     peers,
+    senders,
     fetchMock,
     restore: () => restorers.reverse().forEach((restore) => restore()),
   };

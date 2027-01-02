@@ -1,5 +1,6 @@
 import {
   Activity,
+  AudioLines,
   BarChart3,
   Brain,
   Gauge,
@@ -41,6 +42,14 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     blurb: "Anonymous timings against the 250 ms budget, by action, page and device.",
     group: "insight",
     icon: Gauge,
+  },
+  {
+    slug: "voice-performance",
+    href: "/admin/voice-performance",
+    title: "Voice performance",
+    blurb: "Background listening activity, handoff latency and voice tool timings.",
+    group: "insight",
+    icon: AudioLines,
   },
   {
     slug: "thread-reference-performance",

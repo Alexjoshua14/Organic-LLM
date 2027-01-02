@@ -1,6 +1,9 @@
+import { setVoiceTraceAllowed } from "./voice-trace";
+
 const PERF_STORAGE_KEY = "ol:perf";
 let sessionAllowed = false;
 let consentOn = false;
+let confirmedConsent = false;
 let inspectorAllowed = false;
 let layoutSupported = false;
 // Browser-only generation. Invalidates deferred callbacks on sign-out or withdrawal.
@@ -15,16 +18,23 @@ export function setPerfSessionAllowed(allowed: boolean): void {
   if (!allowed && sessionAllowed) reportingGeneration++;
   if (!allowed) inspectorAllowed = false;
   sessionAllowed = allowed;
+  setVoiceTraceAllowed(sessionAllowed && confirmedConsent);
 }
 
 /**
  * The signed-in user's account-level choice to share anonymous performance timings. Set from the
  * server-held record (never assumed): no record, no table, or an error all leave it off.
  */
-export function setPerfConsentOn(on: boolean, layout = false): void {
+export function setPerfConsentOn(
+  on: boolean,
+  { confirmed = true, layout = false }: { confirmed?: boolean; layout?: boolean } = {}
+): void {
   if (!on && consentOn) reportingGeneration++;
   consentOn = on;
-  layoutSupported = on && layout;
+  // A cached navigation hint authorizes neither local voice capture nor layout reports.
+  confirmedConsent = on && confirmed;
+  layoutSupported = confirmedConsent && layout;
+  setVoiceTraceAllowed(sessionAllowed && confirmedConsent);
 }
 
 /**

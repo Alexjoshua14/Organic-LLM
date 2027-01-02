@@ -8,10 +8,12 @@ import { usePerfChatReady } from "@/hooks/use-perf-chat-ready";
 import {
   getPerfConsentState,
   loadPerfConsent,
+  primePerfConsent,
   resetPerfConsent,
   setPerfConsent,
 } from "@/lib/perf/consent";
 import {
+  isLayoutReportingAllowed,
   isPerfReportingAllowed,
   setPerfConsentOn,
   setPerfSessionAllowed,
@@ -27,6 +29,7 @@ import {
   startJourney,
 } from "@/lib/perf/trace-store";
 import { documentReporter } from "@/lib/perf/vitals";
+import { isVoiceTraceAllowed } from "@/lib/perf/voice-trace";
 
 const frames = new Map<number, FrameRequestCallback>();
 let frameId = 0;
@@ -343,7 +346,7 @@ describe("Real conversation measurements", () => {
     );
     expect(segments.find((d) => d.name === "seg:server")?.ms).toBe(40);
   });
-  test("parts after the first batch are delivered exactly once", async () => {
+  test("navigation phases span batches exactly once and exclude voice spans", async () => {
     startJourney("load", "document:" + path);
     const trace = getPerfSnapshot().active!;
     reportPerfTrace({
@@ -355,7 +358,9 @@ describe("Real conversation measurements", () => {
     });
     const events = await readSent();
     expect(beacon).toHaveBeenCalledTimes(2);
-    expect(events.slice(1).map((e) => e.phase)).toEqual([...PERF_REPORTABLE_PHASES]);
+    expect(events.slice(1).map((e) => e.phase)).toEqual(
+      PERF_REPORTABLE_PHASES.filter((phase) => !phase.startsWith("speak:"))
+    );
   });
   test("late document vitals are deduplicated, templated and never carry the entry", async () => {
     const report = documentReporter("/arcadia/[id]");
@@ -371,6 +376,36 @@ describe("Real conversation measurements", () => {
       ["/arcadia/[id]", "vital:lcp", 345],
       ["/arcadia/[id]", "vital:inp", 95],
     ]);
+  });
+  test("a cached hint allows neither voice capture nor CLS until the server responds", async () => {
+    const user = "test-perf-consent";
+    const hint = "ol:perf-consent:" + user;
+    const fetch = spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ state: "on", layout: false }))
+      .mockResolvedValueOnce(Response.json({ state: "on", layout: true }));
+
+    try {
+      localStorage.setItem(hint, "on");
+      primePerfConsent(user);
+      expect(isPerfReportingAllowed()).toBe(true);
+      expect(isVoiceTraceAllowed()).toBe(false);
+      expect(isLayoutReportingAllowed()).toBe(false);
+
+      await loadPerfConsent(user);
+      expect(isVoiceTraceAllowed()).toBe(true);
+      expect(isLayoutReportingAllowed()).toBe(false);
+
+      await loadPerfConsent(user);
+      expect(isVoiceTraceAllowed()).toBe(true);
+      expect(isLayoutReportingAllowed()).toBe(true);
+
+      resetPerfConsent();
+      expect(isVoiceTraceAllowed()).toBe(false);
+      expect(isLayoutReportingAllowed()).toBe(false);
+    } finally {
+      fetch.mockRestore();
+      localStorage.removeItem(hint);
+    }
   });
   test("CLS requires a confirmed layout capability and preserves decimal scores only", async () => {
     const before = documentReporter("/chat/[id]");

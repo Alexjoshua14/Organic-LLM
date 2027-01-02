@@ -275,7 +275,9 @@ describe("VoiceSessionProvider resume", () => {
 
     expect(harness.transports[0]!.closed).toBe(true);
 
-    fireEvent.click(await waitForElement(() => ui.queryByRole("button", { name: "Resume voice session" })));
+    fireEvent.click(
+      await waitForElement(() => ui.queryByRole("button", { name: "Resume live mic" }))
+    );
 
     // Asserted on the durable record rather than `connected`, which the short window may already
     // have paused again.

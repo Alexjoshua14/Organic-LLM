@@ -328,7 +328,7 @@ describe("CoreInput lab", () => {
       await user.click(voiceBar.getByRole("radio", { name: "Paused" }));
       await user.click(
         await waitForElement(() =>
-          queryByRole("button", { name: "Resume voice session", hidden: true })
+          queryByRole("button", { name: "Resume live mic", hidden: true })
         )
       );
       expect(

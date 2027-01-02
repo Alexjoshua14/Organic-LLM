@@ -15,7 +15,7 @@ import {
   PERF_MAX_MS,
   PERF_REPORTABLE_PHASES,
 } from "./events";
-import { PERF_CLS_PHASE, PERF_JOURNEYS, type PerfJourneyId } from "./journeys";
+import { PERF_CLS_PHASE, PERF_NAVIGATION_JOURNEYS, type PerfJourneyId } from "./journeys";
 
 /**
  * Aggregates only. Everything here reads the database's percentile functions (which return one row
@@ -57,7 +57,7 @@ export const PerfStatsSchema = z
 
 const SummaryRowSchema = z
   .object({
-    journey: z.enum(PERF_JOURNEYS),
+    journey: z.enum(PERF_NAVIGATION_JOURNEYS),
     phase: z.string().refine((value) => PERF_REPORTABLE_PHASES.includes(value)),
     kind: z.enum(PERF_EVENT_KINDS),
     route: z.enum(PERF_ROUTES),
@@ -79,7 +79,7 @@ const LayoutRowSchema = z
 const DailyRowSchema = z
   .object({
     day: z.iso.date(),
-    journey: z.enum(PERF_JOURNEYS),
+    journey: z.enum(PERF_NAVIGATION_JOURNEYS),
     samples: count,
     p50: ms,
     p95: ms,

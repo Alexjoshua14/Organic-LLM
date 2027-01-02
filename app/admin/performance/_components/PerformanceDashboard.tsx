@@ -36,7 +36,7 @@ import {
   VITAL_GUIDES,
   type Percentile,
 } from "@/lib/perf/dashboard";
-import { PERF_CLS_PHASE, PERF_JOURNEYS, PERF_JOURNEY_LABELS } from "@/lib/perf/journeys";
+import { PERF_CLS_PHASE, PERF_NAVIGATION_JOURNEYS, PERF_JOURNEY_LABELS } from "@/lib/perf/journeys";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -99,7 +99,7 @@ function Filters({
           value={current}
           onChange={(e) => choose(series.get(e.currentTarget.value)!)}
         >
-          {PERF_JOURNEYS.map((journey) => {
+          {PERF_NAVIGATION_JOURNEYS.map((journey) => {
             const group = metrics.filter((row) => row.journey === journey);
 
             return group.length ? (

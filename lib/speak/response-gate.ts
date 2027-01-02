@@ -28,8 +28,11 @@ export type ResponseGate = {
   request(transport: VoiceTransport): boolean;
   /** A response started (`response.created` or its audio). Restarts a deferred request's wait. */
   started(): void;
-  /** A response ended (`response.done`, cancelled ones included). Sends a deferred request. */
-  finished(): void;
+  /**
+   * A response ended (`response.done`, cancelled ones included). Sends a deferred request, and
+   * returns true when it did.
+   */
+  finished(): boolean;
   /** The server refused a create because a response was active: queue it again. */
   rejected(): void;
   /**
@@ -98,9 +101,11 @@ export function createResponseGate(opts: {
   const flushIfCurrent = () => {
     const transport = pending;
 
-    if (!transport || speaking) return;
-    if (transport === opts.current()) send(transport);
-    else pending = null;
+    if (!transport || speaking) return false;
+    if (transport === opts.current()) return send(transport);
+    pending = null;
+
+    return false;
   };
   const armTimer = () => {
     clearTimer();
@@ -128,7 +133,8 @@ export function createResponseGate(opts: {
     },
     finished() {
       active = false;
-      flushIfCurrent();
+
+      return flushIfCurrent();
     },
     rejected() {
       active = true;

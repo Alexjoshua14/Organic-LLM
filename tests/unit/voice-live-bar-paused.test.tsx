@@ -54,7 +54,7 @@ describe("VoiceLiveBar paused", () => {
   test("offers resume, and still lets the user end it", () => {
     const { onEnd, onResume, ui, unmount } = bar({ paused: true });
 
-    fireEvent.click(ui.getByRole("button", { name: "Resume voice session" }));
+    fireEvent.click(ui.getByRole("button", { name: "Resume live mic" }));
     fireEvent.click(ui.getByRole("button", { name: "End voice session" }));
 
     expect(onResume).toHaveBeenCalledTimes(1);
@@ -66,7 +66,7 @@ describe("VoiceLiveBar paused", () => {
     const { ui, unmount } = bar({ paused: true, resumeError: "Speak Realtime budget exceeded" });
 
     expect(ui.getByText("Couldn’t resume")).toBeTruthy();
-    expect(ui.getByRole("button", { name: "Resume voice session" }).title).toBe(
+    expect(ui.getByRole("button", { name: "Resume live mic" }).title).toBe(
       "Speak Realtime budget exceeded"
     );
     unmount();
@@ -77,14 +77,14 @@ describe("VoiceLiveBar paused", () => {
 
     expect(container.querySelector("[data-voice-paused]")).toBeNull();
     expect(ui.getByText("Connecting voice session")).toBeTruthy();
-    expect(ui.queryByRole("button", { name: "Resume voice session" })).toBeNull();
+    expect(ui.queryByRole("button", { name: "Resume live mic" })).toBeNull();
     unmount();
   });
 
   test("the live bar has no resume control", () => {
     const { ui, unmount } = bar();
 
-    expect(ui.queryByRole("button", { name: "Resume voice session" })).toBeNull();
+    expect(ui.queryByRole("button", { name: "Resume live mic" })).toBeNull();
     unmount();
   });
 });

@@ -85,6 +85,7 @@ describe("loadPerfSummary", () => {
       client({
         data: [
           goodRow,
+          { ...goodRow, journey: "speak-background", phase: "speak:setup", kind: "phase" },
           { ...goodRow, route: "/chat/3f2b8c1e-9d4a-4e7b-8a61-0c5d2e9f7a13" },
           { ...goodRow, journey: "made-up" },
           { ...goodRow, p95: "not a number" },

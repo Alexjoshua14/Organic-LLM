@@ -7,7 +7,7 @@ import {
   isPerfDuration,
   PERF_JOURNEY_LABELS,
   PERF_PHASE_LABELS,
-  PERF_JOURNEYS,
+  PERF_NAVIGATION_JOURNEYS,
 } from "@/lib/perf/journeys";
 import { VITAL_GUIDES } from "@/lib/perf/dashboard";
 import { perfBudgetFor, PERF_MIN_SAMPLES_P95, PERF_MIN_SAMPLES_P99 } from "@/lib/perf/budgets";
@@ -181,7 +181,7 @@ export function PerfSummaryTable({
           Combined daily p95 across all pages, devices and legacy measurements
         </h2>
         <ul className="divide-y divide-border/60 rounded-lg border border-border">
-          {PERF_JOURNEYS.map((journey) => (
+          {PERF_NAVIGATION_JOURNEYS.map((journey) => (
             <li
               key={journey}
               className="flex flex-wrap items-center justify-between gap-inline-md px-3 py-2"
@@ -205,7 +205,7 @@ export function PerfSummaryTable({
           fonts, scripts, the main thread). They overlap, so they do not add up to the total.{" "}
           <em>Milestones</em> are when something happened, counted from the start of the action.
         </p>
-        {PERF_JOURNEYS.map((journey) => {
+        {PERF_NAVIGATION_JOURNEYS.map((journey) => {
           const steps = rows.filter((r) => r.kind === "phase" && r.journey === journey);
           const spent = steps.filter((r) => isPerfDuration(r.phase)).sort((a, b) => b.p50 - a.p50);
           const vitals = steps.filter((r) => VITAL_GUIDES.has(r.phase));
