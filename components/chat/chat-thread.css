@@ -1,0 +1,30 @@
+/*
+ * Back the translucent input across the whole message column, including the gap
+ * beside the rounded corners. Keep the backing inside the native scrollbar.
+ * During hydration the scroller is a reversed flex column. Keep the backing
+ * at full height and cancel its space above it in both layout modes.
+ */
+[data-chat-dock="inline"] {
+  --thread-dock-overlap: calc(var(--spacing) * 10);
+}
+
+[data-chat-dock="inline"] .conversation-scroll {
+  scroll-padding-bottom: var(--thread-dock-overlap);
+}
+
+[data-chat-dock] .conversation-scroll::before {
+  content: "";
+  display: block;
+  flex: none;
+  position: sticky;
+  z-index: 1;
+  top: calc(100% - var(--thread-dock-overlap));
+  height: var(--thread-dock-overlap);
+  margin-top: calc(-1 * var(--thread-dock-overlap));
+  background: var(--background);
+}
+
+[data-chat-dock="overlay"] .conversation-scroll::before {
+  --arcadia-composer-height: inherit;
+  --thread-dock-overlap: var(--arcadia-composer-height);
+}

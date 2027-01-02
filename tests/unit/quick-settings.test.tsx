@@ -129,6 +129,16 @@ function pointer(target: Element, type: string, pointerType = "mouse") {
 
 const coalescenceCaption = "Unlock Organic’s full potential by connecting its features.";
 
+test("Help leaves the settings sheet for the Guide, while Usage and Theme live in the sheet", async () => {
+  const view = await openSettings();
+  expect(view.getByRole("group", { name: "Theme" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Usage and cost" }).textContent).toContain("Usage");
+  const help = view.getByRole("button", { name: /Help, open the Guide/ });
+  expect(help.textContent).toContain("Help");
+  await act(async () => fireEvent.click(help));
+  expect(view.onOpenChange).toHaveBeenCalledWith(false);
+});
+
 test("captions are hidden initially, including Theme, and every feature label can reveal its caption", async () => {
   const view = await openSettings();
   const captions = [

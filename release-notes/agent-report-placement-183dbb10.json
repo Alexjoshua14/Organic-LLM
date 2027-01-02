@@ -1,0 +1,5 @@
+{
+  "title": "Agent reports stay with their assignments",
+  "detail": "When you open a long conversation, a finished report appears with the message that started the work as you scroll back. Active tasks and work you can resume stay accessible.",
+  "path": "components/chat/chat-thread.tsx"
+}

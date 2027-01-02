@@ -3,10 +3,7 @@
 import { Settings2Icon } from "lucide-react";
 import { FC, useState } from "react";
 
-import { ThemeSwitch } from "../shared/theme-switch";
 import { SettingsOverlay } from "../settings/SettingsOverlay";
-import { GuideTrigger } from "../onboarding/guide-trigger";
-import { UsageOverlay } from "../usage/usage-overlay";
 import { glass } from "../design-system/primitives";
 import { useSidebar } from "../third-party/ui/sidebar";
 
@@ -28,18 +25,20 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
       <div
         className={cn(
           "control-cluster sidebar-motion",
-          `${glass()} absolute ${open ? "md:translate-y-4" : ""} right-0 z-215 flex w-auto items-center justify-center gap-inline-xs rounded-bl-lg px-inset-sm md:transition-transform`,
+          glass(),
+          "absolute right-0 z-215 grid aspect-square place-items-center rounded-bl-lg md:transition-transform",
+          open && "md:translate-y-4",
           workspaceChromeHeight,
           workspaceChromeTop,
           className
         )}
       >
-        <GuideTrigger className="min-w-8 w-8 h-8" />
-        <UsageOverlay triggerClassName="min-w-8 w-8 h-8" />
         <button
           aria-expanded={settingsOpen ?? false}
+          aria-haspopup="dialog"
           aria-label={settingsOpen ? "Close quick settings" : "Open quick settings"}
-          className="organic-focus organic-lumen-interactive group size-8 min-w-8 grid cursor-pointer place-content-center rounded-md border-0"
+          className="organic-focus organic-lumen-interactive group grid size-11 cursor-pointer place-content-center rounded-md border-0"
+          data-quick-settings-trigger
           type="button"
           onClick={() => setSettingsOpen((open) => !open)}
         >
@@ -48,9 +47,6 @@ export const ControlCluster: FC<ControlClusterProps> = ({ className }) => {
             size={16}
           />
         </button>
-        <div className="grid h-8 w-8 place-content-center">
-          <ThemeSwitch variant="compact" />
-        </div>
       </div>
       {settingsOpen !== undefined && (
         <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />

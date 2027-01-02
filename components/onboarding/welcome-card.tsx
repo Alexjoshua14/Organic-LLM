@@ -63,7 +63,7 @@ export function WelcomeCard({ className }: { className?: string }) {
       </h2>
       <p className="mt-stack-xs text-sm leading-relaxed text-muted-foreground">
         Submit an idea above to reopen a matching thread or start a new chat with your draft ready
-        to send. Open the Guide below, or find it later under the ? button.
+        to send. Open the Guide below, or choose Help in Quick settings any time.
       </p>
       <Button
         className="mt-stack-md h-11 px-3 text-xs sm:h-8"

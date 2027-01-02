@@ -28,6 +28,10 @@ import {
 } from "@/lib/llm/subagents/threads/messages";
 
 import { ArcadiaMultitaskProvider } from "@/app/sandbox/arcadia/_components/multitask-provider";
+import {
+  ArcadiaMultitaskContext,
+  type ArcadiaMultitaskValue,
+} from "@/app/sandbox/arcadia/_components/multitask-context";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { Conversation } from "@/components/third-party/ai-elements/conversation";
 
@@ -293,18 +297,82 @@ describe("inline subagent assignments", () => {
 });
 
 describe("subagents inside the conversation", () => {
+  function threadWithBoard(current: ArcadiaSubagent, messages: UIMessage[]) {
+    const board = {
+      orchestratorThreadId: "parent",
+      agents: [current],
+      refreshBoard: () => {},
+    } as ArcadiaMultitaskValue;
+
+    return (
+      <ArcadiaMultitaskContext.Provider value={board}>
+        <Conversation>
+          <ChatThread chatId="parent" messages={messages} showActions={false} />
+        </Conversation>
+      </ArcadiaMultitaskContext.Provider>
+    );
+  }
+
+  const later: UIMessage = {
+    id: "unrelated",
+    role: "assistant",
+    parts: [{ type: "text", text: "A later answer" }],
+  };
+
+  test("a saved thread cannot attach a completed report to another turn or goal", () => {
+    const done = { ...agent, status: "done" as const, progress: "Navigation checked" };
+    const assigned: UIMessage = { id: "assignment", role: "assistant", parts: [part] };
+    const app = render(threadWithBoard(done, [later]));
+    expect(app.container.querySelector("details")).toBeNull();
+    expect(app.queryByText("Reported")).toBeNull();
+
+    app.rerender(threadWithBoard(done, [assigned, later]));
+    expect(app.getAllByText("Reported")).toHaveLength(1);
+    expect(app.container.querySelector("summary")?.textContent).toContain(done.progress);
+    expect(app.container.querySelector('[aria-label="Subagent activity"]')).toBeNull();
+
+    app.rerender(threadWithBoard({ ...done, latestGoalId: "different" }, [assigned, later]));
+    expect(app.getByText("Sent")).toBeTruthy();
+    expect(app.queryByText("Reported")).toBeNull();
+    expect(app.queryByText(done.progress)).toBeNull();
+    app.rerender(threadWithBoard({ ...done, status: "idle" }, [later]));
+    expect(app.container.querySelector("details")).toBeNull();
+  });
+
+  test("work without a loaded dispatch keeps its active and recovery controls", () => {
+    const app = render(threadWithBoard(agent, [later]));
+    expect(app.getByRole("button", { name: "Show Reed: Working" })).toBeTruthy();
+    expect(app.container.querySelector("summary")?.textContent).toContain(agent.name);
+    app.rerender(threadWithBoard({ ...agent, status: "blocked", resumable: true }, [later]));
+    expect(app.getByRole("button", { name: "Show Reed: Needs attention" })).toBeTruthy();
+    expect(app.getByRole("button", { name: "Resume Reed" })).toBeTruthy();
+
+    for (const status of ["idle", "done"] as const) {
+      app.rerender(threadWithBoard({ ...agent, status, resumable: true }, [later]));
+      expect(app.queryByRole("navigation", { name: "Active subagents" })).toBeNull();
+      expect(app.container.querySelector("summary")?.textContent).toContain("Earlier assignment");
+      expect(app.container.querySelector("summary")?.textContent).toContain(agent.goal);
+      expect(app.container.querySelector("summary")?.textContent).not.toContain(agent.progress);
+      expect(app.container.querySelector('[aria-label="Resume Reed"]')).toBeTruthy();
+      if (status === "done") expect(app.getByText("Reported").closest("details")?.open).toBe(false);
+    }
+  });
+
   test.each(["parent", "child", "unrelated"])(
     "only the owning orchestrator renders live rows (%s)",
     async (chatId) => {
       const originalFetch = globalThis.fetch;
       const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
       Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-      globalThis.fetch = (async () =>
-        Response.json({
-          enabled: false,
-          activeStreamId: null,
-          subagents: [{ ...agent, agentId: agent.id, statusAt: null, outcome: null }],
-        })) as typeof fetch;
+      globalThis.fetch = Object.assign(
+        async () =>
+          Response.json({
+            enabled: false,
+            activeStreamId: null,
+            subagents: [{ ...agent, agentId: agent.id, statusAt: null, outcome: null }],
+          }),
+        { preconnect: originalFetch.preconnect }
+      );
       try {
         let app!: ReturnType<typeof render>;
         await act(async () => {

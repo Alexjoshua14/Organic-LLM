@@ -28,6 +28,7 @@ import { Conversation, ConversationScrollButton } from "../third-party/ai-elemen
 
 import { ChoiceProvider } from "./gen-ui/choice-context";
 import { ChatThread, MEMORY_PANEL_RESERVE_PADDING } from "./chat-thread";
+import "./chat-thread.css";
 import { CoreInput } from "./core-input";
 import { threadLayout } from "./thread-layout";
 import { CoreInputShell } from "./core-input/core-input-shell";
@@ -1129,6 +1130,7 @@ export const Chat: React.FC<ChatProps> = ({
         <div
           ref={chatRootRef}
           data-arcadia-chat-root
+          data-chat-dock={overlayComposer ? "overlay" : "inline"}
           data-thread-prerender={prerender ? "" : undefined}
           data-thread-surface={threadSurface ?? undefined}
           className={[
@@ -1293,10 +1295,10 @@ export const Chat: React.FC<ChatProps> = ({
             className={[
               threadLayout.dock,
               overlayComposer
-                ? "pointer-events-none relative z-10 mt-auto [--arcadia-composer-height:initial] before:pointer-events-none before:absolute before:inset-x-4 before:bottom-0 before:h-6 before:mask-t-from-50% before:bg-background/75 before:backdrop-blur-xl sm:before:inset-x-7 md:before:h-12"
+                ? "pointer-events-none relative z-10 mt-auto [--arcadia-composer-height:initial]"
                 : conversationHidden
                   ? ""
-                  : "-mt-10",
+                  : "-mt-(--thread-dock-overlap)",
             ].join(" ")}
           >
             <div

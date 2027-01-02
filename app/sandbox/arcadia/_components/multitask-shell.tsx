@@ -12,23 +12,22 @@ import { cn } from "@/lib/utils";
  * Shown when multitask view is **off** (normal Arcadia chat).
  * Toggles into the full multiagent dashboard for this thread — does not force on from runners.
  */
-export function ArcadiaMultitaskShell() {
+export function ArcadiaMultitaskShell({ inline = false }: { inline?: boolean }) {
   const { toggleMultitaskView, toggleBlockedReason, agents } = useArcadiaMultitask();
   const working = agents.filter((a) => a.status === "working").length;
 
   return (
     <div
       className={cn(
-        "pointer-events-none fixed top-2 right-3 z-30 flex flex-col items-end gap-1 md:right-5",
-        // Below the control cluster, which itself starts under a phone's notch.
-        triggerInsetY,
-        "md:pt-16"
+        "pointer-events-none z-30 flex flex-col items-end gap-1",
+        inline ? "relative" : cn("fixed top-2 right-3 md:right-5", triggerInsetY, "md:pt-16")
       )}
     >
       <button
         className={cn(
           glass({ tone: "brown", opaque: true }),
           "pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-border/60 px-3 py-2 text-xs font-medium shadow-lg",
+          inline && "@max-3xl:px-inset-sm",
           "organic-focus organic-lumen-interactive transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none"
         )}
         type="button"

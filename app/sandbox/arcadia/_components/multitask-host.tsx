@@ -15,14 +15,22 @@ import { MultitaskDashboard } from "./multitask-dashboard";
  * multitask does not remount the composer — remounts used to race blank-chat
  * auto-delete and wipe in-flight useChat state.
  */
-function ArcadiaMultitaskLayout({ children }: { children: ReactNode }) {
+function ArcadiaMultitaskLayout({
+  children,
+  inlineToggle,
+}: {
+  children: ReactNode;
+  inlineToggle: boolean;
+}) {
   const { layoutMode } = useArcadiaMultitask();
   const dashboard = layoutMode === "dashboard";
+  // Aion’s toolbar sits below the corner controls. The dashboard handles its own safe area.
+  const topInset = inlineToggle && !dashboard ? "pt-(--workspace-chrome-clearance)" : "pt-14";
 
   return (
-    <div className="h-full w-full min-h-0 pt-14" data-arcadia-multitask-layout={layoutMode}>
+    <div className={`h-full w-full min-h-0 ${topInset}`} data-arcadia-multitask-layout={layoutMode}>
       <MultitaskDashboard enabled={dashboard}>{children}</MultitaskDashboard>
-      {!dashboard ? <ArcadiaMultitaskShell /> : null}
+      {!dashboard && !inlineToggle ? <ArcadiaMultitaskShell /> : null}
     </div>
   );
 }
@@ -83,6 +91,7 @@ export function ArcadiaPersistentHost({
   children,
   defaultMultitaskView = false,
   initialClassicComposer,
+  inlineToggle = false,
 }: {
   children: ReactNode;
   /**
@@ -92,6 +101,8 @@ export function ArcadiaPersistentHost({
    */
   defaultMultitaskView?: boolean;
   initialClassicComposer?: boolean;
+  /** Aion places the same Multiagent control in its wrapping toolbar. */
+  inlineToggle?: boolean;
 }) {
   const slug = useParams<{ slug?: string }>()?.slug ?? "";
   const [meta, setMeta] = useState<ArcadiaThreadMetaProps | null>(null);
@@ -107,7 +118,7 @@ export function ArcadiaPersistentHost({
         threadId={slug || meta?.threadId || ""}
         viewingSubagentId={meta?.viewingSubagentId}
       >
-        <ArcadiaMultitaskLayout>{children}</ArcadiaMultitaskLayout>
+        <ArcadiaMultitaskLayout inlineToggle={inlineToggle}>{children}</ArcadiaMultitaskLayout>
       </ArcadiaMultitaskProvider>
     </RegisterThreadMetaContext.Provider>
   );

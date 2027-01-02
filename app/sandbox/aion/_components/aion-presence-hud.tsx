@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Popover } from "radix-ui";
 
 import { glass } from "@/components/design-system/primitives";
 import { useAionPresenceStore } from "@/lib/aion/presence/event-bus";
@@ -15,8 +16,7 @@ function formatUsd(value: number | undefined | null): string {
 }
 
 /**
- * Glass drawer for the Aion presence sandbox: last tier decisions, coalesce state,
- * turns/USD today, and last-turn tokens + ms. Pattern mirrors the perf HUD.
+ * Presence diagnostics open from the toolbar and fit the available window space.
  */
 export function AionPresenceHud({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -36,22 +36,17 @@ export function AionPresenceHud({ className }: { className?: string }) {
   const noneCount = decisions.filter((d) => d.tier === "none").length;
 
   return (
-    <div
-      className={cn(
-        "absolute top-12 right-2 z-40 max-w-[calc(100vw-2rem)] text-xs",
-        open ? "w-80" : "w-auto",
-        className
-      )}
-    >
-      <div className={cn(glass({ opaque: true }), "rounded-xl border border-border/60 shadow-lg")}>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
         <button
-          className="flex w-full items-center justify-between px-3 py-2 text-left font-medium"
-          aria-expanded={open}
-          aria-controls="aion-presence-diagnostics"
+          className={cn(
+            glass({ opaque: true }),
+            "organic-focus organic-lumen-interactive ml-auto flex cursor-pointer items-center gap-inline-sm rounded-xl px-inset-md py-inset-sm text-left text-xs font-medium",
+            className
+          )}
           type="button"
-          onClick={() => setOpen((v) => !v)}
         >
-          <span>Aion presence</span>
+          <span className="@max-sm:sr-only">Aion presence</span>
           <span className="text-muted-foreground">
             {error ? "event failed" : phase}
             {busy ? " · busy" : ""}
@@ -59,12 +54,14 @@ export function AionPresenceHud({ className }: { className?: string }) {
             {open ? " ▾" : " ▸"}
           </span>
         </button>
-
-        {open ? (
-          <div
-            id="aion-presence-diagnostics"
-            className="max-h-[55vh] overflow-y-auto space-y-3 border-t border-border/50 px-3 py-3"
-          >
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          aria-label="Aion presence diagnostics"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-80 max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-background text-xs shadow-lg"
+        >
+          <div className="space-y-stack-md p-inset-md">
             {error ? <p role="alert">{error}</p> : null}
             <div className="grid grid-cols-2 gap-2 text-muted-foreground">
               <div>
@@ -138,8 +135,8 @@ export function AionPresenceHud({ className }: { className?: string }) {
               {threadId ? `${threadId.slice(0, 8)}…` : "—"}
             </div>
           </div>
-        ) : null}
-      </div>
-    </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

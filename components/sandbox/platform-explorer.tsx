@@ -36,7 +36,7 @@ import {
 import { OrganicAgent } from "@/components/agents/organic-agent";
 import { glass } from "@/components/design-system/primitives";
 import { SandboxShell } from "@/components/sandbox/SandboxShell";
-import { triggerInsetX, triggerRowAlignY } from "@/lib/layout/nav-chrome";
+import { pageTopBarInsets, triggerRowAlignY } from "@/lib/layout/nav-chrome";
 import {
   PLATFORM_CONTEXT_SOURCES,
   PLATFORM_SAFETY_FACTS,
@@ -900,8 +900,8 @@ export function PlatformExplorer() {
     <div className="@container flex min-h-0 flex-1 flex-col bg-linear-to-br from-muted/60 via-background to-accent/5 text-foreground motion-reduce:[&_.organic-lumen-interactive::before]:transition-none!">
       <div
         className={cn(
-          "mx-auto flex w-full max-w-8xl shrink-0 items-center gap-inline-lg pr-44 @lg:pb-stack-md @lg:pt-stack-md",
-          triggerInsetX,
+          "mx-auto flex w-full max-w-8xl shrink-0 items-center gap-inline-lg @lg:pb-stack-md @lg:pt-stack-md",
+          pageTopBarInsets,
           triggerRowAlignY
         )}
       >

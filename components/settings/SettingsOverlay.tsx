@@ -18,6 +18,9 @@ import { cn } from "@/lib/utils";
 import { KnowledgeModal } from "@/components/knowledge/KnowledgeModal";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/third-party/ui/sheet";
 import { ThemeSwitch } from "@/components/shared/theme-switch";
+import { GuideTrigger } from "@/components/onboarding/guide-trigger";
+import { useOnboarding } from "@/components/onboarding/onboarding-context";
+import { UsageOverlay } from "@/components/usage/usage-overlay";
 import { getSettings, setSettings } from "@/lib/user-settings";
 import { useOnboardingSnapshot } from "@/hooks/use-onboarding";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -32,6 +35,7 @@ type SettingsOverlayProps = {
 
 export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlayProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const { guideOpen } = useOnboarding();
   const versionButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const onErgonPage = pathname === "/ergon" || pathname.startsWith("/ergon/");
@@ -94,11 +98,18 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
         <SheetContent
           className={cn(
             glass({ opaque: true, border: "left" }),
-            "flex h-dvh max-h-dvh min-h-0 flex-col gap-stack-lg overflow-hidden px-inset-lg py-inset-md pb-[max(var(--spacing-inset-md),env(safe-area-inset-bottom))]"
+            "flex h-dvh max-h-dvh min-h-0 flex-col gap-stack-lg overflow-hidden bg-background px-inset-lg py-inset-md pb-[max(var(--spacing-inset-md),env(safe-area-inset-bottom))]"
           )}
           ref={panelRef}
           overlayPriority="chrome"
           side="right"
+          onCloseAutoFocus={(event) => {
+            if (trigger || guideOpen) return;
+            event.preventDefault();
+            document
+              .querySelector<HTMLElement>("[data-quick-settings-trigger]")
+              ?.focus({ preventScroll: true });
+          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             panelRef.current?.focus();
@@ -114,6 +125,10 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
           <CaptionTipScope>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
               <div className="flex flex-col gap-stack-sm px-0 pt-inset-sm">
+                <div className="grid grid-cols-2 gap-inline-sm">
+                  <GuideTrigger onOpen={() => onOpenChange(false)} />
+                  <UsageOverlay />
+                </div>
                 <QuickSettingRow caption="System / Light / Dark" label="Theme">
                   <ThemeSwitch className="text-foreground" />
                 </QuickSettingRow>
@@ -122,7 +137,7 @@ export function SettingsOverlay({ open, onOpenChange, trigger }: SettingsOverlay
 
                 {onboarding.status === "ready" ? (
                   <QuickSettingRow
-                    caption="A short pointer the first time you reach a feature. Read every tip, or replay them, in the Guide (?)."
+                    caption="A short pointer the first time you reach a feature. Choose Help to read or replay every tip in the Guide."
                     icon={<Sparkles aria-hidden className="size-4 shrink-0 text-lumen" />}
                     label="Feature tips"
                   >

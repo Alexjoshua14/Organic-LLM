@@ -245,7 +245,7 @@ export default function SettingsPage() {
                   </section>
                   {onboarding.status === "ready" ? (
                     <QuickSettingRow
-                      caption="Show occasional tips. Read or replay them from the Guide (?)."
+                      caption="Show occasional tips. Choose Help in Quick settings to read or replay them."
                       label="Feature tips"
                     >
                       <Switch

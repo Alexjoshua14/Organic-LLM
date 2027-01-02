@@ -31,8 +31,8 @@ function isGuideTab(value: string): value is GuideTab {
 }
 
 /**
- * The Guide: the one place for help. Opened from "?" in the control cluster and from the welcome
- * card; never opens on its own. One surface, one close control (the dialog's own).
+ * The Guide opens from Help in Quick settings and from the welcome card.
+ * Both entry points can unmount while the Guide is open.
  */
 export function OnboardingGuide() {
   const { guideOpen, setGuideOpen, guideTab, setGuideTab } = useOnboarding();
@@ -50,7 +50,7 @@ export function OnboardingGuide() {
         className={cn(
           glass({ opaque: true }),
           "flex max-h-[min(88dvh,46rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl",
-          "ring-1 ring-white/50 ring-inset dark:ring-white/10",
+          "bg-background ring-1 ring-white/50 ring-inset dark:ring-white/10",
           "motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
           "shadow-[0_24px_80px_-24px_rgb(0_0_0/0.25)] dark:shadow-[0_24px_80px_-24px_rgb(0_0_0/0.55)]"
         )}
@@ -69,7 +69,7 @@ export function OnboardingGuide() {
           const target =
             opener?.isConnected && opener !== document.body
               ? opener
-              : document.querySelector<HTMLElement>("[data-guide-trigger]");
+              : document.querySelector<HTMLElement>("[data-quick-settings-trigger]");
 
           target?.focus({ preventScroll: true });
         }}
@@ -78,9 +78,8 @@ export function OnboardingGuide() {
           <DialogTitle className="font-commissioner text-xl font-light tracking-wide sm:text-2xl">
             Guide
           </DialogTitle>
-          {/* Said to screen readers only: the ? button that opened it already shows the way back. */}
           <DialogDescription className="sr-only">
-            Reopen the Guide any time from the ? button.
+            To reopen the Guide, choose Help in Quick settings.
           </DialogDescription>
         </DialogHeader>
 
