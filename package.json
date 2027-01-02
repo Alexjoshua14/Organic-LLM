@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev --turbopack",
+    "dev:subscriptions": "next dev --turbopack --hostname 127.0.0.1",
     "dev:full": "concurrently -k -n APP,WEBHOOK \"bun run dev\" \"bun run webhook:local\"",
     "prebuild": "if [ -d llm/design/node_modules ]; then bun install --cwd llm/design --frozen-lockfile; fi && cd llm/morph-physics && bun install && bun run build",
     "build": "bun scripts/release-notes.ts snapshot && next build",
@@ -109,6 +110,7 @@
     "gsap": "^3.15.1",
     "intl-messageformat": "10.7.16",
     "isomorphic-dompurify": "^3.23.0",
+    "jose": "^6.2.17",
     "js-tiktoken": "^1.0.21",
     "lucide-react": "^1.96.0",
     "maath": "^0.10.8",
